@@ -2,6 +2,7 @@
 
 module shapes;
 // CHECK: (module shapes)
+// CHECK-NEXT: (pub enum Status Ok Singular)
 
 pub struct Point { x: f64, y: f64, }
 // CHECK:      (pub struct Point
@@ -34,3 +35,7 @@ pub fn origin(buf: &mut [4]Point, p: *mut u8) -> Point {
 // CHECK-NEXT:       (init x
 // CHECK:            (init y
 // CHECK-NEXT:         (float 0.001))
+
+pub enum Status { Ok, Singular, }
+fn status() -> Status { return Status::Singular; }
+// CHECK:          (path Status::Singular)

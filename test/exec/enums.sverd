@@ -1,0 +1,44 @@
+// RUN: %sverdc %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O0 %s -o %t.O0 && %t.O0 | %FileCheck %s
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=HIR
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s --check-prefix=IR
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+enum Status { Ok, Singular, NotConverged }
+struct Report { status: Status, iterations: i32 }
+
+// An enum is a 32-bit integer, like a C enum.
+// IR: %struct.Report = type { i32, i32 }
+// IR: define internal i32 @_Sv5enums5solved(double %pivot)
+// HIR: internal fn _Sv5enums5solved(pivot: f64) -> Status {
+fn solve(pivot: f64) -> Status {
+    if pivot == 0.0 { return Status::Singular; }
+    // HIR: return Status::Singular;
+    // IR: ret i32 1
+    return pivot < 1.0e-12 ? Status::NotConverged : Status::Ok;
+}
+
+fn name(s: Status) -> *u8 {
+    if s == Status::Ok { return "ok"; }
+    // HIR: if (copy s == Status::Ok) {
+    if s == Status::Singular { return "singular"; }
+    return "not converged";
+}
+
+fn main() -> i32 {
+    let all: [3]Status = [Status::Ok, Status::Singular, Status::NotConverged];
+    for i in 0..3 {
+        unsafe { printf("%d %s\n", all[i] as i32, name(all[i])); }
+    }
+    // CHECK:      0 ok
+    // CHECK-NEXT: 1 singular
+    // CHECK-NEXT: 2 not converged
+    let mut r = Report { status: solve(0.0), iterations: 4 };
+    unsafe { printf("%s %d\n", name(r.status), r.iterations); }
+    // CHECK-NEXT: singular 4
+    r.status = solve(2.0);
+    unsafe { printf("%s %s\n", name(r.status), name(solve(1.0e-20))); }
+    // CHECK-NEXT: ok not converged
+    return r.status != Status::Ok ? 1 : 0;
+}

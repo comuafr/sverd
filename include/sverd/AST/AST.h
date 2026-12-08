@@ -19,6 +19,7 @@ class Expr;
 class BlockStmt;
 class FunctionDecl;
 class StructDecl;
+class EnumDecl;
 class FieldDecl;
 class VarDecl;
 
@@ -80,6 +81,7 @@ public:
     EK_BoolLit,
     EK_StringLit,
     EK_Name,
+    EK_Path,
     EK_Paren,
     EK_Unary,
     EK_Binary,
@@ -151,6 +153,23 @@ public:
   NameExpr(SourceLoc Loc, llvm::StringRef Name)
       : Expr(EK_Name, Loc), Name(Name) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Name; }
+};
+
+/// `Qualifier::Name`: an enum variant, or a function of an `impl` block
+/// when it is the callee of a call.
+class PathExpr : public Expr {
+public:
+  llvm::StringRef Qualifier;
+  llvm::StringRef Name;
+  SourceLoc NameLoc;
+  /// Set by Sema when the path names an enum variant.
+  EnumDecl *Enum = nullptr;
+  unsigned Variant = 0;
+  PathExpr(SourceLoc Loc, llvm::StringRef Qualifier, llvm::StringRef Name,
+           SourceLoc NameLoc)
+      : Expr(EK_Path, Loc), Qualifier(Qualifier), Name(Name), NameLoc(NameLoc) {
+  }
+  static bool classof(const Expr *E) { return E->getKind() == EK_Path; }
 };
 
 class ParenExpr : public Expr {
@@ -478,10 +497,34 @@ public:
   }
 };
 
+/// `enum E { A, B }`: variants are numbered from 0 in declaration order.
+class EnumDecl {
+public:
+  struct Variant {
+    SourceLoc Loc;
+    llvm::StringRef Name;
+  };
+  SourceLoc Loc;
+  llvm::StringRef Name;
+  std::vector<Variant> Variants;
+  bool IsPub = false;
+  /// Set by Sema.
+  EnumType *Ty = nullptr;
+
+  EnumDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
+  int findVariant(llvm::StringRef VariantName) const {
+    for (size_t I = 0; I != Variants.size(); ++I)
+      if (Variants[I].Name == VariantName)
+        return I;
+    return -1;
+  }
+};
+
 /// One source file.
 struct TranslationUnit {
   llvm::StringRef ModuleName;
   std::vector<StructDecl *> Structs;
+  std::vector<EnumDecl *> Enums;
   std::vector<FunctionDecl *> Functions;
 };
 

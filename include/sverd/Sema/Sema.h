@@ -24,6 +24,7 @@ class Sema {
   DiagnosticEngine &Diags;
 
   std::map<llvm::StringRef, StructDecl *> Structs;
+  std::map<llvm::StringRef, EnumDecl *> Enums;
   std::map<llvm::StringRef, std::vector<FunctionDecl *>> Functions;
   std::vector<std::map<llvm::StringRef, VarDecl *>> Scopes;
   [[maybe_unused]] ConstraintEnv Env;
@@ -37,6 +38,7 @@ class Sema {
   // Declarations.
   Type *resolveType(const TypeRepr *T, bool AllowVoid = false);
   void declareStructs(TranslationUnit &TU);
+  void declareEnums(TranslationUnit &TU);
   void declareFunctions(TranslationUnit &TU);
   void checkFunction(FunctionDecl *F);
   void declareVar(VarDecl *V);

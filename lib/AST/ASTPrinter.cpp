@@ -101,6 +101,10 @@ public:
     case Expr::EK_Name:
       OS << "name " << cast<NameExpr>(E)->Name;
       break;
+    case Expr::EK_Path:
+      OS << "path " << cast<PathExpr>(E)->Qualifier
+         << "::" << cast<PathExpr>(E)->Name;
+      break;
     case Expr::EK_Paren:
       OS << "paren";
       expr(cast<ParenExpr>(E)->Sub);
@@ -287,6 +291,12 @@ public:
 void sverd::printAST(const TranslationUnit &TU, raw_ostream &OS) {
   OS << "(module " << TU.ModuleName << ")\n";
   Printer P(OS);
+  for (const EnumDecl *E : TU.Enums) {
+    OS << '(' << (E->IsPub ? "pub " : "") << "enum " << E->Name;
+    for (const auto &V : E->Variants)
+      OS << ' ' << V.Name;
+    OS << ")\n";
+  }
   for (const StructDecl *S : TU.Structs)
     P.structDecl(S);
   for (const FunctionDecl *F : TU.Functions)

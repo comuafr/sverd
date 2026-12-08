@@ -56,8 +56,9 @@ void Parser::skipToItem() {
       ++Depth;
     else if (at(TK::RBrace) && Depth != 0)
       --Depth;
-    else if (Depth == 0 && (at(TK::KwFn) || at(TK::KwStruct) || at(TK::KwPub) ||
-                            at(TK::KwExtern)))
+    else if (Depth == 0 &&
+             (at(TK::KwFn) || at(TK::KwStruct) || at(TK::KwPub) ||
+              at(TK::KwExtern) || at(TK::KwEnum) || at(TK::KwImpl)))
       return;
     consume();
   }
@@ -205,8 +206,15 @@ void Parser::parseItem(TranslationUnit &TU) {
     expect(TK::RBrace, "to close the extern block");
     return;
   }
-  case TK::KwConst:
   case TK::KwEnum:
+    if (Attrs.Any)
+      Diags.error(Attrs.Loc, "attributes on an enum are not supported yet");
+    if (EnumDecl *E = parseEnum()) {
+      E->IsPub = IsPub;
+      TU.Enums.push_back(E);
+    }
+    return;
+  case TK::KwConst:
   case TK::KwImpl:
   case TK::KwConcept:
   case TK::KwImport:
@@ -324,6 +332,43 @@ StructDecl *Parser::parseStruct() {
   }
   expect(TK::RBrace, "to close the struct");
   return S;
+}
+
+EnumDecl *Parser::parseEnum() {
+  consume(); // enum
+  Token Name = tok();
+  if (!expect(TK::Identifier, "as enum name")) {
+    skipToItem();
+    return nullptr;
+  }
+  auto *E = Ctx.make<EnumDecl>(Name.Loc, Name.Text);
+  if (at(TK::Less) || at(TK::KwWhere)) {
+    unsupported("a generic enum");
+    skipToItem();
+    return nullptr;
+  }
+  if (!expect(TK::LBrace, "after enum name")) {
+    skipToItem();
+    return nullptr;
+  }
+  while (!at(TK::RBrace) && !at(TK::Eof)) {
+    Token VName = tok();
+    if (!expect(TK::Identifier, "as variant name")) {
+      skipToStmtEnd();
+      continue;
+    }
+    if (at(TK::LParen)) {
+      unsupported("an enum variant with a payload");
+      while (!at(TK::RParen) && !at(TK::RBrace) && !at(TK::Eof))
+        consume();
+      tryConsume(TK::RParen);
+    }
+    E->Variants.push_back({VName.Loc, VName.Text});
+    if (!tryConsume(TK::Comma))
+      break;
+  }
+  expect(TK::RBrace, "to close the enum");
+  return E;
 }
 
 TypeRepr *Parser::parseType() {
@@ -782,12 +827,20 @@ Expr *Parser::parsePrimary() {
   case TK::Identifier: {
     consume();
     if (at(TK::ColonColon)) {
-      unsupported("a qualified name");
-      while (at(TK::ColonColon)) {
-        consume();
-        if (at(TK::Identifier))
-          consume();
+      consume();
+      Token Member = tok();
+      if (at(TK::Less)) {
+        unsupported("generic arguments");
+        return Ctx.make<NameExpr>(T.Loc, T.Text);
       }
+      if (!expect(TK::Identifier, "after '::'"))
+        return Ctx.make<NameExpr>(T.Loc, T.Text);
+      if (at(TK::ColonColon)) {
+        unsupported("a nested path");
+        while (tryConsume(TK::ColonColon))
+          tryConsume(TK::Identifier);
+      }
+      return Ctx.make<PathExpr>(T.Loc, T.Text, Member.Text, Member.Loc);
     }
     if (at(TK::LBrace) && !NoStructLit) {
       consume();

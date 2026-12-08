@@ -92,6 +92,11 @@ public:
       expr(cast<hir::UnaryExpr>(E)->Sub);
       OS << ')';
       break;
+    case hir::Expr::EK_EnumLit: {
+      const EnumDecl *D = cast<EnumType>(E->Ty)->getDecl();
+      OS << D->Name << "::" << D->Variants[cast<EnumLitExpr>(E)->Variant].Name;
+      break;
+    }
     case hir::Expr::EK_BoundsCheck:
       OS << "bounds(";
       expr(cast<BoundsCheckExpr>(E)->Index);

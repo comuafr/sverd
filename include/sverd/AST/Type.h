@@ -17,6 +17,7 @@
 namespace sverd {
 
 class StructDecl;
+class EnumDecl;
 
 class Type {
 public:
@@ -26,6 +27,7 @@ public:
     TK_Reference,
     TK_Array,
     TK_Struct,
+    TK_Enum,
     TK_Function,
     /// Abstract type parameter of a generic. Unused before M3, but present
     /// from M0 so the type checker is written around it (plan §6.4).
@@ -52,6 +54,7 @@ public:
   bool isNumeric() const { return isInteger() || isFloat(); }
   bool isReference() const { return K == TK_Reference; }
   bool isPointer() const { return K == TK_Pointer; }
+  bool isEnum() const { return K == TK_Enum; }
   /// Structs and arrays: values that live in memory rather than in a register.
   bool isAggregate() const { return K == TK_Struct || K == TK_Array; }
 
@@ -138,6 +141,16 @@ public:
   explicit StructType(StructDecl *Decl) : Type(TK_Struct), Decl(Decl) {}
   StructDecl *getDecl() const { return Decl; }
   static bool classof(const Type *T) { return T->getKind() == TK_Struct; }
+};
+
+/// Enum without payload: a small integer with named values (plan §3.12).
+class EnumType : public Type {
+  EnumDecl *Decl;
+
+public:
+  explicit EnumType(EnumDecl *Decl) : Type(TK_Enum), Decl(Decl) {}
+  EnumDecl *getDecl() const { return Decl; }
+  static bool classof(const Type *T) { return T->getKind() == TK_Enum; }
 };
 
 class FunctionType : public Type {

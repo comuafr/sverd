@@ -35,6 +35,11 @@ static void mangleType(const Type *T, std::string &Out) {
     Out += std::to_string(Name.size()) + Name.str();
     return;
   }
+  case Type::TK_Enum: {
+    llvm::StringRef Name = cast<EnumType>(T)->getDecl()->Name;
+    Out += std::to_string(Name.size()) + Name.str();
+    return;
+  }
   case Type::TK_Function:
   case Type::TK_TypeParam:
   case Type::TK_Error:
@@ -167,6 +172,8 @@ class Lowering {
                                           Loc);
     case Expr::EK_Paren:
       return lowerValue(cast<ParenExpr>(E)->Sub);
+    case Expr::EK_Path:
+      return Ctx.make<hir::EnumLitExpr>(cast<PathExpr>(E)->Variant, E->Ty, Loc);
     case Expr::EK_Name:
     case Expr::EK_Deref:
     case Expr::EK_Field:

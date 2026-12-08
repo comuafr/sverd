@@ -107,6 +107,9 @@ public:
         return llvm::IntegerType::get(C, B->getBitWidth());
       }
     }
+    case Type::TK_Enum:
+      // The representation of a C enum, for `import c` (plan §3.12).
+      return llvm::Type::getInt32Ty(C);
     case Type::TK_Pointer:
     case Type::TK_Reference:
     case Type::TK_Function:
@@ -655,8 +658,8 @@ class CodeGenFunction {
       return B.CreatePtrToInt(V, ToTy);
     if (To->isPointer())
       return B.CreateIntToPtr(V, ToTy);
-    if (From->isBool())
-      return B.CreateZExt(V, ToTy);
+    if (From->isBool() || From->isEnum())
+      return B.CreateZExtOrTrunc(V, ToTy);
     if (From->isInteger() && To->isInteger())
       return B.CreateIntCast(V, ToTy, From->isSignedInteger());
     if (From->isInteger())
@@ -759,6 +762,9 @@ class CodeGenFunction {
     }
     case hir::Expr::EK_Cast:
       return emitCast(cast<hir::CastExpr>(E));
+    case hir::Expr::EK_EnumLit:
+      return llvm::ConstantInt::get(CGM.convertType(E->Ty),
+                                    cast<hir::EnumLitExpr>(E)->Variant);
     case hir::Expr::EK_BoundsCheck:
       return emitBoundsCheck(cast<hir::BoundsCheckExpr>(E));
     case hir::Expr::EK_Panic:

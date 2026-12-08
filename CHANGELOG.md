@@ -98,6 +98,7 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **M1, entamé** par ce qui ne dépend pas de la question ouverte n° 15 (garde-fous des vues) :
   - `unsafe { ... }` et pointeurs bruts : déréférencement, conversions `*T` ↔ `*U` ↔ `usize`, passage d'une référence à un pointeur (`&x as *T`, sans `unsafe`). Appeler une fonction `extern` exige désormais `unsafe` (§3.17) ; les tests de M0 ont été adaptés.
   - `panic(msg)` et `assert(cond)` (intégrés au compilateur en attendant `core`), runtime `runtime/sverd_rt.c` lié à chaque exécutable, et **contrôles du mode debug** en nœuds explicites du HIR : bornes des tableaux, overflow signé, division par zéro, décalage hors plage, pas de boucle nul. Messages `fichier:ligne:colonne: panic: ...` puis `abort`.
+  - **Enums sans charge utile** : `enum Status { Ok, Singular }`, valeurs `Status::Ok`, comparaison par `==` et `!=`, conversion `as` vers un entier ; représentation `i32`, celle d'un enum C.
 
 **Critères d'acceptation de M0** : les cinq sont couverts par des tests.
 1. `axpy` sur `&[1024]f64` : `noalias` sur les deux paramètres ; en `-O2`, boucle vectorisée sans test de chevauchement ni boucle scalaire de repli (`test/codegen/axpy.sverd`).

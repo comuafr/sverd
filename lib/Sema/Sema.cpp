@@ -113,6 +113,9 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
     auto It = Structs.find(T->Name);
     if (It != Structs.end())
       return It->second->Ty;
+    auto EnumIt = Enums.find(T->Name);
+    if (EnumIt != Enums.end())
+      return EnumIt->second->Ty;
     if (T->Name == "f16" || T->Name == "bf16" || T->Name == "complex" ||
         T->Name == "View" || T->Name == "Array")
       Diags.error(T->Loc, "type '" + T->Name + "' is not supported yet");
@@ -144,10 +147,38 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
   return Ctx.getError();
 }
 
+void Sema::declareEnums(TranslationUnit &TU) {
+  for (EnumDecl *E : TU.Enums) {
+    if (Ctx.lookupBuiltin(E->Name)) {
+      Diags.error(E->Loc, "'" + E->Name + "' is a builtin type");
+      continue;
+    }
+    auto [It, Inserted] = Enums.emplace(E->Name, E);
+    if (!Inserted) {
+      Diags.error(E->Loc, "redefinition of enum '" + E->Name + "'");
+      Diags.note(It->second->Loc, "previous definition is here");
+      continue;
+    }
+    E->Ty = Ctx.make<EnumType>(E);
+    if (E->Variants.empty())
+      Diags.error(E->Loc, "enum '" + E->Name + "' has no variant");
+    std::set<llvm::StringRef> Seen;
+    for (const auto &V : E->Variants)
+      if (!Seen.insert(V.Name).second)
+        Diags.error(V.Loc, "duplicate variant '" + V.Name + "'");
+  }
+}
+
 void Sema::declareStructs(TranslationUnit &TU) {
   for (StructDecl *S : TU.Structs) {
     if (Ctx.lookupBuiltin(S->Name)) {
       Diags.error(S->Loc, "'" + S->Name + "' is a builtin type");
+      continue;
+    }
+    auto EnumIt = Enums.find(S->Name);
+    if (EnumIt != Enums.end()) {
+      Diags.error(S->Loc, "'" + S->Name + "' is already defined as an enum");
+      Diags.note(EnumIt->second->Loc, "previous definition is here");
       continue;
     }
     auto [It, Inserted] = Structs.emplace(S->Name, S);
@@ -314,6 +345,7 @@ void Sema::checkFunction(FunctionDecl *F) {
 }
 
 bool Sema::check(TranslationUnit &TU) {
+  declareEnums(TU);
   declareStructs(TU);
   declareFunctions(TU);
   for (FunctionDecl *F : TU.Functions)
@@ -622,7 +654,7 @@ Type *Sema::checkBinaryOperands(SourceLoc Loc, BinaryOp Op, Type *LT,
     break;
   case BinaryOp::Eq:
   case BinaryOp::Ne:
-    Ok = LT->isNumeric() || LT->isBool() || LT->isPointer();
+    Ok = LT->isNumeric() || LT->isBool() || LT->isPointer() || LT->isEnum();
     break;
   case BinaryOp::LogAnd:
   case BinaryOp::LogOr:
@@ -690,6 +722,27 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     else
       Diags.error(E->Loc, "use of undeclared identifier '" + N->Name + "'");
     return Ctx.getError();
+  }
+  case Expr::EK_Path: {
+    auto *P = cast<PathExpr>(E);
+    auto It = Enums.find(P->Qualifier);
+    if (It == Enums.end()) {
+      if (Structs.count(P->Qualifier) || Ctx.lookupBuiltin(P->Qualifier))
+        Diags.error(P->NameLoc,
+                    "'" + P->Qualifier + "::" + P->Name + "' is not a value");
+      else
+        Diags.error(E->Loc, "unknown type '" + P->Qualifier + "'");
+      return Ctx.getError();
+    }
+    int Index = It->second->findVariant(P->Name);
+    if (Index < 0) {
+      Diags.error(P->NameLoc, "no variant '" + P->Name + "' in enum '" +
+                                  P->Qualifier + "'");
+      return Ctx.getError();
+    }
+    P->Enum = It->second;
+    P->Variant = Index;
+    return It->second->Ty;
   }
   case Expr::EK_Paren:
     return check(cast<ParenExpr>(E)->Sub, Hint);
@@ -907,8 +960,10 @@ Type *Sema::checkCast(CastExpr *E) {
     return To;
   if (From == To)
     return To;
+  // An enum converts to its variant number; the reverse could make a value
+  // that names no variant, and is not offered.
   if ((From->isNumeric() && To->isNumeric()) ||
-      (From->isBool() && To->isInteger()))
+      ((From->isBool() || From->isEnum()) && To->isInteger()))
     return To;
 
   // Conversions to and from raw pointers (plan §3.17).

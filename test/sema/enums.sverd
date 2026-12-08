@@ -1,0 +1,27 @@
+// RUN: %sverdc --verify %s
+
+enum Status { Ok, Singular, NotConverged }   // expected-note {{previous definition is here}}
+enum Color { Red, Green, Red }               // expected-error {{duplicate variant 'Red'}}
+enum Empty { }                               // expected-error {{enum 'Empty' has no variant}}
+enum Status { Other }                        // expected-error {{redefinition of enum 'Status'}}
+enum i32 { A }                               // expected-error {{'i32' is a builtin type}}
+enum Shape { Circle }                        // expected-note {{previous definition is here}}
+struct Shape { r: f64 }                      // expected-error {{'Shape' is already defined as an enum}}
+struct Report { status: Status, iterations: i32 }
+
+fn values(s: Status, c: Color) -> Status {
+    let a = Status::Ok;
+    let b: Status = Status::Missing;         // expected-error {{no variant 'Missing' in enum 'Status'}}
+    let d = Nothing::Ok;                     // expected-error {{unknown type 'Nothing'}}
+    let e = Report::status;                  // expected-error {{'Report::status' is not a value}}
+    let f: Color = Status::Ok;               // expected-error {{expected 'Color', found 'Status'}}
+    if s == Status::Singular || a != s { }
+    if s == c { }                            // expected-error {{operands of '==' have different types 'Status' and 'Color'}}
+    if s < Status::Singular { }              // expected-error {{operator '<' does not apply to 'Status'}}
+    let g = s + s;                           // expected-error {{operator '+' does not apply to 'Status'}}
+    let n: i32 = s as i32;
+    let m: i32 = s;                          // expected-error {{expected 'i32', found 'Status'}}
+    let back = n as Status;                  // expected-error {{cannot cast 'i32' to 'Status'}}
+    let r = Report { status: Status::Ok, iterations: 3 };
+    return r.status == Status::Ok ? Status::NotConverged : s;
+}

@@ -78,6 +78,8 @@ std::string Type::str() const {
   }
   case TK_Struct:
     return cast<StructType>(this)->getDecl()->Name.str();
+  case TK_Enum:
+    return cast<EnumType>(this)->getDecl()->Name.str();
   case TK_Function: {
     const auto *F = cast<FunctionType>(this);
     std::string S = "fn(";

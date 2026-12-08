@@ -109,6 +109,13 @@ class Verifier {
     case hir::Expr::EK_Unary:
       value(cast<hir::UnaryExpr>(E)->Sub);
       break;
+    case hir::Expr::EK_EnumLit: {
+      const auto *ET = dyn_cast<EnumType>(E->Ty);
+      if (!ET ||
+          cast<EnumLitExpr>(E)->Variant >= ET->getDecl()->Variants.size())
+        fail(E->Loc, "enum literal that names no variant");
+      break;
+    }
     case hir::Expr::EK_BoundsCheck:
       value(cast<BoundsCheckExpr>(E)->Index);
       if (E->Ty != cast<BoundsCheckExpr>(E)->Index->Ty)

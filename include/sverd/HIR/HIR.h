@@ -58,6 +58,7 @@ public:
     EK_StructLit,
     EK_BoundsCheck,
     EK_Panic,
+    EK_EnumLit,
   };
 
 private:
@@ -252,6 +253,15 @@ public:
   StructLitExpr(std::vector<Expr *> Fields, Type *Ty, SourceLoc Loc)
       : Expr(EK_StructLit, Ty, Loc), Fields(std::move(Fields)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_StructLit; }
+};
+
+/// A variant of an enum without payload.
+class EnumLitExpr : public Expr {
+public:
+  unsigned Variant;
+  EnumLitExpr(unsigned Variant, Type *Ty, SourceLoc Loc)
+      : Expr(EK_EnumLit, Ty, Loc), Variant(Variant) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_EnumLit; }
 };
 
 /// The value of `Index`, after checking `0 <= Index < Extent`; a failure is
