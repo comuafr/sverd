@@ -1,0 +1,1072 @@
+# Sverd — Plan de conception et d'implémentation d'un langage HPC sur LLVM
+
+> **Nom** : *Sverd*, d'après Iakov Sverdlov, signataire du décret de 1918 annulant les emprunts d'État (extension `.sverd`, compilateur `sverdc`). Les versions 0.1 et 0.2 portaient le nom de travail Kern, abandonné parce qu'un autre langage le porte déjà.
+>
+> **Statut** : document de conception v0.3, rédigé pour être implémenté dans un autre dépôt, par une personne ou par des agents. Il remplace la v0.2 (changements en §0.1 et §0.2).
+>
+> **Langue du projet** : spécification en français, identifiants, messages d'erreur et code en anglais.
+
+---
+
+## 0. Comment utiliser ce document
+
+- Les sections **1 à 5** décrivent *quoi* construire (vision, décisions, spécification, grammaire, exemples).
+- Les sections **6 à 8** décrivent *comment* (architecture du compilateur, lowering LLVM, gains attendus).
+- La section **9** est la **roadmap** : jalons M-1 à M8, chacun avec livrables et critères d'acceptation vérifiables.
+- Les sections **10 à 14** couvrent les tests, la bibliothèque standard, les risques, les questions ouvertes et les références.
+- Convention : **DÉCIDÉ** = tranché avec l'auteur. **DÉCIDÉ (Fortran)** = tranché par la règle d'arbitrage (§1.1). **PROPOSITION** = recommandation raisonnée, modifiable. **OUVERT** = à trancher (voir §13).
+
+### 0.1 Changements depuis la v0.1
+
+| Sujet | v0.1 | v0.2 | § |
+|-------|------|------|---|
+| Règle d'arbitrage | Aucune | Dans le doute, la sémantique de Fortran | 1.1 |
+| Indices et tailles | `usize` | `isize` (signés), base 0 | 3.6 |
+| Ordre des tableaux | `RowMajor` suggéré | `ColMajor` par défaut, stride externe dynamique (convention `lda`) | 3.6 |
+| Affectation de tableaux | Jamais de temporaire, chevauchement = UB | Membre droit évalué avant l'écriture, temporaire si le chevauchement n'est pas exclu | 3.6 |
+| Passage `Array` vers `View` | Ouvert | Implicite à l'appel | 3.6 |
+| Vues et sûreté | Hors garde-fous | Mêmes garde-fous que les références, analyse de provenance | 3.4 |
+| Borrow checker | Ouvert | Aucun (contrat à la Fortran), linter éventuel | 3.4 |
+| `mut T` | Qualificatif de type général | Limité à la cible d'une référence, d'un pointeur ou d'une vue | 3.2 |
+| Génériques | Re-résolution des appels à l'instanciation | Résolution figée à la définition, witnesses, règle de cohérence | 3.9 |
+| `[[pure]]` et attributs d'effets | Émis d'après la déclaration | `pure` à la Fortran (panic permis), attributs calculés sur le code réellement généré | 3.16, 7 |
+| `mustprogress` | Sur toute fonction | Seulement sur les boucles `for`, finies par construction | 7 |
+| Boucles `for` | `step` avec `nuw nsw` sur l'indice | Nombre d'itérations calculé à l'entrée, pas négatifs admis | 3.13 |
+| `parallel for` | Équivalent `ivdep` | Sémantique `DO CONCURRENT`, forme multi-indice, règle de localité | 3.13 |
+| Threads | Ouvert | OpenMP uniquement | 3.13 |
+| Contraction FMA | Ouverte | Autorisée | 3.11 |
+| Ternaire et propagation d'erreur | `?:` et `?` en conflit | Ternaire conservé, propagation par `try` | 3.12 |
+| Types somme | M6 | Enums simples en M1, enums à charge utile en M3b | 9 |
+| Architecture | AST vers LLVM IR directement | HIR structuré entre Sema et CodeGen | 6.3 |
+| ABI C par valeur | Classification System V et AAPCS64 à écrire | Thunks C compilés par Clang | 6.7 |
+| Driver | Non spécifié | `-march`, bibliothèque de maths vectorielle | 6.2 |
+| Expérience M-1 | Critère (4) contre (2) ≥ 10 % | Trois critères : parité, valeur par défaut, plafond des nids de boucles | 9 |
+| Calendrier du socle | Environ un an-développeur | 56 à 81 semaines | 9 |
+
+### 0.2 Changements depuis la v0.2
+
+- **Nom** : le langage s'appelle Sverd (nom de travail précédent : Kern). Extension `.sverd`, compilateur `sverdc`, préfixe de symboles `sverd_`, préfixe de mangling `_Sv`.
+- **Positionnement** : nouvelle section §1.4 (langages voisins, ce qui est propre au langage, enseignements).
+- **M-1** : deux variantes ajoutées (Mojo, Chapel) et un critère de positionnement.
+- **Vues** : étude des projections de Hylo avant de figer les garde-fous (M1, §13).
+- **Risques** : concurrence de Mojo ajoutée (§12).
+
+---
+
+## 1. Vision, objectifs, non-objectifs
+
+### 1.1 Vision
+
+Un langage compilé en AOT, fortement typé, de la famille C pour la syntaxe. Il emprunte :
+
+- à **Fortran** : les tableaux multi-dimensionnels, la sémantique d'aliasing (pas d'alias par défaut), l'ordre des tableaux, les boucles concurrentes ;
+- à **C++** : les structs, les références, le RAII, le calcul à la compilation ;
+- à **C#** : les génériques vérifiés à la définition, avec contraintes (`where`) ;
+- à **Rust** : l'immutabilité par défaut et le move par défaut.
+
+Il cible le calcul haute performance, via **LLVM**. Le principe directeur est que **le chemin rapide est le chemin par défaut** : on donne à LLVM l'information que le C++ lui cache (aliasing, forme des tableaux, effets, réductions).
+
+**Règle d'arbitrage (DÉCIDÉ)** : quand deux sémantiques raisonnables s'opposent et qu'aucun argument ne tranche, on retient celle de **Fortran**. La syntaxe reste de la famille C. La règle a tranché en v0.2 : l'aliasing, les indices signés, l'ordre des tableaux, l'affectation de tableaux, les boucles concurrentes, la contraction flottante, le passage implicite des tableaux, l'absence de borrow checker.
+
+### 1.2 Objectifs
+
+1. Structs, tableaux stack et heap, fonctions, génériques, références (y compris sur un élément de tableau ou un membre de struct).
+2. Typage fort : aucune conversion implicite numérique.
+3. Types fonction et closures (callbacks), sans surcoût à l'exécution.
+4. RAII (destructeurs déterministes) et sémantique de move.
+5. Interopérabilité avec C, puis Fortran, afin d'exploiter l'écosystème existant (BLAS, LAPACK, MPI, etc.).
+6. Génération de code qui exploite à fond l'optimiseur LLVM (intra et interprocédural).
+7. Préparer sans l'implémenter : GPU, MLIR, parallélisme.
+
+### 1.3 Non-objectifs (v1)
+
+- Pas de GC.
+- Pas d'exceptions.
+- Pas d'héritage ni de polymorphisme à l'exécution (vtables). Le polymorphisme est statique, via les génériques.
+- Pas de borrow checker, ni en v1 ni comme obligation future : contrat d'aliasing à la Fortran, garde-fous statiques simples et vérification en mode debug (§3.4).
+- Pas de macros textuelles. Le préprocesseur C n'existe pas : on utilise `const fn` et les génériques.
+- Pas d'interop directe avec les templates ni l'ABI C++ (passer par `extern "C"`).
+- Pas de GPU en v1 (mais voir §3.17 pour les réservations de design).
+
+### 1.4 Positionnement (état en décembre 2026)
+
+Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas ailleurs.
+
+**Voisins par l'objectif**
+
+| Langage | Ce qui est commun | Ce qui diffère |
+|---------|-------------------|----------------|
+| Mojo | Kernels CPU et GPU, sûreté mémoire sans GC, construit sur MLIR. Version 1.0 en août 2026, compilateur ouvert sous Apache 2.0 | Syntaxe Python, centre de gravité IA, pas de sémantique Fortran |
+| Chapel | Tableaux N-dim, boucles parallèles et réductions dans le langage. Actif (2.10 en septembre 2026, projet HPSF) | Modèle distribué (locales), runtime plus lourd, communauté restreinte |
+| Fortran (flang) | La référence sémantique : aliasing, tableaux, `DO CONCURRENT`. La norme 202Y prépare des templates à exigences nommées | Syntaxe et outillage hérités, pas de génériques avant 202Y |
+| Julia | Calcul scientifique, tableaux en colonnes, LLVM | JIT et GC, typage dynamique |
+| SaC | Syntaxe C, sémantique tableau, cible numérique, depuis 1994 | Purement fonctionnel |
+| Futhark | Tableaux, fusion, kernels parallèles | Purement fonctionnel, famille ML, limité aux kernels |
+| C++ avec Kokkos | `View` à layouts, portabilité de performance | Une bibliothèque : rien n'est le défaut, l'aliasing reste manuel |
+
+**Voisins par mécanisme**
+
+| Mécanisme | Précédents | Remarque |
+|-----------|------------|----------|
+| Génériques vérifiés à la définition | Carbon (conformité nominale, spécialisation), Rust (traits, cohérence, règle de l'orphelin), Go (conformité structurelle, méthodes dans le paquet du type), Fortran 202Y | La surcharge libre combinée à la conformité structurelle n'a pas de précédent éprouvé |
+| Sûreté sans borrow checker | Hylo (sémantique de valeur mutable, exclusivité vérifiée aux sites d'appel), Swift (exclusivité, en partie dynamique) | Hylo vérifie ce que Sverd suppose par contrat |
+| `noalias` par défaut | Fortran (contrat), Rust (prouvé par le borrow checker), Zig (proposition : `noalias` par défaut avec contrôle en debug) | Sverd : contrat, garde-fous statiques, contrôle en debug |
+| Calcul à la compilation dans le même langage | Zig (`comptime`), C++ (`constexpr`), D | Interprétation (a) de §3.10 |
+| Import direct des headers C | Zig (`translate-c`), Swift (ClangImporter) | Même technique : Clang en bibliothèque |
+| Boucles concurrentes déclaratives | Fortran (`DO CONCURRENT`), Chapel (`forall`), ISPC (`foreach`) | Sémantique reprise de Fortran (D20) |
+
+**Et OCaml ?** La ressemblance est de surface : `let`, immutabilité par défaut, types somme et `match`, aucune conversion numérique implicite, génériques vérifiés à la définition comme les foncteurs. Elle vient de ML par l'intermédiaire de Rust. Le modèle d'exécution est à l'opposé (GC, valeurs boxées, exceptions, aucun contrat d'aliasing). OxCaml, la branche de Jane Street (modes, types non boxés, SIMD), s'en rapproche par l'autre bord.
+
+**Ce qui est propre à Sverd** : le contrat d'aliasing de Fortran par défaut, sans vérification statique complète, dans un langage à syntaxe C doté de tableaux N-dim natifs, de génériques vérifiés et monomorphisés, de RAII, et sans GC. Public visé : ceux qui veulent la performance et la sémantique de Fortran dans un langage moderne, sans quitter l'existant C et Fortran.
+
+**Enseignements pour le plan**
+
+1. Mesurer contre Mojo et Chapel dès M-1 (§9, critère D).
+2. Étudier les projections de Hylo avant de figer les garde-fous des vues (M1, §13).
+3. Surveiller en M3 la combinaison surcharge et conformité structurelle. Repli possible : conformité nominale seule (§13).
+
+---
+
+## 2. Décisions actées
+
+| ID | Sujet | Décision | Statut |
+|----|-------|----------|--------|
+| D1 | Syntaxe | C-like (accolades, `;`, opérateurs C) avec déclarations **nom d'abord** : `let x: T = ...;` | DÉCIDÉ |
+| D2 | Mémoire | RAII, move par défaut pour les types à destructeur, pas de GC | DÉCIDÉ |
+| D3 | GPU | Plus tard, mais le design le prépare (§3.17) | DÉCIDÉ |
+| D4 | Interop | Oui : C, Fortran. C++ via wrappers `extern "C"` | DÉCIDÉ |
+| D5 | Génériques | À la C# : paramètres de type et de valeur, contraintes `where`, **vérification et résolution à la définition**, monomorphisation. Les contraintes sont exprimées dans un « langage dans le langage » | DÉCIDÉ (interprétation (a)/(b) en §13) |
+| D6 | Mutabilité | **Immutable par défaut** : `let mut`, `&mut T`, `View<mut T, R>` | DÉCIDÉ |
+| D7 | Implémentation | **C++** (style LLVM), CMake | DÉCIDÉ |
+| D8 | Surcharge | Autorisée (fonctions, opérateurs), avec résolution tenant compte des contraintes | DÉCIDÉ |
+| D9 | Exceptions | Aucune. Erreurs par valeurs (`Result`) et `panic` (abort) | PROPOSITION |
+| D10 | Aliasing | `&mut T`, `&T` et vues en paramètre supposés `noalias`, vérification optionnelle en debug | DÉCIDÉ (Fortran) |
+| D11 | Overflow | Signé : UB (flag `nsw`), trap en debug. Non signé : wrap, réservé aux bits et au FFI. Fonctions `wrapping_*` explicites | DÉCIDÉ (Fortran) pour le signé, PROPOSITION pour le non signé |
+| D12 | Linkage | **Privé par défaut** (`internal`), `pub` pour exporter | PROPOSITION |
+| D13 | Flottants | IEEE strict par défaut. Réassociation autorisée **uniquement** dans `reduce(...)` ou via attribut explicite. Contraction FMA autorisée | PROPOSITION ; contraction : DÉCIDÉ (Fortran) |
+| D14 | Backend | LLVM, pointeurs opaques (`ptr`). Version : dernière stable au démarrage (LLVM 23 en décembre 2026), figée dans CMake | PROPOSITION |
+| D15 | Parser | Descente récursive écrite à la main, Pratt pour les expressions | PROPOSITION |
+| D16 | Arbitrage | Dans le doute, la sémantique de Fortran (§1.1) | DÉCIDÉ |
+| D17 | Indices et tailles | `isize` (signés) pour les indices, extents et longueurs. Base 0 | DÉCIDÉ (Fortran) ; base 0 : DÉCIDÉ (§13.1) |
+| D18 | Ordre des tableaux | `ColMajor` par défaut, `RowMajor` explicite | DÉCIDÉ (Fortran) |
+| D19 | Affectation de tableaux | Le membre droit est évalué entièrement avant l'écriture | DÉCIDÉ (Fortran) |
+| D20 | Boucles concurrentes | `parallel for` a la sémantique de `DO CONCURRENT`. Threads via OpenMP uniquement | DÉCIDÉ (Fortran) |
+| D21 | Tableaux en argument | Un `Array` passé à un paramètre `View` est converti implicitement | DÉCIDÉ (Fortran) |
+| D22 | Borrow checker | Aucun. Linter optionnel possible en v2 | DÉCIDÉ (Fortran) |
+| D23 | IR intermédiaire | HIR typé et structuré entre Sema et CodeGen (§6.3) | PROPOSITION |
+| D24 | Cohérence des concepts | Un seul jeu de witnesses par couple (concept, type) dans le programme, règle de l'orphelin (§3.9) | PROPOSITION |
+| D25 | Clang en bibliothèque | `import c` et ABI C par valeur (thunks) passent par les bibliothèques Clang (§6.7) | PROPOSITION |
+
+---
+
+## 3. Spécification du langage
+
+### 3.1 Lexique
+
+- Source UTF-8. Commentaires `// ...` et `/* ... */` (imbriqués autorisés).
+- Identifiants : `[A-Za-z_][A-Za-z0-9_]*` (extension Unicode plus tard). `_` seul est réservé (motif joker de `match`).
+- Littéraux entiers : `42`, `0xFF`, `0b1010`, `1_000_000`, avec suffixe de type optionnel (`42u8`, `7isize`). Par défaut `isize` s'il n'est pas contraint par le contexte (PROPOSITION).
+- Littéraux flottants : `1.0`, `1e-9`, `2.5f32`, `3.0f64` (par défaut `f64` s'il n'est pas contraint par le contexte).
+- Chaînes : `"abc\n"` de type `*u8` (pointeur constant terminé par NUL, pour l'interop C).
+- Mots-clés réservés : `fn let mut const struct enum impl concept requires where import module pub extern unsafe return if else while for in parallel reduce step break continue match try as true false type kernel`.
+- Opérateurs : `+ - * / % & | ^ ~ ! << >> && || == != < <= > >= = += -= *= /= %= &= |= ^= <<= >>= .. ..= -> => :: . , ; : ? @`.
+
+### 3.2 Types
+
+| Catégorie | Types |
+|-----------|-------|
+| Entiers | `i8 i16 i32 i64 u8 u16 u32 u64 isize usize`. `isize` est le type des indices, extents et longueurs. `usize` sert au FFI (`size_t`) et aux manipulations de bits |
+| Flottants | `f16 bf16 f32 f64` (+ `f128` optionnel plus tard) |
+| Autres scalaires | `bool`, `void` (absence de valeur de retour) |
+| Complexes | `complex<f32>`, `complex<f64>` (layout identique à C99 `_Complex`) |
+| Pointeurs bruts | `*T` (constant) et `*mut T` (mutable), utilisables seulement dans `unsafe` et pour le FFI |
+| Références | `&T` (lecture seule), `&mut T` (lecture-écriture) |
+| Tableaux stack | `[N]T`, `N` expression constante `isize` positive ou nulle, valeur Copy si `T` est Copy |
+| Tableaux heap | `Array<T, R>` (propriétaire, rang `R` constant, RAII) |
+| Vues | `View<T, R, Layout = ColMajor, Space = Host>` (non propriétaire, avec strides) |
+| Fonctions | `fn(A, B) -> C` (pointeur de fonction compatible C) |
+| Closures | Un type anonyme unique par lambda (voir §3.8) |
+| Structs | `struct S { a: T, ... }`, layout C par défaut, champs dans l'ordre |
+| Enums | `enum E { A, B(T) }` (voir §3.12) |
+| Génériques | `S<T, N>` |
+
+Règles :
+
+- **Aucune conversion implicite** entre types numériques. Le cast est explicite : `x as f64`. Les littéraux sont inférés à partir du contexte attendu.
+- **`mut` marque la cible**, pas la valeur : il n'apparaît que dans `&mut T`, `*mut T` et comme premier argument d'une vue, `View<mut T, R>`. Écrire `mut T` ailleurs (variable, champ, paramètre, retour, élément de tableau) est une erreur. La mutabilité d'une valeur vient de sa liaison (`let mut`).
+- **Coercions implicites**, les seules du langage (aucune ne touche une valeur numérique) : `&mut T` vers `&T` ; `View<mut T, ...>` vers `View<T, ...>` ; layout statique vers `Strided` ; `Array` vers vue à l'appel (§3.6).
+- **Déduction** : un paramètre de type ne se lie jamais à `mut U`. Face à un argument `View<mut f64, 1>`, le paramètre `View<T, 1>` déduit `T = f64`. La généricité sur la mutabilité n'existe pas en v1 (on écrit deux surcharges).
+- Pas de `null` pour les références. L'optionnel passe par `Option<T>` (voir §3.12).
+
+### 3.3 Mutabilité
+
+- `let x: T = e;` : liaison immuable. `let mut x: T = e;` : liaison mutable.
+- La mutabilité d'un struct ou d'un tableau stack suit celle de la liaison.
+- Pour une référence ou une vue, la mutabilité est dans le **type** : `&mut T`, `View<mut T, R>`. Une liaison immuable de type `View<mut T, 1>` permet d'écrire dans les éléments, mais pas de réassigner la vue.
+- Redéclarer un nom dans le même scope est une erreur. Le shadowing dans un scope imbriqué est permis.
+
+### 3.4 Références, vues et aliasing
+
+- `&x` et `&mut x` prennent la référence d'une *place* (variable, champ, élément de tableau, déréférencement) : `&a[3]`, `&mut s.pos`.
+- Une référence est **non nulle, alignée et déréférençable** (`nonnull`, `align`, `dereferenceable` en LLVM).
+- Le déréférencement explicite est `*r`. L'accès `r.champ` et `r[i]` déréférence automatiquement.
+- **Contrat d'aliasing** (D10), celui des arguments muets de Fortran. Pendant l'exécution d'une fonction, toute mémoire écrite via un paramètre `&mut` ou une vue `View<mut T, ...>` n'est accessible par aucun autre chemin, y compris les autres paramètres. Les accès en lecture seule (`&T`, `View<T, ...>`) ne chevauchent pas les écritures. Violer le contrat est un **comportement indéfini**.
+- C'est le chevauchement des **éléments accédés** qui compte, pas celui des plages d'adresses. Deux vues entrelacées sans élément commun (indices pairs et impairs d'un même tableau) respectent le contrat, comme en Fortran.
+- Annulation locale : `[[may_alias]]` sur un paramètre supprime `noalias` pour celui-ci.
+- **Provenance**. Toute expression de type référence ou vue a un ensemble de *racines* (paramètres ou variables locales), calculé localement dans la fonction :
+  - `&x`, `x.view()`, `x[a..b, ..]`, `&x.f`, `&x[i]` ont pour racine `x` ;
+  - le résultat d'un appel a pour racines l'union de celles de ses arguments référence ou vue ;
+  - un struct qui contient des vues hérite de leurs racines.
+- **Garde-fous statiques** (v1), pour les références **et les vues** :
+  1. Dans un même appel, deux arguments de même racine dont l'un au moins est mutable sont refusés (`f(&mut x, &x)`, `axpy(a, v, v)`). Exception : sections dont la disjonction se décide à la compilation (intervalles constants disjoints, ou borne commune syntaxiquement identique comme `v[..k]` et `v[k..]`).
+  2. Une fonction ne retourne qu'une référence ou une vue dont toutes les racines sont des paramètres. Jamais une vue sur un `Array` local.
+  3. Utiliser une référence ou une vue après le move ou le `drop` de sa racine est une erreur (même analyse que le use-after-move, §6.5).
+  4. Les champs de type référence sont interdits en v1. Les champs de type `View` sont permis ; le struct est alors soumis aux règles 1 à 3.
+- **Sorties prévues** quand le compilateur ne sait pas prouver la disjonction : `split_at(v, k)` rend deux vues disjointes de `v` ; à défaut, l'appel s'écrit dans un bloc `unsafe`, où la règle 1 n'est pas appliquée et où le programmeur répond du contrat.
+- **Garde-fou dynamique** (`-fcheck-alias`, debug) : à l'entrée de chaque fonction, vérification qu'aucun paramètre mutable (référence ou vue) ne chevauche un autre paramètre. Le test est exact pour les vues contiguës et pour les vues à pas de rang 1 (intersection de progressions arithmétiques). Dans les autres cas, il ne signale que les chevauchements certains (`-fcheck-alias=strict` signale aussi les cas indécidables).
+- Pas de borrow checker (D22). Une analyse plus poussée peut venir plus tard comme linter optionnel.
+
+### 3.5 Propriété, move, RAII
+
+- **Types Copy** : scalaires, pointeurs, références, vues, tableaux stack et structs de types Copy sans `drop`. Les copies sont implicites et se font par valeur.
+- **Types move-only** : tout type avec destructeur, ou contenant un champ move-only. L'affectation `let b = a;` **déplace** `a`. L'utilisation de `a` ensuite est une erreur statique.
+- **Copie profonde explicite** : par le concept `Clone` et la fonction `clone(x)`.
+- **Destructeur** : fonction spéciale `fn drop(x: &mut T)`, au plus une par type, non appelable directement. `std::drop(x)` consomme une valeur pour la détruire tôt.
+- **Ordre** : à la sortie d'un scope, destruction des variables en ordre inverse de déclaration. Pour un struct, d'abord son `drop`, puis ses champs dans l'ordre de déclaration.
+- **Chemins de sortie** : `return`, `break`, `continue`, `try` et sortie normale exécutent les destructions requises (pas d'exceptions, donc pas de unwinding).
+- **Moves conditionnels** : un *drop flag* dynamique par variable potentiellement déplacée (voir §6.6). Les moves partiels (sortir un champ d'un struct à destructeur) et les moves depuis un indice de tableau sont **interdits en v1**.
+- Les paramètres passés par valeur à un type move-only transfèrent la propriété à l'appelé.
+
+### 3.6 Tableaux et vues
+
+- **Statut** : `View` et `Array` sont des types connus du compilateur (ABI, provenance, indexation, constructeur à `R` extents). Leur runtime (allocation, libération) est en bibliothèque.
+- **Indices et tailles** (D17) : type `isize`, base 0. `len()` et `extent(d)` rendent un `isize`. Un indice valide vérifie `0 <= i < extent`, contrôlé en mode debug. Indexer avec un autre type entier demande un cast (assouplissement OUVERT, §13).
+- **Stack** : `let a: [64]f64 = [0.0; 64];` (littéral de répétition) ou `[1.0, 2.0, 3.0]`.
+- **Heap** : `Array<T, R>`, créé par `Array::<f64, 2>::new(nx, ny)`. Alloué par un allocateur (paramètre `Alloc`, défaut : `malloc` aligné sur 64 octets), libéré par `drop`. Move-only. Un extent négatif provoque un `panic`.
+- **Indexation multi-dimensionnelle** : `a[i, j]`, avec `a[i][j]` non supporté sur les tableaux de rang ≥ 2.
+- **Ordre** (D18) : `ColMajor` par défaut. Le **premier** indice varie le plus vite en mémoire ; la boucle interne d'un nid porte donc sur le premier indice. `RowMajor` reste disponible explicitement (interop C).
+- **Vues** : `View<T, R, Layout, Space>`. Une vue est un triplet *(pointeur, extents, strides)*. `Space` : `Host` par défaut (réservé pour le GPU). Layouts :
+  - `ColMajor` : le stride de la première dimension vaut statiquement 1 ; les strides des dimensions suivantes sont dynamiques. C'est la convention `lda` de BLAS et LAPACK. En rang 1, la vue est contiguë.
+  - `RowMajor` : symétrique, le stride de la dernière dimension vaut statiquement 1.
+  - `Strided` : tous les strides sont dynamiques.
+- **Sous-vues** : `a[1..n, ..]` donne une vue ; le rang est réduit pour chaque indice scalaire. `..` désigne un intervalle complet. Layout du résultat : `ColMajor` est conservé si l'indice de la première dimension est un intervalle (un bloc `a[i0..i1, j0..j1]` et une colonne `a[.., j]` restent `ColMajor`) ; sinon le résultat est `Strided` (une ligne `a[i, ..]`). Règle symétrique pour `RowMajor` et la dernière dimension.
+- **Création** : `arr.view()` (lecture), `arr.view_mut()` (écriture).
+- **Passage en argument** (D21) : un `Array<T, R>` passé à un paramètre `View<T, R>` ou `View<mut T, R>` est converti implicitement, sans `&`, comme un tableau passé à un argument muet en Fortran. La forme mutable exige une place mutable. L'argument n'est pas déplacé.
+- **Opérations élément par élément** : `c = a + 2.0 * b` sur des vues ou tableaux de mêmes extents compile en **une seule boucle fusionnée**. Les extents sont vérifiés en debug. Les intrinsics mathématiques s'appliquent élément par élément (`c = sqrt(a) + b`). L'extension aux fonctions utilisateur `[[pure]]` (à la `ELEMENTAL`) est OUVERTE.
+- **Affectation de tableaux** (D19) : le membre droit est évalué entièrement avant toute écriture dans le membre gauche. Le compilateur n'introduit aucun temporaire quand il exclut un chevauchement nuisible : racines distinctes (le contrat d'aliasing s'applique entre paramètres), ou même vue avec la même correspondance d'indices (`a = a + b`). Sinon (`x[1..n] = x[0..n-1]`), il choisit un sens de parcours sûr ou un temporaire. `-Wtemporary` signale chaque temporaire.
+- Les intrinsics mathématiques (`sqrt`, `fma`, `exp`, `sin`, etc.) s'associent aux intrinsics LLVM (`llvm.sqrt.*`, `llvm.fma.*`, ...).
+
+### 3.7 Fonctions, surcharge, opérateurs, UFCS
+
+```
+fn name<T, N: isize>(a: T, b: &mut [N]T) -> T where T: Numeric, N > 0 { ... }
+```
+
+- Les paramètres sont passés par valeur. Pour passer par référence, on utilise `&T` ou `&mut T`.
+- **Surcharge** (D8) : plusieurs fonctions du même nom, différenciées par le nombre et le type des paramètres, et par les contraintes. Jamais par le seul type de retour. Règle de résolution :
+  1. Correspondance exacte non générique.
+  2. Sinon, les candidats génériques dont les contraintes sont satisfaites.
+  3. S'il y en a plusieurs, le plus contraint gagne (ses contraintes *impliquent* celles de l'autre). Sinon, appel ambigu : erreur.
+- **« Plus contraint »** ne se calcule que sur les appartenances à un concept (fermeture par `requires` comprise) et les contraintes d'appelabilité. Les prédicats booléens constants sont opaques : deux candidats qui ne diffèrent que par eux sont ambigus.
+- **Opérateurs surchargeables** : `fn operator+(a: T, b: T) -> T`, de même pour `- * / % & | ^ << >> == != < <= > >= ! ~ []`. `a += b` utilise `operator+=` si présent, sinon se réécrit `a = a + b` (types Copy uniquement).
+- `operator[]` peut retourner une référence dérivée de son premier paramètre : `fn operator[](p: &Poly, i: isize) -> &f64`.
+- **UFCS** : `x.f(y)` est strictement équivalent à `f(x, y)`. La recherche inclut toutes les fonctions visibles dont le premier paramètre est compatible avec le type de `x` (y compris celles déclarées dans un bloc `impl`).
+- **`impl`** : un bloc `impl<T> Array<T, R> { ... }` est un **espace de noms** associé au type, qui partage ses paramètres génériques. Il permet `Array::<f64, 2>::new(...)`. Ce n'est pas un système de méthodes. Une fonction d'un bloc `impl` qui ne prend aucun paramètre du type concerné est une *fonction associée* : `f64::zero()`.
+- Récursion autorisée. Pas de fonctions imbriquées (utiliser les lambdas).
+
+### 3.8 Types fonction et closures
+
+- `fn(f64, f64) -> f64` : pointeur de fonction (représentation `ptr`, compatible ABI C).
+- **Lambda** avec **capture explicite** : `[k, &acc, &mut out](x: f64) -> f64 { return k * x; }`.
+  - `k` : copie (ou move si move-only) ; `&acc` : référence en lecture ; `&mut out` : référence modifiable.
+  - Aucune capture implicite.
+  - Une lambda sans capture est convertible en `fn(...)`.
+- Chaque lambda a un **type anonyme unique** (struct des captures). Un appel direct est donc inlinable.
+- Contrainte de type appelable : `where F: fn(f64) -> f64` (« `F` est appelable avec cette signature » : type de fonction, pointeur ou closure).
+- Une closure qui capture par référence a pour racines celles de ses captures (§3.4) : elle ne peut pas être retournée si elle capture un local.
+- Pas de type effacé (`dyn`) en v1. Un `FnRef<A..., R>` non propriétaire peut venir en v2.
+
+### 3.9 Génériques et concepts (D5)
+
+**Génériques à la C# : paramètres de type et de valeur, vérifiés et résolus à la définition, monomorphisés.**
+
+```
+concept Numeric<T> requires Copy<T> {
+    fn zero() -> T;                      // fonction associée : T::zero()
+    fn operator+(a: T, b: T) -> T;
+    fn operator*(a: T, b: T) -> T;
+}
+
+fn dot<T>(x: View<T, 1>, y: View<T, 1>) -> T where T: Numeric { ... }
+
+struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
+    data: [M * N]T,
+}
+```
+
+- **Paramètres** : de type (`T`) ou de valeur (`N: isize`, constante à la compilation).
+- **Clause `where`** : liste de **prédicats**, évalués à la compilation :
+  - appartenance à un concept : `T: Numeric` ;
+  - appelabilité : `F: fn(f64) -> f64` ;
+  - expression booléenne constante sur types et valeurs : `N % 4 == 0`, `sizeof(T) <= 16`, `is_copy<T>` ;
+  - combinaisons : `&&`, `||`, `!`.
+- **Concept** : ensemble d'exigences : fonctions et opérateurs (`fn ...;`), types associés (`type Scalar;`), plus éventuellement d'autres concepts (`requires Other<T>`).
+- **Fonctions associées** : une exigence dont aucun paramètre ne mentionne `T` (`fn zero() -> T`) est satisfaite par une fonction du bloc `impl` de `T` et s'appelle `T::zero()`. Il n'y a pas de surcharge sur le type de retour.
+- **Conformité hybride** (PROPOSITION) :
+  - par défaut **structurelle** : `T` satisfait `Numeric` s'il existe les fonctions requises ;
+  - `impl Numeric<MyType> for MyType { ... }` permet de fournir explicitement les fonctions manquantes (adaptateur).
+- **Cohérence** (D24) : pour un couple `(Concept, T)`, le jeu de fonctions témoins (*witnesses*) est **unique dans tout le programme** et ne dépend pas du site d'instanciation. Il est cherché :
+  1. dans un `impl Concept<T> for T` explicite ;
+  2. sinon, structurellement, parmi les fonctions du **module qui définit `T`** et du **module qui définit le concept**. Les fonctions visibles seulement au site d'appel ne comptent pas.
+- **Règle de l'orphelin** : un `impl Concept<T> for T` n'est permis que dans le module de `T` ou dans celui du concept. Les opérations des types primitifs sont réputées définies dans `core`. Pour un type importé par `import c`, l'`impl` est permis dans n'importe quel module, à raison d'un seul par programme (doublon détecté à l'édition de liens par un symbole marqueur).
+- **Vérification et résolution à la définition** : le corps d'un générique est typé en n'utilisant que ce que garantissent les contraintes, avec des types `TypeParam` abstraits. Chaque appel y est résolu **une fois pour toutes** :
+  - opération d'un concept : liée à un *slot de witness* ;
+  - appel à une autre fonction générique : la surcharge est choisie d'après les contraintes connues à la définition ;
+  - appel non dépendant : résolution ordinaire.
+- **Instanciation (monomorphisation)** : à l'usage avec des types concrets, on vérifie les contraintes au site d'appel, puis on substitue les types et les witnesses. Aucune résolution de surcharge n'est refaite dans le corps. Chaque instanciation est mise en cache par `(générique, arguments)`, clé suffisante grâce à la cohérence.
+- **Conséquences** : une instanciation ne peut pas échouer dans le corps du générique ; son comportement ne dépend pas de ce qui est visible au site d'appel ; il n'y a pas de spécialisation implicite (un générique appelé avec `f64` ne va pas chercher une surcharge plus spécifique que celle retenue à la définition).
+- **Déduction** des arguments depuis les arguments d'appel (règle sur `mut` en §3.2). Si nécessaire, forme explicite `f::<f64, 4>(x)`.
+- Hors v1 : spécialisation (partielle ou par contraintes), génériques variadiques, types de genre supérieur.
+
+### 3.10 Évaluation à la compilation (le « langage dans le langage »)
+
+- **Interprétation (a), en PROPOSITION** : le sous-ensemble compile-time du **même langage**.
+- `const fn` : fonction exécutable à la compilation (pas d'I/O, pas d'allocation heap, pas d'`unsafe`, appelle uniquement des `const fn`). Ensemble : entiers, flottants, booléens, structs, tableaux stack, boucles bornées, récursion bornée.
+- `const X: T = expr;` : constante calculée à la compilation.
+- Les prédicats `where` et les paramètres de valeur sont des **expressions constantes**, calculées par le même interpréteur.
+- Mise en œuvre : un **interpréteur sur HIR** (§6.3, M3), donc un seul évaluateur et une seule sémantique partagés avec le reste du compilateur. Évolution possible : compiler la `const fn` avec LLVM ORC JIT et l'exécuter.
+- Alternative (b) : un mini-langage déclaratif distinct pour les contraintes. Non retenue (voir §13).
+
+### 3.11 Flottants (D13)
+
+- Sémantique IEEE stricte par défaut.
+- **Contraction FMA** autorisée à l'intérieur d'une expression (flag `contract`), comme Clang et les compilateurs Fortran : DÉCIDÉ (Fortran). Conséquence assumée : les résultats peuvent différer bit à bit entre une cible avec FMA et une cible sans. `-ffp-contract=off` la désactive.
+- `reduce(+: s) for ...` accorde `reassoc` et `nsz` **aux seules opérations de cette réduction** (cf. §3.13).
+- `reduce(min: m)` et `reduce(max: m)` sur des flottants : résultat non spécifié en présence d'un NaN, comme `MINVAL` et `MAXVAL` en Fortran. Le lowering exact est choisi en M-1 pour que la réduction vectorise.
+- Attribut `[[fastmath]]` sur une fonction ou un bloc pour un contrôle plus large. Jamais global par défaut. Le respect des parenthèses dans ces portées (règle Fortran) est OUVERT (§13).
+
+### 3.12 Gestion d'erreurs (D9)
+
+- Aucune exception. Les fonctions faillibles retournent `Result<T, E>` ou `Option<T>`, qui sont des **enums**.
+- **Enums** en deux temps :
+  - sans charge utile (`enum Status { Ok, Singular }`) dès M1 : représentation entière, comparaison par `==`. Ils servent aussi à `import c` ;
+  - à charge utile (`enum Option<T> { None, Some(T) }`), `match`, `Option`, `Result` en M3b, juste après les génériques. Entre-temps, la bibliothèque utilise des codes de retour.
+- `panic(msg)` : affiche le message, puis `abort`. C'est un appel `noreturn cold` qui n'alourdit pas le CFG. `assert(cond)` est actif en debug et peut être désactivé en release.
+- **Propagation** : opérateur préfixe `try e` (M3b). Si `e` vaut `Err(x)` ou `None`, la fonction courante retourne cette erreur ; sinon `try e` vaut la valeur contenue.
+- Le `?` postfixe n'est pas retenu : il entrerait en conflit avec le ternaire `c ? a : b`, conservé (famille C, et expressions conditionnelles de Fortran 2023).
+
+### 3.13 Boucles et parallélisme
+
+- **`for i in a..b step s`** : boucle canonique. `i` est de type `isize`, immuable dans le corps. Les bornes et le pas sont évalués une fois. Le pas est non nul (vérifié en debug) ; un pas négatif donne une boucle descendante (`for i in n-1..=0 step -1`).
+- **Nombre d'itérations** calculé à l'entrée, comme pour le `DO` de Fortran : `max(0, ceil((b - a) / s))` pour `a..b`, `max(0, floor((b - a) / s) + 1)` pour `a..=b` (divisions réelles). Le compilateur itère un compteur `k` de 0 au nombre d'itérations et pose `i = a + k * s` : aucun dépassement n'est possible dans la boucle.
+- **Forme multi-indice** : `for j in 0..n, i in 0..m { ... }` est un nid dont le premier itérateur est le plus externe.
+- **`parallel for`** (D20) : sémantique de `DO CONCURRENT`. Le programmeur affirme que les itérations sont indépendantes et exécutables dans n'importe quel ordre. Le compilateur choisit la mise en œuvre : vectorisation en v1, threads en M7 au-delà d'un seuil de coût.
+  - Sur un nid, utiliser la forme multi-indice : l'indépendance porte alors sur tout l'espace d'indices. LLVM ne vectorise que la boucle interne, et une annotation posée sur la seule boucle externe ne lui sert pas.
+  - **Localité** : dans le corps, une variable déclarée hors de la boucle est en lecture seule, sauf les variables de `reduce`. Les écritures passent par des éléments de tableaux ou de vues, ou par des variables déclarées dans le corps. Vérifié statiquement.
+  - `continue` est permis ; `break`, `return` et `try` sont interdits (comme `EXIT` dans un `DO CONCURRENT`).
+  - Lowering v1 : métadonnées `llvm.loop.parallel_accesses` et `llvm.access.group` sur chaque boucle du nid, pour que le vectorizer saute l'analyse de dépendances.
+- **`reduce(op: v1, v2) for ...`** (`op` ∈ `+ * min max & | ^ && ||`) : réduction avec réassociation autorisée sur ces seules variables. Se combine avec `parallel`.
+- **Threads** : OpenMP uniquement, via `OpenMPIRBuilder` (M7). Pas de runtime à tâches natif.
+- Pas de modèle de mémoire concurrent ni d'atomiques en v1 (intrinsics en v2).
+
+### 3.14 Modules et visibilité
+
+- Un fichier est un module. `module foo;` en tête (optionnel : nom déduit du chemin).
+- `import foo;` rend visibles les éléments `pub` de `foo`. `foo::bar` pour un nom qualifié.
+- **Privé par défaut** : tout élément non `pub` reçoit le linkage `internal` (D12). C'est un gain direct pour l'optimisation interprocédurale sans LTO.
+- Les interfaces de module sérialisées (types, signatures, attributs inférés, HIR des génériques et des fonctions inlinables) arrivent en M5.
+
+### 3.15 FFI
+
+```
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn cblas_ddot(n: i32, x: *f64, incx: i32, y: *f64, incy: i32) -> f64;
+}
+import c "cblas.h";          // importe les déclarations via Clang (M5)
+
+extern "fortran" {            // convention Fortran : arguments par référence
+    fn ddot(n: &i32, x: *f64, incx: &i32, y: *f64, incy: &i32) -> f64;
+}
+
+pub extern "C" fn sverd_axpy(n: usize, a: f64, x: *f64, y: *mut f64) { ... }  // exporter
+```
+
+- **C** : layout de struct C par défaut. Appels variadiques supportés. Passage de structs *par valeur* : dès M5, par des thunks C compilés par Clang (§6.7), sans réimplémenter la classification d'ABI.
+- **`import c "header.h"`** : utilise **Clang en bibliothèque** (API C++, même version que LLVM) pour charger un header et exposer fonctions, types, constantes et enums. Mappage : `int→i32`, `long→i64` (selon la cible), `size_t→usize`, `ptrdiff_t→isize`, `double→f64`, `T*→*mut T`, `const T*→*T`, struct→struct, enum→enum sans charge utile, pointeur de fonction→`fn(...)`. Les macros-fonctions sont ignorées, et les macros-constantes simples importées si possible.
+- **Fortran** :
+  - arguments par référence (les scalaires `&T`, les tableaux `*T`) ;
+  - mangling : minuscules + `_` (configurable : gfortran/flang) ;
+  - longueurs de chaînes cachées ajoutées en fin d'argument ;
+  - les vues `ColMajor`, c'est-à-dire le layout par défaut, se passent directement : pointeur, extents, et stride externe comme `lda` ;
+  - `complex<T>` compatible ; le retour d'un complexe passe par un thunk.
+- **C++** : via wrappers `extern "C"`. Générateur de bindings à partir de Clang : hors périmètre v1.
+
+### 3.16 Attributs
+
+| Attribut | Effet |
+|----------|-------|
+| `[[pure]]` | Fonction sans effet de bord, à la `PURE` de Fortran : lit via ses paramètres, n'écrit que dans ses locaux, n'appelle que des `pure`. `panic` et `assert` restent permis (comme `error stop`). Vérifié par le compilateur. Les attributs LLVM émis dépendent du code réellement généré (§7) |
+| `[[inline]]`, `[[noinline]]` | `alwaysinline`, `noinline` |
+| `[[cold]]` | Fonction rare (chemins d'erreur) |
+| `[[may_alias]]` | Sur un paramètre : retire `noalias` |
+| `[[align(N)]]` | Alignement d'un struct, d'un champ ou d'une variable |
+| `[[fastmath]]` | Autorise reassoc, nsz, arcp, contract dans la portée |
+| `[[kernel]]` | **Réservé** (GPU) |
+| `[[export_name("...")]]` | Nom de symbole explicite |
+
+### 3.17 `unsafe` et réservations pour le GPU
+
+- `unsafe { ... }` permet : déréférencer un pointeur brut, appeler une fonction `extern`, convertir des pointeurs, passer outre le garde-fou d'aliasing des appels (§3.4), et les opérations de bas niveau de la bibliothèque standard (runtime de `Array`).
+- **Réservations GPU** (rien à implémenter en v1) :
+  - pas d'exceptions, pas d'état global caché ;
+  - `Space` dans `View` et paramètre allocateur dans `Array` ;
+  - captures de closure explicites ;
+  - attribut `[[kernel]]` ;
+  - types de références avec espace d'adressage ajoutés plus tard sans casser la syntaxe.
+
+---
+
+## 4. Grammaire (EBNF v0.3)
+
+```ebnf
+(* ===== unité ===== *)
+program       = [ module_decl ] { import_decl } { item } ;
+module_decl   = "module" path ";" ;
+import_decl   = "import" ( path | "c" STRING ) ";" ;
+path          = IDENT { "::" IDENT } ;
+expr_path     = IDENT [ turbofish ] { "::" IDENT [ turbofish ] } ;
+turbofish     = "::" "<" targ { "," targ } ">" ;
+
+item          = { attr } [ "pub" ]
+                ( function | struct_decl | enum_decl | concept_decl
+                | impl_block | const_decl | extern_block ) ;
+
+(* ===== déclarations ===== *)
+const_decl    = "const" IDENT ":" type "=" expr ";" ;
+extern_block  = "extern" STRING "{" { fn_proto ";" } "}"
+              | "extern" STRING function ;
+
+struct_decl   = "struct" IDENT [ generics ] [ where_clause ]
+                "{" { field } "}" ;
+field         = [ "pub" ] IDENT ":" type ( "," | ";" ) ;
+
+enum_decl     = "enum" IDENT [ generics ] [ where_clause ]
+                "{" variant { "," variant } [ "," ] "}" ;
+variant       = IDENT [ "(" type { "," type } ")" ] ;
+
+impl_block    = "impl" [ generics ] ( type | concept_ref "for" type )
+                [ where_clause ] "{" { function | assoc_type } "}" ;
+assoc_type    = "type" IDENT "=" type ";" ;
+
+concept_decl  = "concept" IDENT "<" IDENT { "," IDENT } ">"
+                [ "requires" concept_ref { "," concept_ref } ]
+                "{" { requirement } "}" ;
+requirement   = fn_proto ";" | "type" IDENT ";" ;
+
+function      = [ "const" ] "fn" fn_name [ generics ]
+                "(" [ params ] ")" [ "->" type ]
+                [ where_clause ] ( block | ";" ) ;
+fn_proto      = "fn" fn_name [ generics ] "(" [ params ] [ "," "..." ] ")" [ "->" type ] ;
+fn_name       = IDENT | "operator" OPERATOR ;
+params        = param { "," param } ;
+param         = { attr } IDENT ":" type ;
+
+(* ===== génériques ===== *)
+generics      = "<" gparam { "," gparam } ">" ;
+gparam        = IDENT                    (* paramètre de type  *)
+              | IDENT ":" type ;         (* paramètre de valeur *)
+where_clause  = "where" predicate { "," predicate } ;
+predicate     = IDENT ":" ( concept_ref | fn_type )  (* concept ou appelable *)
+              | cond ;                               (* prédicat booléen constant *)
+concept_ref   = path [ "<" targ { "," targ } ">" ] ;
+attr          = "[[" IDENT [ "(" [ args ] ")" ] "]]" ;
+
+(* ===== types ===== *)
+type          = prim
+              | path [ "<" targ { "," targ } ">" ]
+              | "[" const_expr "]" type
+              | "&" [ "mut" ] type
+              | "*" [ "mut" ] type             (* pointeur brut *)
+              | fn_type
+              | "(" type ")" ;
+fn_type       = "fn" "(" [ type { "," type } ] ")" [ "->" type ] ;
+targ          = [ "mut" ] type                 (* "mut" : élément d'une View seulement *)
+              | const_expr ;
+prim          = "i8"|"i16"|"i32"|"i64"|"isize"|"u8"|"u16"|"u32"|"u64"|"usize"
+              | "f16"|"bf16"|"f32"|"f64"|"bool"|"void" ;
+
+(* ===== instructions ===== *)
+block         = "{" { stmt } "}" ;
+stmt          = let_stmt | expr ";" | "return" [ expr ] ";"
+              | "break" ";" | "continue" ";"
+              | if_stmt | while_stmt | for_stmt | match_stmt
+              | "unsafe" block | block ;
+let_stmt      = "let" [ "mut" ] IDENT [ ":" type ] [ "=" expr ] ";" ;
+cond          = expr ;        (* sans littéral de struct au niveau supérieur *)
+if_stmt       = "if" cond block [ "else" ( if_stmt | block ) ] ;
+while_stmt    = "while" cond block ;
+for_stmt      = [ "parallel" ] [ reduction ]
+                "for" iter { "," iter } block ;
+iter          = IDENT "in" cond ( ".." | "..=" ) cond [ "step" cond ] ;
+reduction     = "reduce" "(" red_op ":" IDENT { "," IDENT } ")" ;
+red_op        = "+" | "*" | "min" | "max" | "&" | "|" | "^" | "&&" | "||" ;
+match_stmt    = "match" cond "{" { pattern "=>" block } "}" ;
+pattern       = "_" | literal | expr_path [ "(" IDENT { "," IDENT } ")" ] ;
+
+(* ===== expressions ===== *)
+expr          = assign ;
+assign        = ternary [ ASSIGN_OP assign ] ;
+ternary       = binary [ "?" expr ":" ternary ] ;
+binary        = unary { BINOP unary } ;       (* précédence ci-dessous *)
+unary         = ( "-" | "!" | "~" | "*" | "&" [ "mut" ] | "try" ) unary | postfix ;
+postfix       = primary { "(" [ args ] ")"
+                        | "[" index { "," index } "]"
+                        | "." IDENT
+                        | "as" type } ;
+index         = expr | [ expr ] ".." [ expr ] ;
+primary       = literal | expr_path | "(" expr ")" | array_lit | struct_lit | lambda ;
+array_lit     = "[" expr { "," expr } "]" | "[" expr ";" const_expr "]" ;
+struct_lit    = expr_path "{" [ IDENT ":" expr { "," IDENT ":" expr } ] "}" ;
+lambda        = "[" [ capture { "," capture } ] "]"
+                "(" [ params ] ")" [ "->" type ] block ;
+capture       = IDENT | "&" IDENT | "&" "mut" IDENT ;
+args          = expr { "," expr } ;
+```
+
+**Précédence** (du plus fort au plus faible) : postfixe ; unaires ; `as` ; `* / %` ; `+ -` ; `<< >>` ; `&` ; `^` ; `|` ; comparaisons `< <= > >=` ; `== !=` ; `&&` ; `||` ; `?:` ; affectations. **Différence volontaire avec C** : les opérateurs bit à bit lient plus fort que les comparaisons (`a & m == 0` fait ce qu'on croit).
+
+**Désambiguïsation** :
+
+- **Littéral de struct** : interdit au niveau supérieur d'une `cond` (condition de `if`, `while`, `match`, bornes et pas de `for`, prédicat `where`), car `if x { ... }` se lirait comme le début de `x { ... }`. On parenthèse : `if p == (S { a: 1 }) { ... }`.
+- Une expression constante contenant `<` ou `>` en argument générique se parenthèse : `Foo<(N > 1)>`.
+- Un `>>` qui ferme deux listes d'arguments génériques est scindé par le parser.
+- Une lambda commence par `[...]` suivie de `(`. Un littéral de tableau n'est jamais suivi de `(`.
+- Les arguments de template en contexte expression utilisent `::<...>` (turbofish), jamais `<` nu.
+- `&mut` après `&` est lu comme le marqueur de cible (type) ou l'opérateur (expression).
+- `?` n'a qu'un sens : le ternaire.
+
+---
+
+## 5. Exemples de référence
+
+### 5.1 axpy générique, parallèle
+
+```
+pub fn axpy<T>(a: T, x: View<T, 1>, y: View<mut T, 1>)
+    where T: Numeric
+{
+    assert(x.len() == y.len());
+    parallel for i in 0..x.len() {
+        y[i] += a * x[i];
+    }
+}
+```
+
+### 5.2 Intégration avec callback et réduction
+
+```
+fn integrate<F>(f: F, a: f64, b: f64, n: isize) -> f64
+    where F: fn(f64) -> f64
+{
+    let h: f64 = (b - a) / (n as f64);
+    let mut s: f64 = 0.0;
+    reduce(+: s) for i in 0..n {
+        s += f(a + ((i as f64) + 0.5) * h) * h;
+    }
+    return s;
+}
+
+fn main() -> i32 {
+    let k: f64 = 2.0;
+    let r: f64 = integrate([k](x: f64) -> f64 { return k * x * x; }, 0.0, 1.0, 1000000);
+    return 0;
+}
+```
+
+### 5.3 Struct avec RAII, tableaux et références
+
+```
+struct Grid {
+    nx: isize,
+    ny: isize,
+    data: Array<f64, 2>,
+}
+
+impl Grid {
+    pub fn new(nx: isize, ny: isize) -> Grid {
+        return Grid { nx: nx, ny: ny, data: Array::<f64, 2>::new(nx, ny) };
+    }
+}
+// Pas de drop explicite : le champ `data` se détruit tout seul.
+
+fn bump(g: &mut Grid, i: isize, j: isize) {
+    let r: &mut f64 = &mut g.data[i, j];   // référence vers un élément
+    *r += 1.0;
+}
+
+fn stencil(src: View<f64, 2>, dst: View<mut f64, 2>) {
+    // ColMajor : le premier indice (i) est l'indice interne du nid.
+    parallel for j in 1..(src.extent(1) - 1), i in 1..(src.extent(0) - 1) {
+        dst[i, j] = 0.25 * (src[i-1, j] + src[i+1, j] + src[i, j-1] + src[i, j+1]);
+    }
+}
+
+fn step(a: &Grid, b: &mut Grid) {
+    stencil(a.data, b.data);               // Array vers View : implicite à l'appel
+}
+```
+
+### 5.4 Types fonction
+
+```
+fn apply_all(xs: View<mut f64, 1>, f: fn(f64) -> f64) {
+    for i in 0..xs.len() { xs[i] = f(xs[i]); }
+}
+```
+
+### 5.5 Concept, impl explicite
+
+```
+concept Scalar<T> {
+    type Real;
+    fn abs(x: T) -> T::Real;
+}
+
+impl Scalar<complex<f64>> for complex<f64> {
+    type Real = f64;
+    fn abs(x: complex<f64>) -> f64 { return hypot(x.re, x.im); }
+}
+```
+
+### 5.6 Tableaux à la Fortran
+
+```
+fn shift_and_scale(x: View<mut f64, 1>, a: View<mut f64, 2>, k: isize) {
+    let n: isize = x.len();
+    x[1..n] = x[0..n-1];                    // chevauchement : résultat défini (D19)
+    a[.., k] = 2.0 * a[.., k];              // colonne k : contiguë, sans temporaire
+    for i in n-1..=0 step -1 {              // boucle descendante
+        x[i] = x[i] + 1.0;
+    }
+}
+```
+
+### 5.7 Enums et propagation (M3b, indicatif)
+
+```
+enum Status { Singular, NotConverged }
+
+fn run(a: View<mut f64, 2>, b: View<mut f64, 1>) -> Result<f64, Status> {
+    let iters: isize = try solve(a, b);     // retourne l'erreur de solve à l'appelant
+    return Result::Ok(iters as f64);
+}
+```
+
+---
+
+## 6. Architecture du compilateur (C++, style LLVM)
+
+### 6.1 Arborescence
+
+```
+sverd/
+├── CMakeLists.txt
+├── include/sverd/
+│   ├── Basic/      SourceLocation, Diagnostics, Token, Target
+│   ├── Lex/        Lexer
+│   ├── AST/        Decl, Stmt, Expr, Type, ASTContext, Visitor
+│   ├── Parse/      Parser
+│   ├── Sema/       Sema, Scope, Lookup, TypeCheck, Overload,
+│   │               Generics, Concepts, Coherence
+│   ├── HIR/        HIR, Builder, Verifier, Printer, Serialization
+│   ├── Lower/      ASTToHIR, Monomorphize, Elaborate (drops, checks, fusion)
+│   ├── Analysis/   Ownership, Provenance, DefiniteInit, Effects,
+│   │               Locality, ConstEval
+│   ├── CodeGen/    CodeGenModule, CodeGenFunction, CodeGenTypes,
+│   │               ABI, LoopMetadata
+│   ├── Driver/     Driver, Options
+│   └── Interop/    CImporter (Clang), CThunks, FortranABI
+├── lib/            (implémentations)
+├── tools/sverdc/    main.cpp
+├── runtime/        sverd_rt.c (panic, alloc), + intrinsics
+├── stdlib/         core/, math/, linalg/
+├── test/           lit + FileCheck
+└── docs/
+```
+
+- Conventions : style LLVM (`StringRef`, `SmallVector`, `Expected<T>`, `BumpPtrAllocator`, `-fno-rtti`/`-fno-exceptions` si cohérent avec la version de LLVM liée).
+- Format : `clang-format` (style LLVM). CI : build Linux x86-64 puis AArch64, avec cache LLVM.
+- **Licence** : Apache-2.0 avec exception LLVM si l'intégration future au monorepo est envisagée.
+
+### 6.2 Pipeline
+
+```
+source ─► Lexer ─► Parser ─► AST
+       ─► Sema (noms, types, surcharge, contraintes, witnesses, cohérence)
+       ─► AST typé ─► lowering ─► HIR générique
+       ─► analyses HIR (initialisation, moves, provenance, localité, effets) + const-eval
+       ─► monomorphisation ─► HIR concret
+       ─► élaboration (drops, checks debug, fusion des expressions de tableaux)
+       ─► CodeGen ─► LLVM IR ─► PassBuilder (O0..O3) ─► objet ─► éditeur de liens
+```
+
+- Un module IR par unité de compilation. Vérification systématique du HIR (vérificateur maison) et de l'IR (`verifyModule`) en mode debug du compilateur.
+- Le driver construit le pipeline avec `llvm::PassBuilder` (`buildPerModuleDefaultPipeline`), avec des *extension points* pour insérer des passes spécifiques plus tard. Pour la liaison : appel à `clang` ou `lld`.
+- **Cible** : `-march=` / `-mcpu=` (défaut : base générique de la cible ; `native` disponible), traduits en attributs de fonction `target-cpu`, `target-features`, `tune-cpu`. Sans eux, LLVM ne génère pas d'AVX ni de SVE.
+- **Maths vectorielles** : `-fveclib=` (libmvec, SVML, ArmPL, SLEEF, Accelerate) configure `TargetLibraryInfo`. Sans cela, les boucles qui appellent `exp`, `log`, `sin` ne vectorisent pas.
+- Autres options : `-ffp-contract=`, `-fcheck-alias`, `-fno-noalias`, `-Wtemporary`, `--emit-hir`, `--emit-llvm`.
+
+### 6.3 HIR, l'IR intermédiaire (D23)
+
+**Pourquoi** : les analyses de propriété, d'initialisation, de provenance et d'effets veulent toutes un graphe de contrôle ; l'évaluation à la compilation veut une forme désucrée ; et la valeur propre du langage (boucles et tableaux structurés) est perdue si l'AST est traduit directement en LLVM IR, où tout est déjà linéarisé. Flang a dû ajouter HLFIR après coup pour cette raison.
+
+**Forme** : un IR typé, désucré et **structuré** (pas de SSA) :
+
+- fonctions, blocs, `if`, `loop`, `match`, et `for` canonique portant ses bornes, son pas, son nombre d'itérations et ses marques `parallel` et `reduce` ;
+- places explicites ; opérations `move`, `copy`, `drop` explicites ; temporaires nommés ;
+- appels résolus : fonction concrète, ou slot de witness dans un corps générique ;
+- accès multi-dimensionnels non linéarisés (`index(view, i, j)`) ; expressions de tableaux en nœuds `elementwise` ;
+- contrôles (bornes, overflow, aliasing) en nœuds explicites.
+
+Un CFG est dérivé à la demande pour les analyses par flot de données.
+
+**Deux états** : *générique* (paramètres de type, slots de witness) et *concret* (après monomorphisation). Les analyses indépendantes des types concrets tournent une seule fois, sur le générique.
+
+**Ce qui se fait sur le HIR** :
+
+1. les analyses de §6.5 (moves, initialisation, provenance, localité, effets) ;
+2. l'évaluation à la compilation (§3.10) ;
+3. la monomorphisation, par substitution des types et des witnesses ;
+4. l'élaboration : insertion des `drop` sur tous les chemins de sortie, drop flags, contrôles du mode debug, traduction des `elementwise` en nids `for` fusionnés, choix du temporaire pour les affectations avec chevauchement ;
+5. le calcul des attributs d'effets sur le code final (§7) ;
+6. la sérialisation dans les interfaces de module (M5) ;
+7. plus tard, le passage vers MLIR sans revenir à l'AST (M7).
+
+**Périmètre** : un seul niveau d'IR, minimal en M0. Pas de passes d'optimisation propres avant M4. Surcoût estimé : une à deux semaines en M0, contre une réécriture de CodeGen évitée en M1 et M3.
+
+### 6.4 Système de types et AST (à prévoir dès M0)
+
+- Hiérarchie `Type` : `BuiltinType`, `PointerType`, `ReferenceType(mut)`, `ArrayType(N)`, `StructType`, `EnumType`, `FunctionType`, `ClosureType`, `ViewType(mut, rank, layout, space)`, **`TypeParam`**, **`DependentType`**, `ConstValueParam`, `GenericInstance`.
+- **`TypeParam` et la notion de contrainte (`ConstraintEnv`) existent dès M0**, même si les génériques arrivent en M3. Le type-checker est écrit autour d'environnements de contraintes, pour éviter une réécriture.
+- Types uniqués dans l'`ASTContext` (comparaison par pointeur).
+- Chaque `Decl` référencée porte son `Linkage` et ses attributs.
+
+### 6.5 Sema et analyses
+
+**Sur l'AST (Sema)** :
+
+1. **Résolution de noms** : scopes imbriqués, modules, imports, `impl`.
+2. **Typage** : inférence locale (littéraux et `let` sans annotation), cast explicite, vérification de mutabilité, coercions de §3.2.
+3. **Surcharge** (§3.7) avec ordre partiel sur les contraintes de concept.
+4. **Génériques** : typage contre `ConstraintEnv` ; résolution figée à la définition ; calcul des witnesses et contrôle de cohérence (unicité, règle de l'orphelin).
+
+**Sur le HIR (Analysis)** :
+
+5. **Const-eval** : interpréteur avec contrôle de limites (pas, profondeur) contre les boucles infinies.
+6. **Propriété** : classification Copy / move-only ; analyse « use-after-move » par flot de données ; interdiction des moves partiels.
+7. **Provenance** : racines des références et des vues, garde-fous de §3.4.
+8. **Initialisation définie** : une variable n'est lue qu'après affectation sur tous les chemins.
+9. **Localité** des `parallel for` (§3.13).
+10. **Effets** : inférence de `pure`, `nounwind`, `willreturn`, `memory(...)` par analyse du graphe d'appels (SCC), sur le HIR élaboré.
+
+### 6.6 Choix de CodeGen
+
+- **HIR concret → LLVM IR**. Les destructions sont déjà explicites dans le HIR élaboré : CodeGen n'a pas de pile de cleanups à gérer.
+- **Drop flags** : toute variable move-only potentiellement déplacée reçoit un booléen local dans le HIR, donc un `i1` en `alloca`. `mem2reg`, `SROA` et `SimplifyCFG` les éliminent quand ils sont statiquement décidables. Le diagnostic « use-after-move » reste statique (§6.5).
+- **Instanciation lazy** des génériques à la demande, avec nom mangé stable : `_Sv` + chemin + arguments.
+- **Allocas** : toujours dans le bloc d'entrée (permet `mem2reg`). `llvm.lifetime.start/end` autour des scopes.
+- **Debug info** : `DIBuilder` dès M1 (lignes), types complets en M2.
+
+### 6.7 ABI
+
+- **ABI interne** (fonctions Sverd → Sverd) : libre, optimisée pour LLVM.
+  - Une `View<T,R>` est **éclatée en arguments scalaires** : `ptr noalias`, `R` extents, puis les strides dynamiques de son layout (`R - 1` pour `ColMajor` et `RowMajor`, `R` pour `Strided`). Raison : `noalias` ne s'applique qu'aux pointeurs passés directement en argument, pas à ceux contenus dans un agrégat.
+  - Les petits agrégats Copy sont passés éclatés par champ.
+  - `&T`, `&mut T` : `ptr` avec attributs.
+- **ABI externe** (`extern "C"`, `pub extern "C"`, `extern "fortran"`) : celle de la plateforme.
+  - Scalaires et pointeurs : appel direct, avec `signext` / `zeroext` selon la cible pour les entiers de moins de 32 bits.
+  - **Structs et complexes par valeur : thunks compilés par Clang** (D25). Pour chaque fonction externe concernée, `sverdc` génère un thunk C qui prend et rend les agrégats par pointeur :
+
+    ```c
+    static inline void __sverd_thunk_f(const struct S *a, struct R *out) { *out = f(*a); }
+    ```
+
+    Clang, lié en bibliothèque, compile ce thunk en LLVM IR dans le module courant et porte toute la classification d'ABI (System V x86-64, AAPCS64, etc.). Marqué `alwaysinline`, le thunk disparaît après optimisation. Pour l'export (`pub extern "C" fn` avec agrégats par valeur), thunk inverse.
+  - Les définitions C des structs viennent du header importé, ou sont générées depuis la définition Sverd (layout C).
+  - Contrepartie : `sverdc` dépend des bibliothèques Clang, déjà requises par `import c`.
+- **Pointeurs dans les structs** : pour retrouver le `noalias`, émettre `llvm.experimental.noalias.scope.decl` et métadonnées `!alias.scope` / `!noalias` à l'entrée des fonctions qui chargent des pointeurs depuis un paramètre `&mut`.
+
+---
+
+## 7. Lowering vers LLVM IR
+
+| Sverd | LLVM IR |
+|------|---------|
+| `i8..i64`, `isize`, `usize` | `iN` (`isize/usize` = largeur du pointeur) |
+| `f16/bf16/f32/f64` | `half/bfloat/float/double` |
+| `bool` | `i1` en registre, `i8` en mémoire ; `zeroext` en paramètre |
+| struct | type nommé `%struct.Name`, champs dans l'ordre déclaré, `align` explicite |
+| enum sans charge utile | entier de la plus petite largeur suffisante (`i32` pour les enums importés de C) |
+| enum à charge utile | étiquette + zone de charge utile dimensionnée sur la plus grande variante |
+| `[N]T` | `[N x T]`, `alloca` dans le bloc d'entrée |
+| `&T` (param) | `ptr noalias readonly nonnull noundef align(A) dereferenceable(S)` |
+| `&mut T` (param) | `ptr noalias nonnull noundef align(A) dereferenceable(S)` |
+| `*T`, `*mut T` | `ptr` |
+| `View<T,R>` | scalarisé : `ptr noalias`, `i64 × R` extents, strides dynamiques du layout (§6.7) |
+| `Array<T,R>` | `{ ptr, [R x i64] extents, ... }`, `drop` appelle `sverd_free` |
+| `fn(A)->B` | `ptr` (appel indirect) |
+| lambda | struct de captures + fonction interne prenant l'environnement ; appel direct inlinable |
+| `for i in a..b step s` | nombre d'itérations calculé dans le préheader ; compteur canonique `k` : header `icmp ult`, incrément `add nuw nsw` ; `i = a + k*s` ; `llvm.loop` metadata dont `llvm.loop.mustprogress` |
+| `parallel for` | idem + `llvm.access.group` sur loads/stores + `llvm.loop.parallel_accesses`, sur chaque boucle du nid |
+| `reduce(+: s)` | opérations FP portant `reassoc nsz contract` ; entiers : normales |
+| `a[i, j]` (`ColMajor`) | `gep` sur `i + j*lda`, stride interne constant (1), pas de multiplication sur l'indice interne |
+| `a[i]` en debug | test de bornes en une comparaison non signée → `call sverd_panic_bounds` (`noreturn cold`) ; supprimé en release |
+| arithmétique `isize` | `add/sub/mul nsw` ; en debug, `llvm.*.with.overflow` + trap |
+| affectation de tableaux | nid fusionné ; sens de parcours ou temporaire si le chevauchement n'est pas exclu |
+| `drop` | appels explicites issus de l'élaboration du HIR, en ordre inverse de déclaration |
+| `panic` | `call void @sverd_panic(...) noreturn cold` + `unreachable` |
+| `try e` | test de l'étiquette, branche vers les destructions puis `ret` |
+| `pub` | `external` ; non-`pub` → `internal` + `unnamed_addr` |
+| `[[pure]]` | `memory(none)` / `memory(argmem: read)` / `memory(read)` et `nosync nofree`, **si** la fonction générée ne contient aucun chemin de panic ; `willreturn` si, de plus, elle n'a ni `while` ni récursion et n'appelle que des `willreturn` |
+| toute fonction | `nounwind` (pas d'exceptions). Pas de `mustprogress` au niveau fonction |
+| allocateurs | `allockind("alloc,...")`, `allocsize(...)`, retour `noalias` |
+| math (`sqrt`, `fma`) | `llvm.sqrt.*`, `llvm.fma.*`, `llvm.exp.*`... ; variantes vectorielles en boucle via `TargetLibraryInfo` (`-fveclib`) |
+| FFI avec agrégat par valeur | appel du thunk Clang `alwaysinline` (§6.7) |
+| const-eval | pas de code généré, valeurs substituées |
+
+Notes :
+
+- **Pointeurs opaques uniquement** (`ptr`). Les `align` et `dereferenceable` sont fournis explicitement à partir des types.
+- **Justesse des attributs** : aucun attribut d'effet n'est émis sur la seule foi d'une déclaration. Ils sont calculés sur le HIR élaboré, après insertion des contrôles. Une même fonction `[[pure]]` peut donc porter `memory(none) willreturn` en release et aucun des deux en debug, où un contrôle de bornes peut appeler `sverd_panic`.
+- **Boucles infinies** : une boucle `while` sans effet de bord qui ne termine pas a un comportement défini (elle boucle). Seules les boucles `for`, finies par construction, portent `mustprogress`.
+- **TBAA** : le typage fort sans type punning implicite permet d'émettre du TBAA (struct-path) identique à celui du C++. Gain équivalent, pas supérieur. Les accès via `*u8` et `*mut u8` peuvent aliaser tout type (règle du `char`). Tout autre type punning passe par une conversion de valeur de la bibliothèque (`mem::bitcast`), pas par un cast de pointeur.
+- Une `View` read-only reçoit `readonly` sur son pointeur.
+
+---
+
+## 8. Gains attendus et mécanismes (résumé)
+
+| # | Mécanisme | Passes LLVM concernées | Remarque |
+|---|-----------|------------------------|----------|
+| 1 | `reduce` : flags FP locaux ; `parallel for` : métadonnées | LoopVectorize, SLP | Meilleur gain : vectorise les réductions FP sans fast-math global |
+| 2 | `noalias` par défaut sur `&mut`, `&T`, vues | LoopVectorize (supprime les runtime checks et le versioning), LICM, GVN, DSE, MemCpyOpt | Parité avec Fortran. Gain nul sur les kernels memory-bound |
+| 3 | Tableaux N-dim structurés, layout statique, conservés dans le HIR | SCEV, vectorizer, ou MLIR `affine` pour tiling/interchange/fusion | Gain le plus élevé mais exige MLIR (M7). Chiffré par le critère C de M-1 |
+| 4 | Expressions de tableaux fusionnées | Génération directe depuis le HIR | Équivalent d'Eigen/Fortran, en natif |
+| 5 | Closures à type unique | Inliner, IPSCCP, FunctionSpecialization | Pas d'équivalent de `std::function` |
+| 6 | Pas d'exceptions : `nounwind` partout | Inliner, SimplifyCFG | CFG plus petit |
+| 7 | Linkage interne par défaut ; effets en attributs ; contrat d'aliasing dans la signature | GlobalOpt, DeadArgElim, ArgPromotion, IPSCCP, FunctionAttrs, LICM d'appels | Interprocédural sans LTO |
+| 8 | Boucles `for` canoniques (nombre d'itérations connu à l'entrée, nuw/nsw), indices signés | SCEV, IndVars, LoopUnroll | Moins de cas de boucles non analysables |
+| 9 | Allocateurs annotés, move par défaut | InstCombine (alloc/free), SROA, stack coloring | Moins de `memcpy`, moins de heap |
+| 10 | Cible et maths vectorielles réglées par le driver | LoopVectorize, SLP | Condition préalable aux gains 1 et 2 sur les boucles à `exp`, `log`, `sin` |
+
+**Honnêteté** : un expert C++ (`__restrict`, pragmas, fast-math local, attributs) peut atteindre une performance équivalente. La valeur du langage est la **systématicité** (c'est le défaut), l'**ergonomie**, la **sûreté** relative, et des transformations (3) qu'on ne peut pas exprimer en C++.
+
+---
+
+## 9. Roadmap
+
+Estimations indicatives en **semaines-développeur à temps plein**, avec une forte incertitude (±50 %).
+
+### M-1 — Expérience « oracle » (3–4 semaines), avant d'écrire le compilateur
+
+**But** : chiffrer le plafond du gain avant d'investir.
+
+- Choisir ~11 kernels : `daxpy`, `dot` (réduction), stencil 5 points 2D, `dgemm` naïf, SpMV CSR, n-body, intégrateur avec callback, norme avec réduction, transposition, prefix-sum, somme de `exp(x[i])` (maths vectorielles).
+- Les écrire en 7 variantes :
+  1. C++ idiomatique sans annotations, `-O3` ;
+  2. C++ expert (`__restrict`, `omp simd`, fast-math local, attributs) ;
+  3. Fortran idiomatique (flang et gfortran) ;
+  4. **LLVM IR annoté à la main** comme `sverdc` l'émettrait (noalias, metadata de boucle, flags reassoc, linkage interne, attributs d'effets) ;
+  5. plafond des nids de boucles : `dgemm` et stencil tuilés, à la main ou par Polly ;
+  6. Mojo, version stable courante ;
+  7. Chapel, version stable courante.
+- Mesurer chaque kernel à deux tailles (en cache, hors cache) : temps, taille de code, vecteurs émis (`opt -pass-remarks=loop-vectorize`).
+- **Critères de décision** (seuils indicatifs) :
+  - **A, parité** : (4) atteint au moins 95 % du meilleur de (2) et (3), en moyenne géométrique. Sinon, l'IR visé ne suffit pas : corriger la conception du lowering avant M0.
+  - **B, valeur par défaut** : (4) dépasse (1) d'au moins 30 % sur trois kernels en cache. C'est le gain de l'utilisateur non expert, la vraie promesse du langage. Le critère (4) contre (2) de la v0.1 est abandonné : les deux variantes donnent la même information au même optimiseur.
+  - **C, plafond** : rapport (5)/(4) sur `dgemm` et stencil. Au-delà de 2, l'étude MLIR (M7) est avancée.
+  - **D, positionnement** : (4) comparé à (6) et (7), sans seuil. Il situe Sverd face aux deux langages les plus proches par l'objectif (§1.4) et alimente l'argumentaire.
+  - **Décision** : go si A et B. Si B échoue, le projet ne se justifie que par l'ergonomie et la sûreté : décision explicite de l'auteur, écrite, avant M0.
+- Trancher en passant le lowering des réductions `min` / `max` flottantes (§3.11).
+- **Livrables** : dépôt `bench/` (sources, scripts, tableau de résultats) qui deviendra la suite de non-régression des performances.
+
+### M0 — Noyau du compilateur (5–8 semaines)
+
+**Contenu** : lexer, parser, AST, sema de base (types scalaires, structs, `[N]T`, références `&`/`&mut`, fonctions, surcharge sur types concrets, `if/while/for`, `let/let mut`, indices `isize`, `extern "C"` pour `printf`), **HIR minimal** (lowering, vérificateur, `--emit-hir`), CodeGen depuis le HIR, driver (`-march`), tests lit.
+
+Prévoir dès maintenant dans la structure : `TypeParam`, `ConstraintEnv`, `Linkage`, attributs.
+
+**Acceptation** :
+
+1. `axpy` sur `&[1024]f64` compile ; l'IR contient `noalias` sur les deux paramètres ; en `-O2`, la boucle est vectorisée (IR : `<N x double>`, contrôlé par FileCheck) **sans** bloc de vérification d'overlap.
+2. Programme `fib` récursif, `hello` via `printf`, struct par valeur dans l'IR interne.
+3. Erreurs de type, de mutabilité (`x = 1` sur `let x`) et de scope signalées avec ligne:colonne.
+4. `sverdc --emit-llvm` produit un IR valide (`opt -verify`).
+5. `sverdc --emit-hir` produit une sortie stable, contrôlée par FileCheck ; boucles `for` à pas négatif et à pas > 1 correctes aux bornes.
+
+### M1 — Mémoire, RAII, vues (8–10 semaines)
+
+- `View<T,R,Layout>` (scalarisation ABI, `ColMajor` par défaut, typage du layout des sous-vues), `Array<T,R>` heap (alloc/free), indexation N-dim, passage implicite `Array` vers `View`, bornes en debug, `panic`.
+- Move-only, `drop`, élaboration des destructions sur le HIR, drop flags, détection use-after-move, `clone`.
+- Opérateurs surchargés, UFCS, `impl` comme namespace.
+- En préalable : revue des projections de Hylo, pour décider si les garde-fous de §3.4 restent ad hoc ou s'en inspirent (§13).
+- Provenance et garde-fous des références et des vues (§3.4), `split_at`, `-fcheck-alias` (debug).
+- `unsafe` et pointeurs bruts. Modules minimaux (un fichier).
+- Enums sans charge utile.
+
+**Acceptation** : un programme alloue des `Array`, les passe en `View`, ne fuit pas (ASan/Valgrind). Sont rejetés à la compilation : un use-after-move, une vue retournée sur un `Array` local, deux vues de même racine dont une mutable dans un même appel. Sont détectés en debug : une violation d'alias, un accès hors bornes. `-fcheck-alias` accepte deux vues entrelacées disjointes.
+
+### M2 — Types fonction et closures (3–4 semaines)
+
+- `fn(...) -> ...`, lambdas à capture explicite, conversion lambda → pointeur, appel direct des closures.
+
+**Acceptation** : l'`integrate` du §5.2 (passé par pointeur de fonction et par lambda) génère un appel **direct inlinable** dans l'IR pour la lambda après `-O2`.
+
+### M3 — Génériques, concepts, const-eval (16–24 semaines)
+
+- Paramètres de type et de valeur ; `where` ; concepts (structurel + `impl`) ; fonctions et types associés ; vérification et résolution à la définition ; witnesses et cohérence ; monomorphisation sur le HIR ; surcharge par contraintes ; `const fn` et interpréteur sur HIR.
+
+**Acceptation** :
+
+1. `dot<T>` et `Matrix<T,M,N>` fonctionnent.
+2. Une opération absente du concept dans un corps générique produit une erreur **à la définition**.
+3. Une contrainte non satisfaite à l'appel produit un message lisible avec la contrainte en cause.
+4. `const fn` utilisé dans `where` et dans un paramètre de valeur.
+5. Une surcharge plus spécifique, visible seulement au site d'appel, n'est jamais choisie dans le corps d'un générique.
+6. Un `impl` orphelin est refusé ; deux candidats qui ne diffèrent que par un prédicat booléen sont déclarés ambigus.
+
+### M3b — Types somme (3–4 semaines)
+
+- Enums à charge utile, `match` (exhaustivité vérifiée), `Option<T>`, `Result<T,E>`, `try`. Migration de `core` des codes de retour vers `Result`.
+
+**Acceptation** : l'exemple §5.7 compile ; un `match` non exhaustif est refusé ; `try` exécute les destructions en attente avant de retourner.
+
+### M4 — Optimisation et sémantique HPC (5–7 semaines)
+
+- `parallel for` (forme multi-indice, localité), `reduce`, métadonnées de boucle, flags FP locaux ; expressions de tableaux fusionnées et affectation à la Fortran (détection de chevauchement, `-Wtemporary`) ; `[[pure]]` avec inférence d'effets et attributs calculés sur le HIR élaboré ; linkage interne, attributs `memory`, `willreturn`, `allockind` ; `-fveclib`.
+
+**Acceptation** :
+
+1. La suite `bench/` de M-1 est rejouée avec le **code généré par `sverdc`**, qui doit approcher les IR oracle (cible : ≥ 90 % des performances de la variante (4) en moyenne géométrique).
+2. `x[1..n] = x[0..n-1]` donne le résultat de Fortran ; `a = a + b` ne crée aucun temporaire.
+3. Une fonction `[[pure]]` avec contrôle de bornes ne porte ni `willreturn` ni `memory(none)` en debug, et les porte en release.
+4. La somme de `exp(x[i])` vectorise avec `-fveclib`.
+
+### M5 — Modules et import C (12–18 semaines)
+
+- Système de modules à plusieurs fichiers ; interfaces sérialisées (types, signatures, attributs, HIR des génériques et des inlinables) ; `import c "header.h"` via Clang en bibliothèque ; thunks pour les agrégats par valeur.
+
+**Acceptation** : un programme appelle `cblas_ddot` en important `cblas.h` sans déclaration manuelle ; une fonction C qui prend et rend un struct par valeur est appelée correctement sur x86-64 et AArch64 ; recompilation incrémentale d'un module sans retraiter les dépendances inchangées ; un générique se comporte de la même façon quel que soit le module qui l'instancie.
+
+### M6 — Fortran et algèbre linéaire (4–6 semaines)
+
+- `extern "fortran"` (mangling, longueurs cachées, passage direct des vues `ColMajor` avec `lda`, retour de complexes par thunk) ; wrappers `linalg`.
+
+**Acceptation** : appel de `dgemm`/`dgemv` en Fortran depuis Sverd avec des `View<f64, 2>` par défaut, sous-bloc `a[i0..i1, j0..j1]` compris, résultats comparés à une référence C.
+
+### M7 — Parallélisme et MLIR (ouvert)
+
+- Threads pour `parallel for` via `llvm::OpenMPIRBuilder`, avec seuil de coût. Étude puis introduction d'un dialecte MLIR (ou `affine`/`linalg`) alimenté depuis le HIR, pour tiling, interchange, fusion des nids de boucles N-dim.
+- Possible : interfaces `.sverdi` stabilisées, spécialisation par contraintes (explicite).
+
+### M8 — GPU (ouvert)
+
+- Attribut `[[kernel]]`, `Space` dans `View`, backends NVPTX/AMDGPU, runtime d'offload LLVM.
+
+**Total du socle (M0 à M6)** : 56 à 81 semaines, soit de l'ordre d'**un an et demi-développeur**, avec la même incertitude. M3 et M5 en portent la plus grande part.
+
+---
+
+## 10. Tests et validation
+
+- **Tests de langage** : `lit` + `FileCheck`, sur quatre niveaux :
+  1. *parse* : AST dump attendu ;
+  2. *sema* : diagnostics attendus (`// expected-error {{...}}` à la Clang) ;
+  3. *hir* : HIR attendu (destructions, contrôles, witnesses résolus, nids fusionnés) ;
+  4. *codegen* : IR attendu (attributs `noalias`, métadonnées, `nuw nsw`, appels directs).
+- **Tests d'exécution** : programmes compilés et exécutés, sortie comparée.
+- **Vérification** : vérificateur HIR et `verifyModule` après chaque génération.
+- **Justesse des attributs** : chaque test codegen portant sur un attribut d'effet existe en debug et en release.
+- **Sémantique Fortran** : tests différentiels dédiés (affectation avec chevauchement, nombre d'itérations, pas négatifs, sous-blocs avec `lda`) contre gfortran et flang.
+- **Tests différentiels** : kernels Sverd vs référence C/Fortran (tolérances flottantes explicites).
+- **Sanitizers** : ASan/UBSan sur le runtime et les programmes de test ; `-fcheck-alias` et bornes en debug.
+- **Fuzzing** : parser (libFuzzer) sur des entrées aléatoires, vérification de l'absence de crash.
+- **Performance** : suite `bench/` (M-1), exécutée en CI nocturne, avec détection de régression.
+- **Compatibilité LLVM** : job CI qui construit contre la dernière stable et contre `main` (alerte uniquement).
+
+---
+
+## 11. Bibliothèque standard (plan)
+
+| Module | Contenu | Jalon |
+|--------|---------|-------|
+| `core` | `Range`, `Clone`, `Copy`, `drop`, `panic`, `assert`, `mem::swap/move/bitcast` ; puis `Option`, `Result` | M1, M3b |
+| `array` | `Array<T,R>`, `View<T,R,L,S>`, `Layout`, `Alloc`, `split_at`, opérations élément par élément | M1, M4 |
+| `math` | `sqrt, exp, log, sin, cos, pow, fma, abs, min, max, hypot, ...` (intrinsics LLVM + libm) | M1 |
+| `num` | concepts `Numeric`, `Float`, `Integer`, `Scalar`, et leurs `impl` pour les types primitifs | M3 |
+| `io` | `print`, `println`, formatage minimal, lecture de fichiers (appel de `libc`) | M1 |
+| `linalg` | Wrappers typés BLAS/LAPACK via FFI Fortran/C | M6 |
+| `parallel` | Primitives de réduction, barrières (v2) | M7 |
+
+---
+
+## 12. Risques et mitigations
+
+| Risque | Gravité | Mitigation |
+|--------|---------|------------|
+| Génériques vérifiés à la définition : le sema est complexe (types abstraits, surcharge par contraintes, cohérence) | Haute | `TypeParam`/`ConstraintEnv` dès M0 ; résolution figée et cohérence spécifiées (§3.9) ; M3 est le plus long. Limiter la v1 (pas de spécialisation, pas de variadiques) |
+| Attributs d'effets faux, donc miscompilation silencieuse | Haute | Attributs calculés sur le HIR élaboré ; tests debug et release (§10) |
+| Bugs LLVM autour de `noalias` (historique de Rust : activé/désactivé/réactivé) | Moyenne | Suite de tests ciblée ; option `-fno-noalias` pour diagnostiquer ; suivre les trackers LLVM ; tester avec/sans LTO |
+| `noalias` perdu pour les pointeurs dans des agrégats | Moyenne | ABI interne scalarisée (§6.7) ; métadonnées `alias.scope` pour les pointeurs chargés |
+| UB silencieux si le contrat d'aliasing est violé | Moyenne | Garde-fous statiques étendus aux vues + `-fcheck-alias` en debug + documentation claire |
+| HIR : coût initial et tentation de sur-conception | Moyenne | Un seul niveau, minimal en M0, pas de passes d'optimisation propres avant M4 |
+| `ColMajor` par défaut surprend les utilisateurs venant du C | Moyenne | Documentation ; `RowMajor` explicite ; avertissement quand la boucle interne d'un nid parcourt l'indice externe |
+| Temporaires cachés dans les affectations de tableaux | Faible | `-Wtemporary` ; aucun temporaire dans les cas courants |
+| Dépendance aux bibliothèques Clang (taille du binaire, couplage de version) | Faible | Version commune à LLVM, figée par release |
+| `import c` : mappage complet de C (macros, bitfields, unions, variadiques) | Moyenne | Sous-ensemble documenté ; repli sur des déclarations manuelles |
+| IR naïf du front-end plus lent que Clang (allocas non promues, GEP, absence de TBAA) | Moyenne | Allocas en entrée, TBAA, vérifier l'IR avec `opt -O2` ; comparer à Clang sur la suite `bench/` |
+| Dérive de périmètre (traits, GPU, macros…) | Haute | Roadmap stricte ; fonctionnalités hors périmètre notées en §1.3 |
+| Évolution rapide des API LLVM/Clang | Moyenne | Version figée par release, `find_package(LLVM)` dans CMake, mise à jour trimestrielle |
+| Gain de performance faible face à du C++ expert | Moyenne | M-1 et ses critères comme décision go/no-go ; valeur par l'ergonomie sinon |
+| Concurrence : Mojo 1.0, ouvert, couvre déjà les kernels CPU et GPU via MLIR | Haute | Différenciation par la sémantique et l'interop Fortran, la syntaxe C, un compilateur AOT simple ; mesure directe en M-1 (critère D) |
+| Calendrier : M3 et M5 sous-estimés | Haute | Estimations doublées depuis la v0.1 ; M3b et M6 sont compressibles, pas M3 |
+| Adoption/écosystème | Haute | Interop C/Fortran dès le début ; bibliothèques de base ; documentation |
+
+---
+
+## 13. Questions ouvertes (à trancher au fil des jalons)
+
+Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, contraction FMA, overflow signé et type des indices, borrow checking, layout par défaut, modèle de parallélisme. Tranchée par la roadmap : date des enums.
+
+1. **Base des indices** : **tranché le 2026-12-08 : base 0** (cohérent avec la syntaxe C et les intervalles semi-ouverts). Les alternatives écartées étaient la base 1 et les bornes inférieures libres, à la Fortran ; c'est le seul point où la règle d'arbitrage n'a pas été suivie.
+2. **Langage dans le langage** : (a) sous-ensemble compile-time du même langage *(proposé)* ou (b) mini-langage déclaratif de prédicats. À confirmer avant M3.
+3. **Conformité aux concepts** : hybride structurel + `impl` explicite avec cohérence *(proposé)* vs strictement nominal. En particulier, l'exception accordée aux types importés de C. Précédents : Carbon et Rust ont choisi le nominal ; Go tient le structurel en imposant les méthodes dans le paquet du type, ce que reprend D24.
+4. **Indexation par un autre entier signé** (`i32`) sans cast : exception sans perte à la règle de non-conversion, utile pour les formats creux (CSR).
+5. **Non signés** : wrap *(actuel)* ou overflow illégal comme pour les signés, avec opérateurs wrapping explicites.
+6. **Réassociation flottante** : IEEE strict hors `reduce` *(proposé)* ou règle Fortran (réassociation libre hors parenthèses). Dans les deux cas, respect des parenthèses sous `[[fastmath]]` : `llvm.arithmetic.fence` existe, son support par cible est à vérifier.
+7. **Réductions `min` / `max` flottantes** : lowering exact, à choisir en M-1.
+8. **Fonctions élémentaires** : application élément par élément des fonctions utilisateur `[[pure]]`, à la `ELEMENTAL`.
+9. **Enums et `match`** : spécification détaillée (exhaustivité, représentation, constructeurs de variantes, optimisation de niche) avant M3b.
+10. **`-fcheck-alias` sur les cas indécidables** (vues à pas de rang ≥ 2) : silencieux *(proposé)* ou erreur.
+11. **Généricité sur la mutabilité des vues** : absente en v1 ; à évaluer si les doubles surcharges prolifèrent.
+12. **Strings** : type chaîne propriétaire (`String`) et `str` vue ? Hors v1 ; seulement `*u8`.
+13. **Licence, hébergement** (dépôt indépendant vs sous-projet LLVM).
+14. **MLIR** : moment de bascule, éclairé par le critère C de M-1.
+15. **Garde-fous des vues** : règles ad hoc de §3.4 *(actuel)* ou projections à la Hylo. À trancher au début de M1.
+
+---
+
+## 14. Références utiles
+
+- **LLVM** : *Kaleidoscope tutorial* (front-end minimal), *LLVM Language Reference* (attributs `noalias`, `memory`, `allockind`, `willreturn`, `mustprogress`, métadonnées de boucle `llvm.loop.*`, flags fast-math), `PassBuilder`, `TargetLibraryInfo` (bibliothèques vectorielles), `OpenMPIRBuilder`.
+- **Clang** : `CodeGen/` (ABIInfo, TargetInfo), `Sema/` (surcharge, templates), `Frontend/` (`CompilerInstance`, pour `import c` et les thunks).
+- **Fortran** : normes 2018 et 2023 (`DO CONCURRENT` et ses localités, affectation de tableaux, `PURE` et `ELEMENTAL`, aliasing des arguments muets, expressions conditionnelles) ; conventions BLAS/LAPACK (`lda`).
+- **Flang** : FIR/HLFIR, gestion des descripteurs, conventions d'ABI Fortran.
+- **MLIR** : dialectes `affine`, `linalg`, `scf`, `memref` ; tutoriel *Toy*.
+- **Autres langages** : Swift (witness tables, ClangImporter), Rust (move, `noalias`, cohérence et règle de l'orphelin, MIR, historique des bugs LLVM), Zig (`@cImport`, `comptime`, overflow), C# (génériques avec contraintes `where`), C++20 (concepts, subsomption), Carbon (génériques vérifiés, conformité nominale), Go (génériques à contraintes structurelles), Hylo (sémantique de valeur mutable, projections), Chapel, Julia, Mojo, Futhark, SaC, OxCaml, Kokkos (views, layouts, `subview`).
+- **Outils** : `lit`, `FileCheck`, `opt -pass-remarks`, Compiler Explorer pour inspecter l'IR de référence.
+
+---
+
+*Fin du document. Prochaines actions recommandées : exécuter M-1 (expérience oracle), puis démarrer M0.*
