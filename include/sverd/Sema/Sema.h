@@ -65,8 +65,9 @@ class Sema {
   bool isCoercible(Type *From, Type *To) const;
   Type *checkIntLit(IntLitExpr *E, Type *Hint, bool Negated);
   Type *checkBinary(BinaryExpr *E, Type *Hint);
+  Type *checkMath(CallExpr *E, MathFn Fn, Type *Hint);
   Type *checkBinaryOperands(SourceLoc Loc, BinaryOp Op, Type *LT, Type *RT);
-  Type *checkCall(CallExpr *E);
+  Type *checkCall(CallExpr *E, Type *Hint);
   Type *lookupNamedType(llvm::StringRef Name) const;
   void checkOperatorDecl(FunctionDecl *F);
   std::vector<FunctionDecl *> visibleFunctions(llvm::StringRef Name) const;

@@ -243,6 +243,9 @@ class Elaborator {
     case Expr::EK_BoundsCheck:
       value(cast<BoundsCheckExpr>(E)->Index);
       return;
+    case Expr::EK_Math:
+      values(cast<MathExpr>(E)->Args);
+      return;
     case Expr::EK_Panic:
       value(cast<PanicExpr>(E)->Message);
       return;

@@ -1,0 +1,28 @@
+// The functions of `math` (plan §11) are known to the compiler.
+//
+// RUN: %sverdc --verify %s
+
+fn ok(x: f64, y: f32, i: i32, u: u64) {
+    let a: f64 = sqrt(x) + exp(x) + log(x) + sin(x) + cos(x) + tan(x);
+    let b: f32 = sqrt(y) + pow(y, 2.0) + hypot(y, y) + fma(y, y, 1.0);
+    let c: f64 = floor(x) + ceil(x) + abs(x) + min(x, 0.0) + max(1.0, x);
+    let d: i32 = abs(i) + min(i, 3) + max(-1, i);
+    let e: u64 = min(u, 7) + max(u, u);
+    // Literals alone take the expected type, else their default.
+    let f: f32 = sqrt(2.0);
+    let g = sqrt(2.0) + x;
+    let h: u8 = max(1, 2);
+}
+
+fn errors(x: f64, y: f32, i: i32, u: u32, b: bool) {
+    sqrt(i);              // expected-error {{'sqrt' expects a floating-point argument, got 'i32'}}
+    sqrt(2);              // expected-error {{'sqrt' expects a floating-point argument, got 'isize'}}
+    abs(u);               // expected-error {{'abs' expects a floating-point or signed integer argument, got 'u32'}}
+    min(b, b);            // expected-error {{'min' expects a numeric argument, got 'bool'}}
+    sqrt();               // expected-error {{'sqrt' expects 1 argument, 0 given}}
+    pow(x);               // expected-error {{'pow' expects 2 arguments, 1 given}}
+    fma(x, x);            // expected-error {{'fma' expects 3 arguments, 2 given}}
+    pow(x, y);            // expected-error {{expected 'f64', found 'f32'}}
+    max(i, x);            // expected-error {{expected 'i32', found 'f64'}}
+    let s: f32 = sqrt(x); // expected-error {{expected 'f32', found 'f64'}}
+}

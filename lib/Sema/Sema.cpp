@@ -948,7 +948,7 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     return ThenTy;
   }
   case Expr::EK_Call:
-    return checkCall(cast<CallExpr>(E));
+    return checkCall(cast<CallExpr>(E), Hint);
   case Expr::EK_Index:
     return checkIndex(cast<IndexExpr>(E));
   case Expr::EK_Field: {
@@ -1333,7 +1333,68 @@ FunctionDecl *Sema::resolveOverload(SourceLoc Loc, llvm::StringRef Name,
   return Best;
 }
 
-Type *Sema::checkCall(CallExpr *E) {
+/// A literal takes its type from its context.
+static bool isNumericLiteral(const Expr *E) {
+  if (const auto *U = dyn_cast<UnaryExpr>(E))
+    if (U->Op == UnaryOp::Neg)
+      E = U->Sub;
+  return isa<IntLitExpr>(E) || isa<FloatLitExpr>(E);
+}
+
+/// A function of `math`: every argument has the type of the result. That
+/// type is the one of the first argument that is not a literal, else the
+/// expected one, else the default of the first literal.
+Type *Sema::checkMath(CallExpr *E, MathFn Fn, Type *Hint) {
+  E->Builtin = BuiltinFn::Math;
+  E->Math = Fn;
+  llvm::StringRef Name = getMathFnName(Fn);
+  if (E->Args.size() != getMathFnArity(Fn)) {
+    Diags.error(E->Loc, "'" + Name + "' expects " + Twine(getMathFnArity(Fn)) +
+                            " argument" + (getMathFnArity(Fn) == 1 ? "" : "s") +
+                            ", " + Twine(E->Args.size()) + " given");
+    for (Expr *A : E->Args)
+      check(A, nullptr);
+    return Ctx.getError();
+  }
+  Type *T = nullptr;
+  Expr *From = nullptr;
+  for (Expr *A : E->Args)
+    if (!isNumericLiteral(A)) {
+      From = A;
+      T = check(A, nullptr);
+      break;
+    }
+  if (!T) {
+    From = E->Args[0];
+    T = check(From, Hint && Hint->isNumeric() ? Hint : nullptr);
+  }
+  bool OK = true;
+  if (T->isError()) {
+    OK = false;
+  } else {
+    bool IntOK = Fn == MathFn::Min || Fn == MathFn::Max ||
+                 (Fn == MathFn::Abs && T->isSignedInteger());
+    if (!T->isFloat() && !(T->isInteger() && IntOK)) {
+      const char *Wanted = Fn == MathFn::Min || Fn == MathFn::Max ? "a numeric"
+                           : Fn == MathFn::Abs
+                               ? "a floating-point or signed integer"
+                               : "a floating-point";
+      Diags.error(From->Loc, "'" + Name + "' expects " + Wanted +
+                                 " argument, got " + quote(T));
+      OK = false;
+    }
+  }
+  for (Expr *A : E->Args)
+    if (A != From) {
+      if (OK)
+        OK &= expectType(A, T);
+      else
+        check(A, nullptr);
+    }
+  return OK ? T : Ctx.getError();
+}
+
+Type *Sema::checkCall(CallExpr *E, Type *Hint) {
   Expr *Callee = ignoreParens(E->Callee);
   auto CheckArgsOnly = [&] {
     for (Expr *A : E->Args)
@@ -1396,6 +1457,13 @@ Type *Sema::checkCall(CallExpr *E) {
       return CheckArgsOnly();
     }
     auto It = Functions.find(Name);
+    if (It == Functions.end())
+      for (MathFn Fn = MathFn::Sqrt;; Fn = MathFn(unsigned(Fn) + 1)) {
+        if (Name == getMathFnName(Fn))
+          return checkMath(E, Fn, Hint);
+        if (Fn == MathFn::Max)
+          break;
+      }
     if (It == Functions.end() && (Name == "panic" || Name == "assert")) {
       // Compiler builtins (plan §3.12), unless the program defines the name.
       bool IsPanic = Name == "panic";

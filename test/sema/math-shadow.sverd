@@ -1,0 +1,11 @@
+// A function of the program takes the name over.
+//
+// RUN: %sverdc --verify %s
+
+fn sqrt(i: i32) -> i32 { return i; }
+
+fn f(x: f64) -> i32 {
+    let r = sqrt(4i32);
+    sqrt(x);              // expected-error {{expected 'i32', found 'f64'}}
+    return r;
+}

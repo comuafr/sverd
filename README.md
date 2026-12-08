@@ -16,7 +16,7 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 | M1, mémoire, RAII, vues | Entamé : `unsafe` et pointeurs bruts, `panic`, `assert`, contrôles debug, enums simples, `impl`, UFCS, opérateurs, types move-only et `drop`. Restent `View`, `Array`, garde-fous d'aliasing |
 | M2 et suivants | À faire |
 
-Ce que `sverdc` compile aujourd'hui : fonctions (surcharge comprise), structs, enums sans charge utile, tableaux `[N]T`, références `&T` et `&mut T`, pointeurs bruts et `unsafe`, blocs `impl`, appels `x.f(y)`, opérateurs surchargés, destructeurs `drop` et types move-only, `if`, `while`, `for` (pas quelconque, forme multi-indice), `panic`, `assert`, `extern "C"`. Pas encore : vues et `Array`, génériques, closures, enums à charge utile, `parallel for`, `reduce`, modules.
+Ce que `sverdc` compile aujourd'hui : fonctions (surcharge comprise), structs, enums sans charge utile, tableaux `[N]T`, références `&T` et `&mut T`, pointeurs bruts et `unsafe`, blocs `impl`, appels `x.f(y)`, opérateurs surchargés, destructeurs `drop` et types move-only, `if`, `while`, `for` (pas quelconque, forme multi-indice), `panic`, `assert`, fonctions de `math`, `extern "C"`. Pas encore : vues et `Array`, génériques, closures, enums à charge utile, `parallel for`, `reduce`, modules.
 
 ## Construire et tester
 

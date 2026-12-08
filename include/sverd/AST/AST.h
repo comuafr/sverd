@@ -229,7 +229,30 @@ public:
 };
 
 /// Functions the compiler provides until the standard library does.
-enum class BuiltinFn { None, Panic, Assert, Drop };
+enum class BuiltinFn { None, Panic, Assert, Drop, Math };
+
+/// The functions of `math` (plan §11), known to the compiler: they map to
+/// LLVM intrinsics, which the optimizer folds and vectorizes.
+enum class MathFn {
+  Sqrt,
+  Exp,
+  Log,
+  Sin,
+  Cos,
+  Tan,
+  Floor,
+  Ceil,
+  Pow,
+  Hypot,
+  Fma,
+  Abs,
+  Min,
+  Max,
+};
+/// Source name of \p F.
+const char *getMathFnName(MathFn F);
+/// Number of arguments of \p F; all have the type of the result.
+unsigned getMathFnArity(MathFn F);
 
 class CallExpr : public Expr {
 public:
@@ -240,6 +263,8 @@ public:
   /// Set by Sema: `panic(msg)`, `assert(cond)` or `std::drop(x)`; Target is
   /// then null.
   BuiltinFn Builtin = BuiltinFn::None;
+  /// Set by Sema when Builtin is Math.
+  MathFn Math = MathFn::Sqrt;
   /// Set by Sema for `x.f(y)`: the receiver has become the first argument.
   bool IsMethodCall = false;
   CallExpr(SourceLoc Loc, Expr *Callee, std::vector<Expr *> Args)

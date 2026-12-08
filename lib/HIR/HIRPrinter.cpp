@@ -102,6 +102,17 @@ public:
       expr(cast<BoundsCheckExpr>(E)->Index);
       OS << ", " << cast<BoundsCheckExpr>(E)->Extent << ')';
       break;
+    case hir::Expr::EK_Math: {
+      const auto *M = cast<MathExpr>(E);
+      OS << "math." << getMathFnName(M->Fn) << '(';
+      for (size_t I = 0; I != M->Args.size(); ++I) {
+        if (I)
+          OS << ", ";
+        expr(M->Args[I]);
+      }
+      OS << ')';
+      break;
+    }
     case hir::Expr::EK_Panic:
       OS << "panic(";
       expr(cast<PanicExpr>(E)->Message);

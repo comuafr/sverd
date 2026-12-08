@@ -123,6 +123,21 @@ class Verifier {
       if (E->Ty != cast<BoundsCheckExpr>(E)->Index->Ty)
         fail(E->Loc, "bounds check with a wrong type");
       break;
+    case hir::Expr::EK_Math: {
+      const auto *M = cast<MathExpr>(E);
+      if (M->Args.size() != getMathFnArity(M->Fn))
+        fail(E->Loc, "math function with a wrong number of arguments");
+      for (const hir::Expr *A : M->Args) {
+        value(A);
+        if (A->Ty != E->Ty)
+          fail(E->Loc, "math function with arguments of different types");
+      }
+      bool IntOK = M->Fn == MathFn::Min || M->Fn == MathFn::Max ||
+                   (M->Fn == MathFn::Abs && E->Ty->isSignedInteger());
+      if (!E->Ty->isFloat() && !(E->Ty->isInteger() && IntOK))
+        fail(E->Loc, "math function on a type it does not accept");
+      break;
+    }
     case hir::Expr::EK_Panic:
       value(cast<PanicExpr>(E)->Message);
       if (!E->Ty->isVoid() || !cast<PanicExpr>(E)->Message->Ty->isPointer())

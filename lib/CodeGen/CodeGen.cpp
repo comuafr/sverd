@@ -589,6 +589,63 @@ class CodeGenFunction {
     return Index;
   }
 
+  /// The functions of `math` are LLVM intrinsics, so that the optimizer
+  /// folds them and, with a vector library, vectorizes them (plan §8.1).
+  llvm::Value *emitMath(const hir::MathExpr *E) {
+    llvm::SmallVector<llvm::Value *, 3> Args;
+    for (const hir::Expr *A : E->Args)
+      Args.push_back(emitScalar(A));
+    const Type *T = E->Ty;
+    llvm::Type *LT = Args[0]->getType();
+    auto Call = [&](llvm::Intrinsic::ID ID) -> llvm::Value * {
+      return B.CreateIntrinsic(ID, {LT}, Args);
+    };
+    switch (E->Fn) {
+    case MathFn::Sqrt:
+      return Call(llvm::Intrinsic::sqrt);
+    case MathFn::Exp:
+      return Call(llvm::Intrinsic::exp);
+    case MathFn::Log:
+      return Call(llvm::Intrinsic::log);
+    case MathFn::Sin:
+      return Call(llvm::Intrinsic::sin);
+    case MathFn::Cos:
+      return Call(llvm::Intrinsic::cos);
+    case MathFn::Tan:
+      return Call(llvm::Intrinsic::tan);
+    case MathFn::Floor:
+      return Call(llvm::Intrinsic::floor);
+    case MathFn::Ceil:
+      return Call(llvm::Intrinsic::ceil);
+    case MathFn::Pow:
+      return Call(llvm::Intrinsic::pow);
+    case MathFn::Fma:
+      return Call(llvm::Intrinsic::fma);
+    case MathFn::Hypot: {
+      // No intrinsic: the function of libm, which TargetLibraryInfo knows.
+      llvm::FunctionCallee Callee = CGM.Mod->getOrInsertFunction(
+          LT->isFloatTy() ? "hypotf" : "hypot",
+          llvm::FunctionType::get(LT, {LT, LT}, false));
+      return B.CreateCall(Callee, Args);
+    }
+    case MathFn::Abs:
+      if (T->isFloat())
+        return Call(llvm::Intrinsic::fabs);
+      // As for negation, the smallest integer has no absolute value.
+      return B.CreateBinaryIntrinsic(llvm::Intrinsic::abs, Args[0],
+                                     B.getTrue());
+    case MathFn::Min:
+      return Call(T->isFloat()           ? llvm::Intrinsic::minnum
+                  : T->isSignedInteger() ? llvm::Intrinsic::smin
+                                         : llvm::Intrinsic::umin);
+    case MathFn::Max:
+      return Call(T->isFloat()           ? llvm::Intrinsic::maxnum
+                  : T->isSignedInteger() ? llvm::Intrinsic::smax
+                                         : llvm::Intrinsic::umax);
+    }
+    llvm_unreachable("unknown math function");
+  }
+
   /// Two reference parameters must not designate overlapping memory.
   void emitAliasCheck(const hir::AliasCheckStmt *S) {
     auto Range = [&](const hir::Local *P, llvm::Value *&Begin,
@@ -881,6 +938,8 @@ class CodeGenFunction {
                                     cast<hir::EnumLitExpr>(E)->Variant);
     case hir::Expr::EK_BoundsCheck:
       return emitBoundsCheck(cast<hir::BoundsCheckExpr>(E));
+    case hir::Expr::EK_Math:
+      return emitMath(cast<hir::MathExpr>(E));
     case hir::Expr::EK_Panic:
       emitPanicCall("sverd_panic",
                     {emitScalar(cast<hir::PanicExpr>(E)->Message)}, E->Loc);

@@ -1,0 +1,30 @@
+// RUN: %sverdc %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O0 %s -o %t.O0 && %t.O0 | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn norm(v: &[3]f64) -> f64 {
+    let mut s = 0.0;
+    for i in 0..3 { s = fma(v[i], v[i], s); }
+    return sqrt(s);
+}
+
+fn main() -> i32 {
+    let v: [3]f64 = [2.0, 3.0, 6.0];
+    let x = 0.5;
+    let f: f32 = 2.25;
+    let n: i32 = -7;
+    let u: u8 = 200;
+    unsafe {
+        printf("%g %g %g\n", norm(&v), hypot(3.0, 4.0), pow(2.0, 10.0));
+        // CHECK: 7 5 1024
+        printf("%.4f %.4f %.4f %.4f %.4f\n", exp(x), log(x), sin(x), cos(x), tan(x));
+        // CHECK-NEXT: 1.6487 -0.6931 0.4794 0.8776 0.5463
+        printf("%g %g %g %g\n", floor(-1.5), ceil(-1.5), abs(-1.5), sqrt(f) as f64);
+        // CHECK-NEXT: -2 -1 1.5 1.5
+        printf("%g %g %d %d %d %d %d\n", min(x, 2.0), max(x, 2.0), abs(n),
+               min(n, 3), max(n, 3), min(u, 100) as i32, max(u, 100) as i32);
+        // CHECK-NEXT: 0.5 2 7 -7 3 100 200
+    }
+    return 0;
+}

@@ -347,6 +347,12 @@ class Lowering {
     }
     case Expr::EK_Call: {
       const auto *C = cast<CallExpr>(E);
+      if (C->Builtin == BuiltinFn::Math) {
+        std::vector<hir::Expr *> Args;
+        for (const Expr *A : C->Args)
+          Args.push_back(lowerValue(A));
+        return Ctx.make<hir::MathExpr>(C->Math, std::move(Args), E->Ty, Loc);
+      }
       if (C->Builtin == BuiltinFn::Panic)
         return makePanic(coerce(lowerValue(C->Args[0]), stringType()),
                          C->Callee->Loc);

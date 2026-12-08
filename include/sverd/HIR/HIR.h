@@ -64,6 +64,7 @@ public:
     EK_StructLit,
     EK_BoundsCheck,
     EK_Panic,
+    EK_Math,
     EK_EnumLit,
   };
 
@@ -290,6 +291,17 @@ public:
   PanicExpr(Expr *Message, Type *VoidTy, SourceLoc Loc)
       : Expr(EK_Panic, VoidTy, Loc), Message(Message) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Panic; }
+};
+
+/// A function of `math` applied to values of one numeric type, which is
+/// also the type of the result (plan §11).
+class MathExpr : public Expr {
+public:
+  MathFn Fn;
+  std::vector<Expr *> Args;
+  MathExpr(MathFn Fn, std::vector<Expr *> Args, Type *Ty, SourceLoc Loc)
+      : Expr(EK_Math, Ty, Loc), Fn(Fn), Args(std::move(Args)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Math; }
 };
 
 //===----------------------------------------------------------------------===//
