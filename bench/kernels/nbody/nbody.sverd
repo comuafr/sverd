@@ -1,0 +1,34 @@
+const EPS2: f64 = 1e-6;
+
+fn accel(x: View<f64, 1>, y: View<f64, 1>, z: View<f64, 1>, m: View<f64, 1>,
+         ax: View<mut f64, 1>, ay: View<mut f64, 1>, az: View<mut f64, 1>) {
+    let n: isize = x.len();
+    for i in 0..n {
+        let mut sx: f64 = 0.0;
+        let mut sy: f64 = 0.0;
+        let mut sz: f64 = 0.0;
+        reduce(+: sx, sy, sz) for j in 0..n {
+            let dx: f64 = x[j] - x[i];
+            let dy: f64 = y[j] - y[i];
+            let dz: f64 = z[j] - z[i];
+            let r2: f64 = dx * dx + dy * dy + dz * dz + EPS2;
+            let f: f64 = m[j] / (r2 * sqrt(r2));
+            sx += f * dx;
+            sy += f * dy;
+            sz += f * dz;
+        }
+        ax[i] = sx;
+        ay[i] = sy;
+        az[i] = sz;
+    }
+}
+
+pub extern "C" fn k_nbody(n: isize, x: *f64, y: *f64, z: *f64, m: *f64,
+                          ax: *mut f64, ay: *mut f64, az: *mut f64) {
+    unsafe {
+        accel(View::<f64, 1>::from_raw(x, n), View::<f64, 1>::from_raw(y, n),
+              View::<f64, 1>::from_raw(z, n), View::<f64, 1>::from_raw(m, n),
+              View::<mut f64, 1>::from_raw(ax, n), View::<mut f64, 1>::from_raw(ay, n),
+              View::<mut f64, 1>::from_raw(az, n));
+    }
+}

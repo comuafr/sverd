@@ -1,0 +1,16 @@
+[[pure]]
+fn dot<T>(x: View<T, 1>, y: View<T, 1>) -> T
+    where T: Numeric
+{
+    let mut s: T = T::zero();
+    reduce(+: s) for i in 0..x.len() {
+        s += x[i] * y[i];
+    }
+    return s;
+}
+
+pub extern "C" fn k_dot(n: isize, x: *f64, y: *f64) -> f64 {
+    unsafe {
+        return dot(View::<f64, 1>::from_raw(x, n), View::<f64, 1>::from_raw(y, n));
+    }
+}

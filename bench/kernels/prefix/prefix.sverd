@@ -1,0 +1,13 @@
+fn prefix_sum(x: View<f64, 1>, out: View<mut f64, 1>) {
+    let mut s: f64 = 0.0;
+    for i in 0..x.len() {
+        s += x[i];
+        out[i] = s;
+    }
+}
+
+pub extern "C" fn k_prefix(n: isize, x: *f64, out: *mut f64) {
+    unsafe {
+        prefix_sum(View::<f64, 1>::from_raw(x, n), View::<mut f64, 1>::from_raw(out, n));
+    }
+}

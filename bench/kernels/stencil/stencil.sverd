@@ -1,0 +1,17 @@
+fn stencil(src: View<f64, 2>, dst: View<mut f64, 2>) {
+    // ColMajor: the first index (i) is the inner loop.
+    parallel for j in 1..(src.extent(1) - 1), i in 1..(src.extent(0) - 1) {
+        dst[i, j] = 0.25 * (src[i-1, j] + src[i+1, j] + src[i, j-1] + src[i, j+1]);
+    }
+}
+
+pub extern "C" fn k_stencil(nx: isize, ny: isize, a: *mut f64, b: *mut f64, sweeps: isize) {
+    unsafe {
+        let va: View<mut f64, 2> = View::<mut f64, 2>::from_raw(a, nx, ny);
+        let vb: View<mut f64, 2> = View::<mut f64, 2>::from_raw(b, nx, ny);
+        for s in 0..sweeps {
+            stencil(va, vb);
+            stencil(vb, va);
+        }
+    }
+}

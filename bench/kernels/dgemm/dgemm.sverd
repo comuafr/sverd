@@ -1,0 +1,14 @@
+// Naive product, written without hoisting b[k, j]: the aliasing contract
+// lets the compiler do it.
+fn gemm(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+    for j in 0..c.extent(1), k in 0..a.extent(1), i in 0..c.extent(0) {
+        c[i, j] += a[i, k] * b[k, j];
+    }
+}
+
+pub extern "C" fn k_dgemm(n: isize, a: *f64, b: *f64, c: *mut f64) {
+    unsafe {
+        gemm(View::<f64, 2>::from_raw(a, n, n), View::<f64, 2>::from_raw(b, n, n),
+             View::<mut f64, 2>::from_raw(c, n, n));
+    }
+}

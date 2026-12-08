@@ -1,0 +1,13 @@
+fn axpy<T>(a: T, x: View<T, 1>, y: View<mut T, 1>)
+    where T: Numeric
+{
+    parallel for i in 0..x.len() {
+        y[i] += a * x[i];
+    }
+}
+
+pub extern "C" fn k_daxpy(n: isize, a: f64, x: *f64, y: *mut f64) {
+    unsafe {
+        axpy(a, View::<f64, 1>::from_raw(x, n), View::<mut f64, 1>::from_raw(y, n));
+    }
+}

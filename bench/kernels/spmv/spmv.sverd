@@ -1,0 +1,20 @@
+fn spmv(rowptr: View<i32, 1>, col: View<i32, 1>, val: View<f64, 1>,
+        x: View<f64, 1>, y: View<mut f64, 1>) {
+    for i in 0..y.len() {
+        let mut s: f64 = 0.0;
+        reduce(+: s) for k in (rowptr[i] as isize)..(rowptr[i + 1] as isize) {
+            s += val[k] * x[col[k] as isize];
+        }
+        y[i] = s;
+    }
+}
+
+pub extern "C" fn k_spmv(nrows: isize, rowptr: *i32, col: *i32, val: *f64,
+                         x: *f64, y: *mut f64) {
+    unsafe {
+        let nnz: isize = *rowptr.offset(nrows) as isize;
+        spmv(View::<i32, 1>::from_raw(rowptr, nrows + 1), View::<i32, 1>::from_raw(col, nnz),
+             View::<f64, 1>::from_raw(val, nnz), View::<f64, 1>::from_raw(x, nrows),
+             View::<mut f64, 1>::from_raw(y, nrows));
+    }
+}

@@ -1,0 +1,11 @@
+fn transpose(a: View<f64, 2>, b: View<mut f64, 2>) {
+    parallel for j in 0..b.extent(1), i in 0..b.extent(0) {
+        b[i, j] = a[j, i];
+    }
+}
+
+pub extern "C" fn k_transpose(n: isize, a: *f64, b: *mut f64) {
+    unsafe {
+        transpose(View::<f64, 2>::from_raw(a, n, n), View::<mut f64, 2>::from_raw(b, n, n));
+    }
+}

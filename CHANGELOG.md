@@ -59,3 +59,22 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Processeur du VPS : AVX2 et FMA, pas d'AVX-512.
 
 **Écarts** : aucun. Mojo et Chapel (étape 3) restent à installer, au moment des variantes 6 et 7.
+
+### Tour 6
+
+**Demandé** : « oui, démarre M-1 » (créer `bench/` avec les kernels dans les variantes 1 à 5 et les scripts de mesure).
+
+**Fait** :
+- `bench/harness/` : interface C commune et pilote de mesure.
+- `bench/kernels/` : les 11 kernels du plan, chacun en C++ idiomatique (1), C++ expert (2), Fortran (3), LLVM IR annoté à la main (4) avec le source `.sverd` correspondant ; plafond à la main (5) pour `dgemm` et `stencil`.
+- `bench/run.py` : compile, mesure, contrôle les sommes, écrit `bench/RESULTS.md` et `bench/results/results.csv`, calcule les critères A, B et C.
+- Mesure complète exécutée (meilleur de 3 passes) : A = 97 %, B = 4 kernels, C au-delà de 2 sur `dgemm` et sur `stencil` hors cache.
+- `bench/ANALYSE.md` : lecture des résultats. `bench/README.md` : méthode.
+- `bench/experiments/minmax/` : dix lowerings des réductions `min` / `max` flottantes comparés sur quatre cibles (plan §13.7).
+- `.gitignore` : `bench/build/`.
+
+**Écarts** :
+- Variantes 6 (Mojo) et 7 (Chapel) non écrites, donc critère D non mesuré.
+- Ajouts hors plan : deux variantes Fortran en fast-math (3f+, 3g+) ; le stencil enchaîne 16 balayages au lieu d'un, pour que le tuilage temporel ait un sens ; tailles hors cache impossibles pour `nbody` et `integrate`.
+- Le lowering `min` / `max` n'est pas tranché : deux options restent, la décision revient à l'auteur.
+- `docs/PLAN.md` n'est pas modifié.
