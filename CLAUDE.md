@@ -21,6 +21,8 @@ Pipeline : `Lex` → `Parse` (AST) → `Sema` (annote l'AST : types, déclaratio
 
 - Une construction du plan pas encore implémentée doit être refusée avec « is not supported yet », jamais acceptée en silence.
 - Tout nœud (AST, HIR, type) est alloué par `ASTContext::make` ; les types sont uniqués et se comparent par pointeur.
+- Les contrôles debug (bornes, overflow, division) sont des nœuds du HIR, actifs à `-O0` ou avec `-fchecks`. Un test `--emit-llvm -O0` qui ne porte pas sur eux passe `-fno-checks`.
+- Le runtime (`runtime/sverd_rt.c`, `libsverd_rt.a` à côté de `sverdc`) est lié à chaque exécutable.
 - Tests : `test/parse` (`--emit-ast`), `test/sema` (`--verify` avec commentaires `// expected-error {{...}}`), `test/hir` (`--emit-hir`), `test/codegen` (`--emit-llvm`), `test/exec` (compile et exécute). Toute fonctionnalité arrive avec ses tests.
 
 ## Conventions

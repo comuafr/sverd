@@ -183,6 +183,8 @@ class UnaryExpr : public Expr {
 public:
   UnaryOp Op;
   Expr *Sub;
+  /// Set by Sema when the operator is a user function (plan §3.7).
+  FunctionDecl *OpTarget = nullptr;
   UnaryExpr(SourceLoc Loc, UnaryOp Op, Expr *Sub)
       : Expr(EK_Unary, Loc), Op(Op), Sub(Sub) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Unary; }
@@ -192,6 +194,8 @@ class BinaryExpr : public Expr {
 public:
   BinaryOp Op;
   Expr *LHS, *RHS;
+  /// Set by Sema when the operator is a user function (plan §3.7).
+  FunctionDecl *OpTarget = nullptr;
   BinaryExpr(SourceLoc Loc, BinaryOp Op, Expr *LHS, Expr *RHS)
       : Expr(EK_Binary, Loc), Op(Op), LHS(LHS), RHS(RHS) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Binary; }
@@ -203,6 +207,11 @@ public:
   bool HasOp;
   BinaryOp Op;
   Expr *LHS, *RHS;
+  /// Set by Sema for `a op= b` on a user type: either `operator op=`
+  /// (OpIsCompound), or `operator op`, the statement then meaning
+  /// `a = a op b`.
+  FunctionDecl *OpTarget = nullptr;
+  bool OpIsCompound = false;
   AssignExpr(SourceLoc Loc, Expr *LHS, Expr *RHS)
       : Expr(EK_Assign, Loc), HasOp(false), Op(BinaryOp::Add), LHS(LHS),
         RHS(RHS) {}
@@ -230,6 +239,8 @@ public:
   FunctionDecl *Target = nullptr;
   /// Set by Sema: `panic(msg)` or `assert(cond)`; Target is then null.
   BuiltinFn Builtin = BuiltinFn::None;
+  /// Set by Sema for `x.f(y)`: the receiver has become the first argument.
+  bool IsMethodCall = false;
   CallExpr(SourceLoc Loc, Expr *Callee, std::vector<Expr *> Args)
       : Expr(EK_Call, Loc), Callee(Callee), Args(std::move(Args)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Call; }
@@ -239,6 +250,8 @@ class IndexExpr : public Expr {
 public:
   Expr *Base;
   std::vector<Expr *> Indices;
+  /// Set by Sema when this is a call to a user `operator[]`.
+  FunctionDecl *OpTarget = nullptr;
   IndexExpr(SourceLoc Loc, Expr *Base, std::vector<Expr *> Indices)
       : Expr(EK_Index, Loc), Base(Base), Indices(std::move(Indices)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Index; }
@@ -459,7 +472,13 @@ public:
   InlineKind Inline = InlineKind::Default;
   bool IsCold = false;
   llvm::StringRef ExportName; // `[[export_name("...")]]`, else empty
+  /// `fn operator+(...)`: the name is then "operator+".
+  bool IsOperator = false;
+  /// The type of the enclosing `impl` block, if any: the function is then
+  /// named `Type::name` (plan §3.7).
+  TypeRepr *ImplOf = nullptr;
   /// Set by Sema.
+  Type *ImplTy = nullptr;
   FunctionType *Ty = nullptr;
 
   FunctionDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}

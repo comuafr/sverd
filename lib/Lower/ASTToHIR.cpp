@@ -1,4 +1,6 @@
 #include "sverd/Lower/ASTToHIR.h"
+#include "llvm/ADT/StringExtras.h"
+#include <functional>
 #include <map>
 
 using namespace sverd;
@@ -48,14 +50,38 @@ static void mangleType(const Type *T, std::string &Out) {
   }
 }
 
-std::string sverd::mangle(llvm::StringRef Module, llvm::StringRef Name,
-                          const FunctionType *Ty) {
+/// Two-letter code of an operator, after the Itanium C++ ABI; the compound
+/// form has its second letter in upper case.
+static std::string operatorCode(llvm::StringRef Op) {
+  static const struct {
+    const char *Spelling, *Code;
+  } Codes[] = {{"+", "pl"},  {"-", "mi"},  {"*", "ml"},  {"/", "dv"},
+               {"%", "rm"},  {"&", "an"},  {"|", "or"},  {"^", "eo"},
+               {"<<", "ls"}, {">>", "rs"}, {"==", "eq"}, {"!=", "ne"},
+               {"<", "lt"},  {"<=", "le"}, {">", "gt"},  {">=", "ge"},
+               {"!", "nt"},  {"~", "co"},  {"[]", "ix"}};
+  for (const auto &C : Codes)
+    if (Op == C.Spelling)
+      return C.Code;
+  std::string Code = operatorCode(Op.drop_back()); // `op=`
+  Code[1] = llvm::toUpper(Code[1]);
+  return Code;
+}
+
+std::string sverd::mangle(llvm::StringRef Module, const FunctionDecl *F) {
   std::string Out = "_Sv";
   Out += std::to_string(Module.size()) + Module.str();
-  Out += std::to_string(Name.size()) + Name.str();
-  if (Ty->getParams().empty())
+  if (F->ImplTy) {
+    Out += 'N';
+    mangleType(F->ImplTy, Out);
+  }
+  if (F->IsOperator)
+    Out += 'O' + operatorCode(F->Name.drop_front(strlen("operator")));
+  else
+    Out += std::to_string(F->Name.size()) + F->Name.str();
+  if (F->Ty->getParams().empty())
     Out += 'v';
-  for (const Type *P : Ty->getParams())
+  for (const Type *P : F->Ty->getParams())
     mangleType(P, Out);
   return Out;
 }
@@ -104,6 +130,96 @@ class Lowering {
     return L;
   }
 
+  /// A compiler temporary.
+  hir::Local *makeTemp(llvm::StringRef Name, Type *Ty) {
+    auto *L = Ctx.make<hir::Local>();
+    L->Id = Cur->Locals.size();
+    L->Name = Name;
+    L->Ty = Ty;
+    L->Mutable = false;
+    L->IsParam = false;
+    L->MayAlias = false;
+    Cur->Locals.push_back(L);
+    return L;
+  }
+
+  /// Whether passing a value of type \p ArgTy for \p ParamTy borrows it
+  /// implicitly, as the operands of user operators do.
+  static bool isAutoRef(Type *ArgTy, Type *ParamTy) {
+    auto *R = dyn_cast<ReferenceType>(ParamTy);
+    return R && ArgTy != ParamTy && R->getPointee() == ArgTy;
+  }
+
+  hir::Expr *lowerArg(const Expr *A, Type *ParamTy) {
+    if (isAutoRef(A->Ty, ParamTy))
+      return Ctx.make<hir::AddrOfExpr>(lowerPlace(A),
+                                       cast<ReferenceType>(ParamTy)->isMut(),
+                                       ParamTy, A->Loc);
+    return coerce(lowerValue(A), ParamTy);
+  }
+
+  hir::Expr *lowerCallTo(const FunctionDecl *Target,
+                         llvm::ArrayRef<const Expr *> Args, SourceLoc Loc) {
+    std::vector<hir::Expr *> Lowered;
+    for (size_t I = 0; I != Args.size(); ++I)
+      Lowered.push_back(I < Target->Params.size()
+                            ? lowerArg(Args[I], Target->Params[I]->Ty)
+                            : lowerValue(Args[I]));
+    return Ctx.make<hir::CallExpr>(Functions.at(Target), std::move(Lowered),
+                                   Target->Ty->getResult(), Loc);
+  }
+
+  hir::Expr *lowerIndexOperator(const IndexExpr *I) {
+    std::vector<const Expr *> Args = {I->Base};
+    Args.insert(Args.end(), I->Indices.begin(), I->Indices.end());
+    return lowerCallTo(I->OpTarget, Args, I->Loc);
+  }
+
+  /// `a op= b` on a user type.
+  hir::Stmt *lowerOperatorAssign(const AssignExpr *A, SourceLoc Loc) {
+    if (A->OpIsCompound)
+      return Ctx.make<hir::ExprStmt>(
+          lowerCallTo(A->OpTarget, {A->LHS, A->RHS}, Loc), Loc);
+    // `a = a op b`, the place `a` being evaluated once: through a reference
+    // unless it is a plain variable.
+    const Expr *LHS = A->LHS;
+    while (const auto *P = dyn_cast<ParenExpr>(LHS))
+      LHS = P->Sub;
+    std::vector<hir::Stmt *> Stmts;
+    std::function<hir::Expr *()> MakePlace;
+    if (isa<NameExpr>(LHS)) {
+      MakePlace = [this, LHS] { return lowerPlace(LHS); };
+    } else {
+      Type *RefTy = Ctx.getReference(LHS->Ty, /*Mut=*/true);
+      hir::Local *Tmp = makeTemp("lhs", RefTy);
+      Stmts.push_back(Ctx.make<hir::LetStmt>(
+          Tmp,
+          Ctx.make<hir::AddrOfExpr>(lowerPlace(LHS), true, RefTy, LHS->Loc),
+          Loc));
+      MakePlace = [this, Tmp, LHS]() -> hir::Expr * {
+        hir::Expr *Ref = Ctx.make<hir::CopyExpr>(
+            Ctx.make<hir::LocalExpr>(Tmp, LHS->Loc), LHS->Loc);
+        return Ctx.make<hir::DerefExpr>(Ref, LHS->Ty, LHS->Loc);
+      };
+    }
+    const FunctionDecl *Op = A->OpTarget;
+    Type *P0 = Op->Params[0]->Ty;
+    hir::Expr *First =
+        isAutoRef(LHS->Ty, P0)
+            ? static_cast<hir::Expr *>(Ctx.make<hir::AddrOfExpr>(
+                  MakePlace(), cast<ReferenceType>(P0)->isMut(), P0, LHS->Loc))
+            : coerce(Ctx.make<hir::CopyExpr>(MakePlace(), LHS->Loc), P0);
+    hir::Expr *Call = Ctx.make<hir::CallExpr>(
+        Functions.at(Op),
+        std::vector<hir::Expr *>{First, lowerArg(A->RHS, Op->Params[1]->Ty)},
+        Op->Ty->getResult(), Loc);
+    Stmts.push_back(Ctx.make<hir::AssignStmt>(MakePlace(), Call, false,
+                                              BinaryOp::Add, Loc));
+    if (Stmts.size() == 1)
+      return Stmts[0];
+    return Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc);
+  }
+
   hir::Expr *coerce(hir::Expr *E, Type *To) {
     if (E->Ty == To)
       return E;
@@ -142,6 +258,13 @@ class Lowering {
     }
     case Expr::EK_Index: {
       const auto *I = cast<IndexExpr>(E);
+      if (I->OpTarget) {
+        // The element a returned reference points to, or a temporary.
+        hir::Expr *Call = lowerIndexOperator(I);
+        if (isa<ReferenceType>(Call->Ty))
+          return Ctx.make<hir::DerefExpr>(Call, E->Ty, E->Loc);
+        return Ctx.make<hir::MaterializeExpr>(Call, E->Loc);
+      }
       hir::Expr *Base = lowerBasePlace(I->Base);
       hir::Expr *Index = lowerValue(I->Indices[0]);
       // Sema has already checked constant indices.
@@ -174,13 +297,19 @@ class Lowering {
       return lowerValue(cast<ParenExpr>(E)->Sub);
     case Expr::EK_Path:
       return Ctx.make<hir::EnumLitExpr>(cast<PathExpr>(E)->Variant, E->Ty, Loc);
+    case Expr::EK_Index:
+      if (const auto *I = cast<IndexExpr>(E);
+          I->OpTarget && !isa<ReferenceType>(I->OpTarget->Ty->getResult()))
+        return lowerIndexOperator(I);
+      [[fallthrough]];
     case Expr::EK_Name:
     case Expr::EK_Deref:
     case Expr::EK_Field:
-    case Expr::EK_Index:
       return Ctx.make<hir::CopyExpr>(lowerPlace(E), Loc);
     case Expr::EK_Unary: {
       const auto *U = cast<UnaryExpr>(E);
+      if (U->OpTarget)
+        return lowerCallTo(U->OpTarget, {U->Sub}, Loc);
       // `-128i8`: fold the sign into the literal, whose magnitude alone
       // would not fit.
       if (U->Op == UnaryOp::Neg)
@@ -193,6 +322,8 @@ class Lowering {
     }
     case Expr::EK_Binary: {
       const auto *B = cast<BinaryExpr>(E);
+      if (B->OpTarget)
+        return lowerCallTo(B->OpTarget, {B->LHS, B->RHS}, Loc);
       auto *BE = Ctx.make<hir::BinaryExpr>(B->Op, lowerValue(B->LHS),
                                            lowerValue(B->RHS), E->Ty, Loc);
       BE->Checked = Opts.Checks && isCheckedOp(B->Op, B->LHS->Ty);
@@ -219,15 +350,9 @@ class Lowering {
       if (C->Builtin == BuiltinFn::Panic)
         return makePanic(coerce(lowerValue(C->Args[0]), stringType()),
                          C->Callee->Loc);
-      hir::Function *Callee = Functions.at(C->Target);
-      std::vector<hir::Expr *> Args;
-      for (size_t I = 0; I != C->Args.size(); ++I) {
-        hir::Expr *A = lowerValue(C->Args[I]);
-        if (I < C->Target->Params.size())
-          A = coerce(A, C->Target->Params[I]->Ty);
-        Args.push_back(A);
-      }
-      return Ctx.make<hir::CallExpr>(Callee, std::move(Args), E->Ty, Loc);
+      return lowerCallTo(
+          C->Target, std::vector<const Expr *>(C->Args.begin(), C->Args.end()),
+          Loc);
     }
     case Expr::EK_ArrayLit: {
       Type *Elem = cast<ArrayType>(E->Ty)->getElement();
@@ -317,6 +442,8 @@ class Lowering {
       while (const auto *P = dyn_cast<ParenExpr>(E))
         E = P->Sub;
       if (const auto *A = dyn_cast<AssignExpr>(E)) {
+        if (A->OpTarget)
+          return lowerOperatorAssign(A, Loc);
         hir::Expr *Place = lowerPlace(A->LHS);
         hir::Expr *Value = coerce(lowerValue(A->RHS), Place->Ty);
         auto *AS =
@@ -387,13 +514,13 @@ public:
       F->IsExternC = FD->IsExternC;
       F->Inline = FD->Inline;
       F->IsCold = FD->IsCold;
-      bool IsMain = FD->Name == "main" && !FD->IsExternC;
+      bool IsMain = FD->Name == "main" && !FD->IsExternC && !FD->ImplOf;
       if (!FD->ExportName.empty())
         F->Symbol = FD->ExportName.str();
       else if (FD->IsExternC || IsMain)
         F->Symbol = FD->Name.str();
       else
-        F->Symbol = mangle(TU.ModuleName, FD->Name, FD->Ty);
+        F->Symbol = mangle(TU.ModuleName, FD);
       F->Link = FD->IsPub || IsMain || !FD->Body ? hir::Linkage::External
                                                  : hir::Linkage::Internal;
       Functions[FD] = F;

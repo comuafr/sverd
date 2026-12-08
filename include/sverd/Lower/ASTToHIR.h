@@ -19,10 +19,10 @@ struct LowerOptions {
 hir::Module lowerToHIR(const TranslationUnit &TU, ASTContext &Ctx,
                        const LowerOptions &Options = LowerOptions());
 
-/// Linker name of a Sverd function: `_Sv`, the module, the name, then the
-/// parameter types (plan §6.6).
-std::string mangle(llvm::StringRef Module, llvm::StringRef Name,
-                   const FunctionType *Ty);
+/// Linker name of a Sverd function (plan §6.6): `_Sv`, the module, the type
+/// of the impl block if any (after `N`), the name (an operator is `O` and a
+/// two-letter code), then the parameter types.
+std::string mangle(llvm::StringRef Module, const FunctionDecl *F);
 
 } // namespace sverd
 

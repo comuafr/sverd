@@ -259,7 +259,12 @@ public:
 
   void function(const FunctionDecl *F) {
     OS << '(' << (F->IsPub ? "pub " : "") << (F->IsExternC ? "extern-c " : "")
-       << "fn " << F->Name << " (";
+       << "fn ";
+    if (F->ImplOf) {
+      type(F->ImplOf);
+      OS << "::";
+    }
+    OS << F->Name << " (";
     for (size_t I = 0; I != F->Params.size(); ++I) {
       OS << (I ? ", " : "");
       var(F->Params[I]);

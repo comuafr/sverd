@@ -145,12 +145,7 @@ void Parser::parseItem(TranslationUnit &TU) {
   auto Finish = [&](FunctionDecl *F) {
     if (!F)
       return;
-    F->IsPub = IsPub;
-    F->Inline = Attrs.Inline;
-    F->IsCold = Attrs.Cold;
-    F->ExportName = Attrs.ExportName;
-    if (Attrs.MayAlias)
-      Diags.error(Attrs.Loc, "'may_alias' applies to a parameter");
+    applyAttributes(F, Attrs, IsPub);
     TU.Functions.push_back(F);
   };
 
@@ -214,8 +209,13 @@ void Parser::parseItem(TranslationUnit &TU) {
       TU.Enums.push_back(E);
     }
     return;
-  case TK::KwConst:
   case TK::KwImpl:
+    if (Attrs.Any || IsPub)
+      Diags.error(tok().Loc,
+                  "'pub' and attributes do not apply to an impl block");
+    parseImpl(TU);
+    return;
+  case TK::KwConst:
   case TK::KwConcept:
   case TK::KwImport:
     unsupported(llvm::Twine("'") + getTokenSpelling(tok().Kind) + "'");
@@ -230,19 +230,117 @@ void Parser::parseItem(TranslationUnit &TU) {
   }
 }
 
+void Parser::applyAttributes(FunctionDecl *F, const Attributes &Attrs,
+                             bool IsPub) {
+  F->IsPub = IsPub;
+  F->Inline = Attrs.Inline;
+  F->IsCold = Attrs.Cold;
+  F->ExportName = Attrs.ExportName;
+  if (Attrs.MayAlias)
+    Diags.error(Attrs.Loc, "'may_alias' applies to a parameter");
+}
+
+/// `impl Type { fn ... }`: a namespace attached to the type (plan §3.7).
+void Parser::parseImpl(TranslationUnit &TU) {
+  consume(); // impl
+  if (at(TK::Less)) {
+    unsupported("a generic impl");
+    skipToItem();
+    return;
+  }
+  TypeRepr *Ty = parseType();
+  if (at(TK::KwFor) || at(TK::KwWhere)) {
+    unsupported("the impl of a concept");
+    skipToItem();
+    return;
+  }
+  if (!expect(TK::LBrace, "to open the impl block")) {
+    skipToItem();
+    return;
+  }
+  while (!at(TK::RBrace) && !at(TK::Eof)) {
+    Attributes Attrs = parseAttributes();
+    bool IsPub = tryConsume(TK::KwPub);
+    if (!at(TK::KwFn)) {
+      if (at(TK::KwType))
+        unsupported("an associated type");
+      else
+        Diags.error(tok().Loc, "expected 'fn' in impl block");
+      skipToStmtEnd();
+      continue;
+    }
+    if (FunctionDecl *F = parseFunction(/*IsProto=*/false)) {
+      applyAttributes(F, Attrs, IsPub);
+      F->ImplOf = Ty;
+      TU.Functions.push_back(F);
+    }
+  }
+  expect(TK::RBrace, "to close the impl block");
+}
+
+/// Operators a program can define (plan §3.7).
+static bool isOverloadableOperator(TK K) {
+  switch (K) {
+  case TK::Plus:
+  case TK::Minus:
+  case TK::Star:
+  case TK::Slash:
+  case TK::Percent:
+  case TK::Amp:
+  case TK::Pipe:
+  case TK::Caret:
+  case TK::Shl:
+  case TK::Shr:
+  case TK::EqEq:
+  case TK::NotEq:
+  case TK::Less:
+  case TK::LessEq:
+  case TK::Greater:
+  case TK::GreaterEq:
+  case TK::Bang:
+  case TK::Tilde:
+  case TK::PlusEq:
+  case TK::MinusEq:
+  case TK::StarEq:
+  case TK::SlashEq:
+  case TK::PercentEq:
+  case TK::AmpEq:
+  case TK::PipeEq:
+  case TK::CaretEq:
+  case TK::ShlEq:
+  case TK::ShrEq:
+    return true;
+  default:
+    return false;
+  }
+}
+
 FunctionDecl *Parser::parseFunction(bool IsProto) {
   consume(); // fn
-  if (at(TK::Identifier) && tok().Text == "operator") {
-    unsupported("operator overloading");
-    skipToItem();
-    return nullptr;
-  }
   Token Name = tok();
   if (!expect(TK::Identifier, "as function name")) {
     skipToItem();
     return nullptr;
   }
-  auto *F = Ctx.make<FunctionDecl>(Name.Loc, Name.Text);
+  FunctionDecl *F;
+  if (Name.Text == "operator" && !at(TK::LParen)) {
+    std::string Spelling = "operator";
+    if (at(TK::LBracket) && peek().is(TK::RBracket)) {
+      consume();
+      consume();
+      Spelling += "[]";
+    } else if (isOverloadableOperator(tok().Kind)) {
+      Spelling += getTokenSpelling(consume().Kind);
+    } else {
+      Diags.error(tok().Loc, "expected an operator that can be overloaded");
+      skipToItem();
+      return nullptr;
+    }
+    F = Ctx.make<FunctionDecl>(Name.Loc, Ctx.intern(Spelling));
+    F->IsOperator = true;
+  } else {
+    F = Ctx.make<FunctionDecl>(Name.Loc, Name.Text);
+  }
   if (at(TK::Less)) {
     unsupported("a generic function");
     skipToItem();

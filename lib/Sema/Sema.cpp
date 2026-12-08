@@ -3,6 +3,7 @@
 
 using namespace sverd;
 using llvm::cast;
+using llvm::cast_or_null;
 using llvm::dyn_cast;
 using llvm::dyn_cast_or_null;
 using llvm::isa;
@@ -14,6 +15,9 @@ static const Expr *ignoreParens(const Expr *E) {
   while (const auto *P = dyn_cast<ParenExpr>(E))
     E = P->Sub;
   return E;
+}
+static Expr *ignoreParens(Expr *E) {
+  return const_cast<Expr *>(ignoreParens(static_cast<const Expr *>(E)));
 }
 
 /// Type reached through any number of references: `&&mut T` gives `T`.
@@ -227,8 +231,68 @@ void Sema::declareStructs(TranslationUnit &TU) {
       Visit(Visit, S);
 }
 
+Type *Sema::lookupNamedType(llvm::StringRef Name) const {
+  if (Type *B = Ctx.lookupBuiltin(Name))
+    return B;
+  auto S = Structs.find(Name);
+  if (S != Structs.end())
+    return S->second->Ty;
+  auto E = Enums.find(Name);
+  if (E != Enums.end())
+    return E->second->Ty;
+  return nullptr;
+}
+
+/// Whether \p T, possibly behind references, is a type a program can define
+/// operators for: anything but the scalars, whose operators are fixed.
+static bool isUserOperand(Type *T) {
+  T = stripReferences(T);
+  return T->isAggregate() || T->isEnum();
+}
+
+void Sema::checkOperatorDecl(FunctionDecl *F) {
+  llvm::StringRef Op = F->Name.drop_front(strlen("operator"));
+  size_t N = F->Params.size();
+  bool IsCompound = Op.size() >= 2 && Op.ends_with("=") && Op != "==" &&
+                    Op != "!=" && Op != "<=" && Op != ">=";
+  bool ArityOk = Op == "[]"                 ? N >= 2
+                 : Op == "-"                ? (N == 1 || N == 2)
+                 : (Op == "!" || Op == "~") ? N == 1
+                                            : N == 2;
+  if (!ArityOk) {
+    Diags.error(F->Loc, "'" + F->Name + "' has a wrong number of parameters");
+    return;
+  }
+  bool AnyUser = false, AnyError = false;
+  for (VarDecl *P : F->Params) {
+    AnyUser |= isUserOperand(P->Ty);
+    AnyError |= P->Ty->isError();
+  }
+  if (AnyError)
+    return;
+  if (!AnyUser)
+    Diags.error(F->Loc, "'" + F->Name +
+                            "' needs a parameter of a struct, enum or array "
+                            "type");
+  if (IsCompound) {
+    auto *R = dyn_cast<ReferenceType>(F->Params[0]->Ty);
+    if (!R || !R->isMut())
+      Diags.error(F->Params[0]->Loc, "the first parameter of '" + F->Name +
+                                         "' must be a '&mut' reference");
+  }
+}
+
 void Sema::declareFunctions(TranslationUnit &TU) {
   for (FunctionDecl *F : TU.Functions) {
+    if (F->ImplOf) {
+      F->ImplTy = resolveType(F->ImplOf);
+      if (!F->ImplTy->isError() && !isa<BuiltinType>(F->ImplTy) &&
+          !isa<StructType>(F->ImplTy) && !isa<EnumType>(F->ImplTy)) {
+        Diags.error(F->ImplOf->Loc,
+                    "an impl of " + quote(F->ImplTy) + " is not supported yet");
+        F->ImplTy = Ctx.getError();
+      }
+    }
     std::vector<Type *> Params;
     std::set<llvm::StringRef> Seen;
     for (VarDecl *P : F->Params) {
@@ -249,17 +313,21 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                               " by value from C is not supported yet");
     F->Ty = Ctx.getFunction(std::move(Params), Ret, F->IsVariadic);
 
-    if (F->Name == "main" && !F->IsExternC &&
+    if (F->Name == "main" && !F->IsExternC && !F->ImplOf &&
         (!F->Params.empty() || Ret != Ctx.getBuiltin(BuiltinType::I32)))
       Diags.error(F->Loc, "'main' must be declared as 'fn main() -> i32'");
+    if (F->IsOperator)
+      checkOperatorDecl(F);
 
-    std::vector<FunctionDecl *> &Set = Functions[F->Name];
+    std::vector<FunctionDecl *> &Set =
+        F->ImplOf ? ImplFunctions[{F->ImplTy, F->Name}] : Functions[F->Name];
     for (FunctionDecl *Other : Set) {
       bool BothC = F->IsExternC && Other->IsExternC;
       bool Identical = F->Ty->getParams() == Other->Ty->getParams();
       if (BothC && F->Ty == Other->Ty && !F->Body && !Other->Body)
         continue; // repeated identical declaration
-      if (Identical || F->IsExternC || Other->IsExternC || F->Name == "main") {
+      if (Identical || F->IsExternC || Other->IsExternC ||
+          (F->Name == "main" && !F->ImplOf)) {
         Diags.error(F->Loc, Identical
                                 ? "redefinition of function '" + F->Name + "'"
                                 : "function '" + F->Name +
@@ -269,6 +337,8 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       }
     }
     Set.push_back(F);
+    if (F->ImplOf)
+      Methods[F->Name].push_back(F);
   }
 }
 
@@ -538,10 +608,18 @@ Sema::PlaceKind Sema::classifyPlace(const Expr *E) const {
     return Mut ? PlaceKind::Mutable : PlaceKind::Immutable;
   }
   const Expr *Base = nullptr;
-  if (const auto *F = dyn_cast<FieldExpr>(E))
+  if (const auto *F = dyn_cast<FieldExpr>(E)) {
     Base = F->Base;
-  else if (const auto *I = dyn_cast<IndexExpr>(E))
+  } else if (const auto *I = dyn_cast<IndexExpr>(E)) {
+    // A user `operator[]` designates a place when it returns a reference.
+    if (I->OpTarget) {
+      auto *R = dyn_cast<ReferenceType>(I->OpTarget->Ty->getResult());
+      return !R           ? PlaceKind::NotPlace
+             : R->isMut() ? PlaceKind::Mutable
+                          : PlaceKind::Immutable;
+    }
     Base = I->Base;
+  }
   if (!Base || !Base->Ty)
     return PlaceKind::NotPlace;
   // Through references, the innermost-reached target is writable only if
@@ -582,6 +660,8 @@ static const char *sharedIndirection(const Expr *E) {
       return D->Sub->Ty && D->Sub->Ty->isPointer() ? "*" : "&";
     else if (const auto *F = dyn_cast<FieldExpr>(E))
       Base = F->Base;
+    else if (const auto *I = dyn_cast<IndexExpr>(E); I && I->OpTarget)
+      return "&";
     else if (const auto *I = dyn_cast<IndexExpr>(E))
       Base = I->Base;
     else
@@ -669,6 +749,41 @@ Type *Sema::checkBinaryOperands(SourceLoc Loc, BinaryOp Op, Type *LT,
   return isComparison(Op) ? Ctx.getBool() : LT;
 }
 
+/// Whether `LT op RT` is resolved among the user-defined operators rather
+/// than by the builtin rules.
+static bool needsOperatorFn(BinaryOp Op, Type *LT, Type *RT) {
+  if (LT->isError() || RT->isError())
+    return false;
+  // Enums compare for equality on their own.
+  if (LT == RT && LT->isEnum() && (Op == BinaryOp::Eq || Op == BinaryOp::Ne))
+    return false;
+  return isUserOperand(LT) || isUserOperand(RT);
+}
+
+/// Checks a use of operator \p Op on \p Args as a call to a user-defined
+/// `operator Op`, and returns its result type. With \p Diagnose unset, an
+/// operator that is not defined gives null instead of an error.
+Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
+                          std::vector<Expr *> Args, FunctionDecl *&Target,
+                          bool Diagnose) {
+  llvm::StringRef Name = Ctx.intern(("operator" + Op).str());
+  std::vector<FunctionDecl *> Candidates = visibleFunctions(Name);
+  if (Candidates.empty()) {
+    if (!Diagnose)
+      return nullptr;
+    std::string Types;
+    for (size_t I = 0; I != Args.size(); ++I)
+      Types += (I ? " and " : "") + quote(Args[I]->Ty);
+    Diags.error(Loc, "operator '" + Op + "' is not defined for " + Types);
+    return Ctx.getError();
+  }
+  Target =
+      resolveOverload(Loc, Name, Candidates, Args, /*AutoRef=*/true, Diagnose);
+  if (Target)
+    return Target->Ty->getResult();
+  return Diagnose ? Ctx.getError() : nullptr;
+}
+
 Type *Sema::checkBinary(BinaryExpr *E, Type *Hint) {
   if (isLogical(E->Op)) {
     expectType(E->LHS, Ctx.getBool());
@@ -687,6 +802,9 @@ Type *Sema::checkBinary(BinaryExpr *E, Type *Hint) {
     LT = check(E->LHS, Hint);
     RT = check(E->RHS, LT);
   }
+  if (needsOperatorFn(E->Op, LT, RT))
+    return checkOperator(E->Loc, getSpelling(E->Op), {E->LHS, E->RHS},
+                         E->OpTarget);
   return checkBinaryOperands(E->Loc, E->Op, LT, RT);
 }
 
@@ -755,6 +873,8 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
       T = check(U->Sub, U->Op == UnaryOp::Not ? Ctx.getBool() : Hint);
     if (T->isError())
       return T;
+    if (isUserOperand(T))
+      return checkOperator(E->Loc, getSpelling(U->Op), {U->Sub}, U->OpTarget);
     bool Ok = U->Op == UnaryOp::Neg   ? (T->isSignedInteger() || T->isFloat())
               : U->Op == UnaryOp::Not ? T->isBool()
                                       : T->isInteger();
@@ -767,19 +887,8 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
   }
   case Expr::EK_Binary:
     return checkBinary(cast<BinaryExpr>(E), Hint);
-  case Expr::EK_Assign: {
-    auto *A = cast<AssignExpr>(E);
-    Type *LT = check(A->LHS, nullptr);
-    if (!LT->isError())
-      requireMutablePlace(A->LHS, /*IsAssignment=*/true);
-    if (!A->HasOp) {
-      expectType(A->RHS, LT);
-    } else {
-      Type *RT = check(A->RHS, LT);
-      checkBinaryOperands(A->Loc, A->Op, LT, RT);
-    }
-    return Ctx.getVoid();
-  }
+  case Expr::EK_Assign:
+    return checkAssign(cast<AssignExpr>(E));
   case Expr::EK_Ternary: {
     auto *T = cast<TernaryExpr>(E);
     expectType(T->Cond, Ctx.getBool());
@@ -799,28 +908,8 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
   }
   case Expr::EK_Call:
     return checkCall(cast<CallExpr>(E));
-  case Expr::EK_Index: {
-    auto *I = cast<IndexExpr>(E);
-    Type *BaseTy = check(I->Base, nullptr);
-    for (Expr *Idx : I->Indices)
-      expectType(Idx, Ctx.getISize());
-    if (BaseTy->isError())
-      return BaseTy;
-    auto *A = dyn_cast<ArrayType>(stripReferences(BaseTy));
-    if (!A) {
-      Diags.error(E->Loc, "type " + quote(BaseTy) + " cannot be indexed");
-      return Ctx.getError();
-    }
-    if (I->Indices.size() != 1) {
-      Diags.error(E->Loc, "a stack array takes exactly one index");
-      return Ctx.getError();
-    }
-    if (auto C = evalConstInt(I->Indices[0]))
-      if (*C < 0 || static_cast<uint64_t>(*C) >= A->getSize())
-        Diags.error(I->Indices[0]->Loc,
-                    "index " + Twine(*C) + " is out of bounds for " + quote(A));
-    return A->getElement();
-  }
+  case Expr::EK_Index:
+    return checkIndex(cast<IndexExpr>(E));
   case Expr::EK_Field: {
     auto *F = cast<FieldExpr>(E);
     Type *BaseTy = check(F->Base, nullptr);
@@ -946,6 +1035,67 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
   return Ctx.getError();
 }
 
+Type *Sema::checkAssign(AssignExpr *A) {
+  Type *LT = check(A->LHS, nullptr);
+  bool Writable =
+      LT->isError() || requireMutablePlace(A->LHS, /*IsAssignment=*/true);
+  if (!A->HasOp) {
+    expectType(A->RHS, LT);
+    return Ctx.getVoid();
+  }
+  Type *RT = check(A->RHS, LT);
+  if (!needsOperatorFn(A->Op, LT, RT)) {
+    checkBinaryOperands(A->Loc, A->Op, LT, RT);
+    return Ctx.getVoid();
+  }
+  if (!Writable)
+    return Ctx.getVoid();
+  // `a op= b` is `operator op=` when there is one, else `a = a op b`
+  // (plan §3.7).
+  std::string Op = getSpelling(A->Op);
+  if (checkOperator(A->Loc, Op + "=", {A->LHS, A->RHS}, A->OpTarget,
+                    /*Diagnose=*/false)) {
+    A->OpIsCompound = true;
+    return Ctx.getVoid();
+  }
+  Type *Result = checkOperator(A->Loc, Op, {A->LHS, A->RHS}, A->OpTarget);
+  if (!Result->isError() && Result != LT)
+    Diags.error(A->Loc, "'operator" + Op + "' gives a " + quote(Result) +
+                            ", which cannot be assigned to a " + quote(LT));
+  return Ctx.getVoid();
+}
+
+Type *Sema::checkIndex(IndexExpr *I) {
+  Type *BaseTy = check(I->Base, nullptr);
+  auto *A = dyn_cast<ArrayType>(stripReferences(BaseTy));
+  if (!A && isUserOperand(BaseTy)) {
+    std::vector<Expr *> Args = {I->Base};
+    Args.insert(Args.end(), I->Indices.begin(), I->Indices.end());
+    Type *Result = checkOperator(I->Loc, "[]", Args, I->OpTarget);
+    // A reference result designates the element itself.
+    if (auto *R = dyn_cast<ReferenceType>(Result))
+      return R->getPointee();
+    return Result;
+  }
+  for (Expr *Idx : I->Indices)
+    expectType(Idx, Ctx.getISize());
+  if (BaseTy->isError())
+    return BaseTy;
+  if (!A) {
+    Diags.error(I->Loc, "type " + quote(BaseTy) + " cannot be indexed");
+    return Ctx.getError();
+  }
+  if (I->Indices.size() != 1) {
+    Diags.error(I->Loc, "a stack array takes exactly one index");
+    return Ctx.getError();
+  }
+  if (auto C = evalConstInt(I->Indices[0]))
+    if (*C < 0 || static_cast<uint64_t>(*C) >= A->getSize())
+      Diags.error(I->Indices[0]->Loc,
+                  "index " + Twine(*C) + " is out of bounds for " + quote(A));
+  return A->getElement();
+}
+
 bool Sema::requireUnsafe(SourceLoc Loc, const Twine &What) {
   if (UnsafeDepth != 0)
     return true;
@@ -1033,71 +1183,66 @@ bool Sema::checkArgs(CallExpr *E, FunctionDecl *F) {
   return Ok;
 }
 
-Type *Sema::checkCall(CallExpr *E) {
-  auto *Name = dyn_cast<NameExpr>(ignoreParens(E->Callee));
-  auto CheckArgsOnly = [&] {
-    for (Expr *A : E->Args)
-      check(A, nullptr);
-    return Ctx.getError();
-  };
-  if (!Name) {
-    Diags.error(E->Loc, "calling the result of an expression is not "
-                        "supported yet");
-    check(E->Callee, nullptr);
-    return CheckArgsOnly();
-  }
-  if (lookupVar(Name->Name)) {
-    Diags.error(E->Loc, "'" + Name->Name + "' is a variable, not a function");
-    return CheckArgsOnly();
-  }
-  auto It = Functions.find(Name->Name);
-  if (It == Functions.end() &&
-      (Name->Name == "panic" || Name->Name == "assert")) {
-    // Compiler builtins (plan §3.12), unless the program defines the name.
-    bool IsPanic = Name->Name == "panic";
-    E->Builtin = IsPanic ? BuiltinFn::Panic : BuiltinFn::Assert;
-    if (E->Args.size() != 1) {
-      Diags.error(E->Loc, "'" + Name->Name + "' expects 1 argument, " +
-                              Twine(E->Args.size()) + " given");
-      CheckArgsOnly();
-    } else {
-      expectType(E->Args[0],
-                 IsPanic ? Ctx.getPointer(Ctx.getU8(), false) : Ctx.getBool());
+std::vector<FunctionDecl *> Sema::visibleFunctions(llvm::StringRef Name) const {
+  std::vector<FunctionDecl *> Result;
+  auto Free = Functions.find(Name);
+  if (Free != Functions.end())
+    Result = Free->second;
+  auto InImpl = Methods.find(Name);
+  if (InImpl != Methods.end())
+    Result.insert(Result.end(), InImpl->second.begin(), InImpl->second.end());
+  return Result;
+}
+
+/// Operands of an operator are borrowed implicitly: with
+/// `fn operator+(a: &M, b: &M)`, `x + y` passes `&x` and `&y`. A `&mut`
+/// parameter needs a mutable place; a `&` one also takes a temporary.
+bool Sema::canAutoRef(const Expr *Arg, Type *Param) const {
+  auto *R = dyn_cast<ReferenceType>(Param);
+  if (!R || R->getPointee() != Arg->Ty)
+    return false;
+  return !R->isMut() || classifyPlace(Arg) == PlaceKind::Mutable;
+}
+
+/// Picks the candidate that \p Args call. With no implicit numeric
+/// conversion, a candidate is viable when each argument has exactly the
+/// parameter type (or coerces by dropping `mut`). Only unsuffixed literals
+/// are flexible; a candidate that takes them at their default type is
+/// preferred. Returns null, after a diagnostic if \p Diagnose is set or the
+/// call is ambiguous.
+FunctionDecl *Sema::resolveOverload(SourceLoc Loc, llvm::StringRef Name,
+                                    llvm::ArrayRef<FunctionDecl *> Candidates,
+                                    std::vector<Expr *> &Args, bool AutoRef,
+                                    bool Diagnose) {
+  std::vector<LitClass> Classes;
+  bool AnyError = false;
+  for (Expr *A : Args) {
+    Classes.push_back(literalClass(A));
+    if (Classes.back() == LitClass::None) {
+      if (!A->Ty)
+        check(A, nullptr);
+      AnyError |= A->Ty->isError();
     }
-    return Ctx.getVoid();
   }
-  if (It == Functions.end()) {
-    Diags.error(Name->Loc, "use of undeclared function '" + Name->Name + "'");
-    return CheckArgsOnly();
-  }
-  std::vector<FunctionDecl *> &Candidates = It->second;
-  if (Candidates.size() == 1) {
-    E->Target = Candidates[0];
-    checkArgs(E, E->Target);
-    if (E->Target->IsExternC && !E->Target->Body)
-      requireUnsafe(E->Loc, "calling the extern function '" + Name->Name + "'");
-    return E->Target->Ty->getResult();
+  auto CheckLiterals = [&] {
+    for (size_t I = 0; I != Args.size(); ++I)
+      if (Classes[I] != LitClass::None)
+        check(Args[I], nullptr);
+  };
+  if (AnyError) {
+    CheckLiterals();
+    return nullptr;
   }
 
-  // Overloads: with no implicit numeric conversion, a candidate is viable
-  // when each argument has exactly the parameter type (or coerces by
-  // dropping `mut`). Only unsuffixed literals are flexible; a candidate that
-  // takes them at their default type is preferred.
-  std::vector<LitClass> Classes;
-  for (Expr *A : E->Args) {
-    Classes.push_back(literalClass(A));
-    if (Classes.back() == LitClass::None)
-      check(A, nullptr);
-  }
   FunctionDecl *Best = nullptr;
   unsigned BestCost = ~0u;
   bool Ambiguous = false;
   for (FunctionDecl *F : Candidates) {
-    if (F->Params.size() != E->Args.size())
+    if (F->Params.size() != Args.size() || F->IsVariadic)
       continue;
     unsigned Cost = 0;
     bool Viable = true;
-    for (size_t I = 0; I != E->Args.size() && Viable; ++I) {
+    for (size_t I = 0; I != Args.size() && Viable; ++I) {
       Type *P = F->Params[I]->Ty;
       if (Classes[I] == LitClass::Int) {
         Viable = P->isInteger();
@@ -1105,9 +1250,16 @@ Type *Sema::checkCall(CallExpr *E) {
       } else if (Classes[I] == LitClass::Float) {
         Viable = P->isFloat();
         Cost += P != Ctx.getF64();
+      } else if (isCoercible(Args[I]->Ty, P)) {
+        Cost += Args[I]->Ty != P;
       } else {
-        Viable = isCoercible(E->Args[I]->Ty, P);
-        Cost += E->Args[I]->Ty != P;
+        // Between `&mut T` and `&T` overloads, a mutable place takes the
+        // first, as a `&mut` argument would.
+        Viable = AutoRef && canAutoRef(Args[I], P);
+        Cost += cast_or_null<ReferenceType>(Viable ? P : nullptr) &&
+                        cast<ReferenceType>(P)->isMut()
+                    ? 1
+                    : 2;
       }
     }
     if (!Viable)
@@ -1120,24 +1272,121 @@ Type *Sema::checkCall(CallExpr *E) {
       Ambiguous = true;
     }
   }
+  if (!Best && !Diagnose)
+    return nullptr;
   if (!Best || Ambiguous) {
-    for (size_t I = 0; I != E->Args.size(); ++I)
-      if (Classes[I] != LitClass::None)
-        check(E->Args[I], nullptr);
+    CheckLiterals();
     std::string Types;
-    for (size_t I = 0; I != E->Args.size(); ++I)
-      Types += (I ? ", " : "") + E->Args[I]->Ty->str();
-    Diags.error(E->Loc,
-                Twine(Best ? "ambiguous call to '" : "no overload of '") +
-                    Name->Name + (Best ? "' with" : "' accepts") +
-                    " arguments (" + Types + ")");
+    for (size_t I = 0; I != Args.size(); ++I)
+      Types += (I ? ", " : "") + Args[I]->Ty->str();
+    Diags.error(Loc, Twine(Best ? "ambiguous call to '" : "no overload of '") +
+                         Name + (Best ? "' with" : "' accepts") +
+                         " arguments (" + Types + ")");
     for (FunctionDecl *F : Candidates)
       Diags.note(F->Loc, "candidate: " + F->Ty->str());
-    return Ctx.getError();
+    return nullptr;
   }
-  E->Target = Best;
-  for (size_t I = 0; I != E->Args.size(); ++I)
+  for (size_t I = 0; I != Args.size(); ++I)
     if (Classes[I] != LitClass::None)
-      check(E->Args[I], Best->Params[I]->Ty);
-  return Best->Ty->getResult();
+      check(Args[I], Best->Params[I]->Ty);
+  return Best;
+}
+
+Type *Sema::checkCall(CallExpr *E) {
+  Expr *Callee = ignoreParens(E->Callee);
+  auto CheckArgsOnly = [&] {
+    for (Expr *A : E->Args)
+      check(A, nullptr);
+    return Ctx.getError();
+  };
+
+  std::vector<FunctionDecl *> Candidates;
+  llvm::StringRef Name;
+  if (auto *Field = dyn_cast<FieldExpr>(Callee)) {
+    // `x.f(y)` is `f(x, y)` (plan §3.7). The functions of impl blocks are
+    // candidates too, whatever their type.
+    // An expression can be checked twice (first for its type, then against
+    // an expected one): the receiver moves to the arguments only once.
+    Type *BaseTy =
+        E->IsMethodCall ? Field->Base->Ty : check(Field->Base, nullptr);
+    if (BaseTy->isError())
+      return CheckArgsOnly();
+    Name = Field->Name;
+    Candidates = visibleFunctions(Name);
+    if (Candidates.empty()) {
+      Diags.error(Field->Loc,
+                  "no function '" + Name + "' to call on a " + quote(BaseTy));
+      return CheckArgsOnly();
+    }
+    if (!E->IsMethodCall)
+      E->Args.insert(E->Args.begin(), Field->Base);
+    E->IsMethodCall = true;
+  } else if (auto *Path = dyn_cast<PathExpr>(Callee)) {
+    Type *T = lookupNamedType(Path->Qualifier);
+    if (!T) {
+      Diags.error(Path->Loc, "unknown type '" + Path->Qualifier + "'");
+      return CheckArgsOnly();
+    }
+    Name = Ctx.intern((Path->Qualifier + "::" + Path->Name).str());
+    auto It = ImplFunctions.find({T, Path->Name});
+    if (It == ImplFunctions.end()) {
+      Diags.error(Path->NameLoc, "no function '" + Path->Name +
+                                     "' in an impl of '" + Path->Qualifier +
+                                     "'");
+      return CheckArgsOnly();
+    }
+    Candidates = It->second;
+  } else if (auto *N = dyn_cast<NameExpr>(Callee)) {
+    Name = N->Name;
+    if (lookupVar(Name)) {
+      Diags.error(E->Loc, "'" + Name + "' is a variable, not a function");
+      return CheckArgsOnly();
+    }
+    auto It = Functions.find(Name);
+    if (It == Functions.end() && (Name == "panic" || Name == "assert")) {
+      // Compiler builtins (plan §3.12), unless the program defines the name.
+      bool IsPanic = Name == "panic";
+      E->Builtin = IsPanic ? BuiltinFn::Panic : BuiltinFn::Assert;
+      if (E->Args.size() != 1) {
+        Diags.error(E->Loc, "'" + Name + "' expects 1 argument, " +
+                                Twine(E->Args.size()) + " given");
+        CheckArgsOnly();
+      } else {
+        expectType(E->Args[0], IsPanic ? Ctx.getPointer(Ctx.getU8(), false)
+                                       : Ctx.getBool());
+      }
+      return Ctx.getVoid();
+    }
+    if (It == Functions.end()) {
+      if (Methods.count(Name))
+        Diags.error(N->Loc, "function '" + Name +
+                                "' belongs to an impl block; call it as "
+                                "'Type::" +
+                                Name + "(...)' or 'x." + Name + "(...)'");
+      else
+        Diags.error(N->Loc, "use of undeclared function '" + Name + "'");
+      return CheckArgsOnly();
+    }
+    Candidates = It->second;
+  } else {
+    Diags.error(E->Loc, "calling the result of an expression is not "
+                        "supported yet");
+    check(E->Callee, nullptr);
+    return CheckArgsOnly();
+  }
+
+  FunctionDecl *Target;
+  if (Candidates.size() == 1) {
+    Target = Candidates[0];
+    checkArgs(E, Target);
+  } else {
+    Target = resolveOverload(E->Loc, Name, Candidates, E->Args,
+                             /*AutoRef=*/false, /*Diagnose=*/true);
+    if (!Target)
+      return Ctx.getError();
+  }
+  E->Target = Target;
+  if (Target->IsExternC && !Target->Body)
+    requireUnsafe(E->Loc, "calling the extern function '" + Name + "'");
+  return Target->Ty->getResult();
 }

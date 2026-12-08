@@ -13,9 +13,10 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 |-------|------|
 | M-1, expérience oracle | Mesurée pour les variantes 1 à 5 : voir [bench/ANALYSE.md](bench/ANALYSE.md). Mojo et Chapel restent à faire |
 | M0, noyau du compilateur | En place : lexer, parser, sémantique, HIR, génération LLVM, pilote, tests |
-| M1 et suivants | À faire |
+| M1, mémoire, RAII, vues | Entamé : `unsafe` et pointeurs bruts, `panic`, `assert`, contrôles debug, enums simples, `impl`, UFCS, opérateurs. Restent `View`, `Array`, move et `drop`, garde-fous d'aliasing |
+| M2 et suivants | À faire |
 
-Ce que `sverdc` compile aujourd'hui : fonctions (surcharge comprise), structs, tableaux `[N]T`, références `&T` et `&mut T`, `if`, `while`, `for` (pas quelconque, forme multi-indice), `extern "C"`. Pas encore : vues et `Array`, RAII, génériques, closures, enums, `parallel for`, `reduce`, modules.
+Ce que `sverdc` compile aujourd'hui : fonctions (surcharge comprise), structs, enums sans charge utile, tableaux `[N]T`, références `&T` et `&mut T`, pointeurs bruts et `unsafe`, blocs `impl`, appels `x.f(y)`, opérateurs surchargés, `if`, `while`, `for` (pas quelconque, forme multi-indice), `panic`, `assert`, `extern "C"`. Pas encore : vues et `Array`, RAII, génériques, closures, enums à charge utile, `parallel for`, `reduce`, modules.
 
 ## Construire et tester
 
@@ -31,6 +32,7 @@ cmake --build build --target check-sverd     # lit + FileCheck
 
 ```bash
 build/sverdc hello.sverd -o hello            # compile et lie (-O2 par défaut)
+build/sverdc -O0 hello.sverd -o hello        # avec les contrôles debug (bornes, overflow)
 build/sverdc --emit-hir hello.sverd          # HIR
 build/sverdc --emit-llvm -O0 hello.sverd     # LLVM IR tel qu'émis
 build/sverdc --help

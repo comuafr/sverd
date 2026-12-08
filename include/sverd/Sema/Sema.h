@@ -25,7 +25,13 @@ class Sema {
 
   std::map<llvm::StringRef, StructDecl *> Structs;
   std::map<llvm::StringRef, EnumDecl *> Enums;
+  /// Free functions, by name.
   std::map<llvm::StringRef, std::vector<FunctionDecl *>> Functions;
+  /// Functions of `impl` blocks, by type and name: `Type::name`.
+  std::map<std::pair<Type *, llvm::StringRef>, std::vector<FunctionDecl *>>
+      ImplFunctions;
+  /// The same functions by name alone, for `x.f(y)` and for operators.
+  std::map<llvm::StringRef, std::vector<FunctionDecl *>> Methods;
   std::vector<std::map<llvm::StringRef, VarDecl *>> Scopes;
   [[maybe_unused]] ConstraintEnv Env;
   FunctionDecl *CurFn = nullptr;
@@ -59,6 +65,19 @@ class Sema {
   Type *checkBinary(BinaryExpr *E, Type *Hint);
   Type *checkBinaryOperands(SourceLoc Loc, BinaryOp Op, Type *LT, Type *RT);
   Type *checkCall(CallExpr *E);
+  Type *lookupNamedType(llvm::StringRef Name) const;
+  void checkOperatorDecl(FunctionDecl *F);
+  std::vector<FunctionDecl *> visibleFunctions(llvm::StringRef Name) const;
+  FunctionDecl *resolveOverload(SourceLoc Loc, llvm::StringRef Name,
+                                llvm::ArrayRef<FunctionDecl *> Candidates,
+                                std::vector<Expr *> &Args, bool AutoRef,
+                                bool Diagnose);
+  bool canAutoRef(const Expr *Arg, Type *Param) const;
+  Type *checkOperator(SourceLoc Loc, llvm::StringRef Op,
+                      std::vector<Expr *> Args, FunctionDecl *&Target,
+                      bool Diagnose = true);
+  Type *checkIndex(IndexExpr *E);
+  Type *checkAssign(AssignExpr *E);
   Type *checkCast(CastExpr *E);
   bool requireUnsafe(SourceLoc Loc, const llvm::Twine &What);
   bool checkArgs(CallExpr *E, FunctionDecl *F);

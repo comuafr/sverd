@@ -99,6 +99,7 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
   - `unsafe { ... }` et pointeurs bruts : déréférencement, conversions `*T` ↔ `*U` ↔ `usize`, passage d'une référence à un pointeur (`&x as *T`, sans `unsafe`). Appeler une fonction `extern` exige désormais `unsafe` (§3.17) ; les tests de M0 ont été adaptés.
   - `panic(msg)` et `assert(cond)` (intégrés au compilateur en attendant `core`), runtime `runtime/sverd_rt.c` lié à chaque exécutable, et **contrôles du mode debug** en nœuds explicites du HIR : bornes des tableaux, overflow signé, division par zéro, décalage hors plage, pas de boucle nul. Messages `fichier:ligne:colonne: panic: ...` puis `abort`.
   - **Enums sans charge utile** : `enum Status { Ok, Singular }`, valeurs `Status::Ok`, comparaison par `==` et `!=`, conversion `as` vers un entier ; représentation `i32`, celle d'un enum C.
+  - **Blocs `impl`** comme espaces de noms (`Vec3::new(...)`, `f64::zero()`), **UFCS** (`x.f(y)` vaut `f(x, y)`, fonctions libres et fonctions d'`impl` confondues) et **opérateurs surchargés** (`+ - * / % & | ^ << >> == != < <= > >= ! ~ []` et les formes `op=`) ; `a += b` utilise `operator+=` s'il existe, sinon `a = a + b` avec la place évaluée une seule fois ; `operator[]` qui rend une référence fait de `p[i]` une place.
 
 **Critères d'acceptation de M0** : les cinq sont couverts par des tests.
 1. `axpy` sur `&[1024]f64` : `noalias` sur les deux paramètres ; en `-O2`, boucle vectorisée sans test de chevauchement ni boucle scalaire de repli (`test/codegen/axpy.sverd`).
@@ -110,8 +111,11 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Choix faits sans l'auteur, à confirmer : `-O2` par défaut (le plan ne dit rien) ; les résultats agrégés passent toujours par `sret` ; seuil de 8 feuilles scalaires pour passer un struct éclaté.
 - Choix M1 à confirmer : les contrôles debug sont actifs à `-O0` et coupés au-delà (`-fchecks` / `-fno-checks` pour forcer) ; `assert` reste actif partout sauf `-fno-assert`, et sa condition n'est alors pas évaluée ; `&x as *T` n'exige pas `unsafe` ; comparer `*T` et `*mut T` demande un cast.
+- Opérateurs, deux choix à confirmer : (1) leurs opérandes sont empruntés implicitement (`a == b` appelle `operator==(a: &V, b: &V)` sans écrire `&a`), sans quoi `p[i]` et `a += b` seraient inutilisables ; (2) entre deux surcharges `&mut T` et `&T`, une place mutable prend la première. Les opérateurs des scalaires ne sont pas redéfinissables.
+- UFCS : appliqué à la lettre (« strictement équivalent à `f(x, y)` »), donc sans emprunt implicite du receveur. Avec `fn norm(v: &Vec3)`, il faut écrire `(&v).norm()`. C'est lourd : à trancher par l'auteur (emprunt implicite du premier argument, comme pour les opérateurs ?).
 - Les contrôles sont insérés pendant la traduction AST vers HIR, pas encore par une passe d'élaboration séparée (elle viendra avec les `drop`).
 - Hors M0 mais prévus par le plan, refusés pour l'instant avec « not supported yet » : `let` sans initialiseur (l'analyse d'initialisation définie n'existe pas encore), `f16`, `bf16`, `complex`, `const`, `[[pure]]`, `[[align]]`, `[[fastmath]]`.
 - Pas fait : informations de débogage, `llvm.lifetime`, CI, essai sur AArch64.
 - Les deux décisions laissées ouvertes au tour 6 (lowering `min`/`max`, étude MLIR) restent en attente ; rien dans M0 n'en dépend.
+- Reste de M1, non commencé : `View`, `Array`, move et `drop`, provenance et garde-fous, `-fcheck-alias`. Les vues attendent la décision n° 15 de §13 (garde-fous ad hoc ou projections à la Hylo), que le plan réserve à l'auteur.
 - Les commits d'implémentation sont sur `main` en local, non poussés : l'accord de push portait sur l'état de M-1.

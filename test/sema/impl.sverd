@@ -1,0 +1,52 @@
+// RUN: %sverdc --verify %s
+
+struct V { x: f64 }
+enum Mode { Fast, Safe }
+
+impl V {
+    fn new(x: f64) -> V { return V { x: x }; }
+    fn dup(v: V) { }                                          // expected-note {{previous declaration is here}}
+    fn dup(w: V) { }                                          // expected-error {{redefinition of function 'dup'}}
+    fn get(v: &V) -> f64 { return v.x; }
+    fn set(v: &mut V, x: f64) { v.x = x; }
+    fn twice(v: V) -> V { return V::new(2.0 * v.x); }
+    fn main() -> i32 { return 0; }                            // not the program entry
+}
+impl Mode {
+    fn default() -> Mode { return Mode::Safe; }
+    fn is_safe(m: Mode) -> bool { return m == Mode::Safe; }
+}
+impl f64 {
+    fn zero() -> f64 { return 0.0; }
+    fn half(x: f64) -> f64 { return x / 2.0; }
+}
+impl [3]f64 { fn first(a: &[3]f64) -> f64 { return a[0]; } }  // expected-error {{an impl of '[3]f64' is not supported yet}}
+impl Unknown { fn f() { } }                                   // expected-error {{unknown type 'Unknown'}}
+
+fn half(x: i32) -> i32 { return x / 2; }                      // expected-note {{candidate: fn(i32) -> i32}}
+
+fn calls(v: V, r: &V, m: &mut V) -> f64 {
+    let a = V::new(1.0);
+    let b = V::missing(1.0);          // expected-error {{no function 'missing' in an impl of 'V'}}
+    let c = Nope::new(1.0);           // expected-error {{unknown type 'Nope'}}
+    let d = new(1.0);                 // expected-error {{function 'new' belongs to an impl block; call it as 'Type::new(...)' or 'x.new(...)'}}
+    let z = f64::zero() + f64::half(3.0);
+    let mode = Mode::default();
+    if mode.is_safe() || Mode::is_safe(Mode::Fast) { }
+
+    // `x.f(y)` is `f(x, y)`: free functions and impl functions alike, with
+    // the usual rules for the first argument.
+    let e = v.twice().twice();
+    let f = r.get() + m.get();        // `&mut V` coerces to `&V`
+    m.set(3.0);
+    r.set(3.0);                       // expected-error {{expected '&mut V', found '&V'}}
+    v.get();                          // expected-error {{expected '&V', found 'V'}}
+    (&v).get();
+    let g: f64 = 3.0.half();          // overload on the receiver: f64::half
+    let h: i32 = 3i32.half();
+    let i = true.half();              // expected-error {{no overload of 'half' accepts arguments (bool)}}
+    v.nothing(1);                     // expected-error {{no function 'nothing' to call on a 'V'}}
+    v.x(1);                           // expected-error {{no function 'x' to call on a 'V'}}
+    return v.twice().x;
+}
+// expected-note@-31 {{candidate: fn(f64) -> f64}}

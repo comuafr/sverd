@@ -1,0 +1,51 @@
+// RUN: %sverdc --verify %s
+
+struct V { x: f64 }
+struct W { n: i32 }
+struct Buf { data: [4]f64 }
+
+fn operator+(a: V, b: V) -> V { return V { x: a.x + b.x }; }         // expected-note {{candidate: fn(V, V) -> V}}
+fn operator*(k: f64, a: V) -> V { return V { x: k * a.x }; }      // expected-note 2 {{candidate: fn(f64, V) -> V}}
+fn operator*(a: V, k: f64) -> V { return V { x: k * a.x }; }      // expected-note 2 {{candidate: fn(V, f64) -> V}}
+fn operator-(a: V) -> V { return V { x: -a.x }; }                 // expected-note {{candidate: fn(V) -> V}}
+fn operator==(a: &V, b: &V) -> bool { return a.x == b.x; }
+fn operator+=(a: &mut V, b: V) { a.x += b.x; }
+fn operator*(a: W, b: W) -> i32 { return a.n * b.n; }             // expected-note 2 {{candidate: fn(W, W) -> i32}}
+fn operator[](b: &mut Buf, i: isize) -> &mut f64 { return &mut b.data[i]; }   // expected-note {{candidate: fn(&mut Buf, isize) -> &mut f64}}
+fn operator[](b: &Buf, i: isize) -> &f64 { return &b.data[i]; }               // expected-note {{candidate: fn(&Buf, isize) -> &f64}}
+
+// Declarations.
+fn operator/(a: f64, b: i32) -> f64 { return a; }    // expected-error {{'operator/' needs a parameter of a struct, enum or array type}}
+fn operator!(a: V, b: V) -> bool { return true; }    // expected-error {{'operator!' has a wrong number of parameters}}
+fn operator%(a: V) -> V { return a; }                // expected-error {{'operator%' has a wrong number of parameters}}
+fn operator-=(a: V, b: V) { }                        // expected-error {{the first parameter of 'operator-=' must be a '&mut' reference}}
+
+fn uses(a: V, w: W, r: &Buf) -> f64 {     // expected-note {{declared here}}
+    let mut s = a + a;
+    let t = 2.0 * a + a * 0.5;
+    let n = -a;
+    let eq = a == s;                  // operands borrowed implicitly
+    let bad1 = a - a;                 // expected-error {{no overload of 'operator-' accepts arguments (V, V)}}
+    let bad2 = a * a;                 // expected-error {{no overload of 'operator*' accepts arguments (V, V)}}
+    let bad3 = a * 2;                 // expected-error {{no overload of 'operator*' accepts arguments (V, isize)}}
+    let bad4 = ~a;                    // expected-error {{operator '~' is not defined for 'V'}}
+    let bad5 = a < s;                 // expected-error {{operator '<' is not defined for 'V' and 'V'}}
+    let bad6 = a + w;                 // expected-error {{no overload of 'operator+' accepts arguments (V, W)}}
+    let p: i32 = w * w;
+
+    s += a;                           // operator+=
+    a += s;                           // expected-error {{cannot assign to 'a', a parameter}}
+    let mut ww = w;
+    ww *= w;                          // expected-error {{'operator*' gives a 'i32', which cannot be assigned to a 'W'}}
+    s ^= a;                           // expected-error {{operator '^' is not defined for 'V' and 'V'}}
+
+    let mut buf = Buf { data: [0.0; 4] };
+    buf[0] = 1.0;
+    buf[1] += buf[0];
+    let x = r[2];
+    r[2] = 1.0;                       // expected-error {{cannot assign through a '&' reference; it needs '&mut'}}
+    let frozen = Buf { data: [0.0; 4] };
+    frozen[0] = 1.0;                  // expected-error {{cannot assign through a '&' reference; it needs '&mut'}}
+    let y = buf[1i32];                // expected-error {{no overload of 'operator[]' accepts arguments (Buf, i32)}}
+    return x;
+}

@@ -1,0 +1,46 @@
+// RUN: %sverdc --emit-hir %s | %FileCheck %s
+
+struct V { x: f64 }
+struct Buf { data: [4]V }
+
+impl V {
+    fn new(x: f64) -> V { return V { x: x }; }
+    fn norm(v: &V) -> f64 { return v.x; }
+    fn operator-(a: V) -> V { return V::new(-a.x); }
+}
+fn operator+(a: V, b: V) -> V { return V::new(a.x + b.x); }
+fn operator==(a: &V, b: &V) -> bool { return a.x == b.x; }
+fn operator*=(a: &mut V, k: f64) { a.x *= k; }
+fn operator[](b: &mut Buf, i: isize) -> &mut V { return &mut b.data[i]; }
+
+// Names: `N` and the type for an impl, `O` and a code for an operator.
+// CHECK-DAG: internal fn _Sv9operatorsN1V3newd(x: f64) -> V {
+// CHECK-DAG: internal fn _Sv9operatorsN1V4normR1V(v: &V) -> f64 {
+// CHECK-DAG: internal fn _Sv9operatorsN1VOmi1V(a: V) -> V {
+// CHECK-DAG: internal fn _Sv9operatorsOpl1V1V(a: V, b: V) -> V {
+// CHECK-DAG: internal fn _Sv9operatorsOeqR1VR1V(a: &V, b: &V) -> bool {
+// CHECK-DAG: internal fn _Sv9operatorsOmLM1Vd(a: &mut V, k: f64) -> void {
+// CHECK-DAG: internal fn _Sv9operatorsOixM3Bufz(b: &mut Buf, i: isize) -> &mut V {
+
+pub fn f(a: V, buf: &mut Buf, i: isize) -> f64 {
+    let mut s = a + -a;
+// CHECK:      let mut s: V = _Sv9operatorsOpl1V1V(copy a, _Sv9operatorsN1VOmi1V(copy a));
+    if s == a + a { }
+// Operands of an operator are borrowed, temporaries included.
+// CHECK-NEXT: if _Sv9operatorsOeqR1VR1V(&s, &temp(_Sv9operatorsOpl1V1V(copy a, copy a))) {
+    s *= 2.0;
+// CHECK:      _Sv9operatorsOmLM1Vd(&mut s, 2f64);
+    s += a;
+// Without `operator+=`: s = s + a.
+// CHECK-NEXT: s = _Sv9operatorsOpl1V1V(copy s, copy a);
+    buf[i + 1] += a;
+// The same on a place that is not a variable evaluates the place once.
+// CHECK-NEXT: {
+// CHECK-NEXT:   let lhs: &mut V = &mut (*_Sv9operatorsOixM3Bufz(copy buf, (copy i + 1isize)));
+// CHECK-NEXT:   (*copy lhs) = _Sv9operatorsOpl1V1V(copy (*copy lhs), copy a);
+// CHECK-NEXT: }
+    buf[0].x = 1.0;
+// CHECK-NEXT: (*_Sv9operatorsOixM3Bufz(copy buf, 0isize)).x = 1f64;
+    return (&s).norm() + V::norm(&a);
+// CHECK-NEXT: return (_Sv9operatorsN1V4normR1V(&s) + _Sv9operatorsN1V4normR1V(&a));
+}

@@ -1,0 +1,93 @@
+// impl blocks, `x.f(y)` and user-defined operators (plan §3.7).
+//
+// RUN: %sverdc %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O0 %s -o %t.O0 && %t.O0 | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Vec3 { x: f64, y: f64, z: f64 }
+
+impl Vec3 {
+    pub fn new(x: f64, y: f64, z: f64) -> Vec3 { return Vec3 { x: x, y: y, z: z }; }
+    fn zero() -> Vec3 { return Vec3::new(0.0, 0.0, 0.0); }
+    fn dot(a: Vec3, b: Vec3) -> f64 { return a.x * b.x + a.y * b.y + a.z * b.z; }
+    fn norm2(v: &Vec3) -> f64 { return Vec3::dot(*v, *v); }
+    fn scale(v: &mut Vec3, k: f64) { v.x *= k; v.y *= k; v.z *= k; }
+}
+
+fn operator+(a: Vec3, b: Vec3) -> Vec3 { return Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z); }
+fn operator-(a: Vec3, b: Vec3) -> Vec3 { return Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z); }
+fn operator-(a: Vec3) -> Vec3 { return Vec3::new(-a.x, -a.y, -a.z); }
+fn operator*(k: f64, a: Vec3) -> Vec3 { return Vec3::new(k * a.x, k * a.y, k * a.z); }
+fn operator*(a: Vec3, b: Vec3) -> f64 { return a.dot(b); }
+fn operator==(a: &Vec3, b: &Vec3) -> bool { return a.x == b.x && a.y == b.y && a.z == b.z; }
+fn operator-=(a: &mut Vec3, b: Vec3) { a.x -= b.x; a.y -= b.y; a.z -= b.z; }
+
+fn show(v: Vec3) { unsafe { printf("(%g, %g, %g)\n", v.x, v.y, v.z); } }
+
+// A polynomial indexed by degree: `operator[]` gives a reference to the
+// coefficient, so `p[i]` is a place.
+struct Poly { c: [4]f64, evals: i32 }
+impl Poly {
+    fn operator[](p: &mut Poly, i: isize) -> &mut f64 { return &mut p.c[i]; }
+    fn operator[](p: &Poly, i: isize) -> &f64 { return &p.c[i]; }
+    fn eval(p: &Poly, x: f64) -> f64 {
+        let mut y: f64 = 0.0;
+        for i in 3..=0 step -1 { y = y * x + p[i]; }
+        return y;
+    }
+}
+// An operator that returns a value, with two indices.
+struct Table { rows: [2][3]i32 }
+fn operator[](t: &Table, i: isize, j: isize) -> i32 { return t.rows[i][j]; }
+
+enum Level { Low, Mid, High }
+fn operator<(a: Level, b: Level) -> bool { return (a as i32) < (b as i32); }
+
+fn next(counter: &mut isize) -> isize { *counter += 1; return *counter - 1; }
+
+fn main() -> i32 {
+    let a = Vec3::new(1.0, 2.0, 3.0);
+    let b = Vec3 { x: 0.5, y: 0.5, z: 0.5 };
+    show(a + b);                    // CHECK:      (1.5, 2.5, 3.5)
+    show(a - b - b);                // CHECK-NEXT: (0, 1, 2)
+    show(-a);                       // CHECK-NEXT: (-1, -2, -3)
+    show(2.0 * a + Vec3::zero());   // CHECK-NEXT: (2, 4, 6)
+    unsafe { printf("%g %g %g\n", a * b, a.dot(a), (&a).norm2()); }
+    // CHECK-NEXT: 3 14 14
+    unsafe { printf("%d %d\n", (a == a) as i32, (a == a + b) as i32); }
+    // CHECK-NEXT: 1 0
+
+    let mut c = a;
+    c -= b;                         // operator-=
+    show(c);                        // CHECK-NEXT: (0.5, 1.5, 2.5)
+    c += a;                         // no operator+=: c = c + a
+    show(c);                        // CHECK-NEXT: (1.5, 3.5, 5.5)
+    (&mut c).scale(2.0);
+    show(c);                        // CHECK-NEXT: (3, 7, 11)
+
+    // `v[next()] += w` evaluates the index once.
+    let mut vs: [3]Vec3 = [Vec3::zero(); 3];
+    let mut n: isize = 0;
+    vs[next(&mut n)] += a;
+    vs[next(&mut n)] += b;
+    show(vs[0]);                    // CHECK-NEXT: (1, 2, 3)
+    show(vs[1]);                    // CHECK-NEXT: (0.5, 0.5, 0.5)
+    unsafe { printf("%ld\n", n); }  // CHECK-NEXT: 2
+
+    let mut p = Poly { c: [1.0, 0.0, 0.0, 0.0], evals: 0 };
+    p[1] = 2.0;
+    p[3] += 0.5;
+    let r: &mut f64 = &mut p[2];
+    *r = -1.0;
+    unsafe { printf("%g %g %g\n", p[3], (&p).eval(2.0), Poly::eval(&p, 0.0)); }
+    // CHECK-NEXT: 0.5 5 1
+
+    let t = Table { rows: [[1, 2, 3], [4, 5, 6]] };
+    unsafe { printf("%d %d\n", t[1, 2], t[0, 0] + t[1, 1]); }
+    // CHECK-NEXT: 6 6
+
+    unsafe { printf("%d %d\n", (Level::Low < Level::High) as i32, (Level::Mid < Level::Mid) as i32); }
+    // CHECK-NEXT: 1 0
+    return 0;
+}

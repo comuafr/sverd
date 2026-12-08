@@ -21,3 +21,7 @@ fn h() {
 
 fn k<T>(x: T) { }
 // CHECK: errors.sverd:[[@LINE-1]]:5: error: a generic function is not supported yet
+
+struct V { x: f64 }
+fn operator&&(a: V, b: V) -> bool { return true; }
+// CHECK: errors.sverd:[[@LINE-1]]:12: error: expected an operator that can be overloaded

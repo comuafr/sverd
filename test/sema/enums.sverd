@@ -16,9 +16,9 @@ fn values(s: Status, c: Color) -> Status {
     let e = Report::status;                  // expected-error {{'Report::status' is not a value}}
     let f: Color = Status::Ok;               // expected-error {{expected 'Color', found 'Status'}}
     if s == Status::Singular || a != s { }
-    if s == c { }                            // expected-error {{operands of '==' have different types 'Status' and 'Color'}}
-    if s < Status::Singular { }              // expected-error {{operator '<' does not apply to 'Status'}}
-    let g = s + s;                           // expected-error {{operator '+' does not apply to 'Status'}}
+    if s == c { }                            // expected-error {{operator '==' is not defined for 'Status' and 'Color'}}
+    if s < Status::Singular { }              // expected-error {{operator '<' is not defined for 'Status' and 'Status'}}
+    let g = s + s;                           // expected-error {{operator '+' is not defined for 'Status' and 'Status'}}
     let n: i32 = s as i32;
     let m: i32 = s;                          // expected-error {{expected 'i32', found 'Status'}}
     let back = n as Status;                  // expected-error {{cannot cast 'i32' to 'Status'}}

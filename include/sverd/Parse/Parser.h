@@ -57,6 +57,8 @@ class Parser {
   FunctionDecl *parseFunction(bool IsProto);
   StructDecl *parseStruct();
   EnumDecl *parseEnum();
+  void parseImpl(TranslationUnit &TU);
+  void applyAttributes(FunctionDecl *F, const Attributes &Attrs, bool IsPub);
   TypeRepr *parseType();
 
   BlockStmt *parseBlock();
