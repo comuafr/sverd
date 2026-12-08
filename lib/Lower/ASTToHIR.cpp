@@ -61,8 +61,27 @@ std::string sverd::mangle(llvm::StringRef Module, llvm::StringRef Name,
 
 namespace {
 
+/// Whether \p Op on integers of type \p T has an undefined case that the
+/// debug checks catch.
+bool isCheckedOp(BinaryOp Op, const Type *T) {
+  switch (Op) {
+  case BinaryOp::Add:
+  case BinaryOp::Sub:
+  case BinaryOp::Mul:
+    return T->isSignedInteger();
+  case BinaryOp::Div:
+  case BinaryOp::Rem:
+  case BinaryOp::Shl:
+  case BinaryOp::Shr:
+    return T->isInteger();
+  default:
+    return false;
+  }
+}
+
 class Lowering {
   ASTContext &Ctx;
+  LowerOptions Opts;
   std::map<const FunctionDecl *, hir::Function *> Functions;
   std::map<const VarDecl *, hir::Local *> Locals;
   hir::Function *Cur = nullptr;
@@ -119,8 +138,12 @@ class Lowering {
     case Expr::EK_Index: {
       const auto *I = cast<IndexExpr>(E);
       hir::Expr *Base = lowerBasePlace(I->Base);
-      return Ctx.make<hir::IndexExpr>(Base, lowerValue(I->Indices[0]), E->Ty,
-                                      E->Loc);
+      hir::Expr *Index = lowerValue(I->Indices[0]);
+      // Sema has already checked constant indices.
+      if (Opts.Checks && !isa<hir::IntLitExpr>(Index))
+        Index = Ctx.make<hir::BoundsCheckExpr>(
+            Index, cast<ArrayType>(Base->Ty)->getSize(), Index->Loc);
+      return Ctx.make<hir::IndexExpr>(Base, Index, E->Ty, E->Loc);
     }
     default:
       // A temporary: `f().x`, `[1, 2, 3][i]`.
@@ -156,12 +179,17 @@ class Lowering {
       if (U->Op == UnaryOp::Neg)
         if (const auto *I = dyn_cast<IntLitExpr>(U->Sub))
           return Ctx.make<hir::IntLitExpr>(0 - I->Value, E->Ty, Loc);
-      return Ctx.make<hir::UnaryExpr>(U->Op, lowerValue(U->Sub), Loc);
+      auto *UE = Ctx.make<hir::UnaryExpr>(U->Op, lowerValue(U->Sub), Loc);
+      UE->Checked =
+          Opts.Checks && U->Op == UnaryOp::Neg && E->Ty->isSignedInteger();
+      return UE;
     }
     case Expr::EK_Binary: {
       const auto *B = cast<BinaryExpr>(E);
-      return Ctx.make<hir::BinaryExpr>(B->Op, lowerValue(B->LHS),
-                                       lowerValue(B->RHS), E->Ty, Loc);
+      auto *BE = Ctx.make<hir::BinaryExpr>(B->Op, lowerValue(B->LHS),
+                                           lowerValue(B->RHS), E->Ty, Loc);
+      BE->Checked = Opts.Checks && isCheckedOp(B->Op, B->LHS->Ty);
+      return BE;
     }
     case Expr::EK_Ternary: {
       const auto *T = cast<TernaryExpr>(E);
@@ -181,6 +209,9 @@ class Lowering {
     }
     case Expr::EK_Call: {
       const auto *C = cast<CallExpr>(E);
+      if (C->Builtin == BuiltinFn::Panic)
+        return makePanic(coerce(lowerValue(C->Args[0]), stringType()),
+                         C->Callee->Loc);
       hir::Function *Callee = Functions.at(C->Target);
       std::vector<hir::Expr *> Args;
       for (size_t I = 0; I != C->Args.size(); ++I) {
@@ -216,6 +247,26 @@ class Lowering {
     llvm_unreachable("expression cannot be lowered as a value");
   }
 
+  Type *stringType() { return Ctx.getPointer(Ctx.getU8(), /*Mut=*/false); }
+
+  hir::Expr *makePanic(hir::Expr *Message, SourceLoc Loc) {
+    return Ctx.make<hir::PanicExpr>(Message, Ctx.getVoid(), Loc);
+  }
+
+  /// `assert(c)` is `if !c { panic("assertion failed"); }`.
+  hir::Stmt *lowerAssert(const CallExpr *C) {
+    SourceLoc Loc = C->Callee->Loc;
+    if (!Opts.Asserts)
+      return Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>(), Loc);
+    hir::Expr *Failed =
+        Ctx.make<hir::UnaryExpr>(UnaryOp::Not, lowerValue(C->Args[0]), Loc);
+    hir::Expr *Message =
+        Ctx.make<hir::StringLitExpr>("assertion failed", stringType(), Loc);
+    hir::Stmt *Panic = Ctx.make<hir::ExprStmt>(makePanic(Message, Loc), Loc);
+    auto *Then = Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Panic}, Loc);
+    return Ctx.make<hir::IfStmt>(Failed, Then, nullptr, Loc);
+  }
+
   hir::BlockStmt *lowerBlock(const BlockStmt *B) {
     std::vector<hir::Stmt *> Stmts;
     for (const Stmt *S : B->Stmts)
@@ -237,8 +288,10 @@ class Lowering {
     else
       Body = Ctx.make<hir::BlockStmt>(
           std::vector<hir::Stmt *>{lowerFor(F, Index + 1)}, F->Loc);
-    return Ctx.make<hir::ForStmt>(Var, Lo, Hi, Step, It.Inclusive, Body,
-                                  F->Loc);
+    auto *For =
+        Ctx.make<hir::ForStmt>(Var, Lo, Hi, Step, It.Inclusive, Body, F->Loc);
+    For->CheckStep = Opts.Checks && !isa<hir::IntLitExpr>(Step);
+    return For;
   }
 
   hir::Stmt *lowerStmt(const Stmt *S) {
@@ -259,8 +312,14 @@ class Lowering {
       if (const auto *A = dyn_cast<AssignExpr>(E)) {
         hir::Expr *Place = lowerPlace(A->LHS);
         hir::Expr *Value = coerce(lowerValue(A->RHS), Place->Ty);
-        return Ctx.make<hir::AssignStmt>(Place, Value, A->HasOp, A->Op, Loc);
+        auto *AS =
+            Ctx.make<hir::AssignStmt>(Place, Value, A->HasOp, A->Op, Loc);
+        AS->Checked = Opts.Checks && A->HasOp && isCheckedOp(A->Op, Place->Ty);
+        return AS;
       }
+      if (const auto *C = dyn_cast<CallExpr>(E))
+        if (C->Builtin == BuiltinFn::Assert)
+          return lowerAssert(C);
       return Ctx.make<hir::ExprStmt>(lowerValue(E), Loc);
     }
     case Stmt::SK_Return: {
@@ -298,7 +357,7 @@ class Lowering {
   }
 
 public:
-  explicit Lowering(ASTContext &Ctx) : Ctx(Ctx) {}
+  Lowering(ASTContext &Ctx, const LowerOptions &Opts) : Ctx(Ctx), Opts(Opts) {}
 
   hir::Module run(const TranslationUnit &TU) {
     hir::Module M;
@@ -347,6 +406,7 @@ public:
 
 } // namespace
 
-hir::Module sverd::lowerToHIR(const TranslationUnit &TU, ASTContext &Ctx) {
-  return Lowering(Ctx).run(TU);
+hir::Module sverd::lowerToHIR(const TranslationUnit &TU, ASTContext &Ctx,
+                              const LowerOptions &Options) {
+  return Lowering(Ctx, Options).run(TU);
 }

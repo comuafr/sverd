@@ -1,6 +1,6 @@
 // M0 acceptance 2: structs by value in the internal ABI (plan §6.7).
 //
-// RUN: %sverdc --emit-llvm -O0 %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
 // RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --check-prefix=O2
 
 struct Point { x: f64, y: f64 }

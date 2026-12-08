@@ -276,6 +276,10 @@ static bool blockHasBreak(const Stmt *S) {
 static bool alwaysReturns(const Stmt *S) {
   if (isa<ReturnStmt>(S))
     return true;
+  if (const auto *ES = dyn_cast<ExprStmt>(S)) {
+    const auto *C = dyn_cast<CallExpr>(ignoreParens(ES->E));
+    return C && C->Builtin == BuiltinFn::Panic;
+  }
   if (const auto *B = dyn_cast<BlockStmt>(S)) {
     for (const Stmt *Sub : B->Stmts)
       if (alwaysReturns(Sub))
@@ -992,6 +996,21 @@ Type *Sema::checkCall(CallExpr *E) {
     return CheckArgsOnly();
   }
   auto It = Functions.find(Name->Name);
+  if (It == Functions.end() &&
+      (Name->Name == "panic" || Name->Name == "assert")) {
+    // Compiler builtins (plan §3.12), unless the program defines the name.
+    bool IsPanic = Name->Name == "panic";
+    E->Builtin = IsPanic ? BuiltinFn::Panic : BuiltinFn::Assert;
+    if (E->Args.size() != 1) {
+      Diags.error(E->Loc, "'" + Name->Name + "' expects 1 argument, " +
+                              Twine(E->Args.size()) + " given");
+      CheckArgsOnly();
+    } else {
+      expectType(E->Args[0],
+                 IsPanic ? Ctx.getPointer(Ctx.getU8(), false) : Ctx.getBool());
+    }
+    return Ctx.getVoid();
+  }
   if (It == Functions.end()) {
     Diags.error(Name->Loc, "use of undeclared function '" + Name->Name + "'");
     return CheckArgsOnly();

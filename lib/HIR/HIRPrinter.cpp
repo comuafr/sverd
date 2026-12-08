@@ -87,12 +87,23 @@ public:
       expr(cast<hir::AddrOfExpr>(E)->Place);
       break;
     case hir::Expr::EK_Unary:
-      OS << '(' << getSpelling(cast<hir::UnaryExpr>(E)->Op);
+      OS << (cast<hir::UnaryExpr>(E)->Checked ? "checked(" : "(")
+         << getSpelling(cast<hir::UnaryExpr>(E)->Op);
       expr(cast<hir::UnaryExpr>(E)->Sub);
       OS << ')';
       break;
+    case hir::Expr::EK_BoundsCheck:
+      OS << "bounds(";
+      expr(cast<BoundsCheckExpr>(E)->Index);
+      OS << ", " << cast<BoundsCheckExpr>(E)->Extent << ')';
+      break;
+    case hir::Expr::EK_Panic:
+      OS << "panic(";
+      expr(cast<PanicExpr>(E)->Message);
+      OS << ')';
+      break;
     case hir::Expr::EK_Binary:
-      OS << '(';
+      OS << (cast<hir::BinaryExpr>(E)->Checked ? "checked(" : "(");
       expr(cast<hir::BinaryExpr>(E)->LHS);
       OS << ' ' << getSpelling(cast<hir::BinaryExpr>(E)->Op) << ' ';
       expr(cast<hir::BinaryExpr>(E)->RHS);
@@ -170,6 +181,8 @@ public:
     }
     case hir::Stmt::SK_Assign: {
       const auto *A = cast<AssignStmt>(S);
+      if (A->Checked)
+        OS << "checked ";
       expr(A->Place);
       OS << ' ';
       if (A->HasOp)
@@ -209,7 +222,7 @@ public:
       expr(F->Lo);
       OS << (F->Inclusive ? "..=" : "..");
       expr(F->Hi);
-      OS << " step ";
+      OS << (F->CheckStep ? " step nonzero " : " step ");
       expr(F->Step);
       OS << ' ';
       block(F->Body, Indent);

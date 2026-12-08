@@ -35,6 +35,9 @@ struct Options {
   unsigned OptLevel = 2;
   std::string March;
   bool Verify = false;
+  /// -1: follow the optimisation level (on at -O0).
+  int Checks = -1;
+  LowerOptions Lower;
   CodeGenOptions CG;
 };
 
@@ -52,6 +55,9 @@ const char *const Usage =
     "  -march=<cpu>        target CPU; 'native' for this machine (default:\n"
     "                      the generic baseline of the target)\n"
     "  -ffp-contract=on|off  allow fused multiply-add (default: on)\n"
+    "  -fchecks, -fno-checks  debug checks: array bounds, integer overflow,\n"
+    "                      division by zero (default: on at -O0 only)\n"
+    "  -fno-assert         remove the calls to assert\n"
     "  -fno-noalias        do not tell LLVM that reference parameters do\n"
     "                      not alias\n"
     "  --verify            check diagnostics against 'expected-error'\n"
@@ -98,6 +104,10 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.CG.FPContract = A.ends_with("on");
     } else if (A == "-fno-noalias") {
       O.CG.NoAlias = false;
+    } else if (A == "-fchecks" || A == "-fno-checks") {
+      O.Checks = A == "-fchecks";
+    } else if (A == "-fassert" || A == "-fno-assert") {
+      O.Lower.Asserts = A == "-fassert";
     } else if (A == "--verify") {
       O.Verify = true;
     } else if (A.starts_with("-") && A != "-") {
@@ -110,6 +120,7 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
   }
   if (O.Input.empty())
     return Fail("no input file");
+  O.Lower.Checks = O.Checks < 0 ? O.OptLevel == 0 : O.Checks != 0;
   return true;
 }
 
@@ -300,7 +311,28 @@ bool printTo(StringRef Path,
   return true;
 }
 
-int link(StringRef Object, StringRef Output) {
+/// The runtime library sits next to the compiler, or in ../lib once
+/// installed.
+std::string findRuntime(const char *Argv0) {
+  static int Anchor;
+  std::string Exe = llvm::sys::fs::getMainExecutable(Argv0, &Anchor);
+  llvm::StringRef Dir = llvm::sys::path::parent_path(Exe);
+  for (const char *Rel : {"libsverd_rt.a", "../lib/libsverd_rt.a"}) {
+    llvm::SmallString<256> Path(Dir);
+    llvm::sys::path::append(Path, Rel);
+    if (llvm::sys::fs::exists(Path))
+      return std::string(Path);
+  }
+  return "";
+}
+
+int link(StringRef Object, StringRef Output, const char *Argv0) {
+  std::string Runtime = findRuntime(Argv0);
+  if (Runtime.empty()) {
+    llvm::errs() << "sverdc: error: runtime library libsverd_rt.a not found "
+                    "next to the compiler\n";
+    return 1;
+  }
   // The system C compiler knows the startup files and the C library.
   std::string Linker;
   for (const char *Name : {"cc", "clang", "gcc"}) {
@@ -313,7 +345,7 @@ int link(StringRef Object, StringRef Output) {
     llvm::errs() << "sverdc: error: no C compiler found to link with\n";
     return 1;
   }
-  std::vector<StringRef> Args = {Linker, Object, "-o", Output, "-lm"};
+  std::vector<StringRef> Args = {Linker, Object, Runtime, "-o", Output, "-lm"};
   std::string Error;
   int RC =
       llvm::sys::ExecuteAndWait(Linker, Args, std::nullopt, {}, 0, 0, &Error);
@@ -363,7 +395,7 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
   if (Diags.hasErrors())
     return 1;
 
-  hir::Module HIR = lowerToHIR(TU, Ctx);
+  hir::Module HIR = lowerToHIR(TU, Ctx, O.Lower);
   if (!hir::verify(HIR, Diags)) {
     llvm::errs() << "sverdc: internal error: invalid HIR; please report it\n";
     return 3;
@@ -378,8 +410,7 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
   if (!TM)
     return 1;
   llvm::LLVMContext Context;
-  std::unique_ptr<llvm::Module> M =
-      generateLLVM(HIR, Context, *TM, O.CG, O.Input);
+  std::unique_ptr<llvm::Module> M = generateLLVM(HIR, Context, *TM, O.CG, SM);
   if (llvm::verifyModule(*M, &llvm::errs())) {
     llvm::errs()
         << "sverdc: internal error: invalid LLVM IR; please report it\n";
@@ -418,7 +449,7 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
     }
     int RC = 1;
     if (emitFile(*M, *TM, Object, llvm::CodeGenFileType::ObjectFile))
-      RC = link(Object, O.Output.empty() ? "a.out" : O.Output);
+      RC = link(Object, O.Output.empty() ? "a.out" : O.Output, Argv[0]);
     llvm::sys::fs::remove(Object);
     return RC;
   }

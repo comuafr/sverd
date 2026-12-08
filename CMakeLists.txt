@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(sverd LANGUAGES CXX)
+project(sverd LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -61,6 +61,15 @@ endif()
 
 add_executable(sverdc tools/sverdc/main.cpp)
 target_link_libraries(sverdc PRIVATE sverd)
+
+# The runtime linked into compiled programs. sverdc looks for it next to
+# itself.
+add_library(sverd_rt STATIC runtime/sverd_rt.c)
+set_target_properties(sverd_rt PROPERTIES
+  C_STANDARD 11
+  POSITION_INDEPENDENT_CODE ON
+  ARCHIVE_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:sverdc>)
+add_dependencies(sverdc sverd_rt)
 
 # Tests: lit + FileCheck from the same LLVM.
 find_program(SVERD_LIT NAMES lit-${SVERD_LLVM_VERSION} llvm-lit lit

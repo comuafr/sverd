@@ -97,6 +97,7 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 - **M1, entamé** par ce qui ne dépend pas de la question ouverte n° 15 (garde-fous des vues) :
   - `unsafe { ... }` et pointeurs bruts : déréférencement, conversions `*T` ↔ `*U` ↔ `usize`, passage d'une référence à un pointeur (`&x as *T`, sans `unsafe`). Appeler une fonction `extern` exige désormais `unsafe` (§3.17) ; les tests de M0 ont été adaptés.
+  - `panic(msg)` et `assert(cond)` (intégrés au compilateur en attendant `core`), runtime `runtime/sverd_rt.c` lié à chaque exécutable, et **contrôles du mode debug** en nœuds explicites du HIR : bornes des tableaux, overflow signé, division par zéro, décalage hors plage, pas de boucle nul. Messages `fichier:ligne:colonne: panic: ...` puis `abort`.
 
 **Critères d'acceptation de M0** : les cinq sont couverts par des tests.
 1. `axpy` sur `&[1024]f64` : `noalias` sur les deux paramètres ; en `-O2`, boucle vectorisée sans test de chevauchement ni boucle scalaire de repli (`test/codegen/axpy.sverd`).
@@ -107,6 +108,8 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Choix faits sans l'auteur, à confirmer : `-O2` par défaut (le plan ne dit rien) ; les résultats agrégés passent toujours par `sret` ; seuil de 8 feuilles scalaires pour passer un struct éclaté.
+- Choix M1 à confirmer : les contrôles debug sont actifs à `-O0` et coupés au-delà (`-fchecks` / `-fno-checks` pour forcer) ; `assert` reste actif partout sauf `-fno-assert`, et sa condition n'est alors pas évaluée ; `&x as *T` n'exige pas `unsafe` ; comparer `*T` et `*mut T` demande un cast.
+- Les contrôles sont insérés pendant la traduction AST vers HIR, pas encore par une passe d'élaboration séparée (elle viendra avec les `drop`).
 - Hors M0 mais prévus par le plan, refusés pour l'instant avec « not supported yet » : `let` sans initialiseur (l'analyse d'initialisation définie n'existe pas encore), `f16`, `bf16`, `complex`, `const`, `[[pure]]`, `[[align]]`, `[[fastmath]]`.
 - Pas fait : informations de débogage, `llvm.lifetime`, CI, essai sur AArch64.
 - Les deux décisions laissées ouvertes au tour 6 (lowering `min`/`max`, étude MLIR) restent en attente ; rien dans M0 n'en dépend.

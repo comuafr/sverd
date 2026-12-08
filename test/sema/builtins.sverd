@@ -1,0 +1,19 @@
+// RUN: %sverdc --verify %s
+
+fn abort(code: i32) -> i32 {
+    panic("no return needed after a panic");
+}
+
+fn args(x: i32) -> i32 {
+    panic();                      // expected-error {{'panic' expects 1 argument, 0 given}}
+    panic(x);                     // expected-error {{expected '*u8', found 'i32'}}
+    assert(x);                    // expected-error {{expected 'bool', found 'i32'}}
+    assert(x > 0, x < 9);         // expected-error {{'assert' expects 1 argument, 2 given}}
+    let v = assert(x > 0);        // expected-error {{initializer has no value}}
+    assert(x > 0);
+    return x;
+}
+
+fn only_assert(x: i32) -> i32 {   // expected-error {{function 'only_assert' does not return a value on all paths}}
+    assert(x > 0);
+}

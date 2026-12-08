@@ -173,7 +173,7 @@ Token Lexer::next() {
   ++Pos;
   while ((static_cast<unsigned char>(peek()) & 0xC0) == 0x80)
     ++Pos;
-  Diags.error(SourceLoc(Begin), "unexpected character '" +
-                                    Buffer.slice(Begin, Pos) + "'");
+  Diags.error(SourceLoc(Begin),
+              "unexpected character '" + Buffer.slice(Begin, Pos) + "'");
   return make(TokenKind::Unknown, Begin);
 }

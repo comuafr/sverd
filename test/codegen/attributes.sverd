@@ -1,6 +1,6 @@
-// RUN: %sverdc --emit-llvm -O0 %s | %FileCheck %s
-// RUN: %sverdc --emit-llvm -O0 -march=haswell %s | %FileCheck %s --check-prefix=CPU
-// RUN: %sverdc --emit-llvm -O0 -ffp-contract=off %s | %FileCheck %s --check-prefix=NOFMA
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O0 -fno-checks -march=haswell %s | %FileCheck %s --check-prefix=CPU
+// RUN: %sverdc --emit-llvm -O0 -fno-checks -ffp-contract=off %s | %FileCheck %s --check-prefix=NOFMA
 
 struct S { a: f64, b: i32 }
 

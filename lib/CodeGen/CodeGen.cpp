@@ -46,8 +46,10 @@ public:
   std::unique_ptr<llvm::Module> Mod;
   const llvm::DataLayout &DL;
   const CodeGenOptions &Opts;
+  const SourceManager &SM;
 
 private:
+  llvm::Value *FileName = nullptr;
   std::map<const StructDecl *, llvm::StructType *> StructTypes;
   std::map<const hir::Function *, FunctionInfo> Functions;
   llvm::MDNode *TBAARoot = nullptr;
@@ -56,12 +58,37 @@ private:
 
 public:
   CodeGenModule(llvm::LLVMContext &C, const llvm::TargetMachine &TM,
-                const CodeGenOptions &Opts, llvm::StringRef Name)
-      : C(C), Mod(std::make_unique<llvm::Module>(Name, C)),
-        DL(Mod->getDataLayout()), Opts(Opts) {
+                const CodeGenOptions &Opts, const SourceManager &SM)
+      : C(C), Mod(std::make_unique<llvm::Module>(SM.getFilename(), C)),
+        DL(Mod->getDataLayout()), Opts(Opts), SM(SM) {
     Mod->setTargetTriple(TM.getTargetTriple());
     Mod->setDataLayout(TM.createDataLayout());
-    Mod->setSourceFileName(Name);
+    Mod->setSourceFileName(SM.getFilename());
+  }
+
+  /// The source file name, as the runtime prints it in a panic.
+  llvm::Value *getFileName(llvm::IRBuilder<> &B) {
+    if (!FileName)
+      FileName = B.CreateGlobalString(SM.getFilename(), "file");
+    return FileName;
+  }
+
+  /// A function of the runtime that reports a panic: never returns, and
+  /// stays out of the way of the hot path (plan §7).
+  llvm::FunctionCallee getRuntimePanic(llvm::StringRef Name,
+                                       std::vector<llvm::Type *> Leading) {
+    llvm::Type *Ptr = llvm::PointerType::getUnqual(C);
+    llvm::Type *I64 = llvm::Type::getInt64Ty(C);
+    Leading.insert(Leading.end(), {Ptr, I64, I64}); // file, line, column
+    llvm::FunctionCallee Callee = Mod->getOrInsertFunction(
+        Name,
+        llvm::FunctionType::get(llvm::Type::getVoidTy(C), Leading, false));
+    if (auto *Fn = dyn_cast<llvm::Function>(Callee.getCallee())) {
+      Fn->addFnAttr(llvm::Attribute::NoReturn);
+      Fn->addFnAttr(llvm::Attribute::Cold);
+      Fn->addFnAttr(llvm::Attribute::NoUnwind);
+    }
+    return Callee;
   }
 
   /// Type of a value held in a register.
@@ -430,9 +457,103 @@ class CodeGenFunction {
   // Scalars
   //===--------------------------------------------------------------------===//
 
+  //===--------------------------------------------------------------------===//
+  // Panics and debug checks
+  //===--------------------------------------------------------------------===//
+
+  /// Calls a panic function of the runtime; \p Args are its leading
+  /// arguments, the source position follows.
+  void emitPanicCall(llvm::StringRef Name, std::vector<llvm::Value *> Args,
+                     SourceLoc Loc) {
+    std::vector<llvm::Type *> Leading;
+    for (llvm::Value *A : Args)
+      Leading.push_back(A->getType());
+    LineCol LC = CGM.SM.getLineCol(Loc);
+    Args.insert(Args.end(),
+                {CGM.getFileName(B), B.getInt64(LC.Line), B.getInt64(LC.Col)});
+    llvm::CallInst *Call =
+        B.CreateCall(CGM.getRuntimePanic(Name, std::move(Leading)), Args);
+    Call->setDoesNotReturn();
+    B.CreateUnreachable();
+  }
+
+  /// Panics with \p Message unless \p Ok holds.
+  void emitCheck(llvm::Value *Ok, const char *Message, SourceLoc Loc) {
+    llvm::BasicBlock *ContBB = newBlock("ok");
+    llvm::BasicBlock *FailBB = newBlock("panic");
+    B.CreateCondBr(Ok, ContBB, FailBB);
+    B.SetInsertPoint(FailBB);
+    emitPanicCall("sverd_panic", {B.CreateGlobalString(Message, "msg")}, Loc);
+    B.SetInsertPoint(ContBB);
+  }
+
+  llvm::Value *emitBoundsCheck(const hir::BoundsCheckExpr *E) {
+    llvm::Value *Index = emitScalar(E->Index);
+    llvm::Value *Extent = B.getInt64(E->Extent);
+    llvm::BasicBlock *ContBB = newBlock("ok");
+    llvm::BasicBlock *FailBB = newBlock("panic");
+    // One unsigned comparison covers both ends.
+    B.CreateCondBr(B.CreateICmpULT(Index, Extent), ContBB, FailBB);
+    B.SetInsertPoint(FailBB);
+    emitPanicCall("sverd_panic_bounds", {Index, Extent}, E->Loc);
+    B.SetInsertPoint(ContBB);
+    return Index;
+  }
+
+  /// The integer operations whose undefined cases are caught in debug.
+  llvm::Value *emitCheckedOp(BinaryOp Op, llvm::Value *L, llvm::Value *R,
+                             bool Signed, SourceLoc Loc) {
+    auto *Ty = cast<llvm::IntegerType>(L->getType());
+    auto WithOverflow = [&](llvm::Intrinsic::ID ID) {
+      llvm::Value *Pair = B.CreateBinaryIntrinsic(ID, L, R);
+      llvm::Value *Result = B.CreateExtractValue(Pair, 0);
+      emitCheck(B.CreateNot(B.CreateExtractValue(Pair, 1)), "integer overflow",
+                Loc);
+      return Result;
+    };
+    switch (Op) {
+    case BinaryOp::Add:
+      return WithOverflow(llvm::Intrinsic::sadd_with_overflow);
+    case BinaryOp::Sub:
+      return WithOverflow(llvm::Intrinsic::ssub_with_overflow);
+    case BinaryOp::Mul:
+      return WithOverflow(llvm::Intrinsic::smul_with_overflow);
+    case BinaryOp::Div:
+    case BinaryOp::Rem:
+      emitCheck(B.CreateICmpNE(R, llvm::ConstantInt::get(Ty, 0)),
+                "division by zero", Loc);
+      if (Signed) {
+        llvm::Value *Min = llvm::ConstantInt::get(
+            Ty, llvm::APInt::getSignedMinValue(Ty->getBitWidth()));
+        llvm::Value *Overflow = B.CreateAnd(
+            B.CreateICmpEQ(L, Min),
+            B.CreateICmpEQ(R, llvm::ConstantInt::getAllOnesValue(Ty)));
+        emitCheck(B.CreateNot(Overflow), "integer overflow", Loc);
+      }
+      break;
+    case BinaryOp::Shl:
+    case BinaryOp::Shr:
+      emitCheck(
+          B.CreateICmpULT(R, llvm::ConstantInt::get(Ty, Ty->getBitWidth())),
+          "shift amount out of range", Loc);
+      break;
+    default:
+      break;
+    }
+    return nullptr; // checked; the caller emits the operation itself
+  }
+
+  //===--------------------------------------------------------------------===//
+  // Scalars (continued)
+  //===--------------------------------------------------------------------===//
+
   llvm::Value *emitBinaryOp(BinaryOp Op, llvm::Value *L, llvm::Value *R,
-                            const Type *OperandTy) {
+                            const Type *OperandTy, bool Checked = false,
+                            SourceLoc Loc = SourceLoc()) {
     bool Signed = OperandTy->isSignedInteger();
+    if (Checked)
+      if (llvm::Value *V = emitCheckedOp(Op, L, R, Signed, Loc))
+        return V;
     if (OperandTy->isFloat()) {
       switch (Op) {
       case BinaryOp::Add:
@@ -617,6 +738,10 @@ class CodeGenFunction {
       llvm::Value *V = emitScalar(U->Sub);
       switch (U->Op) {
       case UnaryOp::Neg:
+        if (U->Checked)
+          return emitCheckedOp(BinaryOp::Sub,
+                               llvm::ConstantInt::get(V->getType(), 0), V,
+                               /*Signed=*/true, E->Loc);
         return E->Ty->isFloat() ? B.CreateFNeg(V) : B.CreateNSWNeg(V);
       case UnaryOp::Not:
       case UnaryOp::BitNot:
@@ -630,10 +755,17 @@ class CodeGenFunction {
         return emitLogical(BE);
       llvm::Value *L = emitScalar(BE->LHS);
       llvm::Value *R = emitScalar(BE->RHS);
-      return emitBinaryOp(BE->Op, L, R, BE->LHS->Ty);
+      return emitBinaryOp(BE->Op, L, R, BE->LHS->Ty, BE->Checked, E->Loc);
     }
     case hir::Expr::EK_Cast:
       return emitCast(cast<hir::CastExpr>(E));
+    case hir::Expr::EK_BoundsCheck:
+      return emitBoundsCheck(cast<hir::BoundsCheckExpr>(E));
+    case hir::Expr::EK_Panic:
+      emitPanicCall("sverd_panic",
+                    {emitScalar(cast<hir::PanicExpr>(E)->Message)}, E->Loc);
+      startDeadBlock();
+      return nullptr;
     case hir::Expr::EK_Coerce:
       // Dropping `mut` does not change the representation.
       return emitScalar(cast<hir::CoerceExpr>(E)->Sub);
@@ -788,7 +920,7 @@ class CodeGenFunction {
     Address Place = emitPlace(S->Place);
     llvm::Value *R = emitScalar(S->Value);
     llvm::Value *L = loadScalar(Place, T);
-    storeScalar(emitBinaryOp(S->Op, L, R, T), Place, T);
+    storeScalar(emitBinaryOp(S->Op, L, R, T, S->Checked, S->Loc), Place, T);
   }
 
   /// Canonical counted loop (plan §3.13, §7). The trip count is computed
@@ -801,6 +933,8 @@ class CodeGenFunction {
     llvm::Value *Step = emitScalar(S->Step);
     llvm::Value *Zero = llvm::ConstantInt::get(I64, 0);
     llvm::Value *One = llvm::ConstantInt::get(I64, 1);
+    if (S->CheckStep)
+      emitCheck(B.CreateICmpNE(Step, Zero), "loop step is zero", S->Step->Loc);
 
     // Dist is the distance to cover in the direction of the step, and Mag
     // the magnitude of the step.
@@ -1025,8 +1159,8 @@ std::unique_ptr<llvm::Module> sverd::generateLLVM(const hir::Module &M,
                                                   llvm::LLVMContext &Context,
                                                   const llvm::TargetMachine &TM,
                                                   const CodeGenOptions &Options,
-                                                  llvm::StringRef SourceFile) {
-  CodeGenModule CGM(Context, TM, Options, SourceFile);
+                                                  const SourceManager &SM) {
+  CodeGenModule CGM(Context, TM, Options, SM);
   // Declare in source order so the output is stable.
   for (const hir::Function *F : M.Functions)
     CGM.getFunction(F);

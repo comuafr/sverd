@@ -1,0 +1,40 @@
+// The debug checks are explicit in the HIR (plan §6.3).
+//
+// RUN: %sverdc --emit-hir -fchecks %s | %FileCheck %s
+// RUN: %sverdc --emit-hir -fchecks -fno-assert %s | %FileCheck %s --check-prefix=NOASSERT
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=RELEASE
+
+fn f(a: &mut [8]i32, i: isize, s: isize, u: u32) -> i32 {
+    assert(i >= 0);
+    a[i] += 1;
+    for k in 0..8 step s { a[k] = -a[k] / 2; }
+    for k in 0..8 step 2 { a[k] = a[3]; }
+    if u * 2u32 == u << 1u32 { panic("unreachable\n"); }
+    return a[i + 1] * 3;
+}
+// CHECK:      if (!(copy i >= 0isize)) {
+// CHECK-NEXT:   panic("assertion failed");
+// CHECK-NEXT: }
+// CHECK-NEXT: checked (*copy a)[bounds(copy i, 8)] += 1i32;
+// CHECK-NEXT: for k#4 in 0isize..8isize step nonzero copy s {
+// The loop variable is checked too: the compiler proves nothing itself.
+// CHECK-NEXT:   (*copy a)[bounds(copy k#4, 8)] = checked(checked(-copy (*copy a)[bounds(copy k#4, 8)]) / 2i32);
+// CHECK-NEXT: }
+// A constant step and a constant index need no check.
+// CHECK-NEXT: for k#5 in 0isize..8isize step 2isize {
+// CHECK-NEXT:   (*copy a)[bounds(copy k#5, 8)] = copy (*copy a)[3isize];
+// CHECK-NEXT: }
+// Unsigned arithmetic wraps: only the shift amount is checked.
+// CHECK-NEXT: if ((copy u * 2u32) == checked(copy u << 1u32)) {
+// CHECK-NEXT:   panic("unreachable\n");
+// CHECK-NEXT: }
+// CHECK-NEXT: return checked(copy (*copy a)[bounds(checked(copy i + 1isize), 8)] * 3i32);
+
+// NOASSERT-NOT: assertion
+// NOASSERT:     panic("unreachable\n")
+
+// RELEASE-NOT: checked
+// RELEASE-NOT: bounds
+// RELEASE-NOT: nonzero
+// RELEASE:     panic("assertion failed")
+// RELEASE:     (*copy a)[copy i] += 1i32;

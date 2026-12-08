@@ -56,6 +56,8 @@ public:
     EK_ArrayLit,
     EK_ArrayRepeat,
     EK_StructLit,
+    EK_BoundsCheck,
+    EK_Panic,
   };
 
 private:
@@ -170,6 +172,8 @@ class UnaryExpr : public Expr {
 public:
   UnaryOp Op;
   Expr *Sub;
+  /// Panic on signed overflow instead of leaving it undefined.
+  bool Checked = false;
   UnaryExpr(UnaryOp Op, Expr *Sub, SourceLoc Loc)
       : Expr(EK_Unary, Sub->Ty, Loc), Op(Op), Sub(Sub) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Unary; }
@@ -180,6 +184,9 @@ class BinaryExpr : public Expr {
 public:
   BinaryOp Op;
   Expr *LHS, *RHS;
+  /// Panic on signed overflow, division by zero or an out-of-range shift
+  /// instead of leaving them undefined (debug checks, plan §7).
+  bool Checked = false;
   BinaryExpr(BinaryOp Op, Expr *LHS, Expr *RHS, Type *Ty, SourceLoc Loc)
       : Expr(EK_Binary, Ty, Loc), Op(Op), LHS(LHS), RHS(RHS) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Binary; }
@@ -247,6 +254,26 @@ public:
   static bool classof(const Expr *E) { return E->getKind() == EK_StructLit; }
 };
 
+/// The value of `Index`, after checking `0 <= Index < Extent`; a failure is
+/// a panic (plan §3.6, debug checks).
+class BoundsCheckExpr : public Expr {
+public:
+  Expr *Index;
+  uint64_t Extent;
+  BoundsCheckExpr(Expr *Index, uint64_t Extent, SourceLoc Loc)
+      : Expr(EK_BoundsCheck, Index->Ty, Loc), Index(Index), Extent(Extent) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_BoundsCheck; }
+};
+
+/// `panic(msg)`: prints the message and aborts. Never returns.
+class PanicExpr : public Expr {
+public:
+  Expr *Message;
+  PanicExpr(Expr *Message, Type *VoidTy, SourceLoc Loc)
+      : Expr(EK_Panic, VoidTy, Loc), Message(Message) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Panic; }
+};
+
 //===----------------------------------------------------------------------===//
 
 class Stmt {
@@ -298,6 +325,8 @@ public:
   Expr *Value;
   bool HasOp;
   BinaryOp Op;
+  /// As BinaryExpr::Checked, for the operation of `op=`.
+  bool Checked = false;
   AssignStmt(Expr *Place, Expr *Value, bool HasOp, BinaryOp Op, SourceLoc Loc)
       : Stmt(SK_Assign, Loc), Place(Place), Value(Value), HasOp(HasOp), Op(Op) {
   }
@@ -339,6 +368,8 @@ public:
   Expr *Lo, *Hi;
   Expr *Step; // never null: 1 when the source has no `step`
   bool Inclusive;
+  /// Panic if the step is zero (debug check).
+  bool CheckStep = false;
   BlockStmt *Body;
   ForStmt(Local *Var, Expr *Lo, Expr *Hi, Expr *Step, bool Inclusive,
           BlockStmt *Body, SourceLoc Loc)

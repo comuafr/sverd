@@ -1,0 +1,53 @@
+// Lowering of the debug checks and of panic (plan §7).
+//
+// RUN: %sverdc --emit-llvm -O0 %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --check-prefix=RELEASE
+// RUN: %sverdc --emit-llvm -O2 -fchecks %s | %opt -passes=verify -disable-output
+
+// CHECK-DAG: @file = private unnamed_addr constant [{{[0-9]+}} x i8] c"{{.*}}checks.sverd\00"
+// CHECK-DAG: @msg = private unnamed_addr constant [17 x i8] c"integer overflow\00"
+
+pub fn get(a: &[8]f64, i: isize) -> f64 { return a[i]; }
+// CHECK-LABEL: define double @_Sv6checks3getRA8_dz(
+// One unsigned comparison for both ends.
+// CHECK:      [[OK:%.*]] = icmp ult i64 [[I:%.*]], 8
+// CHECK-NEXT: br i1 [[OK]], label %ok, label %panic
+// CHECK:      panic:
+// CHECK-NEXT:   call void @sverd_panic_bounds(i64 [[I]], i64 8, ptr @file, i64 [[@LINE-6]], i64 52)
+// CHECK-NEXT:   unreachable
+
+// Release: no check, and the load is all that is left.
+// RELEASE-LABEL: define double @_Sv6checks3getRA8_dz(
+// RELEASE-NOT:   panic
+// RELEASE:       ret double
+
+pub fn add(a: i32, b: i32) -> i32 { return a + b; }
+// CHECK-LABEL: define i32 @_Sv6checks3addii(
+// CHECK: call { i32, i1 } @llvm.sadd.with.overflow.i32(
+// CHECK: call void @sverd_panic(ptr @msg{{.*}}, ptr @file, i64 [[@LINE-3]], i64 46)
+// RELEASE-LABEL: define i32 @_Sv6checks3addii(
+// RELEASE: add nsw i32
+
+pub fn div(a: i32, b: i32) -> i32 { return a / b; }
+// CHECK-LABEL: define i32 @_Sv6checks3divii(
+// CHECK: icmp ne i32 %{{.*}}, 0
+// CHECK: icmp eq i32 %{{.*}}, -2147483648
+// CHECK: sdiv i32
+
+pub fn wrap(a: u32, b: u32) -> u32 { return a + b * a; }
+// CHECK-LABEL: define i32 @_Sv6checks4wrapjj(
+// CHECK-NOT: panic
+// CHECK: ret i32
+
+pub fn fail(x: i32) -> i32 {
+    if x < 0 { panic("negative"); }
+    assert(x != 7);
+    return x;
+}
+// RELEASE-LABEL: define {{.*}}i32 @_Sv6checks4faili(
+// RELEASE: call void @sverd_panic(ptr {{.*}}@str, ptr {{.*}}@file, i64 [[@LINE-5]], i64 16) [[NR:#[0-9]+]]
+// RELEASE-NEXT: unreachable
+
+// RELEASE: declare void @sverd_panic(ptr, ptr, i64, i64) local_unnamed_addr [[COLD:#[0-9]+]]
+// RELEASE: attributes [[COLD]] = { cold noreturn nounwind }
+// RELEASE: attributes [[NR]] = { noreturn }

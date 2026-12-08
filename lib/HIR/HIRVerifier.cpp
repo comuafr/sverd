@@ -109,6 +109,16 @@ class Verifier {
     case hir::Expr::EK_Unary:
       value(cast<hir::UnaryExpr>(E)->Sub);
       break;
+    case hir::Expr::EK_BoundsCheck:
+      value(cast<BoundsCheckExpr>(E)->Index);
+      if (E->Ty != cast<BoundsCheckExpr>(E)->Index->Ty)
+        fail(E->Loc, "bounds check with a wrong type");
+      break;
+    case hir::Expr::EK_Panic:
+      value(cast<PanicExpr>(E)->Message);
+      if (!E->Ty->isVoid() || !cast<PanicExpr>(E)->Message->Ty->isPointer())
+        fail(E->Loc, "malformed panic");
+      break;
     case hir::Expr::EK_Binary: {
       const auto *BE = cast<hir::BinaryExpr>(E);
       value(BE->LHS);

@@ -1,7 +1,7 @@
 // M0 acceptance 1: `noalias` on both parameters, and at -O2 the loop is
 // vectorised without a runtime overlap check and without a scalar fallback.
 //
-// RUN: %sverdc --emit-llvm -O0 %s | %FileCheck %s --check-prefix=O0
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s --check-prefix=O0
 // RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --check-prefix=O2 --implicit-check-not=found.conflict --implicit-check-not=for.body
 // RUN: %sverdc --emit-llvm -O2 -fno-noalias %s | %FileCheck %s --check-prefix=ALIAS
 // RUN: %sverdc --emit-llvm -O2 %s | %opt -passes=verify -disable-output

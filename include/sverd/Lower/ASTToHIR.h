@@ -8,7 +8,16 @@
 namespace sverd {
 
 /// Lowers a translation unit that Sema accepted without errors.
-hir::Module lowerToHIR(const TranslationUnit &TU, ASTContext &Ctx);
+struct LowerOptions {
+  /// Insert the debug checks: array bounds, signed overflow, division by
+  /// zero, shift amounts, zero loop step (plan §7).
+  bool Checks = false;
+  /// Keep `assert(cond)`; when false it disappears, condition included.
+  bool Asserts = true;
+};
+
+hir::Module lowerToHIR(const TranslationUnit &TU, ASTContext &Ctx,
+                       const LowerOptions &Options = LowerOptions());
 
 /// Linker name of a Sverd function: `_Sv`, the module, the name, then the
 /// parameter types (plan §6.6).

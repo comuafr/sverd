@@ -200,12 +200,17 @@ public:
   static bool classof(const Expr *E) { return E->getKind() == EK_Ternary; }
 };
 
+/// Functions the compiler provides until the standard library does.
+enum class BuiltinFn { None, Panic, Assert };
+
 class CallExpr : public Expr {
 public:
   Expr *Callee;
   std::vector<Expr *> Args;
   /// Set by Sema: the overload chosen.
   FunctionDecl *Target = nullptr;
+  /// Set by Sema: `panic(msg)` or `assert(cond)`; Target is then null.
+  BuiltinFn Builtin = BuiltinFn::None;
   CallExpr(SourceLoc Loc, Expr *Callee, std::vector<Expr *> Args)
       : Expr(EK_Call, Loc), Callee(Callee), Args(std::move(Args)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Call; }

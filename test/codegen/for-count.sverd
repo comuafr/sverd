@@ -1,7 +1,7 @@
 // The trip count of a `for` loop (plan §3.13): computed on entry, with the
 // formula of the Fortran DO loop.
 //
-// RUN: %sverdc --emit-llvm -O0 %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
 
 extern "C" { fn sink(i: isize); }
 

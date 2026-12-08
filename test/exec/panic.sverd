@@ -1,0 +1,62 @@
+// panic, assert and the debug checks at run time: message on stderr, then
+// abort (plan §3.12).
+//
+// RUN: %sverdc -O0 %s -o %t
+// RUN: %t 0 | %FileCheck %s --check-prefix=OK
+// RUN: %not --crash %t 1 2>&1 | %FileCheck %s --check-prefix=PANIC
+// RUN: %not --crash %t 2 2>&1 | %FileCheck %s --check-prefix=ASSERT
+// RUN: %not --crash %t 3 2>&1 | %FileCheck %s --check-prefix=BOUNDS
+// RUN: %not --crash %t 4 2>&1 | %FileCheck %s --check-prefix=NEG
+// RUN: %not --crash %t 5 2>&1 | %FileCheck %s --check-prefix=OVERFLOW
+// RUN: %not --crash %t 6 2>&1 | %FileCheck %s --check-prefix=DIV
+// RUN: %not --crash %t 7 2>&1 | %FileCheck %s --check-prefix=STEP
+// RUN: %not --crash %t 8 2>&1 | %FileCheck %s --check-prefix=SHIFT
+// RUN: %not --crash %t 9 2>&1 | %FileCheck %s --check-prefix=MINDIV
+//
+// In release the checks are gone but panic and assert remain.
+// RUN: %sverdc -O2 %s -o %t.rel
+// RUN: %t.rel 0 | %FileCheck %s --check-prefix=OK
+// RUN: %not --crash %t.rel 1 2>&1 | %FileCheck %s --check-prefix=PANIC
+// RUN: %not --crash %t.rel 2 2>&1 | %FileCheck %s --check-prefix=ASSERT
+// RUN: %sverdc -O2 -fno-assert %s -o %t.na && %t.na 2 | %FileCheck %s --check-prefix=OK
+
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn atoi(s: *u8) -> i32;
+}
+
+fn run(which: i32, zero: isize) -> isize {
+    let mut a: [4]isize = [1, 2, 3, 4];
+    let big: isize = 0x7FFF_FFFF_FFFF_FFFF;
+    let min: isize = -big - 1;
+    if which == 1 { panic("something went wrong"); }
+    // PANIC: panic.sverd:[[@LINE-1]]:21: panic: something went wrong
+    if which == 2 { assert(zero != 0); }
+    // ASSERT: panic.sverd:[[@LINE-1]]:21: panic: assertion failed
+    if which == 3 { return a[zero + 4]; }
+    // BOUNDS: panic.sverd:[[@LINE-1]]:35: panic: index 4 is out of bounds for extent 4
+    if which == 4 { a[zero - 1] = 0; }
+    // NEG: panic.sverd:[[@LINE-1]]:28: panic: index -1 is out of bounds for extent 4
+    if which == 5 { return big + a[zero]; }
+    // OVERFLOW: panic.sverd:[[@LINE-1]]:32: panic: integer overflow
+    if which == 6 { return a[1] % zero; }
+    // DIV: panic.sverd:[[@LINE-1]]:33: panic: division by zero
+    if which == 7 { for i in 0..4 step zero { a[i] = 0; } }
+    // STEP: panic.sverd:[[@LINE-1]]:40: panic: loop step is zero
+    if which == 8 { return a[1] << (zero + 64); }
+    // SHIFT: panic.sverd:[[@LINE-1]]:33: panic: shift amount out of range
+    if which == 9 { return min / (zero - 1); }
+    // MINDIV: panic.sverd:[[@LINE-1]]:32: panic: integer overflow
+    let mut s: isize = 0;
+    for i in 0..4 { s += a[i]; }
+    return s;
+}
+
+pub extern "C" fn main(argc: i32, argv: *[8]*u8) -> i32 {
+    unsafe {
+        let which = atoi((*argv)[1]);
+        printf("result %ld\n", run(which, 0));
+        // OK: result 10
+    }
+    return 0;
+}

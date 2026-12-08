@@ -26,7 +26,7 @@ std::unique_ptr<llvm::Module> generateLLVM(const hir::Module &M,
                                            llvm::LLVMContext &Context,
                                            const llvm::TargetMachine &TM,
                                            const CodeGenOptions &Options,
-                                           llvm::StringRef SourceFile);
+                                           const SourceManager &SM);
 
 } // namespace sverd
 
