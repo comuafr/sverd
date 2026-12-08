@@ -60,6 +60,7 @@ const char *const Usage =
     "  -fcheck-alias       check at run time, on entry to each function,\n"
     "                      that its reference parameters do not overlap\n"
     "  -fno-assert         remove the calls to assert\n"
+    "  -g                  emit debug information (source lines)\n"
     "  -fno-noalias        do not tell LLVM that reference parameters do\n"
     "                      not alias\n"
     "  --verify            check diagnostics against 'expected-error'\n"
@@ -104,6 +105,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.March = A.str();
     } else if (A == "-ffp-contract=on" || A == "-ffp-contract=off") {
       O.CG.FPContract = A.ends_with("on");
+    } else if (A == "-g") {
+      O.CG.DebugInfo = true;
     } else if (A == "-fno-noalias") {
       O.CG.NoAlias = false;
     } else if (A == "-fchecks" || A == "-fno-checks") {

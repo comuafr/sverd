@@ -19,6 +19,9 @@ struct CodeGenOptions {
   bool NoAlias = true;
   /// `-ffp-contract=off` clears it (plan §3.11).
   bool FPContract = true;
+  /// `-g`: line tables, so that a debugger or a profiler finds the source
+  /// (plan §6.5). Types and variables come in M2.
+  bool DebugInfo = false;
 };
 
 /// Lowers a verified HIR module to LLVM IR, following plan §7.

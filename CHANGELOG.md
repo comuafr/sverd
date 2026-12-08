@@ -103,6 +103,7 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
   - **Types move-only et destructeurs** (§3.5) : `fn drop(x: &mut T)`, move à l'affectation, au passage par valeur et au retour ; nouvelle passe d'**élaboration sur le HIR** (`lib/HIR/Elaborate.cpp`) qui détecte les use-after-move (y compris sur un chemin seulement, ou d'une itération à la suivante) et insère les destructions sur toutes les sorties de portée (`return`, `break`, `continue`, fin de bloc), avec *drop flags* pour les moves conditionnels ; `std::drop(x)` ; ordre : variables en ordre inverse, `drop` du struct puis ses champs dans l'ordre. Vérifié sans fuite ni double libération sous ASan.
   - **`-fcheck-alias`** pour les paramètres référence (§3.4, D10) : à l'entrée de chaque fonction, panic si la cible d'un `&mut` chevauche celle d'un autre paramètre ; `[[may_alias]]` et les paires de `&` en sont exclus.
   - **Fonctions de `math`** (§11) : `sqrt exp log sin cos tan floor ceil pow hypot fma abs min max`, connues du compilateur et traduites en intrinsics LLVM (`hypot` : appel libm) ; `abs`, `min`, `max` acceptent aussi les entiers. Une boucle `y[i] = sqrt(abs(x[i]))` vectorise (testé).
+  - **`-g`** (§6.5) : tables de lignes via `DIBuilder` (un `DISubprogram` par fonction, une position par instruction, conservée à travers l'inlining). Types et variables : M2, comme prévu.
 
 **Critères d'acceptation de M0** : les cinq sont couverts par des tests.
 1. `axpy` sur `&[1024]f64` : `noalias` sur les deux paramètres ; en `-O2`, boucle vectorisée sans test de chevauchement ni boucle scalaire de repli (`test/codegen/axpy.sverd`).
@@ -122,5 +123,6 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Pas fait : informations de débogage, `llvm.lifetime`, CI, essai sur AArch64.
 - Les deux décisions laissées ouvertes au tour 6 (lowering `min`/`max`, étude MLIR) restent en attente ; rien dans M0 n'en dépend.
 - `math`, choix à confirmer : faute de modules, les noms sont nus (`sqrt(x)`, comme dans le plan §3.3) et une fonction du programme de même nom les masque ; pas de forme `x.sqrt()` ; `min`/`max` flottants = `llvm.minnum`/`maxnum` (un NaN est ignoré s'il est seul), sans préjuger de §13.7 qui porte sur les réductions ; `abs` du plus petit entier est indéfini, sans contrôle debug pour l'instant ; `-fveclib` n'existe pas encore, donc `exp`/`sin` en boucle ne vectorisent pas.
+- `-g` déclare le langage `DW_LANG_C` à DWARF, faute de code pour Sverd.
 - Reste de M1, non commencé : `View`, `Array`, provenance et garde-fous statiques, `-fcheck-alias` sur les vues (entrelacées comprises). Les vues attendent la décision n° 15 de §13 (garde-fous ad hoc ou projections à la Hylo), que le plan réserve à l'auteur.
 - Les commits d'implémentation sont sur `main` en local, non poussés : l'accord de push portait sur l'état de M-1.

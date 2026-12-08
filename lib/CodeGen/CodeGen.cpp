@@ -6,8 +6,11 @@
 //
 //===----------------------------------------------------------------------===//
 #include "sverd/CodeGen/CodeGen.h"
+#include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/MDBuilder.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/Path.h"
 #include <functional>
 #include <map>
 
@@ -66,6 +69,27 @@ public:
     Mod->setTargetTriple(TM.getTargetTriple());
     Mod->setDataLayout(TM.createDataLayout());
     Mod->setSourceFileName(SM.getFilename());
+    if (Opts.DebugInfo) {
+      DIB = std::make_unique<llvm::DIBuilder>(*Mod);
+      llvm::SmallString<256> Dir;
+      llvm::sys::fs::current_path(Dir);
+      DIFile = DIB->createFile(SM.getFilename(), Dir);
+      DIB->createCompileUnit(llvm::DISourceLanguageName(llvm::dwarf::DW_LANG_C),
+                             DIFile, "sverdc", /*isOptimized=*/false, "", 0, "",
+                             llvm::DICompileUnit::LineTablesOnly);
+      Mod->addModuleFlag(llvm::Module::Warning, "Debug Info Version",
+                         llvm::DEBUG_METADATA_VERSION);
+      Mod->addModuleFlag(llvm::Module::Max, "Dwarf Version", 5);
+    }
+  }
+
+  std::unique_ptr<llvm::DIBuilder> DIB;
+  llvm::DIFile *DIFile = nullptr;
+
+  /// The position of \p Loc in the function \p Fn, for the line table.
+  llvm::DebugLoc getDebugLoc(SourceLoc Loc, llvm::Function *Fn) {
+    LineCol LC = SM.getLineCol(Loc);
+    return llvm::DILocation::get(C, LC.Line, LC.Col, Fn->getSubprogram());
   }
 
   /// The source file name, as the runtime prints it in a panic.
@@ -307,6 +331,18 @@ public:
     for (size_t I = 0; I != ParamAttrs.size(); ++I)
       Fn->addParamAttrs(I, llvm::AttrBuilder(C, ParamAttrs[I]));
     Fn->addRetAttrs(RetAttrs);
+
+    if (DIB && F->Body) {
+      unsigned Line = SM.getLineCol(F->Loc).Line;
+      Fn->setSubprogram(DIB->createFunction(
+          DIFile, F->Name, F->Symbol, DIFile, Line,
+          DIB->createSubroutineType(DIB->getOrCreateTypeArray({})), Line,
+          llvm::DINode::FlagPrototyped,
+          F->Link == hir::Linkage::External
+              ? llvm::DISubprogram::SPFlagDefinition
+              : llvm::DISubprogram::SPFlagDefinition |
+                    llvm::DISubprogram::SPFlagLocalToUnit));
+    }
 
     // No exceptions anywhere (plan §7).
     Fn->addFnAttr(llvm::Attribute::NoUnwind);
@@ -886,6 +922,9 @@ class CodeGenFunction {
   }
 
   llvm::Value *emitScalar(const hir::Expr *E) {
+    if (isa<hir::CallExpr>(E) || isa<hir::BinaryExpr>(E) ||
+        isa<hir::MathExpr>(E) || isa<hir::BoundsCheckExpr>(E))
+      setLocation(E->Loc);
     switch (E->getKind()) {
     case hir::Expr::EK_IntLit:
       return llvm::ConstantInt::get(CGM.convertType(E->Ty),
@@ -1192,7 +1231,14 @@ class CodeGenFunction {
     B.SetInsertPoint(ExitBB);
   }
 
+  /// What is emitted from here on comes from the source at \p Loc.
+  void setLocation(SourceLoc Loc) {
+    if (CGM.DIB)
+      B.SetCurrentDebugLocation(CGM.getDebugLoc(Loc, Fn));
+  }
+
   void emitStmt(const hir::Stmt *S) {
+    setLocation(S->Loc);
     switch (S->getKind()) {
     case hir::Stmt::SK_Block:
       emitBlock(cast<hir::BlockStmt>(S));
@@ -1299,6 +1345,7 @@ public:
     EntryBB = newBlock("entry");
     llvm::BasicBlock *StartBB = newBlock("start");
     B.SetInsertPoint(StartBB);
+    setLocation(F.Loc);
 
     // Bind the parameters: each one gets a stack slot, like any local.
     auto ArgIt = Fn->arg_begin();
@@ -1365,5 +1412,7 @@ std::unique_ptr<llvm::Module> sverd::generateLLVM(const hir::Module &M,
   for (const hir::Function *F : M.Functions)
     if (F->Body)
       CodeGenFunction(CGM, *F).run();
+  if (CGM.DIB)
+    CGM.DIB->finalize();
   return std::move(CGM.Mod);
 }
