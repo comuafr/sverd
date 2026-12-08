@@ -296,6 +296,7 @@ void Sema::checkFunction(FunctionDecl *F) {
     return;
   CurFn = F;
   LoopDepth = 0;
+  UnsafeDepth = 0;
   Scopes.emplace_back();
   for (VarDecl *P : F->Params)
     Scopes.back().emplace(P->Name, P);
@@ -329,9 +330,13 @@ void Sema::checkBlock(BlockStmt *B) {
 
 void Sema::checkStmt(Stmt *S) {
   switch (S->getKind()) {
-  case Stmt::SK_Block:
+  case Stmt::SK_Block: {
+    bool IsUnsafe = cast<BlockStmt>(S)->IsUnsafe;
+    UnsafeDepth += IsUnsafe;
     checkBlock(cast<BlockStmt>(S));
+    UnsafeDepth -= IsUnsafe;
     return;
+  }
   case Stmt::SK_Let: {
     VarDecl *V = cast<LetStmt>(S)->Var;
     Type *Declared = V->TyRepr ? resolveType(V->TyRepr) : nullptr;
@@ -489,8 +494,12 @@ Sema::PlaceKind Sema::classifyPlace(const Expr *E) const {
     return N->Var->Mutable ? PlaceKind::Mutable : PlaceKind::Immutable;
   }
   if (const auto *D = dyn_cast<DerefExpr>(E)) {
-    auto *R = dyn_cast_or_null<ReferenceType>(D->Sub->Ty);
-    return R && R->isMut() ? PlaceKind::Mutable : PlaceKind::Immutable;
+    bool Mut = false;
+    if (auto *R = dyn_cast_or_null<ReferenceType>(D->Sub->Ty))
+      Mut = R->isMut();
+    else if (auto *P = dyn_cast_or_null<PointerType>(D->Sub->Ty))
+      Mut = P->isMut();
+    return Mut ? PlaceKind::Mutable : PlaceKind::Immutable;
   }
   const Expr *Base = nullptr;
   if (const auto *F = dyn_cast<FieldExpr>(E))
@@ -526,22 +535,23 @@ static const NameExpr *rootName(const Expr *E) {
   }
 }
 
-/// Whether the place \p E is reached through a `&` reference, as opposed to
-/// being part of an immutable variable.
-static bool isBehindSharedReference(const Expr *E) {
+/// If the immutable place \p E is reached through a `&` reference or a `*`
+/// pointer, as opposed to being part of an immutable variable, returns "&"
+/// or "*"; else null.
+static const char *sharedIndirection(const Expr *E) {
   for (;;) {
     E = ignoreParens(E);
     const Expr *Base;
-    if (isa<DerefExpr>(E))
-      return true; // only called on immutable places
+    if (const auto *D = dyn_cast<DerefExpr>(E))
+      return D->Sub->Ty && D->Sub->Ty->isPointer() ? "*" : "&";
     else if (const auto *F = dyn_cast<FieldExpr>(E))
       Base = F->Base;
     else if (const auto *I = dyn_cast<IndexExpr>(E))
       Base = I->Base;
     else
-      return false;
+      return nullptr;
     if (Base->Ty && isa<ReferenceType>(Base->Ty))
-      return true;
+      return "&";
     E = Base;
   }
 }
@@ -556,9 +566,10 @@ bool Sema::requireMutablePlace(const Expr *E, bool IsAssignment) {
                             " to an expression that is not a place");
     return false;
   case PlaceKind::Immutable: {
-    if (isBehindSharedReference(E)) {
-      Diags.error(E->Loc, Twine("cannot ") + Verb +
-                              " through a '&' reference; it needs '&mut'");
+    if (const char *Sigil = sharedIndirection(E)) {
+      Diags.error(E->Loc, Twine("cannot ") + Verb + " through a '" + Sigil +
+                              (Sigil[0] == '&' ? "' reference" : "' pointer") +
+                              "; it needs '" + Sigil + "mut'");
       return false;
     }
     const NameExpr *Root = rootName(E);
@@ -772,18 +783,7 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     return F->Field->Ty;
   }
   case Expr::EK_Cast: {
-    auto *C = cast<CastExpr>(E);
-    Type *To = resolveType(C->To);
-    Type *From = check(C->Sub, nullptr);
-    if (To->isError() || From->isError())
-      return To;
-    bool Ok = (From->isNumeric() && To->isNumeric()) ||
-              (From->isBool() && To->isInteger()) || From == To;
-    if (!Ok) {
-      Diags.error(E->Loc, "cannot cast " + quote(From) + " to " + quote(To));
-      return Ctx.getError();
-    }
-    return To;
+    return checkCast(cast<CastExpr>(E));
   }
   case Expr::EK_AddrOf: {
     auto *A = cast<AddrOfExpr>(E);
@@ -804,11 +804,15 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
       return T;
     if (auto *R = dyn_cast<ReferenceType>(T))
       return R->getPointee();
-    if (T->isPointer())
-      Diags.error(E->Loc, "dereferencing a raw pointer needs 'unsafe', which "
-                          "is not supported yet");
-    else
-      Diags.error(E->Loc, "cannot dereference a value of type " + quote(T));
+    if (auto *P = dyn_cast<PointerType>(T)) {
+      requireUnsafe(E->Loc, "dereferencing a raw pointer");
+      if (P->getPointee()->isVoid()) {
+        Diags.error(E->Loc, "cannot dereference a " + quote(T));
+        return Ctx.getError();
+      }
+      return P->getPointee();
+    }
+    Diags.error(E->Loc, "cannot dereference a value of type " + quote(T));
     return Ctx.getError();
   }
   case Expr::EK_ArrayLit: {
@@ -885,6 +889,49 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
   return Ctx.getError();
 }
 
+bool Sema::requireUnsafe(SourceLoc Loc, const Twine &What) {
+  if (UnsafeDepth != 0)
+    return true;
+  Diags.error(Loc, What + " requires an 'unsafe' block");
+  return false;
+}
+
+Type *Sema::checkCast(CastExpr *E) {
+  Type *To = resolveType(E->To);
+  Type *From = check(E->Sub, nullptr);
+  if (To->isError() || From->isError())
+    return To;
+  if (From == To)
+    return To;
+  if ((From->isNumeric() && To->isNumeric()) ||
+      (From->isBool() && To->isInteger()))
+    return To;
+
+  // Conversions to and from raw pointers (plan §3.17).
+  Type *USize = Ctx.getBuiltin(BuiltinType::USize);
+  if (auto *TP = dyn_cast<PointerType>(To)) {
+    // A reference decays to a pointer to its target, or to the first element
+    // of the array it refers to. Nothing can go wrong until the pointer is
+    // used, so this needs no `unsafe`.
+    if (auto *FR = dyn_cast<ReferenceType>(From)) {
+      Type *Target = FR->getPointee();
+      auto *Arr = dyn_cast<ArrayType>(Target);
+      bool SameTarget = Target == TP->getPointee() ||
+                        (Arr && Arr->getElement() == TP->getPointee());
+      if (SameTarget && (FR->isMut() || !TP->isMut()))
+        return To;
+    } else if (From->isPointer() || From == USize) {
+      requireUnsafe(E->Loc, "converting " + quote(From) + " to " + quote(To));
+      return To;
+    }
+  } else if (From->isPointer() && To == USize) {
+    requireUnsafe(E->Loc, "converting " + quote(From) + " to " + quote(To));
+    return To;
+  }
+  Diags.error(E->Loc, "cannot cast " + quote(From) + " to " + quote(To));
+  return Ctx.getError();
+}
+
 //===----------------------------------------------------------------------===//
 // Calls and overload resolution
 //===----------------------------------------------------------------------===//
@@ -953,6 +1000,8 @@ Type *Sema::checkCall(CallExpr *E) {
   if (Candidates.size() == 1) {
     E->Target = Candidates[0];
     checkArgs(E, E->Target);
+    if (E->Target->IsExternC && !E->Target->Body)
+      requireUnsafe(E->Loc, "calling the extern function '" + Name->Name + "'");
     return E->Target->Ty->getResult();
   }
 

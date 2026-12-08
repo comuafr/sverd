@@ -69,8 +69,12 @@ class Verifier {
     case hir::Expr::EK_Deref: {
       const auto *DE = cast<hir::DerefExpr>(E);
       value(DE->Ref);
-      const auto *RT = dyn_cast<ReferenceType>(DE->Ref->Ty);
-      if (!RT || RT->getPointee() != E->Ty)
+      const Type *Pointee = nullptr;
+      if (const auto *RT = dyn_cast<ReferenceType>(DE->Ref->Ty))
+        Pointee = RT->getPointee();
+      else if (const auto *PT = dyn_cast<PointerType>(DE->Ref->Ty))
+        Pointee = PT->getPointee();
+      if (Pointee != E->Ty)
         fail(E->Loc, "deref of a non-reference");
       break;
     }

@@ -1,0 +1,54 @@
+// RUN: %sverdc --verify %s
+
+extern "C" {
+    fn malloc(n: usize) -> *mut void;
+    fn free(p: *mut void);
+}
+extern "C" fn exported(x: i32) -> i32 { return x; }
+
+fn calls() {
+    let p = malloc(8);            // expected-error {{calling the extern function 'malloc' requires an 'unsafe' block}}
+    unsafe {
+        let q = malloc(8);
+        free(q);
+        { free(q); }              // nested blocks stay unsafe
+    }
+    free(p);                      // expected-error {{calling the extern function 'free' requires an 'unsafe' block}}
+    exported(1);                  // defined here, with the Sverd contract: no unsafe
+}
+
+fn deref(p: *f64, m: *mut f64, v: *void) -> f64 {
+    let a = *p;                   // expected-error {{dereferencing a raw pointer requires an 'unsafe' block}}
+    unsafe {
+        *m = *p + 1.0;
+        *p = 2.0;                 // expected-error {{cannot assign through a '*' pointer; it needs '*mut'}}
+        let r: &mut f64 = &mut *m;
+        let s: &mut f64 = &mut *p;    // expected-error {{cannot take a mutable reference through a '*' pointer; it needs '*mut'}}
+        *v;                       // expected-error {{cannot dereference a '*void'}}
+        return *p;
+    }
+}
+
+fn casts(x: &f64, y: &mut f64, a: &[4]f64, p: *f64, n: usize) {
+    // A reference decays to a pointer without unsafe.
+    let p1: *f64 = x as *f64;
+    let p2: *mut f64 = y as *mut f64;
+    let p3: *f64 = y as *f64;
+    let p4: *f64 = a as *f64;     // to the first element
+    let p5: *f64 = y;             // expected-error {{expected '*f64', found '&mut f64'}}
+    let bad1 = x as *mut f64;     // expected-error {{cannot cast '&f64' to '*mut f64'}}
+    let bad2 = x as *i32;         // expected-error {{cannot cast '&f64' to '*i32'}}
+    let c: *f64 = p2;             // `*mut T` coerces to `*T`
+    let d: *mut f64 = p;          // expected-error {{expected '*mut f64', found '*f64'}}
+
+    let e = p as *u8;             // expected-error {{converting '*f64' to '*u8' requires an 'unsafe' block}}
+    let f = p as usize;           // expected-error {{converting '*f64' to 'usize' requires an 'unsafe' block}}
+    let g = n as *f64;            // expected-error {{converting 'usize' to '*f64' requires an 'unsafe' block}}
+    unsafe {
+        let h = p as *mut u8;
+        let i = (p as usize + 8) as *f64;
+        let j = 1 as *f64;        // expected-error {{cannot cast 'isize' to '*f64'}}
+        let k = p as &f64;        // expected-error {{cannot cast '*f64' to '&f64'}}
+    }
+    let same = p == p1 || p != p3;
+}

@@ -95,6 +95,9 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Contrôles : suite passée aussi avec le compilateur construit sous ASan et UBSan ; 1 680 programmes abîmés au hasard compilés sans plantage.
 - `README.md` et `CLAUDE.md` mis à jour (état, construction, architecture).
 
+- **M1, entamé** par ce qui ne dépend pas de la question ouverte n° 15 (garde-fous des vues) :
+  - `unsafe { ... }` et pointeurs bruts : déréférencement, conversions `*T` ↔ `*U` ↔ `usize`, passage d'une référence à un pointeur (`&x as *T`, sans `unsafe`). Appeler une fonction `extern` exige désormais `unsafe` (§3.17) ; les tests de M0 ont été adaptés.
+
 **Critères d'acceptation de M0** : les cinq sont couverts par des tests.
 1. `axpy` sur `&[1024]f64` : `noalias` sur les deux paramètres ; en `-O2`, boucle vectorisée sans test de chevauchement ni boucle scalaire de repli (`test/codegen/axpy.sverd`).
 2. `fib`, `hello` via `printf`, struct par valeur (`test/exec/hello.sverd`, `test/codegen/struct-by-value.sverd`).

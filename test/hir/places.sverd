@@ -31,7 +31,9 @@ fn refs(v: &mut V) -> f64 {
 // CHECK-NEXT:   return ((copy (*copy s).x > 0f64) ? copy (*copy s).x : (-copy (*copy s).y));
 
 extern "C" { fn puts(s: *u8) -> i32; }
-[[noinline]] pub fn hello(x: i8) -> i32 { return puts("hi\n") + (x as i32) + (-128i8 as i32); }
+[[noinline]] pub fn hello(x: i8) -> i32 { unsafe { return puts("hi\n") + (x as i32) + (-128i8 as i32); } }
 // CHECK:      external extern "C" fn puts(*u8) -> i32;
 // CHECK:      {{\[\[}}noinline]] external fn _Sv6places5helloc(x: i8) -> i32 {
-// CHECK-NEXT:   return ((puts("hi\n") + (copy x as i32)) + (-128i8 as i32));
+// CHECK-NEXT:   {
+// CHECK-NEXT:     return ((puts("hi\n") + (copy x as i32)) + (-128i8 as i32));
+// CHECK-NEXT:   }

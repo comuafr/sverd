@@ -29,6 +29,8 @@ class Sema {
   [[maybe_unused]] ConstraintEnv Env;
   FunctionDecl *CurFn = nullptr;
   unsigned LoopDepth = 0;
+  /// Number of enclosing `unsafe` blocks.
+  unsigned UnsafeDepth = 0;
 
   enum class PlaceKind { NotPlace, Immutable, Mutable };
 
@@ -55,6 +57,8 @@ class Sema {
   Type *checkBinary(BinaryExpr *E, Type *Hint);
   Type *checkBinaryOperands(SourceLoc Loc, BinaryOp Op, Type *LT, Type *RT);
   Type *checkCall(CallExpr *E);
+  Type *checkCast(CastExpr *E);
+  bool requireUnsafe(SourceLoc Loc, const llvm::Twine &What);
   bool checkArgs(CallExpr *E, FunctionDecl *F);
   PlaceKind classifyPlace(const Expr *E) const;
   bool requireMutablePlace(const Expr *E, bool IsAssignment);

@@ -1,0 +1,57 @@
+// Raw pointers and `unsafe` (plan §3.17), on memory obtained from C.
+//
+// RUN: %sverdc %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O0 %s -o %t.O0 && %t.O0 | %FileCheck %s
+
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn malloc(n: usize) -> *mut void;
+    fn free(p: *mut void);
+    fn memset(p: *mut void, c: i32, n: usize) -> *mut void;
+    fn strlen(s: *u8) -> usize;
+}
+
+struct Pair { a: i32, b: f64 }
+
+fn at(base: *mut f64, i: isize) -> *mut f64 {
+    unsafe { return (base as usize + (i as usize) * 8) as *mut f64; }
+}
+
+fn sum(x: &[4]f64) -> f64 {
+    let p: *f64 = x as *f64;
+    let mut s: f64 = 0.0;
+    for i in 0..4 {
+        unsafe { s += *((p as usize + (i as usize) * 8) as *f64); }
+    }
+    return s;
+}
+
+fn main() -> i32 {
+    unsafe {
+        let buf = malloc(4 * 8) as *mut f64;
+        memset(buf as *mut void, 0, 32);
+        for i in 0..4 { *at(buf, i) = (i * i) as f64; }
+        *at(buf, 1) += 0.5;
+        printf("%g %g %g %g\n", *buf, *at(buf, 1), *at(buf, 2), *at(buf, 3));
+        // CHECK: 0 1.5 4 9
+
+        // A reference made from a pointer, and a struct behind a pointer.
+        let r: &mut f64 = &mut *at(buf, 3);
+        *r = -1.0;
+        printf("%g\n", *at(buf, 3));          // CHECK-NEXT: -1
+        let pp = malloc(16) as *mut Pair;
+        *pp = Pair { a: 7, b: 2.5 };
+        (*pp).a += 1;
+        let copy: Pair = *pp;
+        printf("%d %g\n", copy.a, (*pp).b);   // CHECK-NEXT: 8 2.5
+        free(pp as *mut void);
+        free(buf as *mut void);
+
+        let null = 0usize as *f64;
+        printf("%d %lu\n", (null == buf as *f64) as i32, strlen("sverd"));
+        // CHECK-NEXT: 0 5
+    }
+    let a: [4]f64 = [1.0, 2.0, 3.0, 4.5];
+    unsafe { printf("%g\n", sum(&a)); }       // CHECK-NEXT: 10.5
+    return 0;
+}

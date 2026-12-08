@@ -49,7 +49,7 @@ fn main() -> i32 {
     let x: [1024]f64 = [1.0; 1024];
     let mut y: [1024]f64 = [2.0; 1024];
     axpy(0.5, &x, &mut y);
-    printf("%g\n", y[0]);
+    unsafe { printf("%g\n", y[0]); }
     return 0;
 }
 ```

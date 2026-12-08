@@ -321,6 +321,8 @@ public:
 class BlockStmt : public Stmt {
 public:
   std::vector<Stmt *> Stmts;
+  /// `unsafe { ... }` (plan §3.17).
+  bool IsUnsafe = false;
   BlockStmt(SourceLoc Loc, std::vector<Stmt *> Stmts)
       : Stmt(SK_Block, Loc), Stmts(std::move(Stmts)) {}
   static bool classof(const Stmt *S) { return S->getKind() == SK_Block; }

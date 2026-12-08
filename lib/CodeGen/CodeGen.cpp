@@ -526,6 +526,14 @@ class CodeGenFunction {
     llvm::Value *V = emitScalar(E->Sub);
     const Type *From = E->Sub->Ty, *To = E->Ty;
     llvm::Type *ToTy = CGM.convertType(To);
+    // References and raw pointers share a representation.
+    bool FromPtr = From->isPointer() || From->isReference();
+    if (FromPtr && To->isPointer())
+      return V;
+    if (FromPtr)
+      return B.CreatePtrToInt(V, ToTy);
+    if (To->isPointer())
+      return B.CreateIntToPtr(V, ToTy);
     if (From->isBool())
       return B.CreateZExt(V, ToTy);
     if (From->isInteger() && To->isInteger())

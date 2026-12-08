@@ -442,9 +442,15 @@ Stmt *Parser::parseStmt() {
     consume();
     expect(TK::Semi, "after 'continue'");
     return Ctx.make<ContinueStmt>(Loc);
+  case TK::KwUnsafe: {
+    consume();
+    BlockStmt *Block = parseBlock();
+    Block->IsUnsafe = true;
+    Block->Loc = Loc;
+    return Block;
+  }
   case TK::KwParallel:
   case TK::KwReduce:
-  case TK::KwUnsafe:
   case TK::KwMatch:
     unsupported(llvm::Twine("'") + getTokenSpelling(tok().Kind) + "'");
     consume();

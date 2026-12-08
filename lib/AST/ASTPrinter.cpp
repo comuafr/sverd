@@ -197,7 +197,7 @@ public:
     Nest N(*this);
     switch (S->getKind()) {
     case Stmt::SK_Block:
-      OS << "block";
+      OS << (cast<BlockStmt>(S)->IsUnsafe ? "unsafe-block" : "block");
       for (const Stmt *Sub : cast<BlockStmt>(S)->Stmts)
         stmt(Sub);
       break;
