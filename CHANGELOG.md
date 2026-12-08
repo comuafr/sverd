@@ -78,3 +78,33 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Ajouts hors plan : deux variantes Fortran en fast-math (3f+, 3g+) ; le stencil enchaîne 16 balayages au lieu d'un, pour que le tuilage temporel ait un sens ; tailles hors cache impossibles pour `nbody` et `integrate`.
 - Le lowering `min` / `max` n'est pas tranché : deux options restent, la décision revient à l'auteur.
 - `docs/PLAN.md` n'est pas modifié.
+
+### Tour 7
+
+**Demandé** : « Commit et push. Ensuite démarre l'implémentation. Tu peux continuer jusqu'à demain […] tu n'auras pas de retour clavier d'ici là. » (En réponse aux remarques sur M-1 : « oui, on est sur un VPS tout petit ».)
+
+**Fait** :
+- `main` poussé sur `origin` (jusqu'au commit `93a51eb`, M-1).
+- **M0, noyau du compilateur** (plan §9), en C++ style LLVM, contre LLVM 23.1.8 :
+  - `Basic` (positions, diagnostics `fichier:ligne:colonne` avec extrait et curseur), `Lex`, `Parse` (descente récursive, précédences de §4), `AST` (types uniqués, `--emit-ast`) ;
+  - `Sema` : résolution des noms, typage sans conversion numérique implicite, inférence des littéraux par le contexte, surcharge sur types concrets, mutabilité, portées, retour sur tous les chemins ;
+  - `HIR` typé et structuré, avec afficheur (`--emit-hir`) et vérificateur ; `Lower` (AST vers HIR, mangling `_Sv`) ;
+  - `CodeGen` : `noalias` et attributs des références, ABI interne (petits structs éclatés, grands par pointeur, résultat par `sret`), boucle `for` canonique à nombre d'itérations calculé à l'entrée, `nsw`, `contract`, TBAA, linkage interne par défaut ;
+  - `Driver` : `-O0..-O3`, `-march`, `-ffp-contract`, `-fno-noalias`, `--emit-ast|hir|llvm`, `-c`, `-S`, édition de liens, `--verify`.
+- 17 tests lit (syntaxe, sémantique, HIR, génération, exécution), cible CMake `check-sverd`.
+- Contrôles : suite passée aussi avec le compilateur construit sous ASan et UBSan ; 1 680 programmes abîmés au hasard compilés sans plantage.
+- `README.md` et `CLAUDE.md` mis à jour (état, construction, architecture).
+
+**Critères d'acceptation de M0** : les cinq sont couverts par des tests.
+1. `axpy` sur `&[1024]f64` : `noalias` sur les deux paramètres ; en `-O2`, boucle vectorisée sans test de chevauchement ni boucle scalaire de repli (`test/codegen/axpy.sverd`).
+2. `fib`, `hello` via `printf`, struct par valeur (`test/exec/hello.sverd`, `test/codegen/struct-by-value.sverd`).
+3. Erreurs de type, de mutabilité et de portée avec ligne:colonne (`test/sema/`).
+4. `--emit-llvm` validé par `opt -passes=verify`.
+5. `--emit-hir` stable ; pas négatifs et pas supérieurs à 1 corrects aux bornes (`test/hir/for.sverd`, `test/exec/for-bounds.sverd`).
+
+**Écarts** :
+- Choix faits sans l'auteur, à confirmer : `-O2` par défaut (le plan ne dit rien) ; les résultats agrégés passent toujours par `sret` ; seuil de 8 feuilles scalaires pour passer un struct éclaté.
+- Hors M0 mais prévus par le plan, refusés pour l'instant avec « not supported yet » : `let` sans initialiseur (l'analyse d'initialisation définie n'existe pas encore), `f16`, `bf16`, `complex`, `const`, `[[pure]]`, `[[align]]`, `[[fastmath]]`.
+- Pas fait : informations de débogage, `llvm.lifetime`, CI, essai sur AArch64.
+- Les deux décisions laissées ouvertes au tour 6 (lowering `min`/`max`, étude MLIR) restent en attente ; rien dans M0 n'en dépend.
+- Les commits d'implémentation sont sur `main` en local, non poussés : l'accord de push portait sur l'état de M-1.

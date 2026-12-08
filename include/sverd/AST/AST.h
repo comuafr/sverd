@@ -1,0 +1,486 @@
+//===- AST.h - Abstract syntax tree -----------------------------*- C++ -*-===//
+//
+// The parser builds these nodes; Sema fills in the fields marked "set by
+// Sema" (types and resolved declarations).
+//
+//===----------------------------------------------------------------------===//
+#ifndef SVERD_AST_AST_H
+#define SVERD_AST_AST_H
+
+#include "sverd/AST/Type.h"
+#include "sverd/Basic/SourceManager.h"
+#include "llvm/ADT/StringRef.h"
+#include "llvm/Support/raw_ostream.h"
+#include <vector>
+
+namespace sverd {
+
+class Expr;
+class BlockStmt;
+class FunctionDecl;
+class StructDecl;
+class FieldDecl;
+class VarDecl;
+
+enum class UnaryOp { Neg, Not, BitNot };
+enum class BinaryOp {
+  Mul,
+  Div,
+  Rem,
+  Add,
+  Sub,
+  Shl,
+  Shr,
+  BitAnd,
+  BitXor,
+  BitOr,
+  Lt,
+  Le,
+  Gt,
+  Ge,
+  Eq,
+  Ne,
+  LogAnd,
+  LogOr,
+};
+const char *getSpelling(UnaryOp Op);
+const char *getSpelling(BinaryOp Op);
+inline bool isComparison(BinaryOp Op) {
+  return Op >= BinaryOp::Lt && Op <= BinaryOp::Ne;
+}
+inline bool isLogical(BinaryOp Op) {
+  return Op == BinaryOp::LogAnd || Op == BinaryOp::LogOr;
+}
+
+//===----------------------------------------------------------------------===//
+// Types as written
+//===----------------------------------------------------------------------===//
+
+struct TypeRepr {
+  enum Kind { Named, Array, Reference, Pointer };
+  Kind K;
+  SourceLoc Loc;
+  llvm::StringRef Name;      // Named
+  Expr *Size = nullptr;      // Array
+  TypeRepr *Inner = nullptr; // Array element, or pointee
+  bool Mut = false;          // Reference, Pointer
+
+  TypeRepr(Kind K, SourceLoc Loc) : K(K), Loc(Loc) {}
+};
+
+//===----------------------------------------------------------------------===//
+// Expressions
+//===----------------------------------------------------------------------===//
+
+class Expr {
+public:
+  enum Kind {
+    EK_IntLit,
+    EK_FloatLit,
+    EK_BoolLit,
+    EK_StringLit,
+    EK_Name,
+    EK_Paren,
+    EK_Unary,
+    EK_Binary,
+    EK_Assign,
+    EK_Ternary,
+    EK_Call,
+    EK_Index,
+    EK_Field,
+    EK_Cast,
+    EK_AddrOf,
+    EK_Deref,
+    EK_ArrayLit,
+    EK_ArrayRepeat,
+    EK_StructLit,
+  };
+
+private:
+  const Kind K;
+
+public:
+  SourceLoc Loc;
+  /// Set by Sema.
+  Type *Ty = nullptr;
+
+  Expr(Kind K, SourceLoc Loc) : K(K), Loc(Loc) {}
+  Kind getKind() const { return K; }
+};
+
+class IntLitExpr : public Expr {
+public:
+  uint64_t Value;
+  llvm::StringRef Suffix; // empty, or a type name such as "u8"
+  IntLitExpr(SourceLoc Loc, uint64_t Value, llvm::StringRef Suffix)
+      : Expr(EK_IntLit, Loc), Value(Value), Suffix(Suffix) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_IntLit; }
+};
+
+class FloatLitExpr : public Expr {
+public:
+  double Value;
+  llvm::StringRef Suffix;
+  FloatLitExpr(SourceLoc Loc, double Value, llvm::StringRef Suffix)
+      : Expr(EK_FloatLit, Loc), Value(Value), Suffix(Suffix) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_FloatLit; }
+};
+
+class BoolLitExpr : public Expr {
+public:
+  bool Value;
+  BoolLitExpr(SourceLoc Loc, bool Value)
+      : Expr(EK_BoolLit, Loc), Value(Value) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_BoolLit; }
+};
+
+class StringLitExpr : public Expr {
+public:
+  /// Decoded bytes, without the terminating NUL.
+  llvm::StringRef Value;
+  StringLitExpr(SourceLoc Loc, llvm::StringRef Value)
+      : Expr(EK_StringLit, Loc), Value(Value) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_StringLit; }
+};
+
+class NameExpr : public Expr {
+public:
+  llvm::StringRef Name;
+  /// Set by Sema when the name is a variable.
+  VarDecl *Var = nullptr;
+  NameExpr(SourceLoc Loc, llvm::StringRef Name)
+      : Expr(EK_Name, Loc), Name(Name) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Name; }
+};
+
+class ParenExpr : public Expr {
+public:
+  Expr *Sub;
+  ParenExpr(SourceLoc Loc, Expr *Sub) : Expr(EK_Paren, Loc), Sub(Sub) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Paren; }
+};
+
+class UnaryExpr : public Expr {
+public:
+  UnaryOp Op;
+  Expr *Sub;
+  UnaryExpr(SourceLoc Loc, UnaryOp Op, Expr *Sub)
+      : Expr(EK_Unary, Loc), Op(Op), Sub(Sub) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Unary; }
+};
+
+class BinaryExpr : public Expr {
+public:
+  BinaryOp Op;
+  Expr *LHS, *RHS;
+  BinaryExpr(SourceLoc Loc, BinaryOp Op, Expr *LHS, Expr *RHS)
+      : Expr(EK_Binary, Loc), Op(Op), LHS(LHS), RHS(RHS) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Binary; }
+};
+
+/// `a = b`, or `a op= b` when HasOp is set. Its type is void.
+class AssignExpr : public Expr {
+public:
+  bool HasOp;
+  BinaryOp Op;
+  Expr *LHS, *RHS;
+  AssignExpr(SourceLoc Loc, Expr *LHS, Expr *RHS)
+      : Expr(EK_Assign, Loc), HasOp(false), Op(BinaryOp::Add), LHS(LHS),
+        RHS(RHS) {}
+  AssignExpr(SourceLoc Loc, BinaryOp Op, Expr *LHS, Expr *RHS)
+      : Expr(EK_Assign, Loc), HasOp(true), Op(Op), LHS(LHS), RHS(RHS) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Assign; }
+};
+
+class TernaryExpr : public Expr {
+public:
+  Expr *Cond, *Then, *Else;
+  TernaryExpr(SourceLoc Loc, Expr *Cond, Expr *Then, Expr *Else)
+      : Expr(EK_Ternary, Loc), Cond(Cond), Then(Then), Else(Else) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Ternary; }
+};
+
+class CallExpr : public Expr {
+public:
+  Expr *Callee;
+  std::vector<Expr *> Args;
+  /// Set by Sema: the overload chosen.
+  FunctionDecl *Target = nullptr;
+  CallExpr(SourceLoc Loc, Expr *Callee, std::vector<Expr *> Args)
+      : Expr(EK_Call, Loc), Callee(Callee), Args(std::move(Args)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Call; }
+};
+
+class IndexExpr : public Expr {
+public:
+  Expr *Base;
+  std::vector<Expr *> Indices;
+  IndexExpr(SourceLoc Loc, Expr *Base, std::vector<Expr *> Indices)
+      : Expr(EK_Index, Loc), Base(Base), Indices(std::move(Indices)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Index; }
+};
+
+class FieldExpr : public Expr {
+public:
+  Expr *Base;
+  llvm::StringRef Name;
+  /// Set by Sema.
+  FieldDecl *Field = nullptr;
+  FieldExpr(SourceLoc Loc, Expr *Base, llvm::StringRef Name)
+      : Expr(EK_Field, Loc), Base(Base), Name(Name) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Field; }
+};
+
+class CastExpr : public Expr {
+public:
+  Expr *Sub;
+  TypeRepr *To;
+  CastExpr(SourceLoc Loc, Expr *Sub, TypeRepr *To)
+      : Expr(EK_Cast, Loc), Sub(Sub), To(To) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Cast; }
+};
+
+class AddrOfExpr : public Expr {
+public:
+  bool Mut;
+  Expr *Sub;
+  AddrOfExpr(SourceLoc Loc, bool Mut, Expr *Sub)
+      : Expr(EK_AddrOf, Loc), Mut(Mut), Sub(Sub) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_AddrOf; }
+};
+
+class DerefExpr : public Expr {
+public:
+  Expr *Sub;
+  DerefExpr(SourceLoc Loc, Expr *Sub) : Expr(EK_Deref, Loc), Sub(Sub) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Deref; }
+};
+
+class ArrayLitExpr : public Expr {
+public:
+  std::vector<Expr *> Elements;
+  ArrayLitExpr(SourceLoc Loc, std::vector<Expr *> Elements)
+      : Expr(EK_ArrayLit, Loc), Elements(std::move(Elements)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_ArrayLit; }
+};
+
+/// `[value; count]`.
+class ArrayRepeatExpr : public Expr {
+public:
+  Expr *Value;
+  Expr *Count;
+  ArrayRepeatExpr(SourceLoc Loc, Expr *Value, Expr *Count)
+      : Expr(EK_ArrayRepeat, Loc), Value(Value), Count(Count) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_ArrayRepeat; }
+};
+
+class StructLitExpr : public Expr {
+public:
+  struct FieldInit {
+    SourceLoc Loc;
+    llvm::StringRef Name;
+    Expr *Value;
+  };
+  llvm::StringRef Name;
+  std::vector<FieldInit> Fields;
+  /// Set by Sema.
+  StructDecl *Struct = nullptr;
+  StructLitExpr(SourceLoc Loc, llvm::StringRef Name,
+                std::vector<FieldInit> Fields)
+      : Expr(EK_StructLit, Loc), Name(Name), Fields(std::move(Fields)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_StructLit; }
+};
+
+//===----------------------------------------------------------------------===//
+// Statements
+//===----------------------------------------------------------------------===//
+
+class Stmt {
+public:
+  enum Kind {
+    SK_Block,
+    SK_Let,
+    SK_Expr,
+    SK_Return,
+    SK_Break,
+    SK_Continue,
+    SK_If,
+    SK_While,
+    SK_For,
+  };
+
+private:
+  const Kind K;
+
+public:
+  SourceLoc Loc;
+  Stmt(Kind K, SourceLoc Loc) : K(K), Loc(Loc) {}
+  Kind getKind() const { return K; }
+};
+
+class BlockStmt : public Stmt {
+public:
+  std::vector<Stmt *> Stmts;
+  BlockStmt(SourceLoc Loc, std::vector<Stmt *> Stmts)
+      : Stmt(SK_Block, Loc), Stmts(std::move(Stmts)) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Block; }
+};
+
+class LetStmt : public Stmt {
+public:
+  VarDecl *Var;
+  LetStmt(SourceLoc Loc, VarDecl *Var) : Stmt(SK_Let, Loc), Var(Var) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Let; }
+};
+
+class ExprStmt : public Stmt {
+public:
+  Expr *E;
+  ExprStmt(SourceLoc Loc, Expr *E) : Stmt(SK_Expr, Loc), E(E) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Expr; }
+};
+
+class ReturnStmt : public Stmt {
+public:
+  Expr *Value; // may be null
+  ReturnStmt(SourceLoc Loc, Expr *Value) : Stmt(SK_Return, Loc), Value(Value) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Return; }
+};
+
+class BreakStmt : public Stmt {
+public:
+  explicit BreakStmt(SourceLoc Loc) : Stmt(SK_Break, Loc) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Break; }
+};
+
+class ContinueStmt : public Stmt {
+public:
+  explicit ContinueStmt(SourceLoc Loc) : Stmt(SK_Continue, Loc) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Continue; }
+};
+
+class IfStmt : public Stmt {
+public:
+  Expr *Cond;
+  BlockStmt *Then;
+  Stmt *Else; // null, a BlockStmt, or another IfStmt
+  IfStmt(SourceLoc Loc, Expr *Cond, BlockStmt *Then, Stmt *Else)
+      : Stmt(SK_If, Loc), Cond(Cond), Then(Then), Else(Else) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_If; }
+};
+
+class WhileStmt : public Stmt {
+public:
+  Expr *Cond;
+  BlockStmt *Body;
+  WhileStmt(SourceLoc Loc, Expr *Cond, BlockStmt *Body)
+      : Stmt(SK_While, Loc), Cond(Cond), Body(Body) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_While; }
+};
+
+/// `for i in a..b step s, j in ... { }`; the first iterator is the outermost.
+class ForStmt : public Stmt {
+public:
+  struct Iter {
+    VarDecl *Var;
+    Expr *Lo, *Hi;
+    Expr *Step; // null when absent
+    bool Inclusive;
+  };
+  std::vector<Iter> Iters;
+  BlockStmt *Body;
+  ForStmt(SourceLoc Loc, std::vector<Iter> Iters, BlockStmt *Body)
+      : Stmt(SK_For, Loc), Iters(std::move(Iters)), Body(Body) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_For; }
+};
+
+//===----------------------------------------------------------------------===//
+// Declarations
+//===----------------------------------------------------------------------===//
+
+/// Local variable, loop variable or parameter.
+class VarDecl {
+public:
+  SourceLoc Loc;
+  llvm::StringRef Name;
+  TypeRepr *TyRepr; // null when the type is inferred
+  Expr *Init;       // null for parameters and loop variables
+  bool Mutable = false;
+  bool IsParam = false;
+  bool IsLoopVar = false;
+  /// `[[may_alias]]` on a parameter (plan §3.4).
+  bool MayAlias = false;
+  /// Set by Sema.
+  Type *Ty = nullptr;
+
+  VarDecl(SourceLoc Loc, llvm::StringRef Name, TypeRepr *TyRepr, Expr *Init)
+      : Loc(Loc), Name(Name), TyRepr(TyRepr), Init(Init) {}
+};
+
+enum class InlineKind { Default, Always, Never };
+
+class FunctionDecl {
+public:
+  SourceLoc Loc;
+  llvm::StringRef Name;
+  std::vector<VarDecl *> Params;
+  TypeRepr *RetRepr; // null: returns void
+  BlockStmt *Body;   // null for a declaration
+  bool IsPub = false;
+  /// Declared in an `extern "C"` block, or defined with `extern "C" fn`.
+  bool IsExternC = false;
+  bool IsVariadic = false;
+  InlineKind Inline = InlineKind::Default;
+  bool IsCold = false;
+  llvm::StringRef ExportName; // `[[export_name("...")]]`, else empty
+  /// Set by Sema.
+  FunctionType *Ty = nullptr;
+
+  FunctionDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
+};
+
+class FieldDecl {
+public:
+  SourceLoc Loc;
+  llvm::StringRef Name;
+  TypeRepr *TyRepr;
+  unsigned Index;
+  /// Set by Sema.
+  Type *Ty = nullptr;
+
+  FieldDecl(SourceLoc Loc, llvm::StringRef Name, TypeRepr *TyRepr,
+            unsigned Index)
+      : Loc(Loc), Name(Name), TyRepr(TyRepr), Index(Index) {}
+};
+
+class StructDecl {
+public:
+  SourceLoc Loc;
+  llvm::StringRef Name;
+  std::vector<FieldDecl *> Fields;
+  bool IsPub = false;
+  /// Set by the parser's caller (the ASTContext owns the type).
+  StructType *Ty = nullptr;
+
+  StructDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
+  FieldDecl *findField(llvm::StringRef FieldName) const {
+    for (FieldDecl *F : Fields)
+      if (F->Name == FieldName)
+        return F;
+    return nullptr;
+  }
+};
+
+/// One source file.
+struct TranslationUnit {
+  llvm::StringRef ModuleName;
+  std::vector<StructDecl *> Structs;
+  std::vector<FunctionDecl *> Functions;
+};
+
+/// Prints the tree as indented S-expressions (`sverdc --emit-ast`).
+void printAST(const TranslationUnit &TU, llvm::raw_ostream &OS);
+
+} // namespace sverd
+
+#endif

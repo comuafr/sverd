@@ -1,0 +1,428 @@
+#include "sverd/Driver/Driver.h"
+#include "sverd/AST/ASTContext.h"
+#include "sverd/CodeGen/CodeGen.h"
+#include "sverd/HIR/HIR.h"
+#include "sverd/Lex/Lexer.h"
+#include "sverd/Lower/ASTToHIR.h"
+#include "sverd/Parse/Parser.h"
+#include "sverd/Sema/Sema.h"
+#include "llvm/ADT/StringExtras.h"
+#include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/IR/LegacyPassManager.h"
+#include "llvm/IR/Verifier.h"
+#include "llvm/MC/TargetRegistry.h"
+#include "llvm/Passes/PassBuilder.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/Path.h"
+#include "llvm/Support/Program.h"
+#include "llvm/Support/Regex.h"
+#include "llvm/Support/TargetSelect.h"
+#include "llvm/Support/ToolOutputFile.h"
+#include "llvm/TargetParser/Host.h"
+
+using namespace sverd;
+using llvm::StringRef;
+
+namespace {
+
+enum class Action { EmitAST, EmitHIR, EmitLLVM, EmitAsm, EmitObject, Link };
+
+struct Options {
+  std::string Input;
+  std::string Output;
+  Action Act = Action::Link;
+  unsigned OptLevel = 2;
+  std::string March;
+  bool Verify = false;
+  CodeGenOptions CG;
+};
+
+const char *const Usage =
+    "usage: sverdc [options] <file.sverd>\n"
+    "\n"
+    "  -o <file>           output file ('-' for standard output)\n"
+    "  -c                  compile to an object file, do not link\n"
+    "  -S                  compile to assembly\n"
+    "  --emit-ast          print the syntax tree and stop\n"
+    "  --emit-hir          print the HIR and stop\n"
+    "  --emit-llvm         print the LLVM IR, after optimisation at the\n"
+    "                      requested level\n"
+    "  -O0 -O1 -O2 -O3     optimisation level (default: -O2)\n"
+    "  -march=<cpu>        target CPU; 'native' for this machine (default:\n"
+    "                      the generic baseline of the target)\n"
+    "  -ffp-contract=on|off  allow fused multiply-add (default: on)\n"
+    "  -fno-noalias        do not tell LLVM that reference parameters do\n"
+    "                      not alias\n"
+    "  --verify            check diagnostics against 'expected-error'\n"
+    "                      comments instead of printing them\n"
+    "  --version, --help\n";
+
+bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
+  auto Fail = [&](const llvm::Twine &Message) {
+    llvm::errs() << "sverdc: error: " << Message << '\n';
+    Exit = 2;
+    return false;
+  };
+  for (int I = 1; I < Argc; ++I) {
+    StringRef A = Argv[I];
+    if (A == "--help" || A == "-h") {
+      llvm::outs() << Usage;
+      Exit = 0;
+      return false;
+    }
+    if (A == "--version") {
+      llvm::outs() << "sverdc 0.1 (M0), LLVM " << SVERD_LLVM_MAJOR << '\n';
+      Exit = 0;
+      return false;
+    }
+    if (A == "-o") {
+      if (++I == Argc)
+        return Fail("missing file name after '-o'");
+      O.Output = Argv[I];
+    } else if (A == "-c") {
+      O.Act = Action::EmitObject;
+    } else if (A == "-S") {
+      O.Act = Action::EmitAsm;
+    } else if (A == "--emit-ast") {
+      O.Act = Action::EmitAST;
+    } else if (A == "--emit-hir") {
+      O.Act = Action::EmitHIR;
+    } else if (A == "--emit-llvm") {
+      O.Act = Action::EmitLLVM;
+    } else if (A == "-O0" || A == "-O1" || A == "-O2" || A == "-O3") {
+      O.OptLevel = A[2] - '0';
+    } else if (A.consume_front("-march=") || A.consume_front("-mcpu=")) {
+      O.March = A.str();
+    } else if (A == "-ffp-contract=on" || A == "-ffp-contract=off") {
+      O.CG.FPContract = A.ends_with("on");
+    } else if (A == "-fno-noalias") {
+      O.CG.NoAlias = false;
+    } else if (A == "--verify") {
+      O.Verify = true;
+    } else if (A.starts_with("-") && A != "-") {
+      return Fail("unknown option '" + A + "'");
+    } else if (!O.Input.empty()) {
+      return Fail("more than one input file");
+    } else {
+      O.Input = A.str();
+    }
+  }
+  if (O.Input.empty())
+    return Fail("no input file");
+  return true;
+}
+
+/// `--verify`: every diagnostic must be announced by a comment on its line,
+///   // expected-error {{text}}
+///   // expected-error@+1 {{text}}    on the next line
+///   // expected-note 2 {{text}}      twice
+/// and every such comment must be matched by a diagnostic.
+int verifyDiagnostics(const SourceManager &SM, const DiagnosticEngine &Diags) {
+  struct Expected {
+    unsigned Line;
+    DiagLevel Level;
+    std::string Text;
+    bool Matched = false;
+  };
+  std::vector<Expected> Expectations;
+  llvm::Regex Pattern("expected-(error|warning|note)(@([+-][0-9]+))? "
+                      "*([0-9]+)? *\\{\\{(.*)\\}\\}");
+  for (unsigned Line = 1; Line <= SM.getNumLines(); ++Line) {
+    StringRef Text = SM.getLineText(Line);
+    size_t Comment = Text.find("//");
+    if (Comment == StringRef::npos)
+      continue;
+    StringRef Rest = Text.substr(Comment);
+    // Several expectations may share a line.
+    for (;;) {
+      size_t Next = Rest.find("expected-");
+      if (Next == StringRef::npos)
+        break;
+      Rest = Rest.substr(Next);
+      size_t End = Rest.find("}}");
+      if (End == StringRef::npos)
+        break;
+      StringRef One = Rest.substr(0, End + 2);
+      Rest = Rest.substr(End + 2);
+      llvm::SmallVector<StringRef, 6> Groups;
+      if (!Pattern.match(One, &Groups))
+        continue;
+      Expected E;
+      E.Level = Groups[1] == "error"     ? DiagLevel::Error
+                : Groups[1] == "warning" ? DiagLevel::Warning
+                                         : DiagLevel::Note;
+      int Offset = 0;
+      if (!Groups[3].empty())
+        Groups[3].getAsInteger(10, Offset);
+      E.Line = Line + Offset;
+      E.Text = Groups[5].str();
+      unsigned Count = 1;
+      if (!Groups[4].empty())
+        Groups[4].getAsInteger(10, Count);
+      Expectations.insert(Expectations.end(), Count, E);
+    }
+  }
+
+  bool Ok = true;
+  for (const Diagnostic &D : Diags.getDiagnostics()) {
+    unsigned Line = SM.getLineCol(D.Loc).Line;
+    bool Found = false;
+    for (Expected &E : Expectations) {
+      if (E.Matched || E.Line != Line || E.Level != D.Level ||
+          !StringRef(D.Message).contains(E.Text))
+        continue;
+      E.Matched = Found = true;
+      break;
+    }
+    if (!Found) {
+      llvm::errs() << SM.getFilename() << ':' << Line
+                   << ": unexpected diagnostic: " << D.Message << '\n';
+      Ok = false;
+    }
+  }
+  for (const Expected &E : Expectations) {
+    if (E.Matched)
+      continue;
+    llvm::errs() << SM.getFilename() << ':' << E.Line
+                 << ": expected diagnostic not produced: " << E.Text << '\n';
+    Ok = false;
+  }
+  return Ok ? 0 : 1;
+}
+
+std::string defaultModuleName(StringRef Path) {
+  std::string Name = llvm::sys::path::stem(Path).str();
+  for (char &C : Name)
+    if (!llvm::isAlnum(C) && C != '_')
+      C = '_';
+  if (Name.empty() || llvm::isDigit(Name[0]))
+    Name.insert(Name.begin(), '_');
+  return Name;
+}
+
+std::unique_ptr<llvm::TargetMachine> createTargetMachine(Options &O) {
+  llvm::InitializeNativeTarget();
+  llvm::InitializeNativeTargetAsmPrinter();
+  llvm::InitializeNativeTargetAsmParser();
+
+  llvm::Triple TT(llvm::sys::getDefaultTargetTriple());
+  std::string Error;
+  const llvm::Target *T = llvm::TargetRegistry::lookupTarget(TT, Error);
+  if (!T) {
+    llvm::errs() << "sverdc: error: " << Error << '\n';
+    return nullptr;
+  }
+  // Without -march, target the generic baseline so the binary runs anywhere.
+  if (O.March == "native") {
+    O.CG.CPU = llvm::sys::getHostCPUName().str();
+    std::vector<std::string> Features;
+    for (const auto &F : llvm::sys::getHostCPUFeatures())
+      Features.push_back((F.second ? "+" : "-") + F.first().str());
+    std::sort(Features.begin(), Features.end());
+    O.CG.Features = llvm::join(Features, ",");
+  } else if (!O.March.empty()) {
+    O.CG.CPU = O.March;
+  } else {
+    O.CG.CPU = TT.isX86() ? "x86-64" : "generic";
+  }
+  llvm::CodeGenOptLevel Level = O.OptLevel == 0   ? llvm::CodeGenOptLevel::None
+                                : O.OptLevel == 1 ? llvm::CodeGenOptLevel::Less
+                                : O.OptLevel == 2
+                                    ? llvm::CodeGenOptLevel::Default
+                                    : llvm::CodeGenOptLevel::Aggressive;
+  return std::unique_ptr<llvm::TargetMachine>(
+      T->createTargetMachine(TT, O.CG.CPU, O.CG.Features, llvm::TargetOptions(),
+                             llvm::Reloc::PIC_, std::nullopt, Level));
+}
+
+void optimize(llvm::Module &M, llvm::TargetMachine &TM, unsigned OptLevel) {
+  llvm::PassBuilder PB(&TM);
+  llvm::LoopAnalysisManager LAM;
+  llvm::FunctionAnalysisManager FAM;
+  llvm::CGSCCAnalysisManager CGAM;
+  llvm::ModuleAnalysisManager MAM;
+  llvm::TargetLibraryInfoImpl TLII(TM.getTargetTriple());
+  FAM.registerPass([&] { return llvm::TargetLibraryAnalysis(TLII); });
+  PB.registerModuleAnalyses(MAM);
+  PB.registerCGSCCAnalyses(CGAM);
+  PB.registerFunctionAnalyses(FAM);
+  PB.registerLoopAnalyses(LAM);
+  PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
+
+  llvm::ModulePassManager MPM;
+  if (OptLevel == 0) {
+    MPM = PB.buildO0DefaultPipeline(llvm::OptimizationLevel::O0);
+  } else {
+    llvm::OptimizationLevel Level = OptLevel == 1 ? llvm::OptimizationLevel::O1
+                                    : OptLevel == 2
+                                        ? llvm::OptimizationLevel::O2
+                                        : llvm::OptimizationLevel::O3;
+    MPM = PB.buildPerModuleDefaultPipeline(Level);
+  }
+  MPM.run(M, MAM);
+}
+
+bool emitFile(llvm::Module &M, llvm::TargetMachine &TM, StringRef Path,
+              llvm::CodeGenFileType Type) {
+  std::error_code EC;
+  llvm::ToolOutputFile Out(Path, EC, llvm::sys::fs::OF_None);
+  if (EC) {
+    llvm::errs() << "sverdc: error: cannot write '" << Path
+                 << "': " << EC.message() << '\n';
+    return false;
+  }
+  llvm::legacy::PassManager PM;
+  if (TM.addPassesToEmitFile(PM, Out.os(), nullptr, Type)) {
+    llvm::errs() << "sverdc: error: the target cannot emit this file type\n";
+    return false;
+  }
+  PM.run(M);
+  Out.keep();
+  return true;
+}
+
+/// Prints to the file named by `-o`, or to standard output.
+bool printTo(StringRef Path,
+             llvm::function_ref<void(llvm::raw_ostream &)> Print) {
+  if (Path.empty() || Path == "-") {
+    Print(llvm::outs());
+    return true;
+  }
+  std::error_code EC;
+  llvm::raw_fd_ostream OS(Path, EC);
+  if (EC) {
+    llvm::errs() << "sverdc: error: cannot write '" << Path
+                 << "': " << EC.message() << '\n';
+    return false;
+  }
+  Print(OS);
+  return true;
+}
+
+int link(StringRef Object, StringRef Output) {
+  // The system C compiler knows the startup files and the C library.
+  std::string Linker;
+  for (const char *Name : {"cc", "clang", "gcc"}) {
+    if (auto Path = llvm::sys::findProgramByName(Name)) {
+      Linker = *Path;
+      break;
+    }
+  }
+  if (Linker.empty()) {
+    llvm::errs() << "sverdc: error: no C compiler found to link with\n";
+    return 1;
+  }
+  std::vector<StringRef> Args = {Linker, Object, "-o", Output, "-lm"};
+  std::string Error;
+  int RC =
+      llvm::sys::ExecuteAndWait(Linker, Args, std::nullopt, {}, 0, 0, &Error);
+  if (RC != 0)
+    llvm::errs() << "sverdc: error: linking failed"
+                 << (Error.empty() ? "" : ": " + Error) << '\n';
+  return RC == 0 ? 0 : 1;
+}
+
+} // namespace
+
+int sverd::runDriver(int Argc, const char *const *Argv) {
+  Options O;
+  int Exit = 0;
+  if (!parseArgs(Argc, Argv, O, Exit))
+    return Exit;
+
+  auto Buffer = llvm::MemoryBuffer::getFile(O.Input, /*IsText=*/true);
+  if (!Buffer) {
+    llvm::errs() << "sverdc: error: cannot read '" << O.Input
+                 << "': " << Buffer.getError().message() << '\n';
+    return 2;
+  }
+  SourceManager SM(O.Input, (*Buffer)->getBuffer().str());
+  DiagnosticEngine Diags(SM, llvm::errs());
+  Diags.setQuiet(O.Verify);
+
+  ASTContext Ctx;
+  Lexer Lex(SM, Diags);
+  Parser P(Lex, Ctx, Diags);
+  std::string ModuleName = defaultModuleName(O.Input);
+  TranslationUnit TU = P.parseTranslationUnit(ModuleName);
+
+  if (O.Act == Action::EmitAST && !O.Verify) {
+    if (Diags.hasErrors())
+      return 1;
+    return printTo(O.Output, [&](llvm::raw_ostream &OS) { printAST(TU, OS); })
+               ? 0
+               : 1;
+  }
+
+  // Sema needs a syntactically valid tree.
+  if (!Diags.hasErrors())
+    Sema(Ctx, Diags).check(TU);
+  if (O.Verify)
+    return verifyDiagnostics(SM, Diags);
+  if (Diags.hasErrors())
+    return 1;
+
+  hir::Module HIR = lowerToHIR(TU, Ctx);
+  if (!hir::verify(HIR, Diags)) {
+    llvm::errs() << "sverdc: internal error: invalid HIR; please report it\n";
+    return 3;
+  }
+  if (O.Act == Action::EmitHIR)
+    return printTo(O.Output,
+                   [&](llvm::raw_ostream &OS) { hir::print(HIR, OS); })
+               ? 0
+               : 1;
+
+  std::unique_ptr<llvm::TargetMachine> TM = createTargetMachine(O);
+  if (!TM)
+    return 1;
+  llvm::LLVMContext Context;
+  std::unique_ptr<llvm::Module> M =
+      generateLLVM(HIR, Context, *TM, O.CG, O.Input);
+  if (llvm::verifyModule(*M, &llvm::errs())) {
+    llvm::errs()
+        << "sverdc: internal error: invalid LLVM IR; please report it\n";
+    return 3;
+  }
+  optimize(*M, *TM, O.OptLevel);
+
+  switch (O.Act) {
+  case Action::EmitLLVM:
+    return printTo(O.Output,
+                   [&](llvm::raw_ostream &OS) { M->print(OS, nullptr); })
+               ? 0
+               : 1;
+  case Action::EmitAsm:
+  case Action::EmitObject: {
+    bool Asm = O.Act == Action::EmitAsm;
+    std::string Out = O.Output;
+    if (Out.empty()) {
+      llvm::SmallString<128> Path(llvm::sys::path::filename(O.Input));
+      llvm::sys::path::replace_extension(Path, Asm ? "s" : "o");
+      Out = std::string(Path);
+    }
+    return emitFile(*M, *TM, Out,
+                    Asm ? llvm::CodeGenFileType::AssemblyFile
+                        : llvm::CodeGenFileType::ObjectFile)
+               ? 0
+               : 1;
+  }
+  case Action::Link: {
+    llvm::SmallString<128> Object;
+    if (std::error_code EC =
+            llvm::sys::fs::createTemporaryFile("sverdc", "o", Object)) {
+      llvm::errs() << "sverdc: error: cannot create a temporary file: "
+                   << EC.message() << '\n';
+      return 1;
+    }
+    int RC = 1;
+    if (emitFile(*M, *TM, Object, llvm::CodeGenFileType::ObjectFile))
+      RC = link(Object, O.Output.empty() ? "a.out" : O.Output);
+    llvm::sys::fs::remove(Object);
+    return RC;
+  }
+  default:
+    return 0;
+  }
+}

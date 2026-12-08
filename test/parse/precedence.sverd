@@ -1,0 +1,36 @@
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+// Bitwise operators bind tighter than comparisons, unlike C (plan §4).
+fn f(a: i32, m: i32) -> bool {
+    return a & m == 0;
+}
+// CHECK:      (return
+// CHECK-NEXT:   (binary ==
+// CHECK-NEXT:     (binary &
+// CHECK-NEXT:       (name a)
+// CHECK-NEXT:       (name m))
+// CHECK-NEXT:     (int 0))))
+
+// Unary operators bind tighter than `as`, and `as` tighter than `*`.
+fn g(x: i32) -> f64 {
+    return -x as f64 * 2.0;
+}
+// CHECK:      (return
+// CHECK-NEXT:   (binary *
+// CHECK-NEXT:     (cast f64
+// CHECK-NEXT:       (unary -
+// CHECK-NEXT:         (name x)))
+// CHECK-NEXT:     (float 2))))
+
+// The ternary is right-associative and binds looser than `||`.
+fn h(a: bool, b: bool) -> i32 {
+    return a || b ? 1 : b ? 2 : 3;
+}
+// CHECK:      (return
+// CHECK-NEXT:   (ternary
+// CHECK-NEXT:     (binary ||
+// CHECK:          (int 1)
+// CHECK-NEXT:     (ternary
+// CHECK-NEXT:       (name b)
+// CHECK-NEXT:       (int 2)
+// CHECK-NEXT:       (int 3)))))

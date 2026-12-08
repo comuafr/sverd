@@ -1,0 +1,74 @@
+cmake_minimum_required(VERSION 3.20)
+project(sverd LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+# The LLVM version is pinned per release of sverdc (plan D14).
+set(SVERD_LLVM_VERSION 23 CACHE STRING "LLVM major version to build against")
+# LLVM's package file only accepts an exact minor version, so the major
+# version is checked here instead of by find_package.
+find_package(LLVM REQUIRED CONFIG
+             HINTS /usr/lib/llvm-${SVERD_LLVM_VERSION})
+if(NOT LLVM_VERSION_MAJOR EQUAL SVERD_LLVM_VERSION)
+  message(FATAL_ERROR "sverdc needs LLVM ${SVERD_LLVM_VERSION}, found "
+                      "${LLVM_PACKAGE_VERSION} in ${LLVM_DIR}")
+endif()
+message(STATUS "LLVM ${LLVM_PACKAGE_VERSION} in ${LLVM_DIR}")
+
+add_library(sverd_options INTERFACE)
+target_include_directories(sverd_options INTERFACE ${PROJECT_SOURCE_DIR}/include)
+target_include_directories(sverd_options SYSTEM INTERFACE ${LLVM_INCLUDE_DIRS})
+separate_arguments(SVERD_LLVM_DEFS NATIVE_COMMAND "${LLVM_DEFINITIONS}")
+target_compile_definitions(sverd_options INTERFACE ${SVERD_LLVM_DEFS}
+                           SVERD_LLVM_MAJOR=${LLVM_VERSION_MAJOR})
+target_compile_options(sverd_options INTERFACE -Wall -Wextra -Wno-unused-parameter)
+if(NOT LLVM_ENABLE_RTTI)
+  target_compile_options(sverd_options INTERFACE -fno-rtti)
+endif()
+if(NOT LLVM_ENABLE_EH)
+  target_compile_options(sverd_options INTERFACE -fno-exceptions)
+endif()
+
+add_library(sverd STATIC
+  lib/Basic/SourceManager.cpp
+  lib/Basic/Diagnostics.cpp
+  lib/Lex/Lexer.cpp
+  lib/AST/Type.cpp
+  lib/AST/ASTContext.cpp
+  lib/AST/ASTPrinter.cpp
+  lib/Parse/Parser.cpp
+  lib/Sema/Sema.cpp
+  lib/HIR/HIRPrinter.cpp
+  lib/HIR/HIRVerifier.cpp
+  lib/Lower/ASTToHIR.cpp
+  lib/CodeGen/CodeGen.cpp
+  lib/Driver/Driver.cpp
+)
+target_link_libraries(sverd PUBLIC sverd_options)
+if(LLVM_LINK_LLVM_DYLIB)
+  target_link_libraries(sverd PUBLIC LLVM)
+else()
+  llvm_map_components_to_libnames(SVERD_LLVM_LIBS
+    core support passes target targetparser analysis native)
+  target_link_libraries(sverd PUBLIC ${SVERD_LLVM_LIBS})
+endif()
+
+add_executable(sverdc tools/sverdc/main.cpp)
+target_link_libraries(sverdc PRIVATE sverd)
+
+# Tests: lit + FileCheck from the same LLVM.
+find_program(SVERD_LIT NAMES lit-${SVERD_LLVM_VERSION} llvm-lit lit
+             HINTS ${LLVM_TOOLS_BINARY_DIR})
+add_custom_target(check-sverd
+  COMMAND ${SVERD_LIT} -sv ${PROJECT_SOURCE_DIR}/test
+          --param sverdc=$<TARGET_FILE:sverdc>
+          --param llvm_tools_dir=${LLVM_TOOLS_BINARY_DIR}
+  DEPENDS sverdc
+  USES_TERMINAL
+  COMMENT "Running the Sverd test suite")

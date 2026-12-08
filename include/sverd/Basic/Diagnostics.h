@@ -1,0 +1,55 @@
+//===- Diagnostics.h - Error reporting --------------------------*- C++ -*-===//
+#ifndef SVERD_BASIC_DIAGNOSTICS_H
+#define SVERD_BASIC_DIAGNOSTICS_H
+
+#include "sverd/Basic/SourceManager.h"
+#include "llvm/ADT/Twine.h"
+#include "llvm/Support/raw_ostream.h"
+#include <string>
+#include <vector>
+
+namespace sverd {
+
+enum class DiagLevel { Error, Warning, Note };
+
+struct Diagnostic {
+  DiagLevel Level;
+  SourceLoc Loc;
+  std::string Message;
+};
+
+/// Prints diagnostics as `file:line:col: error: message` followed by the
+/// source line and a caret. Every diagnostic is also recorded, for --verify.
+class DiagnosticEngine {
+  const SourceManager &SM;
+  llvm::raw_ostream &OS;
+  std::vector<Diagnostic> Diags;
+  unsigned NumErrors = 0;
+  bool Quiet = false;
+
+public:
+  DiagnosticEngine(const SourceManager &SM, llvm::raw_ostream &OS)
+      : SM(SM), OS(OS) {}
+
+  void report(DiagLevel Level, SourceLoc Loc, const llvm::Twine &Message);
+  void error(SourceLoc Loc, const llvm::Twine &Message) {
+    report(DiagLevel::Error, Loc, Message);
+  }
+  void warning(SourceLoc Loc, const llvm::Twine &Message) {
+    report(DiagLevel::Warning, Loc, Message);
+  }
+  void note(SourceLoc Loc, const llvm::Twine &Message) {
+    report(DiagLevel::Note, Loc, Message);
+  }
+
+  /// When quiet, diagnostics are recorded but not printed.
+  void setQuiet(bool Q) { Quiet = Q; }
+  unsigned getNumErrors() const { return NumErrors; }
+  bool hasErrors() const { return NumErrors != 0; }
+  const std::vector<Diagnostic> &getDiagnostics() const { return Diags; }
+  const SourceManager &getSourceManager() const { return SM; }
+};
+
+} // namespace sverd
+
+#endif

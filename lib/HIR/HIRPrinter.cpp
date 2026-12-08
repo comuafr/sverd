@@ -1,0 +1,281 @@
+#include "sverd/HIR/HIR.h"
+#include "llvm/ADT/APFloat.h"
+#include "llvm/ADT/SmallString.h"
+#include <map>
+
+using namespace sverd;
+using namespace sverd::hir;
+using llvm::cast;
+using llvm::raw_ostream;
+
+namespace {
+
+class Printer {
+  raw_ostream &OS;
+  /// Names carried by several locals of the current function: those are
+  /// printed with their id to tell shadowed variables apart.
+  std::map<llvm::StringRef, unsigned> NameCount;
+
+  void local(const Local *L) {
+    OS << L->Name;
+    if (NameCount[L->Name] > 1)
+      OS << '#' << L->Id;
+  }
+
+  void list(const std::vector<hir::Expr *> &Exprs) {
+    for (size_t I = 0; I != Exprs.size(); ++I) {
+      OS << (I ? ", " : "");
+      expr(Exprs[I]);
+    }
+  }
+
+public:
+  explicit Printer(raw_ostream &OS) : OS(OS) {}
+
+  void expr(const hir::Expr *E) {
+    switch (E->getKind()) {
+    case hir::Expr::EK_Local:
+      local(cast<LocalExpr>(E)->L);
+      break;
+    case hir::Expr::EK_Field:
+      expr(cast<hir::FieldExpr>(E)->Base);
+      OS << '.' << cast<hir::FieldExpr>(E)->Field->Name;
+      break;
+    case hir::Expr::EK_Index:
+      expr(cast<hir::IndexExpr>(E)->Base);
+      OS << '[';
+      expr(cast<hir::IndexExpr>(E)->Index);
+      OS << ']';
+      break;
+    case hir::Expr::EK_Deref:
+      OS << "(*";
+      expr(cast<hir::DerefExpr>(E)->Ref);
+      OS << ')';
+      break;
+    case hir::Expr::EK_Materialize:
+      OS << "temp(";
+      expr(cast<MaterializeExpr>(E)->Value);
+      OS << ')';
+      break;
+    case hir::Expr::EK_IntLit:
+      if (E->Ty->isSignedInteger())
+        OS << static_cast<int64_t>(cast<hir::IntLitExpr>(E)->Value);
+      else
+        OS << cast<hir::IntLitExpr>(E)->Value;
+      OS << E->Ty->str();
+      break;
+    case hir::Expr::EK_FloatLit: {
+      llvm::SmallString<32> Text;
+      llvm::APFloat(cast<hir::FloatLitExpr>(E)->Value).toString(Text);
+      OS << Text << E->Ty->str();
+      break;
+    }
+    case hir::Expr::EK_BoolLit:
+      OS << (cast<hir::BoolLitExpr>(E)->Value ? "true" : "false");
+      break;
+    case hir::Expr::EK_StringLit:
+      OS << '"';
+      OS.write_escaped(cast<hir::StringLitExpr>(E)->Value);
+      OS << '"';
+      break;
+    case hir::Expr::EK_Copy:
+      OS << "copy ";
+      expr(cast<CopyExpr>(E)->Place);
+      break;
+    case hir::Expr::EK_AddrOf:
+      OS << (cast<hir::AddrOfExpr>(E)->Mut ? "&mut " : "&");
+      expr(cast<hir::AddrOfExpr>(E)->Place);
+      break;
+    case hir::Expr::EK_Unary:
+      OS << '(' << getSpelling(cast<hir::UnaryExpr>(E)->Op);
+      expr(cast<hir::UnaryExpr>(E)->Sub);
+      OS << ')';
+      break;
+    case hir::Expr::EK_Binary:
+      OS << '(';
+      expr(cast<hir::BinaryExpr>(E)->LHS);
+      OS << ' ' << getSpelling(cast<hir::BinaryExpr>(E)->Op) << ' ';
+      expr(cast<hir::BinaryExpr>(E)->RHS);
+      OS << ')';
+      break;
+    case hir::Expr::EK_Cast:
+      OS << '(';
+      expr(cast<hir::CastExpr>(E)->Sub);
+      OS << " as " << E->Ty->str() << ')';
+      break;
+    case hir::Expr::EK_Coerce:
+      OS << "coerce<" << E->Ty->str() << ">(";
+      expr(cast<CoerceExpr>(E)->Sub);
+      OS << ')';
+      break;
+    case hir::Expr::EK_Call:
+      OS << cast<hir::CallExpr>(E)->Callee->Symbol << '(';
+      list(cast<hir::CallExpr>(E)->Args);
+      OS << ')';
+      break;
+    case hir::Expr::EK_Select:
+      OS << '(';
+      expr(cast<SelectExpr>(E)->Cond);
+      OS << " ? ";
+      expr(cast<SelectExpr>(E)->Then);
+      OS << " : ";
+      expr(cast<SelectExpr>(E)->Else);
+      OS << ')';
+      break;
+    case hir::Expr::EK_ArrayLit:
+      OS << '[';
+      list(cast<hir::ArrayLitExpr>(E)->Elements);
+      OS << ']';
+      break;
+    case hir::Expr::EK_ArrayRepeat:
+      OS << '[';
+      expr(cast<hir::ArrayRepeatExpr>(E)->Value);
+      OS << "; " << cast<ArrayType>(E->Ty)->getSize() << ']';
+      break;
+    case hir::Expr::EK_StructLit: {
+      const auto *L = cast<hir::StructLitExpr>(E);
+      const StructDecl *D = cast<StructType>(E->Ty)->getDecl();
+      OS << D->Name << " { ";
+      for (size_t I = 0; I != L->Fields.size(); ++I) {
+        OS << (I ? ", " : "") << D->Fields[I]->Name << ": ";
+        expr(L->Fields[I]);
+      }
+      OS << " }";
+      break;
+    }
+    }
+  }
+
+  void block(const hir::BlockStmt *B, unsigned Indent) {
+    OS << "{\n";
+    for (const hir::Stmt *S : B->Stmts)
+      stmt(S, Indent + 2);
+    OS.indent(Indent) << '}';
+  }
+
+  void stmt(const hir::Stmt *S, unsigned Indent) {
+    OS.indent(Indent);
+    switch (S->getKind()) {
+    case hir::Stmt::SK_Block:
+      block(cast<hir::BlockStmt>(S), Indent);
+      break;
+    case hir::Stmt::SK_Let: {
+      const auto *L = cast<hir::LetStmt>(S);
+      OS << "let " << (L->L->Mutable ? "mut " : "");
+      local(L->L);
+      OS << ": " << L->L->Ty->str() << " = ";
+      expr(L->Init);
+      OS << ';';
+      break;
+    }
+    case hir::Stmt::SK_Assign: {
+      const auto *A = cast<AssignStmt>(S);
+      expr(A->Place);
+      OS << ' ';
+      if (A->HasOp)
+        OS << getSpelling(A->Op);
+      OS << "= ";
+      expr(A->Value);
+      OS << ';';
+      break;
+    }
+    case hir::Stmt::SK_Expr:
+      expr(cast<hir::ExprStmt>(S)->E);
+      OS << ';';
+      break;
+    case hir::Stmt::SK_If: {
+      const auto *I = cast<hir::IfStmt>(S);
+      OS << "if ";
+      expr(I->Cond);
+      OS << ' ';
+      block(I->Then, Indent);
+      if (I->Else) {
+        OS << " else ";
+        block(I->Else, Indent);
+      }
+      break;
+    }
+    case hir::Stmt::SK_While:
+      OS << "while ";
+      expr(cast<hir::WhileStmt>(S)->Cond);
+      OS << ' ';
+      block(cast<hir::WhileStmt>(S)->Body, Indent);
+      break;
+    case hir::Stmt::SK_For: {
+      const auto *F = cast<hir::ForStmt>(S);
+      OS << "for ";
+      local(F->Var);
+      OS << " in ";
+      expr(F->Lo);
+      OS << (F->Inclusive ? "..=" : "..");
+      expr(F->Hi);
+      OS << " step ";
+      expr(F->Step);
+      OS << ' ';
+      block(F->Body, Indent);
+      break;
+    }
+    case hir::Stmt::SK_Break:
+      OS << "break;";
+      break;
+    case hir::Stmt::SK_Continue:
+      OS << "continue;";
+      break;
+    case hir::Stmt::SK_Return:
+      OS << "return";
+      if (cast<hir::ReturnStmt>(S)->Value) {
+        OS << ' ';
+        expr(cast<hir::ReturnStmt>(S)->Value);
+      }
+      OS << ';';
+      break;
+    }
+    OS << '\n';
+  }
+
+  void function(const Function *F) {
+    NameCount.clear();
+    for (const Local *L : F->Locals)
+      ++NameCount[L->Name];
+
+    if (F->Inline == InlineKind::Always)
+      OS << "[[inline]] ";
+    if (F->Inline == InlineKind::Never)
+      OS << "[[noinline]] ";
+    if (F->IsCold)
+      OS << "[[cold]] ";
+    OS << (F->Link == Linkage::External ? "external " : "internal ")
+       << (F->IsExternC ? "extern \"C\" " : "") << "fn " << F->Symbol << '(';
+    for (size_t I = 0; I != F->Ty->getParams().size(); ++I) {
+      OS << (I ? ", " : "");
+      if (I < F->Params.size()) {
+        if (F->Params[I]->MayAlias)
+          OS << "[[may_alias]] ";
+        local(F->Params[I]);
+        OS << ": ";
+      }
+      OS << F->Ty->getParams()[I]->str();
+    }
+    if (F->Ty->isVariadic())
+      OS << (F->Ty->getParams().empty() ? "..." : ", ...");
+    OS << ") -> " << F->Ty->getResult()->str();
+    if (!F->Body) {
+      OS << ";\n";
+      return;
+    }
+    OS << ' ';
+    block(F->Body, 0);
+    OS << '\n';
+  }
+};
+
+} // namespace
+
+void hir::print(const Module &M, raw_ostream &OS) {
+  OS << "module " << M.Name << '\n';
+  Printer P(OS);
+  for (const Function *F : M.Functions) {
+    OS << '\n';
+    P.function(F);
+  }
+}

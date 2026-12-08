@@ -1,0 +1,75 @@
+//===- Sema.h - Name resolution and type checking ---------------*- C++ -*-===//
+#ifndef SVERD_SEMA_SEMA_H
+#define SVERD_SEMA_SEMA_H
+
+#include "sverd/AST/AST.h"
+#include "sverd/AST/ASTContext.h"
+#include "sverd/Basic/Diagnostics.h"
+#include <map>
+#include <optional>
+
+namespace sverd {
+
+/// What is known about the type parameters in scope: which concepts they
+/// satisfy, which constant predicates hold. Always empty before generics
+/// (M3); it exists now so that expression checking is written against it from
+/// the start (plan §6.4).
+class ConstraintEnv {
+public:
+  bool empty() const { return true; }
+};
+
+class Sema {
+  ASTContext &Ctx;
+  DiagnosticEngine &Diags;
+
+  std::map<llvm::StringRef, StructDecl *> Structs;
+  std::map<llvm::StringRef, std::vector<FunctionDecl *>> Functions;
+  std::vector<std::map<llvm::StringRef, VarDecl *>> Scopes;
+  [[maybe_unused]] ConstraintEnv Env;
+  FunctionDecl *CurFn = nullptr;
+  unsigned LoopDepth = 0;
+
+  enum class PlaceKind { NotPlace, Immutable, Mutable };
+
+  // Declarations.
+  Type *resolveType(const TypeRepr *T, bool AllowVoid = false);
+  void declareStructs(TranslationUnit &TU);
+  void declareFunctions(TranslationUnit &TU);
+  void checkFunction(FunctionDecl *F);
+  void declareVar(VarDecl *V);
+  VarDecl *lookupVar(llvm::StringRef Name) const;
+
+  // Statements.
+  void checkBlock(BlockStmt *B);
+  void checkStmt(Stmt *S);
+  void checkFor(ForStmt *F, size_t IterIndex);
+
+  // Expressions. `Hint` is the type the context expects, if any; it only
+  // steers the type of unsuffixed literals.
+  Type *check(Expr *E, Type *Hint);
+  Type *checkImpl(Expr *E, Type *Hint);
+  bool expectType(Expr *E, Type *Expected);
+  bool isCoercible(Type *From, Type *To) const;
+  Type *checkIntLit(IntLitExpr *E, Type *Hint, bool Negated);
+  Type *checkBinary(BinaryExpr *E, Type *Hint);
+  Type *checkBinaryOperands(SourceLoc Loc, BinaryOp Op, Type *LT, Type *RT);
+  Type *checkCall(CallExpr *E);
+  bool checkArgs(CallExpr *E, FunctionDecl *F);
+  PlaceKind classifyPlace(const Expr *E) const;
+  bool requireMutablePlace(const Expr *E, bool IsAssignment);
+
+public:
+  Sema(ASTContext &Ctx, DiagnosticEngine &Diags) : Ctx(Ctx), Diags(Diags) {}
+
+  /// Checks the whole unit. Returns false if errors were reported.
+  bool check(TranslationUnit &TU);
+
+  /// Value of an integer constant expression (literals and arithmetic on
+  /// them), if \p E is one. The full constant evaluator comes in M3.
+  static std::optional<int64_t> evalConstInt(const Expr *E);
+};
+
+} // namespace sverd
+
+#endif

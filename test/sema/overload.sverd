@@ -1,0 +1,17 @@
+// RUN: %sverdc --verify %s
+
+fn max(a: isize, b: isize) -> isize { return a > b ? a : b; }   // expected-note 2 {{candidate: fn(isize, isize) -> isize}}
+fn max(a: f64, b: f64) -> f64 { return a > b ? a : b; }         // expected-note 2 {{candidate: fn(f64, f64) -> f64}}
+fn max(a: i32, b: i32) -> i32 { return a > b ? a : b; }         // expected-note 2 {{candidate: fn(i32, i32) -> i32}}
+fn one(a: i32) -> i32 { return a; }                             // expected-note {{candidate: fn(i32) -> i32}}
+fn one(a: i64) -> i64 { return a; }                             // expected-note {{candidate: fn(i64) -> i64}}
+
+fn use(i: i32, l: i64, u: u8) {
+    let a: isize = max(1, 2);         // unsuffixed integers default to isize
+    let b: f64 = max(1.0, 2.5);
+    let c: i32 = max(i, 3);           // the literal follows the other argument
+    let d: i64 = one(l);
+    one(1);                           // expected-error {{ambiguous call to 'one' with arguments (isize)}}
+    max(i, l);                        // expected-error {{no overload of 'max' accepts arguments (i32, i64)}}
+    max(u, u);                        // expected-error {{no overload of 'max' accepts arguments (u8, u8)}}
+}

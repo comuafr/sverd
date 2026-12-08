@@ -1,0 +1,45 @@
+// M0 acceptance 2: structs by value in the internal ABI (plan §6.7).
+//
+// RUN: %sverdc --emit-llvm -O0 %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --check-prefix=O2
+
+struct Point { x: f64, y: f64 }
+struct Flags { on: bool, n: i8 }
+struct Big { a: [16]f64, n: isize }
+
+// CHECK-DAG: %struct.Point = type { double, double }
+// `bool` is i1 in registers and i8 in memory.
+// CHECK-DAG: %struct.Flags = type { i8, i8 }
+// CHECK-DAG: %struct.Big = type { [16 x double], i64 }
+
+// A small struct is passed as one argument per scalar leaf; an aggregate
+// result goes through an sret pointer.
+pub fn add(p: Point, q: Point) -> Point {
+    return Point { x: p.x + q.x, y: p.y + q.y };
+}
+// CHECK: define void @_Sv15struct_by_value3add5Point5Point(ptr noalias sret(%struct.Point) align 8 %result, double %p.0, double %p.1, double %q.0, double %q.1)
+
+pub fn flip(f: Flags) -> bool { return !f.on; }
+// CHECK: define i1 @_Sv15struct_by_value4flip5Flags(i1 %f.0, i8 %f.1)
+
+// A large one is passed by pointer to a copy the caller makes.
+pub fn total(b: Big) -> f64 {
+    let mut s: f64 = 0.0;
+    for i in 0..b.n { s += b.a[i]; }
+    return s;
+}
+// CHECK: define double @_Sv15struct_by_value5total3Big(ptr noalias noundef nonnull readonly align 8 dereferenceable(136) %b)
+
+pub fn caller(b: &Big) -> f64 {
+    let s: Point = add(Point { x: 1.0, y: 2.0 }, Point { x: 3.0, y: 4.0 });
+    return total(*b) + s.x;
+}
+// CHECK-LABEL: define double @_Sv15struct_by_value6callerR3Big(
+// CHECK: call void @_Sv15struct_by_value3add5Point5Point(ptr noalias sret(%struct.Point) align 8 %s,
+// CHECK: call void @llvm.memcpy{{.*}}(ptr align 8 %arg, ptr align 8 %{{.*}}, i64 136, i1 false)
+// CHECK: call{{.*}} double @_Sv15struct_by_value5total3Big(ptr noalias noundef nonnull readonly align 8 dereferenceable(136) %arg)
+
+// After optimisation the small struct never touches memory.
+// O2-LABEL: define void @_Sv15struct_by_value3add5Point5Point(
+// O2-NOT: alloca
+// O2: fadd contract double %p.0, %q.0

@@ -1,0 +1,89 @@
+// Structs, arrays, references, overloads and operators, end to end.
+//
+// RUN: %sverdc %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O0 %s -o %t.O0 && %t.O0 | %FileCheck %s
+// RUN: %sverdc -O3 -march=native %s -o %t.O3 && %t.O3 | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Vec3 { x: f64, y: f64, z: f64 }
+struct Body { pos: Vec3, mass: f64, alive: bool, tag: i8 }
+struct Big { a: [16]f64, n: isize }
+
+fn dot(a: Vec3, b: Vec3) -> f64 { return a.x * b.x + a.y * b.y + a.z * b.z; }
+fn scale(v: &mut Vec3, k: f64) { v.x *= k; v.y *= k; v.z *= k; }
+fn norm2(v: &Vec3) -> f64 { return dot(*v, *v); }
+
+fn max(a: isize, b: isize) -> isize { return a > b ? a : b; }
+fn max(a: f64, b: f64) -> f64 { return a > b ? a : b; }
+fn max(a: i32, b: i32) -> i32 { return a > b ? a : b; }
+
+fn sum(b: Big) -> f64 {
+    let mut s: f64 = 0.0;
+    for i in 0..b.n { s += b.a[i]; }
+    return s;
+}
+fn iota() -> Big {
+    let mut b: Big = Big { a: [0.0; 16], n: 16 };
+    for i in 0..16 { b.a[i] = i as f64; }
+    return b;
+}
+fn squares() -> [4]i32 { return [1, 4, 9, 16]; }
+fn bump(r: &mut f64) { *r += 1.0; }
+fn first_alive(bs: &[3]Body) -> isize {
+    for i in 0..3 { if bs[i].alive && bs[i].mass > 0.0 { return i; } }
+    return -1;
+}
+fn collatz(n0: u64) -> i32 {
+    let mut n: u64 = n0;
+    let mut steps: i32 = 0;
+    while true {
+        if n == 1 { break; }
+        steps += 1;
+        if n % 2 == 0 { n /= 2; continue; }
+        n = 3 * n + 1;
+    }
+    return steps;
+}
+
+fn main() -> i32 {
+    let mut v: Vec3 = Vec3 { x: 1.0, y: 2.0, z: 3.0 };
+    scale(&mut v, 2.0);
+    printf("%g %g\n", dot(v, v), norm2(&v));
+    printf("%ld %g %d\n", max(3, 7), max(2.5, 1.5), max(3i32, -4i32));
+    let b: Big = iota();
+    printf("%g %g\n", sum(b), sum(iota()));
+    let sq: [4]i32 = squares();
+    printf("%d %d\n", sq[3], squares()[2]);
+    let mut grid: [3][4]f64 = [[0.0; 4]; 3];
+    for i in 0..3, j in 0..4 { grid[i][j] = (i * 10 + j) as f64; }
+    bump(&mut grid[2][3]);
+    let r: &mut f64 = &mut grid[1][1];
+    *r = *r * 2.0;
+    printf("%g %g %g\n", grid[2][3], grid[1][1], grid[0][3]);
+    let mut bodies: [3]Body = [Body { pos: v, mass: 0.0, alive: true, tag: -1 }; 3];
+    bodies[2].mass = 5.0;
+    bodies[1].alive = false;
+    printf("%ld %d %g\n", first_alive(&bodies), bodies[0].tag as i32, bodies[2].pos.z);
+    let x: isize = 5;
+    {
+        let x: f64 = 0.5;
+        printf("%g ", x);
+    }
+    printf("%ld\n", x);
+    printf("%d %d\n", collatz(27), (0xFFu8 as i32) + (-128i8 as i32));
+    let t: bool = !(1 < 2) || (3 & 1 == 1);
+    printf("%d %ld %ld\n", t as i32, 7 / 2 * 2 + 7 % 2, -7 >> 1);
+    printf("%g %ld\n", 7 as f64 / 2.0, 3.99 as isize);
+    return 0;
+}
+// CHECK:      56 56
+// CHECK-NEXT: 7 2.5 3
+// CHECK-NEXT: 120 120
+// CHECK-NEXT: 16 9
+// CHECK-NEXT: 24 22 3
+// CHECK-NEXT: 2 -1 6
+// CHECK-NEXT: 0.5 5
+// CHECK-NEXT: 111 127
+// CHECK-NEXT: 1 7 -4
+// CHECK-NEXT: 3.5 3

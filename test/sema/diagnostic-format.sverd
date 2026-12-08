@@ -1,0 +1,10 @@
+// RUN: %not %sverdc %s 2>&1 | %FileCheck %s --strict-whitespace
+
+fn f() {
+    let x = 1;
+    x = 2;
+}
+// CHECK:      diagnostic-format.sverd:5:5: error: cannot assign to 'x', which is not declared 'mut'
+// CHECK-NEXT: {{^}}    x = 2;
+// CHECK-NEXT: {{^}}    ^
+// CHECK-NEXT: diagnostic-format.sverd:4:9: note: declared here

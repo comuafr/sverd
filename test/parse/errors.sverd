@@ -1,0 +1,23 @@
+// RUN: %not %sverdc --emit-ast %s 2>&1 | %FileCheck %s
+
+fn f() {
+    let x: i32 = ;
+// CHECK: errors.sverd:[[@LINE-1]]:18: error: expected an expression, found ';'
+    let = 3;
+// CHECK: errors.sverd:[[@LINE-1]]:9: error: expected 'identifier' as variable name
+}
+
+// A struct literal is not allowed at the top level of a condition.
+struct S { a: i32 }
+fn g(s: S) {
+    if s == S { a: 1 } { }
+// CHECK: errors.sverd:[[@LINE-1]]:18: error: expected ';' after expression
+}
+
+fn h() {
+    parallel for i in 0..4 { }
+// CHECK: errors.sverd:[[@LINE-1]]:5: error: 'parallel' is not supported yet
+}
+
+fn k<T>(x: T) { }
+// CHECK: errors.sverd:[[@LINE-1]]:5: error: a generic function is not supported yet

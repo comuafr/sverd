@@ -1,0 +1,35 @@
+// M0 acceptance 1: `noalias` on both parameters, and at -O2 the loop is
+// vectorised without a runtime overlap check and without a scalar fallback.
+//
+// RUN: %sverdc --emit-llvm -O0 %s | %FileCheck %s --check-prefix=O0
+// RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --check-prefix=O2 --implicit-check-not=found.conflict --implicit-check-not=for.body
+// RUN: %sverdc --emit-llvm -O2 -fno-noalias %s | %FileCheck %s --check-prefix=ALIAS
+// RUN: %sverdc --emit-llvm -O2 %s | %opt -passes=verify -disable-output
+
+pub fn axpy(a: f64, x: &[1024]f64, y: &mut [1024]f64) {
+    for i in 0..1024 {
+        y[i] += a * x[i];
+    }
+}
+
+// O0: define void @_Sv4axpy4axpydRA1024_dMA1024_d(double %a,
+// O0-SAME: ptr noalias noundef nonnull readonly align 8 dereferenceable(8192) %x,
+// O0-SAME: ptr noalias noundef nonnull align 8 dereferenceable(8192) %y)
+// The trip count is computed before the loop, which runs a counter from 0.
+// O0:      %for.k = phi i64 [ 0, {{.*}} ], [ %for.k.next, %for.latch ]
+// O0:      icmp ult i64 %for.k,
+// O0:      fmul contract double
+// O0:      fadd contract double
+// O0:      %for.k.next = add nuw nsw i64 %for.k, 1
+// O0:      br label %for.head, !llvm.loop [[LOOP:![0-9]+]]
+// O0:      [[LOOP]] = distinct !{[[LOOP]], [[MP:![0-9]+]]}
+// O0:      [[MP]] = !{!"llvm.loop.mustprogress"}
+
+// O2-LABEL: define void @_Sv4axpy4axpydRA1024_dMA1024_d(
+// O2:       vector.body:
+// O2:       load <2 x double>
+// O2:       store <2 x double>
+
+// Without the contract, LLVM has to test for overlap and keep a scalar loop.
+// ALIAS: %found.conflict = and i1
+// ALIAS: br i1 %found.conflict, label %for.body, label %vector.ph

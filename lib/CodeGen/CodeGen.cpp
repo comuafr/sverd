@@ -1,0 +1,1029 @@
+//===- CodeGen.cpp - HIR to LLVM IR ---------------------------------------===//
+//
+// Values follow the usual front-end model: every local is an alloca in the
+// entry block (so mem2reg can promote it), scalars are loaded into registers
+// and aggregates (structs, arrays) are built and copied in memory.
+//
+//===----------------------------------------------------------------------===//
+#include "sverd/CodeGen/CodeGen.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/MDBuilder.h"
+#include <functional>
+#include <map>
+
+using namespace sverd;
+using llvm::cast;
+using llvm::dyn_cast;
+using llvm::isa;
+
+namespace {
+
+struct Address {
+  llvm::Value *Ptr = nullptr;
+  llvm::Align Align;
+};
+
+/// How one source-level argument is passed.
+enum class ArgKind {
+  Direct,   // one scalar
+  Expand,   // a small aggregate, one argument per scalar leaf (plan §6.7)
+  Indirect, // a large aggregate, by pointer to a copy made by the caller
+};
+
+struct FunctionInfo {
+  llvm::Function *Fn = nullptr;
+  /// The result is written through a leading `sret` pointer.
+  bool SRet = false;
+  std::vector<ArgKind> Args;
+};
+
+/// Aggregates with at most this many scalar leaves are passed expanded.
+const unsigned MaxExpandedLeaves = 8;
+
+class CodeGenModule {
+public:
+  llvm::LLVMContext &C;
+  std::unique_ptr<llvm::Module> Mod;
+  const llvm::DataLayout &DL;
+  const CodeGenOptions &Opts;
+
+private:
+  std::map<const StructDecl *, llvm::StructType *> StructTypes;
+  std::map<const hir::Function *, FunctionInfo> Functions;
+  llvm::MDNode *TBAARoot = nullptr;
+  llvm::MDNode *TBAAChar = nullptr;
+  std::map<std::string, llvm::MDNode *> TBAATags;
+
+public:
+  CodeGenModule(llvm::LLVMContext &C, const llvm::TargetMachine &TM,
+                const CodeGenOptions &Opts, llvm::StringRef Name)
+      : C(C), Mod(std::make_unique<llvm::Module>(Name, C)),
+        DL(Mod->getDataLayout()), Opts(Opts) {
+    Mod->setTargetTriple(TM.getTargetTriple());
+    Mod->setDataLayout(TM.createDataLayout());
+    Mod->setSourceFileName(Name);
+  }
+
+  /// Type of a value held in a register.
+  llvm::Type *convertType(const Type *T) {
+    switch (T->getKind()) {
+    case Type::TK_Builtin: {
+      const auto *B = cast<BuiltinType>(T);
+      switch (B->getBuiltinKind()) {
+      case BuiltinType::F32:
+        return llvm::Type::getFloatTy(C);
+      case BuiltinType::F64:
+        return llvm::Type::getDoubleTy(C);
+      case BuiltinType::Void:
+        return llvm::Type::getVoidTy(C);
+      default:
+        return llvm::IntegerType::get(C, B->getBitWidth());
+      }
+    }
+    case Type::TK_Pointer:
+    case Type::TK_Reference:
+    case Type::TK_Function:
+      return llvm::PointerType::getUnqual(C);
+    case Type::TK_Array: {
+      const auto *A = cast<ArrayType>(T);
+      return llvm::ArrayType::get(convertTypeForMem(A->getElement()),
+                                  A->getSize());
+    }
+    case Type::TK_Struct: {
+      const StructDecl *D = cast<StructType>(T)->getDecl();
+      llvm::StructType *&ST = StructTypes[D];
+      if (!ST) {
+        // Field order and layout are those of C (plan §3.2).
+        std::vector<llvm::Type *> Fields;
+        for (const FieldDecl *F : D->Fields)
+          Fields.push_back(convertTypeForMem(F->Ty));
+        ST = llvm::StructType::create(C, Fields, ("struct." + D->Name).str());
+      }
+      return ST;
+    }
+    case Type::TK_TypeParam:
+    case Type::TK_Error:
+      break;
+    }
+    llvm_unreachable("type has no LLVM representation");
+  }
+
+  /// Type of a value stored in memory: `bool` is i1 in a register and i8 in
+  /// memory (plan §7).
+  llvm::Type *convertTypeForMem(const Type *T) {
+    if (T->isBool())
+      return llvm::Type::getInt8Ty(C);
+    return convertType(T);
+  }
+
+  llvm::Align alignOf(const Type *T) {
+    return DL.getABITypeAlign(convertTypeForMem(T));
+  }
+  uint64_t sizeOf(const Type *T) {
+    return DL.getTypeAllocSize(convertTypeForMem(T));
+  }
+
+  /// Number of scalar leaves of \p T, counting no further than \p Limit + 1.
+  unsigned countLeaves(const Type *T, unsigned Limit) {
+    if (const auto *A = dyn_cast<ArrayType>(T)) {
+      unsigned Per = countLeaves(A->getElement(), Limit);
+      if (Per != 0 && A->getSize() > Limit / Per)
+        return Limit + 1;
+      return Per * A->getSize();
+    }
+    if (const auto *S = dyn_cast<StructType>(T)) {
+      unsigned N = 0;
+      for (const FieldDecl *F : S->getDecl()->Fields) {
+        N += countLeaves(F->Ty, Limit);
+        if (N > Limit)
+          return Limit + 1;
+      }
+      return N;
+    }
+    return 1;
+  }
+
+  ArgKind classifyArg(const Type *T) {
+    if (!T->isAggregate())
+      return ArgKind::Direct;
+    return countLeaves(T, MaxExpandedLeaves) <= MaxExpandedLeaves
+               ? ArgKind::Expand
+               : ArgKind::Indirect;
+  }
+
+  /// Calls \p Fn on each scalar leaf of the aggregate at \p Addr, in order.
+  void forEachLeaf(const Type *T, llvm::IRBuilder<> &B, llvm::Value *Addr,
+                   const std::function<void(const Type *, llvm::Value *)> &Fn) {
+    if (const auto *A = dyn_cast<ArrayType>(T)) {
+      llvm::Type *LT = convertTypeForMem(T);
+      for (uint64_t I = 0; I != A->getSize(); ++I)
+        forEachLeaf(A->getElement(), B,
+                    B.CreateConstInBoundsGEP2_64(LT, Addr, 0, I), Fn);
+    } else if (const auto *S = dyn_cast<StructType>(T)) {
+      llvm::Type *LT = convertTypeForMem(T);
+      for (const FieldDecl *F : S->getDecl()->Fields)
+        forEachLeaf(F->Ty, B, B.CreateStructGEP(LT, Addr, F->Index), Fn);
+    } else {
+      Fn(T, Addr);
+    }
+  }
+
+  /// Scalar TBAA tag for an access of type \p T. `u8` is the parent of every
+  /// other type, so byte accesses may alias anything (plan §7).
+  llvm::MDNode *getTBAA(const Type *T) {
+    if (T->isAggregate() || T->isVoid())
+      return nullptr;
+    llvm::MDBuilder MDB(C);
+    if (!TBAARoot) {
+      TBAARoot = MDB.createTBAARoot("Sverd TBAA");
+      TBAAChar = MDB.createTBAAScalarTypeNode("u8", TBAARoot);
+    }
+    std::string Name =
+        T->isPointer() || T->isReference() ? "any pointer" : T->str();
+    llvm::MDNode *&Tag = TBAATags[Name];
+    if (!Tag) {
+      llvm::MDNode *Node = Name == "u8"
+                               ? TBAAChar
+                               : MDB.createTBAAScalarTypeNode(Name, TBAAChar);
+      Tag = MDB.createTBAAStructTagNode(Node, Node, 0);
+    }
+    return Tag;
+  }
+
+  /// Attributes of a pointer that is known to reference a live object.
+  void addReferenceAttrs(llvm::AttrBuilder &AB, const Type *Pointee) {
+    AB.addAttribute(llvm::Attribute::NonNull);
+    AB.addAttribute(llvm::Attribute::NoUndef);
+    AB.addAlignmentAttr(alignOf(Pointee));
+    if (uint64_t Size = sizeOf(Pointee))
+      AB.addDereferenceableAttr(Size);
+  }
+
+  const FunctionInfo &getFunction(const hir::Function *F) {
+    auto It = Functions.find(F);
+    if (It != Functions.end())
+      return It->second;
+
+    FunctionInfo Info;
+    std::vector<llvm::Type *> ParamTys;
+    std::vector<llvm::AttributeSet> ParamAttrs;
+    const FunctionType *FT = F->Ty;
+
+    llvm::Type *RetTy = convertType(FT->getResult());
+    llvm::AttrBuilder RetAttrs(C);
+    if (FT->getResult()->isAggregate()) {
+      Info.SRet = true;
+      llvm::AttrBuilder AB(C);
+      AB.addStructRetAttr(RetTy);
+      AB.addAttribute(llvm::Attribute::NoAlias);
+      AB.addAlignmentAttr(alignOf(FT->getResult()));
+      ParamTys.push_back(llvm::PointerType::getUnqual(C));
+      ParamAttrs.push_back(llvm::AttributeSet::get(C, AB));
+      RetTy = llvm::Type::getVoidTy(C);
+    } else if (F->IsExternC) {
+      addCExtension(RetAttrs, FT->getResult());
+    }
+
+    for (size_t I = 0; I != FT->getParams().size(); ++I) {
+      const Type *T = FT->getParams()[I];
+      ArgKind Kind = classifyArg(T);
+      Info.Args.push_back(Kind);
+      switch (Kind) {
+      case ArgKind::Direct: {
+        llvm::AttrBuilder AB(C);
+        // The aliasing contract and the reference guarantees hold between
+        // Sverd functions; a C declaration only promises what C promises.
+        bool SverdCallee = !F->IsExternC || F->Body;
+        if (const auto *R = dyn_cast<ReferenceType>(T); R && SverdCallee) {
+          bool MayAlias = I < F->Params.size() && F->Params[I]->MayAlias;
+          if (Opts.NoAlias && !MayAlias)
+            AB.addAttribute(llvm::Attribute::NoAlias);
+          if (!R->isMut())
+            AB.addAttribute(llvm::Attribute::ReadOnly);
+          addReferenceAttrs(AB, R->getPointee());
+        }
+        if (F->IsExternC)
+          addCExtension(AB, T);
+        ParamTys.push_back(convertType(T));
+        ParamAttrs.push_back(llvm::AttributeSet::get(C, AB));
+        break;
+      }
+      case ArgKind::Expand: {
+        countLeafTypes(T, ParamTys);
+        while (ParamAttrs.size() < ParamTys.size())
+          ParamAttrs.emplace_back();
+        break;
+      }
+      case ArgKind::Indirect: {
+        llvm::AttrBuilder AB(C);
+        AB.addAttribute(llvm::Attribute::NoAlias);
+        AB.addAttribute(llvm::Attribute::ReadOnly);
+        addReferenceAttrs(AB, T);
+        ParamTys.push_back(llvm::PointerType::getUnqual(C));
+        ParamAttrs.push_back(llvm::AttributeSet::get(C, AB));
+        break;
+      }
+      }
+    }
+
+    auto *FnTy = llvm::FunctionType::get(RetTy, ParamTys, FT->isVariadic());
+    auto Linkage = F->Link == hir::Linkage::External
+                       ? llvm::GlobalValue::ExternalLinkage
+                       : llvm::GlobalValue::InternalLinkage;
+    llvm::Function *Fn =
+        llvm::Function::Create(FnTy, Linkage, F->Symbol, Mod.get());
+    for (size_t I = 0; I != ParamAttrs.size(); ++I)
+      Fn->addParamAttrs(I, llvm::AttrBuilder(C, ParamAttrs[I]));
+    Fn->addRetAttrs(RetAttrs);
+
+    // No exceptions anywhere (plan §7).
+    Fn->addFnAttr(llvm::Attribute::NoUnwind);
+    if (F->Body) {
+      if (F->Link == hir::Linkage::Internal)
+        Fn->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+      if (!Opts.CPU.empty())
+        Fn->addFnAttr("target-cpu", Opts.CPU);
+      if (!Opts.Features.empty())
+        Fn->addFnAttr("target-features", Opts.Features);
+      if (F->Inline == InlineKind::Always)
+        Fn->addFnAttr(llvm::Attribute::AlwaysInline);
+      if (F->Inline == InlineKind::Never)
+        Fn->addFnAttr(llvm::Attribute::NoInline);
+      if (F->IsCold)
+        Fn->addFnAttr(llvm::Attribute::Cold);
+    }
+    Info.Fn = Fn;
+    return Functions.emplace(F, std::move(Info)).first->second;
+  }
+
+private:
+  /// C requires small integers to be extended by the caller on most targets.
+  void addCExtension(llvm::AttrBuilder &AB, const Type *T) {
+    const auto *B = dyn_cast<BuiltinType>(T);
+    if (!B || !(T->isInteger() || T->isBool()) || B->getBitWidth() >= 32)
+      return;
+    AB.addAttribute(T->isSignedInteger() ? llvm::Attribute::SExt
+                                         : llvm::Attribute::ZExt);
+  }
+
+  void countLeafTypes(const Type *T, std::vector<llvm::Type *> &Out) {
+    if (const auto *A = dyn_cast<ArrayType>(T)) {
+      for (uint64_t I = 0; I != A->getSize(); ++I)
+        countLeafTypes(A->getElement(), Out);
+    } else if (const auto *S = dyn_cast<StructType>(T)) {
+      for (const FieldDecl *F : S->getDecl()->Fields)
+        countLeafTypes(F->Ty, Out);
+    } else {
+      Out.push_back(convertType(T));
+    }
+  }
+};
+
+class CodeGenFunction {
+  CodeGenModule &CGM;
+  const hir::Function &F;
+  const FunctionInfo &Info;
+  llvm::Function *Fn;
+  llvm::IRBuilder<> B;
+  llvm::BasicBlock *EntryBB = nullptr;
+  llvm::Value *SRetPtr = nullptr;
+  std::map<const hir::Local *, Address> Locals;
+
+  struct LoopTargets {
+    llvm::BasicBlock *Continue;
+    llvm::BasicBlock *Break;
+  };
+  std::vector<LoopTargets> Loops;
+
+  llvm::BasicBlock *newBlock(const llvm::Twine &Name) {
+    return llvm::BasicBlock::Create(CGM.C, Name, Fn);
+  }
+
+  /// Allocas go to the entry block, whatever the current position.
+  Address createAlloca(const Type *T, const llvm::Twine &Name) {
+    llvm::IRBuilder<> EB(EntryBB);
+    llvm::AllocaInst *A =
+        EB.CreateAlloca(CGM.convertTypeForMem(T), nullptr, Name);
+    A->setAlignment(CGM.alignOf(T));
+    return {A, CGM.alignOf(T)};
+  }
+
+  llvm::Value *loadScalar(Address A, const Type *T,
+                          const llvm::Twine &Name = "") {
+    llvm::LoadInst *L =
+        B.CreateAlignedLoad(CGM.convertTypeForMem(T), A.Ptr, A.Align, Name);
+    if (llvm::MDNode *Tag = CGM.getTBAA(T))
+      L->setMetadata(llvm::LLVMContext::MD_tbaa, Tag);
+    if (T->isBool())
+      return B.CreateTrunc(L, B.getInt1Ty());
+    return L;
+  }
+
+  void storeScalar(llvm::Value *V, Address A, const Type *T) {
+    if (T->isBool())
+      V = B.CreateZExt(V, B.getInt8Ty());
+    llvm::StoreInst *S = B.CreateAlignedStore(V, A.Ptr, A.Align);
+    if (llvm::MDNode *Tag = CGM.getTBAA(T))
+      S->setMetadata(llvm::LLVMContext::MD_tbaa, Tag);
+  }
+
+  void copyAggregate(Address Dest, Address Src, const Type *T) {
+    if (uint64_t Size = CGM.sizeOf(T))
+      B.CreateMemCpy(Dest.Ptr, Dest.Align, Src.Ptr, Src.Align, Size);
+  }
+
+  /// Evaluates \p E into \p Dest, which nothing else can observe yet.
+  void emitInit(const hir::Expr *E, Address Dest) {
+    if (E->Ty->isAggregate())
+      emitAggregate(E, Dest);
+    else
+      storeScalar(emitScalar(E), Dest, E->Ty);
+  }
+
+  /// Address of an aggregate value: its place when it is one, else a
+  /// temporary.
+  Address emitAggregateAddress(const hir::Expr *E) {
+    if (const auto *Copy = dyn_cast<hir::CopyExpr>(E))
+      return emitPlace(Copy->Place);
+    Address Tmp = createAlloca(E->Ty, "tmp");
+    emitAggregate(E, Tmp);
+    return Tmp;
+  }
+
+  //===--------------------------------------------------------------------===//
+  // Places
+  //===--------------------------------------------------------------------===//
+
+  Address emitPlace(const hir::Expr *E) {
+    switch (E->getKind()) {
+    case hir::Expr::EK_Local:
+      return Locals.at(cast<hir::LocalExpr>(E)->L);
+    case hir::Expr::EK_Field: {
+      const auto *FE = cast<hir::FieldExpr>(E);
+      Address Base = emitPlace(FE->Base);
+      llvm::Value *P =
+          B.CreateStructGEP(CGM.convertTypeForMem(FE->Base->Ty), Base.Ptr,
+                            FE->Field->Index, FE->Field->Name);
+      return {P, CGM.alignOf(E->Ty)};
+    }
+    case hir::Expr::EK_Index: {
+      const auto *IE = cast<hir::IndexExpr>(E);
+      Address Base = emitPlace(IE->Base);
+      llvm::Value *Index = emitScalar(IE->Index);
+      llvm::Value *P = B.CreateInBoundsGEP(CGM.convertTypeForMem(IE->Base->Ty),
+                                           Base.Ptr, {B.getInt64(0), Index});
+      return {P, CGM.alignOf(E->Ty)};
+    }
+    case hir::Expr::EK_Deref:
+      return {emitScalar(cast<hir::DerefExpr>(E)->Ref), CGM.alignOf(E->Ty)};
+    case hir::Expr::EK_Materialize: {
+      Address Tmp = createAlloca(E->Ty, "tmp");
+      emitInit(cast<hir::MaterializeExpr>(E)->Value, Tmp);
+      return Tmp;
+    }
+    default:
+      llvm_unreachable("not a place");
+    }
+  }
+
+  //===--------------------------------------------------------------------===//
+  // Scalars
+  //===--------------------------------------------------------------------===//
+
+  llvm::Value *emitBinaryOp(BinaryOp Op, llvm::Value *L, llvm::Value *R,
+                            const Type *OperandTy) {
+    bool Signed = OperandTy->isSignedInteger();
+    if (OperandTy->isFloat()) {
+      switch (Op) {
+      case BinaryOp::Add:
+        return B.CreateFAdd(L, R);
+      case BinaryOp::Sub:
+        return B.CreateFSub(L, R);
+      case BinaryOp::Mul:
+        return B.CreateFMul(L, R);
+      case BinaryOp::Div:
+        return B.CreateFDiv(L, R);
+      case BinaryOp::Lt:
+        return B.CreateFCmpOLT(L, R);
+      case BinaryOp::Le:
+        return B.CreateFCmpOLE(L, R);
+      case BinaryOp::Gt:
+        return B.CreateFCmpOGT(L, R);
+      case BinaryOp::Ge:
+        return B.CreateFCmpOGE(L, R);
+      case BinaryOp::Eq:
+        return B.CreateFCmpOEQ(L, R);
+      case BinaryOp::Ne:
+        return B.CreateFCmpUNE(L, R);
+      default:
+        llvm_unreachable("invalid floating-point operator");
+      }
+    }
+    switch (Op) {
+    // Signed overflow is undefined (plan D11); unsigned arithmetic wraps.
+    case BinaryOp::Add:
+      return B.CreateAdd(L, R, "", false, Signed);
+    case BinaryOp::Sub:
+      return B.CreateSub(L, R, "", false, Signed);
+    case BinaryOp::Mul:
+      return B.CreateMul(L, R, "", false, Signed);
+    case BinaryOp::Div:
+      return Signed ? B.CreateSDiv(L, R) : B.CreateUDiv(L, R);
+    case BinaryOp::Rem:
+      return Signed ? B.CreateSRem(L, R) : B.CreateURem(L, R);
+    case BinaryOp::Shl:
+      return B.CreateShl(L, R);
+    case BinaryOp::Shr:
+      return Signed ? B.CreateAShr(L, R) : B.CreateLShr(L, R);
+    case BinaryOp::BitAnd:
+      return B.CreateAnd(L, R);
+    case BinaryOp::BitOr:
+      return B.CreateOr(L, R);
+    case BinaryOp::BitXor:
+      return B.CreateXor(L, R);
+    case BinaryOp::Lt:
+      return Signed ? B.CreateICmpSLT(L, R) : B.CreateICmpULT(L, R);
+    case BinaryOp::Le:
+      return Signed ? B.CreateICmpSLE(L, R) : B.CreateICmpULE(L, R);
+    case BinaryOp::Gt:
+      return Signed ? B.CreateICmpSGT(L, R) : B.CreateICmpUGT(L, R);
+    case BinaryOp::Ge:
+      return Signed ? B.CreateICmpSGE(L, R) : B.CreateICmpUGE(L, R);
+    case BinaryOp::Eq:
+      return B.CreateICmpEQ(L, R);
+    case BinaryOp::Ne:
+      return B.CreateICmpNE(L, R);
+    case BinaryOp::LogAnd:
+    case BinaryOp::LogOr:
+      break;
+    }
+    llvm_unreachable("invalid integer operator");
+  }
+
+  /// `a && b`, `a || b`: the right operand runs only when it decides.
+  llvm::Value *emitLogical(const hir::BinaryExpr *E) {
+    bool IsAnd = E->Op == BinaryOp::LogAnd;
+    llvm::Value *L = emitScalar(E->LHS);
+    llvm::BasicBlock *LHSEnd = B.GetInsertBlock();
+    llvm::BasicBlock *RHSBB = newBlock(IsAnd ? "and.rhs" : "or.rhs");
+    llvm::BasicBlock *EndBB = newBlock(IsAnd ? "and.end" : "or.end");
+    if (IsAnd)
+      B.CreateCondBr(L, RHSBB, EndBB);
+    else
+      B.CreateCondBr(L, EndBB, RHSBB);
+    B.SetInsertPoint(RHSBB);
+    llvm::Value *R = emitScalar(E->RHS);
+    llvm::BasicBlock *RHSEnd = B.GetInsertBlock();
+    B.CreateBr(EndBB);
+    B.SetInsertPoint(EndBB);
+    llvm::PHINode *Phi = B.CreatePHI(B.getInt1Ty(), 2);
+    Phi->addIncoming(B.getInt1(!IsAnd), LHSEnd);
+    Phi->addIncoming(R, RHSEnd);
+    return Phi;
+  }
+
+  llvm::Value *emitCast(const hir::CastExpr *E) {
+    llvm::Value *V = emitScalar(E->Sub);
+    const Type *From = E->Sub->Ty, *To = E->Ty;
+    llvm::Type *ToTy = CGM.convertType(To);
+    if (From->isBool())
+      return B.CreateZExt(V, ToTy);
+    if (From->isInteger() && To->isInteger())
+      return B.CreateIntCast(V, ToTy, From->isSignedInteger());
+    if (From->isInteger())
+      return From->isSignedInteger() ? B.CreateSIToFP(V, ToTy)
+                                     : B.CreateUIToFP(V, ToTy);
+    if (To->isInteger())
+      return To->isSignedInteger() ? B.CreateFPToSI(V, ToTy)
+                                   : B.CreateFPToUI(V, ToTy);
+    return B.CreateFPCast(V, ToTy);
+  }
+
+  /// Emits a call. An aggregate result is written to \p AggDest.
+  llvm::Value *emitCall(const hir::CallExpr *E, const Address *AggDest) {
+    const FunctionInfo &Callee = CGM.getFunction(E->Callee);
+    std::vector<llvm::Value *> Args;
+    if (Callee.SRet)
+      Args.push_back(AggDest->Ptr);
+    for (size_t I = 0; I != E->Args.size(); ++I) {
+      const hir::Expr *A = E->Args[I];
+      ArgKind Kind = I < Callee.Args.size() ? Callee.Args[I] : ArgKind::Direct;
+      switch (Kind) {
+      case ArgKind::Direct:
+        Args.push_back(emitScalar(A));
+        break;
+      case ArgKind::Expand: {
+        Address Src = emitAggregateAddress(A);
+        CGM.forEachLeaf(
+            A->Ty, B, Src.Ptr, [&](const Type *LeafTy, llvm::Value *LeafPtr) {
+              Args.push_back(
+                  loadScalar({LeafPtr, CGM.alignOf(LeafTy)}, LeafTy));
+            });
+        break;
+      }
+      case ArgKind::Indirect: {
+        // Always a private copy: the callee sees it as its own value.
+        Address Tmp = createAlloca(A->Ty, "arg");
+        emitAggregate(A, Tmp);
+        Args.push_back(Tmp.Ptr);
+        break;
+      }
+      }
+    }
+    llvm::CallInst *Call = B.CreateCall(Callee.Fn, Args);
+    // Parameter and return attributes carry ABI information (sret, sign
+    // extension): repeat them at the call site.
+    llvm::AttributeList FnAttrs = Callee.Fn->getAttributes();
+    std::vector<llvm::AttributeSet> ParamAttrs;
+    for (unsigned I = 0, N = Callee.Fn->arg_size(); I != N; ++I)
+      ParamAttrs.push_back(FnAttrs.getParamAttrs(I));
+    Call->setAttributes(llvm::AttributeList::get(
+        CGM.C, llvm::AttributeSet(), FnAttrs.getRetAttrs(), ParamAttrs));
+    return Call->getType()->isVoidTy() ? nullptr : Call;
+  }
+
+  llvm::Value *emitScalar(const hir::Expr *E) {
+    switch (E->getKind()) {
+    case hir::Expr::EK_IntLit:
+      return llvm::ConstantInt::get(CGM.convertType(E->Ty),
+                                    cast<hir::IntLitExpr>(E)->Value,
+                                    /*IsSigned=*/false, /*ImplicitTrunc=*/true);
+    case hir::Expr::EK_FloatLit:
+      return llvm::ConstantFP::get(CGM.convertType(E->Ty),
+                                   cast<hir::FloatLitExpr>(E)->Value);
+    case hir::Expr::EK_BoolLit:
+      return B.getInt1(cast<hir::BoolLitExpr>(E)->Value);
+    case hir::Expr::EK_StringLit:
+      return B.CreateGlobalString(cast<hir::StringLitExpr>(E)->Value, "str");
+    case hir::Expr::EK_Copy: {
+      const hir::Expr *Place = cast<hir::CopyExpr>(E)->Place;
+      llvm::StringRef Name;
+      if (const auto *L = dyn_cast<hir::LocalExpr>(Place))
+        Name = L->L->Name;
+      return loadScalar(emitPlace(Place), E->Ty, Name);
+    }
+    case hir::Expr::EK_AddrOf:
+      return emitPlace(cast<hir::AddrOfExpr>(E)->Place).Ptr;
+    case hir::Expr::EK_Unary: {
+      const auto *U = cast<hir::UnaryExpr>(E);
+      llvm::Value *V = emitScalar(U->Sub);
+      switch (U->Op) {
+      case UnaryOp::Neg:
+        return E->Ty->isFloat() ? B.CreateFNeg(V) : B.CreateNSWNeg(V);
+      case UnaryOp::Not:
+      case UnaryOp::BitNot:
+        return B.CreateNot(V);
+      }
+      llvm_unreachable("unknown unary operator");
+    }
+    case hir::Expr::EK_Binary: {
+      const auto *BE = cast<hir::BinaryExpr>(E);
+      if (isLogical(BE->Op))
+        return emitLogical(BE);
+      llvm::Value *L = emitScalar(BE->LHS);
+      llvm::Value *R = emitScalar(BE->RHS);
+      return emitBinaryOp(BE->Op, L, R, BE->LHS->Ty);
+    }
+    case hir::Expr::EK_Cast:
+      return emitCast(cast<hir::CastExpr>(E));
+    case hir::Expr::EK_Coerce:
+      // Dropping `mut` does not change the representation.
+      return emitScalar(cast<hir::CoerceExpr>(E)->Sub);
+    case hir::Expr::EK_Call:
+      return emitCall(cast<hir::CallExpr>(E), nullptr);
+    case hir::Expr::EK_Select: {
+      const auto *S = cast<hir::SelectExpr>(E);
+      llvm::BasicBlock *ThenBB = newBlock("sel.then");
+      llvm::BasicBlock *ElseBB = newBlock("sel.else");
+      llvm::BasicBlock *EndBB = newBlock("sel.end");
+      B.CreateCondBr(emitScalar(S->Cond), ThenBB, ElseBB);
+      B.SetInsertPoint(ThenBB);
+      llvm::Value *T = emitScalar(S->Then);
+      llvm::BasicBlock *ThenEnd = B.GetInsertBlock();
+      B.CreateBr(EndBB);
+      B.SetInsertPoint(ElseBB);
+      llvm::Value *El = emitScalar(S->Else);
+      llvm::BasicBlock *ElseEnd = B.GetInsertBlock();
+      B.CreateBr(EndBB);
+      B.SetInsertPoint(EndBB);
+      llvm::PHINode *Phi = B.CreatePHI(T->getType(), 2);
+      Phi->addIncoming(T, ThenEnd);
+      Phi->addIncoming(El, ElseEnd);
+      return Phi;
+    }
+    default:
+      llvm_unreachable("not a scalar expression");
+    }
+  }
+
+  //===--------------------------------------------------------------------===//
+  // Aggregates
+  //===--------------------------------------------------------------------===//
+
+  void emitAggregate(const hir::Expr *E, Address Dest) {
+    switch (E->getKind()) {
+    case hir::Expr::EK_Copy:
+      copyAggregate(Dest, emitPlace(cast<hir::CopyExpr>(E)->Place), E->Ty);
+      return;
+    case hir::Expr::EK_Call:
+      emitCall(cast<hir::CallExpr>(E), &Dest);
+      return;
+    case hir::Expr::EK_Select: {
+      const auto *S = cast<hir::SelectExpr>(E);
+      llvm::BasicBlock *ThenBB = newBlock("sel.then");
+      llvm::BasicBlock *ElseBB = newBlock("sel.else");
+      llvm::BasicBlock *EndBB = newBlock("sel.end");
+      B.CreateCondBr(emitScalar(S->Cond), ThenBB, ElseBB);
+      B.SetInsertPoint(ThenBB);
+      emitAggregate(S->Then, Dest);
+      B.CreateBr(EndBB);
+      B.SetInsertPoint(ElseBB);
+      emitAggregate(S->Else, Dest);
+      B.CreateBr(EndBB);
+      B.SetInsertPoint(EndBB);
+      return;
+    }
+    case hir::Expr::EK_StructLit: {
+      const auto *L = cast<hir::StructLitExpr>(E);
+      const StructDecl *D = cast<StructType>(E->Ty)->getDecl();
+      llvm::Type *LT = CGM.convertTypeForMem(E->Ty);
+      for (size_t I = 0; I != L->Fields.size(); ++I) {
+        llvm::Value *P = B.CreateStructGEP(LT, Dest.Ptr, I, D->Fields[I]->Name);
+        emitInit(L->Fields[I], {P, CGM.alignOf(D->Fields[I]->Ty)});
+      }
+      return;
+    }
+    case hir::Expr::EK_ArrayLit: {
+      const auto *L = cast<hir::ArrayLitExpr>(E);
+      const Type *Elem = cast<ArrayType>(E->Ty)->getElement();
+      llvm::Type *LT = CGM.convertTypeForMem(E->Ty);
+      for (size_t I = 0; I != L->Elements.size(); ++I) {
+        llvm::Value *P = B.CreateConstInBoundsGEP2_64(LT, Dest.Ptr, 0, I);
+        emitInit(L->Elements[I], {P, CGM.alignOf(Elem)});
+      }
+      return;
+    }
+    case hir::Expr::EK_ArrayRepeat:
+      emitArrayRepeat(cast<hir::ArrayRepeatExpr>(E), Dest);
+      return;
+    default:
+      llvm_unreachable("not an aggregate expression");
+    }
+  }
+
+  /// `[value; N]`: the value is evaluated once, then stored N times.
+  void emitArrayRepeat(const hir::ArrayRepeatExpr *E, Address Dest) {
+    const auto *AT = cast<ArrayType>(E->Ty);
+    const Type *Elem = AT->getElement();
+    uint64_t N = AT->getSize();
+    if (N == 0) {
+      // Still evaluate the value, for its side effects.
+      Address Tmp = createAlloca(Elem, "tmp");
+      emitInit(E->Value, Tmp);
+      return;
+    }
+    llvm::Type *LT = CGM.convertTypeForMem(E->Ty);
+    Address First = {B.CreateConstInBoundsGEP2_64(LT, Dest.Ptr, 0, 0),
+                     CGM.alignOf(Elem)};
+    emitInit(E->Value, First);
+    if (N == 1)
+      return;
+    llvm::Value *Scalar =
+        Elem->isAggregate() ? nullptr : loadScalar(First, Elem);
+    llvm::BasicBlock *Pre = B.GetInsertBlock();
+    llvm::BasicBlock *LoopBB = newBlock("fill");
+    llvm::BasicBlock *EndBB = newBlock("fill.end");
+    B.CreateBr(LoopBB);
+    B.SetInsertPoint(LoopBB);
+    llvm::PHINode *I = B.CreatePHI(B.getInt64Ty(), 2, "fill.i");
+    I->addIncoming(B.getInt64(1), Pre);
+    Address Slot = {B.CreateInBoundsGEP(LT, Dest.Ptr, {B.getInt64(0), I}),
+                    CGM.alignOf(Elem)};
+    if (Scalar)
+      storeScalar(Scalar, Slot, Elem);
+    else
+      copyAggregate(Slot, First, Elem);
+    llvm::Value *Next = B.CreateAdd(I, B.getInt64(1), "", true, true);
+    I->addIncoming(Next, LoopBB);
+    B.CreateCondBr(B.CreateICmpULT(Next, B.getInt64(N)), LoopBB, EndBB);
+    B.SetInsertPoint(EndBB);
+  }
+
+  //===--------------------------------------------------------------------===//
+  // Statements
+  //===--------------------------------------------------------------------===//
+
+  /// After a terminator, later statements of the block are unreachable; they
+  /// still need a block to be emitted into.
+  void startDeadBlock() { B.SetInsertPoint(newBlock("dead")); }
+
+  void emitBlock(const hir::BlockStmt *Block) {
+    for (const hir::Stmt *S : Block->Stmts)
+      emitStmt(S);
+  }
+
+  void emitAssign(const hir::AssignStmt *S) {
+    const Type *T = S->Place->Ty;
+    if (T->isAggregate()) {
+      // The right-hand side may read the destination: build it apart, then
+      // copy. A plain copy of another place needs no temporary.
+      Address Src = emitAggregateAddress(S->Value);
+      copyAggregate(emitPlace(S->Place), Src, T);
+      return;
+    }
+    if (!S->HasOp) {
+      llvm::Value *V = emitScalar(S->Value);
+      storeScalar(V, emitPlace(S->Place), T);
+      return;
+    }
+    // `place op= value`: the place is evaluated once.
+    Address Place = emitPlace(S->Place);
+    llvm::Value *R = emitScalar(S->Value);
+    llvm::Value *L = loadScalar(Place, T);
+    storeScalar(emitBinaryOp(S->Op, L, R, T), Place, T);
+  }
+
+  /// Canonical counted loop (plan §3.13, §7). The trip count is computed
+  /// once in the preheader and the loop runs a counter k from 0 to that
+  /// count, with i = lo + k * step: nothing can overflow inside the loop.
+  void emitFor(const hir::ForStmt *S) {
+    llvm::Type *I64 = B.getInt64Ty();
+    llvm::Value *Lo = emitScalar(S->Lo);
+    llvm::Value *Hi = emitScalar(S->Hi);
+    llvm::Value *Step = emitScalar(S->Step);
+    llvm::Value *Zero = llvm::ConstantInt::get(I64, 0);
+    llvm::Value *One = llvm::ConstantInt::get(I64, 1);
+
+    // Dist is the distance to cover in the direction of the step, and Mag
+    // the magnitude of the step.
+    llvm::Value *Dist, *Mag;
+    if (auto *CS = dyn_cast<llvm::ConstantInt>(Step)) {
+      bool Up = !CS->isNegative();
+      Dist = Up ? B.CreateNSWSub(Hi, Lo) : B.CreateNSWSub(Lo, Hi);
+      Mag = llvm::ConstantInt::get(I64, CS->getValue().abs());
+    } else {
+      llvm::Value *Up = B.CreateICmpSGT(Step, Zero);
+      Dist = B.CreateSelect(Up, B.CreateNSWSub(Hi, Lo), B.CreateNSWSub(Lo, Hi));
+      Mag = B.CreateSelect(Up, Step, B.CreateNSWNeg(Step));
+    }
+    // a..b  : max(0, ceil(Dist / Mag))
+    // a..=b : max(0, floor(Dist / Mag) + 1)
+    llvm::Value *Count;
+    bool UnitStep =
+        isa<llvm::ConstantInt>(Mag) && cast<llvm::ConstantInt>(Mag)->isOne();
+    if (UnitStep) {
+      llvm::Value *Len = S->Inclusive ? B.CreateNSWAdd(Dist, One) : Dist;
+      Count = B.CreateBinaryIntrinsic(llvm::Intrinsic::smax, Len, Zero, {},
+                                      "for.count");
+    } else if (S->Inclusive) {
+      llvm::Value *Q = B.CreateAdd(B.CreateUDiv(Dist, Mag), One);
+      Count = B.CreateSelect(B.CreateICmpSGE(Dist, Zero), Q, Zero, "for.count");
+    } else {
+      llvm::Value *Q =
+          B.CreateAdd(B.CreateUDiv(B.CreateSub(Dist, One), Mag), One);
+      Count = B.CreateSelect(B.CreateICmpSGT(Dist, Zero), Q, Zero, "for.count");
+    }
+
+    Address Var = createAlloca(S->Var->Ty, S->Var->Name);
+    Locals[S->Var] = Var;
+
+    llvm::BasicBlock *Pre = B.GetInsertBlock();
+    llvm::BasicBlock *HeadBB = newBlock("for.head");
+    llvm::BasicBlock *BodyBB = newBlock("for.body");
+    llvm::BasicBlock *LatchBB = newBlock("for.latch");
+    llvm::BasicBlock *ExitBB = newBlock("for.exit");
+    B.CreateBr(HeadBB);
+
+    B.SetInsertPoint(HeadBB);
+    llvm::PHINode *K = B.CreatePHI(I64, 2, "for.k");
+    K->addIncoming(Zero, Pre);
+    B.CreateCondBr(B.CreateICmpULT(K, Count), BodyBB, ExitBB);
+
+    B.SetInsertPoint(BodyBB);
+    llvm::Value *I = B.CreateNSWAdd(Lo, B.CreateNSWMul(K, Step));
+    storeScalar(I, Var, S->Var->Ty);
+    Loops.push_back({LatchBB, ExitBB});
+    emitBlock(S->Body);
+    Loops.pop_back();
+    B.CreateBr(LatchBB);
+
+    B.SetInsertPoint(LatchBB);
+    llvm::Value *Next = B.CreateAdd(K, One, "for.k.next", true, true);
+    K->addIncoming(Next, LatchBB);
+    llvm::Instruction *Back = B.CreateBr(HeadBB);
+    // A `for` loop is finite by construction: only it carries mustprogress.
+    llvm::Metadata *MustProgress = llvm::MDNode::get(
+        CGM.C, llvm::MDString::get(CGM.C, "llvm.loop.mustprogress"));
+    llvm::MDNode *LoopID =
+        llvm::MDNode::getDistinct(CGM.C, {nullptr, MustProgress});
+    LoopID->replaceOperandWith(0, LoopID);
+    Back->setMetadata(llvm::LLVMContext::MD_loop, LoopID);
+
+    B.SetInsertPoint(ExitBB);
+  }
+
+  void emitStmt(const hir::Stmt *S) {
+    switch (S->getKind()) {
+    case hir::Stmt::SK_Block:
+      emitBlock(cast<hir::BlockStmt>(S));
+      return;
+    case hir::Stmt::SK_Let: {
+      const auto *L = cast<hir::LetStmt>(S);
+      Address A = createAlloca(L->L->Ty, L->L->Name);
+      // The initializer cannot refer to the variable: bind it afterwards.
+      emitInit(L->Init, A);
+      Locals[L->L] = A;
+      return;
+    }
+    case hir::Stmt::SK_Assign:
+      emitAssign(cast<hir::AssignStmt>(S));
+      return;
+    case hir::Stmt::SK_Expr: {
+      const hir::Expr *E = cast<hir::ExprStmt>(S)->E;
+      if (E->Ty->isAggregate())
+        emitAggregateAddress(E);
+      else
+        emitScalar(E);
+      return;
+    }
+    case hir::Stmt::SK_If: {
+      const auto *I = cast<hir::IfStmt>(S);
+      llvm::BasicBlock *ThenBB = newBlock("if.then");
+      llvm::BasicBlock *EndBB = newBlock("if.end");
+      llvm::BasicBlock *ElseBB = I->Else ? newBlock("if.else") : EndBB;
+      B.CreateCondBr(emitScalar(I->Cond), ThenBB, ElseBB);
+      B.SetInsertPoint(ThenBB);
+      emitBlock(I->Then);
+      B.CreateBr(EndBB);
+      if (I->Else) {
+        B.SetInsertPoint(ElseBB);
+        emitBlock(I->Else);
+        B.CreateBr(EndBB);
+      }
+      EndBB->moveAfter(B.GetInsertBlock());
+      B.SetInsertPoint(EndBB);
+      return;
+    }
+    case hir::Stmt::SK_While: {
+      const auto *W = cast<hir::WhileStmt>(S);
+      llvm::BasicBlock *CondBB = newBlock("while.cond");
+      llvm::BasicBlock *BodyBB = newBlock("while.body");
+      llvm::BasicBlock *EndBB = newBlock("while.end");
+      B.CreateBr(CondBB);
+      B.SetInsertPoint(CondBB);
+      B.CreateCondBr(emitScalar(W->Cond), BodyBB, EndBB);
+      B.SetInsertPoint(BodyBB);
+      Loops.push_back({CondBB, EndBB});
+      emitBlock(W->Body);
+      Loops.pop_back();
+      B.CreateBr(CondBB);
+      EndBB->moveAfter(B.GetInsertBlock());
+      B.SetInsertPoint(EndBB);
+      return;
+    }
+    case hir::Stmt::SK_For:
+      emitFor(cast<hir::ForStmt>(S));
+      return;
+    case hir::Stmt::SK_Break:
+      B.CreateBr(Loops.back().Break);
+      startDeadBlock();
+      return;
+    case hir::Stmt::SK_Continue:
+      B.CreateBr(Loops.back().Continue);
+      startDeadBlock();
+      return;
+    case hir::Stmt::SK_Return: {
+      const hir::Expr *V = cast<hir::ReturnStmt>(S)->Value;
+      if (!V) {
+        B.CreateRetVoid();
+      } else if (Info.SRet) {
+        emitAggregate(V, {SRetPtr, CGM.alignOf(V->Ty)});
+        B.CreateRetVoid();
+      } else {
+        B.CreateRet(emitScalar(V));
+      }
+      startDeadBlock();
+      return;
+    }
+    }
+  }
+
+public:
+  CodeGenFunction(CodeGenModule &CGM, const hir::Function &F)
+      : CGM(CGM), F(F), Info(CGM.getFunction(&F)), Fn(Info.Fn), B(CGM.C) {
+    if (CGM.Opts.FPContract) {
+      llvm::FastMathFlags FMF;
+      FMF.setAllowContract(true);
+      B.setFastMathFlags(FMF);
+    }
+  }
+
+  void run() {
+    EntryBB = newBlock("entry");
+    llvm::BasicBlock *StartBB = newBlock("start");
+    B.SetInsertPoint(StartBB);
+
+    // Bind the parameters: each one gets a stack slot, like any local.
+    auto ArgIt = Fn->arg_begin();
+    if (Info.SRet) {
+      SRetPtr = &*ArgIt++;
+      SRetPtr->setName("result");
+    }
+    for (size_t I = 0; I != F.Params.size(); ++I) {
+      const hir::Local *P = F.Params[I];
+      switch (Info.Args[I]) {
+      case ArgKind::Direct: {
+        ArgIt->setName(P->Name);
+        Address A = createAlloca(P->Ty, P->Name + ".addr");
+        storeScalar(&*ArgIt++, A, P->Ty);
+        Locals[P] = A;
+        break;
+      }
+      case ArgKind::Expand: {
+        Address A = createAlloca(P->Ty, P->Name);
+        unsigned Leaf = 0;
+        CGM.forEachLeaf(
+            P->Ty, B, A.Ptr, [&](const Type *LeafTy, llvm::Value *LeafPtr) {
+              ArgIt->setName(P->Name + "." + llvm::Twine(Leaf++));
+              storeScalar(&*ArgIt++, {LeafPtr, CGM.alignOf(LeafTy)}, LeafTy);
+            });
+        Locals[P] = A;
+        break;
+      }
+      case ArgKind::Indirect:
+        // Parameters are immutable: the caller's copy is used in place.
+        ArgIt->setName(P->Name);
+        Locals[P] = {&*ArgIt++, CGM.alignOf(P->Ty)};
+        break;
+      }
+    }
+
+    emitBlock(F.Body);
+
+    // Sema guarantees that a function with a result returns on every path.
+    if (!B.GetInsertBlock()->hasTerminator()) {
+      if (Fn->getReturnType()->isVoidTy())
+        B.CreateRetVoid();
+      else
+        B.CreateUnreachable();
+    }
+    llvm::IRBuilder<>(EntryBB).CreateBr(StartBB);
+  }
+};
+
+} // namespace
+
+std::unique_ptr<llvm::Module> sverd::generateLLVM(const hir::Module &M,
+                                                  llvm::LLVMContext &Context,
+                                                  const llvm::TargetMachine &TM,
+                                                  const CodeGenOptions &Options,
+                                                  llvm::StringRef SourceFile) {
+  CodeGenModule CGM(Context, TM, Options, SourceFile);
+  // Declare in source order so the output is stable.
+  for (const hir::Function *F : M.Functions)
+    CGM.getFunction(F);
+  for (const hir::Function *F : M.Functions)
+    if (F->Body)
+      CodeGenFunction(CGM, *F).run();
+  return std::move(CGM.Mod);
+}

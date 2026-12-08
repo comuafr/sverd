@@ -1,6 +1,27 @@
 # Sverd
 
-Langage HPC sur LLVM. Le dépôt ne contient pour l'instant que le plan : `docs/PLAN.md` (v0.3) est la source de vérité pour la spécification, l'architecture et la roadmap. Le lire avant toute implémentation.
+Langage HPC sur LLVM. `docs/PLAN.md` (v0.3) est la source de vérité pour la spécification, l'architecture et la roadmap : le lire avant toute implémentation. État des jalons dans `README.md`.
+
+## Commandes
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++-23   # une fois
+cmake --build build                                            # compilateur : build/sverdc
+cmake --build build --target check-sverd                       # tous les tests
+lit-23 -v test/sema/types.sverd                                # un seul test
+clang-format-23 -i <fichiers>                                  # avant de committer du C++
+bench/run.py                                                   # suite de performance M-1
+```
+
+Les outils LLVM portent le suffixe `-23` sur cette machine. L'API de LLVM 23 diffère par endroits des versions plus anciennes (`BasicBlock::hasTerminator`, `Triple` au lieu de chaînes, `BranchInst` déprécié) : vérifier dans `/usr/lib/llvm-23/include` plutôt que de mémoire.
+
+## Architecture
+
+Pipeline : `Lex` → `Parse` (AST) → `Sema` (annote l'AST : types, déclarations résolues) → `Lower` (AST vers HIR) → `HIR` (vérificateur) → `CodeGen` (HIR vers LLVM IR) → `Driver`. En-têtes dans `include/sverd/<Lib>/`, sources dans `lib/<Lib>/`.
+
+- Une construction du plan pas encore implémentée doit être refusée avec « is not supported yet », jamais acceptée en silence.
+- Tout nœud (AST, HIR, type) est alloué par `ASTContext::make` ; les types sont uniqués et se comparent par pointeur.
+- Tests : `test/parse` (`--emit-ast`), `test/sema` (`--verify` avec commentaires `// expected-error {{...}}`), `test/hir` (`--emit-hir`), `test/codegen` (`--emit-llvm`), `test/exec` (compile et exécute). Toute fonctionnalité arrive avec ses tests.
 
 ## Conventions
 

@@ -1,0 +1,23 @@
+// RUN: %sverdc --emit-hir %s | %FileCheck %s
+
+// CHECK: module for
+
+fn loops(n: isize, a: &mut [8]f64) {
+    for i in 0..n { a[i] = 0.0; }
+    for i in n - 1..=0 step -1 { a[i] += 1.0; }
+    for j in 0..2, k in j..8 step 2 { a[k] *= 2.0; }
+}
+// CHECK:      internal fn _Sv3for5loopszMA8_d(n: isize, a: &mut [8]f64) -> void {
+// CHECK-NEXT:   for i#2 in 0isize..copy n step 1isize {
+// CHECK-NEXT:     (*copy a)[copy i#2] = 0f64;
+// CHECK-NEXT:   }
+// CHECK-NEXT:   for i#3 in (copy n - 1isize)..=0isize step -1isize {
+// CHECK-NEXT:     (*copy a)[copy i#3] += 1f64;
+// CHECK-NEXT:   }
+// A multi-index loop is a nest, first iterator outermost.
+// CHECK-NEXT:   for j in 0isize..2isize step 1isize {
+// CHECK-NEXT:     for k in copy j..8isize step 2isize {
+// CHECK-NEXT:       (*copy a)[copy k] *= 2f64;
+// CHECK-NEXT:     }
+// CHECK-NEXT:   }
+// CHECK-NEXT: }

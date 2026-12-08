@@ -7,9 +7,49 @@ Sverd est un langage compilé (AOT), fortement typé, à syntaxe de la famille C
 
 ## État
 
-Conception uniquement : aucun code n'est encore écrit. Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécification, grammaire, architecture du compilateur et roadmap.
+Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécification, grammaire, architecture du compilateur et roadmap.
 
-Prochaines étapes, dans l'ordre du plan :
+| Jalon | État |
+|-------|------|
+| M-1, expérience oracle | Mesurée pour les variantes 1 à 5 : voir [bench/ANALYSE.md](bench/ANALYSE.md). Mojo et Chapel restent à faire |
+| M0, noyau du compilateur | En place : lexer, parser, sémantique, HIR, génération LLVM, pilote, tests |
+| M1 et suivants | À faire |
 
-1. **M-1**, expérience « oracle » : chiffrer le gain attendu sur une dizaine de kernels avant d'écrire le compilateur (décision go/no-go).
-2. **M0**, noyau du compilateur : lexer, parser, sema de base, HIR minimal, CodeGen.
+Ce que `sverdc` compile aujourd'hui : fonctions (surcharge comprise), structs, tableaux `[N]T`, références `&T` et `&mut T`, `if`, `while`, `for` (pas quelconque, forme multi-indice), `extern "C"`. Pas encore : vues et `Array`, RAII, génériques, closures, enums, `parallel for`, `reduce`, modules.
+
+## Construire et tester
+
+Il faut LLVM 23 (paquets `llvm-23-dev`, `clang-23`), CMake et Ninja.
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++-23
+cmake --build build
+cmake --build build --target check-sverd     # lit + FileCheck
+```
+
+## Utiliser
+
+```bash
+build/sverdc hello.sverd -o hello            # compile et lie (-O2 par défaut)
+build/sverdc --emit-hir hello.sverd          # HIR
+build/sverdc --emit-llvm -O0 hello.sverd     # LLVM IR tel qu'émis
+build/sverdc --help
+```
+
+```
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn axpy(a: f64, x: &[1024]f64, y: &mut [1024]f64) {
+    for i in 0..1024 {
+        y[i] += a * x[i];
+    }
+}
+
+fn main() -> i32 {
+    let x: [1024]f64 = [1.0; 1024];
+    let mut y: [1024]f64 = [2.0; 1024];
+    axpy(0.5, &x, &mut y);
+    printf("%g\n", y[0]);
+    return 0;
+}
+```

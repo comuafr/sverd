@@ -1,0 +1,294 @@
+#include "sverd/HIR/HIR.h"
+#include <set>
+
+using namespace sverd;
+using namespace sverd::hir;
+using llvm::cast;
+using llvm::dyn_cast;
+
+namespace {
+
+class Verifier {
+  DiagnosticEngine &Diags;
+  const Function *F = nullptr;
+  std::set<const Local *> Declared;
+  unsigned LoopDepth = 0;
+  bool Ok = true;
+
+  void fail(SourceLoc Loc, const llvm::Twine &Message) {
+    Diags.error(Loc, "HIR verifier: " + Message + " (in '" + F->Symbol + "')");
+    Ok = false;
+  }
+
+  /// `From` may be used where `To` is expected without a Coerce node.
+  static bool same(const Type *From, const Type *To) { return From == To; }
+
+  void place(const hir::Expr *E) {
+    if (!E->isPlace())
+      fail(E->Loc, "expected a place");
+    expr(E);
+  }
+
+  void value(const hir::Expr *E) {
+    if (E->isPlace())
+      fail(E->Loc, "a place is used as a value without 'copy'");
+    expr(E);
+  }
+
+  void expr(const hir::Expr *E) {
+    if (!E->Ty || E->Ty->isError()) {
+      fail(E->Loc, "expression without a valid type");
+      return;
+    }
+    switch (E->getKind()) {
+    case hir::Expr::EK_Local:
+      if (!Declared.count(cast<LocalExpr>(E)->L))
+        fail(E->Loc, "use of a local before its declaration");
+      break;
+    case hir::Expr::EK_Field: {
+      const auto *FE = cast<hir::FieldExpr>(E);
+      place(FE->Base);
+      const auto *ST = dyn_cast<StructType>(FE->Base->Ty);
+      if (!ST || ST->getDecl()->findField(FE->Field->Name) != FE->Field)
+        fail(E->Loc, "field access on a type that does not have the field");
+      break;
+    }
+    case hir::Expr::EK_Index: {
+      const auto *IE = cast<hir::IndexExpr>(E);
+      place(IE->Base);
+      value(IE->Index);
+      const auto *AT = dyn_cast<ArrayType>(IE->Base->Ty);
+      if (!AT || AT->getElement() != E->Ty)
+        fail(E->Loc, "index on a non-array or with a wrong element type");
+      if (!IE->Index->Ty->isSignedInteger() ||
+          cast<BuiltinType>(IE->Index->Ty)->getBuiltinKind() !=
+              BuiltinType::ISize)
+        fail(E->Loc, "index is not an isize");
+      break;
+    }
+    case hir::Expr::EK_Deref: {
+      const auto *DE = cast<hir::DerefExpr>(E);
+      value(DE->Ref);
+      const auto *RT = dyn_cast<ReferenceType>(DE->Ref->Ty);
+      if (!RT || RT->getPointee() != E->Ty)
+        fail(E->Loc, "deref of a non-reference");
+      break;
+    }
+    case hir::Expr::EK_Materialize:
+      value(cast<MaterializeExpr>(E)->Value);
+      break;
+    case hir::Expr::EK_IntLit:
+      if (!E->Ty->isInteger())
+        fail(E->Loc, "integer literal of non-integer type");
+      break;
+    case hir::Expr::EK_FloatLit:
+      if (!E->Ty->isFloat())
+        fail(E->Loc, "float literal of non-float type");
+      break;
+    case hir::Expr::EK_BoolLit:
+      if (!E->Ty->isBool())
+        fail(E->Loc, "bool literal of non-bool type");
+      break;
+    case hir::Expr::EK_StringLit:
+      break;
+    case hir::Expr::EK_Copy:
+      place(cast<CopyExpr>(E)->Place);
+      break;
+    case hir::Expr::EK_AddrOf: {
+      const auto *AE = cast<hir::AddrOfExpr>(E);
+      place(AE->Place);
+      const auto *RT = dyn_cast<ReferenceType>(E->Ty);
+      if (!RT || RT->getPointee() != AE->Place->Ty || RT->isMut() != AE->Mut)
+        fail(E->Loc, "address-of with an inconsistent type");
+      break;
+    }
+    case hir::Expr::EK_Unary:
+      value(cast<hir::UnaryExpr>(E)->Sub);
+      break;
+    case hir::Expr::EK_Binary: {
+      const auto *BE = cast<hir::BinaryExpr>(E);
+      value(BE->LHS);
+      value(BE->RHS);
+      if (!same(BE->LHS->Ty, BE->RHS->Ty))
+        fail(E->Loc, "binary operands of different types");
+      if ((isComparison(BE->Op) || isLogical(BE->Op)) ? !E->Ty->isBool()
+                                                      : E->Ty != BE->LHS->Ty)
+        fail(E->Loc, "binary expression with a wrong result type");
+      break;
+    }
+    case hir::Expr::EK_Cast:
+      value(cast<hir::CastExpr>(E)->Sub);
+      break;
+    case hir::Expr::EK_Coerce:
+      value(cast<CoerceExpr>(E)->Sub);
+      break;
+    case hir::Expr::EK_Call: {
+      const auto *CE = cast<hir::CallExpr>(E);
+      const FunctionType *FT = CE->Callee->Ty;
+      if (CE->Args.size() < FT->getParams().size() ||
+          (CE->Args.size() > FT->getParams().size() && !FT->isVariadic()))
+        fail(E->Loc, "call with a wrong number of arguments");
+      for (size_t I = 0; I != CE->Args.size(); ++I) {
+        value(CE->Args[I]);
+        if (I < FT->getParams().size() &&
+            !same(CE->Args[I]->Ty, FT->getParams()[I]))
+          fail(CE->Args[I]->Loc, "argument type differs from parameter type");
+      }
+      if (E->Ty != FT->getResult())
+        fail(E->Loc, "call with a wrong result type");
+      break;
+    }
+    case hir::Expr::EK_Select: {
+      const auto *SE = cast<SelectExpr>(E);
+      value(SE->Cond);
+      value(SE->Then);
+      value(SE->Else);
+      if (!SE->Cond->Ty->isBool() || !same(SE->Then->Ty, SE->Else->Ty))
+        fail(E->Loc, "ill-typed select");
+      break;
+    }
+    case hir::Expr::EK_ArrayLit: {
+      const auto *AL = cast<hir::ArrayLitExpr>(E);
+      const auto *AT = dyn_cast<ArrayType>(E->Ty);
+      if (!AT || AT->getSize() != AL->Elements.size())
+        fail(E->Loc, "array literal with a wrong type");
+      for (const hir::Expr *El : AL->Elements) {
+        value(El);
+        if (AT && El->Ty != AT->getElement())
+          fail(El->Loc, "array element of a wrong type");
+      }
+      break;
+    }
+    case hir::Expr::EK_ArrayRepeat: {
+      const auto *AR = cast<hir::ArrayRepeatExpr>(E);
+      value(AR->Value);
+      const auto *AT = dyn_cast<ArrayType>(E->Ty);
+      if (!AT || AT->getElement() != AR->Value->Ty)
+        fail(E->Loc, "array repeat with a wrong type");
+      break;
+    }
+    case hir::Expr::EK_StructLit: {
+      const auto *SL = cast<hir::StructLitExpr>(E);
+      const auto *ST = dyn_cast<StructType>(E->Ty);
+      if (!ST || ST->getDecl()->Fields.size() != SL->Fields.size()) {
+        fail(E->Loc, "struct literal with a wrong type");
+        break;
+      }
+      for (size_t I = 0; I != SL->Fields.size(); ++I) {
+        value(SL->Fields[I]);
+        if (SL->Fields[I]->Ty != ST->getDecl()->Fields[I]->Ty)
+          fail(SL->Fields[I]->Loc, "struct field of a wrong type");
+      }
+      break;
+    }
+    }
+  }
+
+  void block(const hir::BlockStmt *B) {
+    for (const hir::Stmt *S : B->Stmts)
+      stmt(S);
+  }
+
+  void stmt(const hir::Stmt *S) {
+    switch (S->getKind()) {
+    case hir::Stmt::SK_Block:
+      block(cast<hir::BlockStmt>(S));
+      break;
+    case hir::Stmt::SK_Let: {
+      const auto *L = cast<hir::LetStmt>(S);
+      value(L->Init);
+      if (L->Init->Ty != L->L->Ty)
+        fail(S->Loc, "initializer type differs from the variable type");
+      Declared.insert(L->L);
+      break;
+    }
+    case hir::Stmt::SK_Assign: {
+      const auto *A = cast<AssignStmt>(S);
+      place(A->Place);
+      value(A->Value);
+      if (A->Place->Ty != A->Value->Ty)
+        fail(S->Loc, "assignment between different types");
+      break;
+    }
+    case hir::Stmt::SK_Expr:
+      value(cast<hir::ExprStmt>(S)->E);
+      break;
+    case hir::Stmt::SK_If: {
+      const auto *I = cast<hir::IfStmt>(S);
+      value(I->Cond);
+      if (!I->Cond->Ty->isBool())
+        fail(S->Loc, "condition is not a bool");
+      block(I->Then);
+      if (I->Else)
+        block(I->Else);
+      break;
+    }
+    case hir::Stmt::SK_While: {
+      const auto *W = cast<hir::WhileStmt>(S);
+      value(W->Cond);
+      if (!W->Cond->Ty->isBool())
+        fail(S->Loc, "condition is not a bool");
+      ++LoopDepth;
+      block(W->Body);
+      --LoopDepth;
+      break;
+    }
+    case hir::Stmt::SK_For: {
+      const auto *L = cast<hir::ForStmt>(S);
+      for (const hir::Expr *E : {L->Lo, L->Hi, L->Step}) {
+        value(E);
+        if (E->Ty != L->Var->Ty)
+          fail(E->Loc, "loop bound or step is not an isize");
+      }
+      if (L->Var->Mutable)
+        fail(S->Loc, "loop variable is mutable");
+      Declared.insert(L->Var);
+      ++LoopDepth;
+      block(L->Body);
+      --LoopDepth;
+      break;
+    }
+    case hir::Stmt::SK_Break:
+    case hir::Stmt::SK_Continue:
+      if (LoopDepth == 0)
+        fail(S->Loc, "break or continue outside of a loop");
+      break;
+    case hir::Stmt::SK_Return: {
+      const hir::Expr *V = cast<hir::ReturnStmt>(S)->Value;
+      const Type *Ret = F->Ty->getResult();
+      if (V)
+        value(V);
+      if (V ? V->Ty != Ret : !Ret->isVoid())
+        fail(S->Loc, "return value does not match the function type");
+      break;
+    }
+    }
+  }
+
+public:
+  explicit Verifier(DiagnosticEngine &Diags) : Diags(Diags) {}
+
+  bool run(const Module &M) {
+    for (const Function *Fn : M.Functions) {
+      F = Fn;
+      Declared.clear();
+      LoopDepth = 0;
+      if (Fn->Symbol.empty())
+        fail(Fn->Loc, "function without a symbol");
+      for (const Local *P : Fn->Params)
+        Declared.insert(P);
+      if (Fn->Body) {
+        if (Fn->Params.size() != Fn->Ty->getParams().size())
+          fail(Fn->Loc, "parameter count differs from the function type");
+        block(Fn->Body);
+      }
+    }
+    return Ok;
+  }
+};
+
+} // namespace
+
+bool hir::verify(const Module &M, DiagnosticEngine &Diags) {
+  return Verifier(Diags).run(M);
+}

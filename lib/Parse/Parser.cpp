@@ -1,0 +1,942 @@
+#include "sverd/Parse/Parser.h"
+#include "llvm/ADT/StringExtras.h"
+#include <cstdlib>
+
+using namespace sverd;
+using TK = TokenKind;
+
+Parser::Parser(Lexer &Lex, ASTContext &Ctx, DiagnosticEngine &Diags)
+    : Ctx(Ctx), Diags(Diags) {
+  for (;;) {
+    Tokens.push_back(Lex.next());
+    if (Tokens.back().is(TK::Eof))
+      break;
+  }
+}
+
+bool Parser::expect(TK K, const char *Context) {
+  if (tryConsume(K))
+    return true;
+  Diags.error(tok().Loc,
+              llvm::Twine("expected '") + getTokenSpelling(K) + "' " + Context);
+  return false;
+}
+
+void Parser::unsupported(const llvm::Twine &What) {
+  Diags.error(tok().Loc, What + " is not supported yet");
+}
+
+/// Skips to just after the next ';' or to the next '}' of the current block.
+void Parser::skipToStmtEnd() {
+  unsigned Depth = 0;
+  while (!at(TK::Eof)) {
+    if (at(TK::LBrace)) {
+      ++Depth;
+    } else if (at(TK::RBrace)) {
+      if (Depth == 0)
+        return;
+      --Depth;
+      if (Depth == 0) {
+        consume();
+        return;
+      }
+    } else if (at(TK::Semi) && Depth == 0) {
+      consume();
+      return;
+    }
+    consume();
+  }
+}
+
+/// Skips to the next token that can start an item.
+void Parser::skipToItem() {
+  unsigned Depth = 0;
+  while (!at(TK::Eof)) {
+    if (at(TK::LBrace))
+      ++Depth;
+    else if (at(TK::RBrace) && Depth != 0)
+      --Depth;
+    else if (Depth == 0 && (at(TK::KwFn) || at(TK::KwStruct) || at(TK::KwPub) ||
+                            at(TK::KwExtern)))
+      return;
+    consume();
+  }
+}
+
+//===----------------------------------------------------------------------===//
+// Items
+//===----------------------------------------------------------------------===//
+
+TranslationUnit
+Parser::parseTranslationUnit(llvm::StringRef DefaultModuleName) {
+  TranslationUnit TU;
+  TU.ModuleName = DefaultModuleName;
+  if (tryConsume(TK::KwModule)) {
+    if (at(TK::Identifier))
+      TU.ModuleName = consume().Text;
+    else
+      Diags.error(tok().Loc, "expected module name");
+    if (at(TK::ColonColon))
+      unsupported("a nested module path");
+    while (!at(TK::Semi) && !at(TK::Eof))
+      consume();
+    expect(TK::Semi, "after module declaration");
+  }
+  while (!at(TK::Eof))
+    parseItem(TU);
+  return TU;
+}
+
+Parser::Attributes Parser::parseAttributes() {
+  Attributes A;
+  while (at(TK::LBracket) && peek().is(TK::LBracket)) {
+    A.Any = true;
+    A.Loc = tok().Loc;
+    consume();
+    consume();
+    Token Name = tok();
+    // `kernel` is both a keyword and a reserved attribute name.
+    if (!at(TK::Identifier) && !at(TK::KwKernel)) {
+      Diags.error(tok().Loc, "expected attribute name");
+    } else {
+      consume();
+      llvm::StringRef Arg;
+      bool HasArg = false;
+      if (tryConsume(TK::LParen)) {
+        HasArg = true;
+        if (at(TK::StringLiteral)) {
+          Token S = consume();
+          Arg = llvm::cast<StringLitExpr>(parseStringLiteral(S))->Value;
+        } else {
+          while (!at(TK::RParen) && !at(TK::Eof))
+            consume();
+        }
+        expect(TK::RParen, "after attribute argument");
+      }
+      if (Name.Text == "inline" && !HasArg)
+        A.Inline = InlineKind::Always;
+      else if (Name.Text == "noinline" && !HasArg)
+        A.Inline = InlineKind::Never;
+      else if (Name.Text == "cold" && !HasArg)
+        A.Cold = true;
+      else if (Name.Text == "may_alias" && !HasArg)
+        A.MayAlias = true;
+      else if (Name.Text == "export_name" && HasArg && !Arg.empty())
+        A.ExportName = Arg;
+      else if (Name.Text == "pure" || Name.Text == "align" ||
+               Name.Text == "fastmath" || Name.Text == "kernel")
+        Diags.error(Name.Loc,
+                    "attribute '" + Name.Text + "' is not supported yet");
+      else
+        Diags.error(Name.Loc,
+                    "unknown or malformed attribute '" + Name.Text + "'");
+    }
+    expect(TK::RBracket, "to close the attribute");
+    expect(TK::RBracket, "to close the attribute");
+  }
+  return A;
+}
+
+void Parser::parseItem(TranslationUnit &TU) {
+  Attributes Attrs = parseAttributes();
+  bool IsPub = tryConsume(TK::KwPub);
+
+  auto Finish = [&](FunctionDecl *F) {
+    if (!F)
+      return;
+    F->IsPub = IsPub;
+    F->Inline = Attrs.Inline;
+    F->IsCold = Attrs.Cold;
+    F->ExportName = Attrs.ExportName;
+    if (Attrs.MayAlias)
+      Diags.error(Attrs.Loc, "'may_alias' applies to a parameter");
+    TU.Functions.push_back(F);
+  };
+
+  switch (tok().Kind) {
+  case TK::KwFn:
+    Finish(parseFunction(/*IsProto=*/false));
+    return;
+  case TK::KwStruct:
+    if (Attrs.Any)
+      Diags.error(Attrs.Loc, "attributes on a struct are not supported yet");
+    if (StructDecl *S = parseStruct()) {
+      S->IsPub = IsPub;
+      TU.Structs.push_back(S);
+    }
+    return;
+  case TK::KwExtern: {
+    consume();
+    Token Abi = tok();
+    if (!expect(TK::StringLiteral, "after 'extern'")) {
+      skipToItem();
+      return;
+    }
+    if (Abi.Text != "\"C\"") {
+      Diags.error(Abi.Loc, "extern " + Abi.Text + " is not supported yet");
+      skipToItem();
+      return;
+    }
+    if (at(TK::KwFn)) {
+      FunctionDecl *F = parseFunction(/*IsProto=*/false);
+      if (F)
+        F->IsExternC = true;
+      Finish(F);
+      return;
+    }
+    if (Attrs.Any || IsPub)
+      Diags.error(Abi.Loc,
+                  "'pub' and attributes do not apply to an extern block");
+    if (!expect(TK::LBrace, "to open the extern block")) {
+      skipToItem();
+      return;
+    }
+    while (!at(TK::RBrace) && !at(TK::Eof)) {
+      if (!at(TK::KwFn)) {
+        Diags.error(tok().Loc, "expected 'fn' in extern block");
+        skipToStmtEnd();
+        continue;
+      }
+      if (FunctionDecl *F = parseFunction(/*IsProto=*/true)) {
+        F->IsExternC = true;
+        TU.Functions.push_back(F);
+      }
+    }
+    expect(TK::RBrace, "to close the extern block");
+    return;
+  }
+  case TK::KwConst:
+  case TK::KwEnum:
+  case TK::KwImpl:
+  case TK::KwConcept:
+  case TK::KwImport:
+    unsupported(llvm::Twine("'") + getTokenSpelling(tok().Kind) + "'");
+    consume();
+    skipToItem();
+    return;
+  default:
+    Diags.error(tok().Loc, "expected a function or a struct");
+    consume();
+    skipToItem();
+    return;
+  }
+}
+
+FunctionDecl *Parser::parseFunction(bool IsProto) {
+  consume(); // fn
+  if (at(TK::Identifier) && tok().Text == "operator") {
+    unsupported("operator overloading");
+    skipToItem();
+    return nullptr;
+  }
+  Token Name = tok();
+  if (!expect(TK::Identifier, "as function name")) {
+    skipToItem();
+    return nullptr;
+  }
+  auto *F = Ctx.make<FunctionDecl>(Name.Loc, Name.Text);
+  if (at(TK::Less)) {
+    unsupported("a generic function");
+    skipToItem();
+    return nullptr;
+  }
+  if (!expect(TK::LParen, "after function name")) {
+    skipToItem();
+    return nullptr;
+  }
+  while (!at(TK::RParen) && !at(TK::Eof)) {
+    if (at(TK::Ellipsis)) {
+      Token Dots = consume();
+      if (!IsProto)
+        Diags.error(Dots.Loc, "only extern declarations can be variadic");
+      F->IsVariadic = true;
+      break;
+    }
+    Attributes PA = parseAttributes();
+    if (PA.Any &&
+        (PA.Inline != InlineKind::Default || PA.Cold || !PA.ExportName.empty()))
+      Diags.error(PA.Loc, "this attribute does not apply to a parameter");
+    Token PName = tok();
+    if (!expect(TK::Identifier, "as parameter name"))
+      break;
+    expect(TK::Colon, "after parameter name");
+    TypeRepr *Ty = parseType();
+    auto *P = Ctx.make<VarDecl>(PName.Loc, PName.Text, Ty, nullptr);
+    P->IsParam = true;
+    P->MayAlias = PA.MayAlias;
+    F->Params.push_back(P);
+    if (!tryConsume(TK::Comma))
+      break;
+  }
+  if (!expect(TK::RParen, "after parameters")) {
+    skipToItem();
+    return nullptr;
+  }
+  F->RetRepr = tryConsume(TK::Arrow) ? parseType() : nullptr;
+  if (at(TK::KwWhere)) {
+    unsupported("a 'where' clause");
+    skipToItem();
+    return nullptr;
+  }
+  if (IsProto) {
+    expect(TK::Semi, "after extern declaration");
+    F->Body = nullptr;
+  } else if (at(TK::LBrace)) {
+    F->Body = parseBlock();
+  } else {
+    Diags.error(tok().Loc, "expected function body");
+    skipToItem();
+    return nullptr;
+  }
+  return F;
+}
+
+StructDecl *Parser::parseStruct() {
+  consume(); // struct
+  Token Name = tok();
+  if (!expect(TK::Identifier, "as struct name")) {
+    skipToItem();
+    return nullptr;
+  }
+  auto *S = Ctx.make<StructDecl>(Name.Loc, Name.Text);
+  if (at(TK::Less) || at(TK::KwWhere)) {
+    unsupported("a generic struct");
+    skipToItem();
+    return nullptr;
+  }
+  if (!expect(TK::LBrace, "after struct name")) {
+    skipToItem();
+    return nullptr;
+  }
+  while (!at(TK::RBrace) && !at(TK::Eof)) {
+    tryConsume(TK::KwPub); // field visibility matters with modules (M5)
+    Token FName = tok();
+    if (!expect(TK::Identifier, "as field name")) {
+      skipToStmtEnd();
+      continue;
+    }
+    expect(TK::Colon, "after field name");
+    TypeRepr *Ty = parseType();
+    S->Fields.push_back(
+        Ctx.make<FieldDecl>(FName.Loc, FName.Text, Ty, S->Fields.size()));
+    if (!tryConsume(TK::Comma) && !tryConsume(TK::Semi))
+      break;
+  }
+  expect(TK::RBrace, "to close the struct");
+  return S;
+}
+
+TypeRepr *Parser::parseType() {
+  SourceLoc Loc = tok().Loc;
+  switch (tok().Kind) {
+  case TK::Identifier: {
+    auto *T = Ctx.make<TypeRepr>(TypeRepr::Named, Loc);
+    T->Name = consume().Text;
+    if (at(TK::Less) || at(TK::ColonColon))
+      unsupported("a generic or qualified type");
+    return T;
+  }
+  case TK::LBracket: {
+    consume();
+    auto *T = Ctx.make<TypeRepr>(TypeRepr::Array, Loc);
+    bool Saved = NoStructLit;
+    NoStructLit = false;
+    T->Size = parseExpr();
+    NoStructLit = Saved;
+    expect(TK::RBracket, "after array size");
+    T->Inner = parseType();
+    return T;
+  }
+  case TK::AmpAmp:
+  case TK::Amp:
+  case TK::Star: {
+    bool IsRef = !at(TK::Star);
+    bool Double = at(TK::AmpAmp);
+    consume();
+    auto *T = Ctx.make<TypeRepr>(
+        IsRef ? TypeRepr::Reference : TypeRepr::Pointer, Loc);
+    T->Mut = tryConsume(TK::KwMut);
+    T->Inner = parseType();
+    if (!Double)
+      return T;
+    auto *Outer = Ctx.make<TypeRepr>(TypeRepr::Reference, Loc);
+    Outer->Inner = T;
+    return Outer;
+  }
+  case TK::LParen: {
+    consume();
+    TypeRepr *T = parseType();
+    expect(TK::RParen, "after type");
+    return T;
+  }
+  case TK::KwFn:
+    unsupported("a function type");
+    break;
+  case TK::KwMut:
+    Diags.error(Loc,
+                "'mut' only qualifies the target of a reference, a pointer "
+                "or a view");
+    consume();
+    return parseType();
+  default:
+    Diags.error(Loc, "expected a type");
+    break;
+  }
+  auto *T = Ctx.make<TypeRepr>(TypeRepr::Named, Loc);
+  T->Name = "<error>";
+  return T;
+}
+
+//===----------------------------------------------------------------------===//
+// Statements
+//===----------------------------------------------------------------------===//
+
+BlockStmt *Parser::parseBlock() {
+  SourceLoc Loc = tok().Loc;
+  std::vector<Stmt *> Stmts;
+  if (!expect(TK::LBrace, "to open a block"))
+    return Ctx.make<BlockStmt>(Loc, Stmts);
+  bool Saved = NoStructLit;
+  NoStructLit = false;
+  while (!at(TK::RBrace) && !at(TK::Eof)) {
+    size_t Before = Pos;
+    if (Stmt *S = parseStmt())
+      Stmts.push_back(S);
+    if (Pos == Before)
+      consume(); // guarantee progress after an error
+  }
+  NoStructLit = Saved;
+  expect(TK::RBrace, "to close the block");
+  return Ctx.make<BlockStmt>(Loc, std::move(Stmts));
+}
+
+Stmt *Parser::parseStmt() {
+  SourceLoc Loc = tok().Loc;
+  switch (tok().Kind) {
+  case TK::LBrace:
+    return parseBlock();
+  case TK::KwLet:
+    return parseLet();
+  case TK::KwIf:
+    return parseIf();
+  case TK::KwFor:
+    return parseFor();
+  case TK::KwWhile: {
+    consume();
+    Expr *Cond = parseCond();
+    BlockStmt *Body = parseBlock();
+    return Ctx.make<WhileStmt>(Loc, Cond, Body);
+  }
+  case TK::KwReturn: {
+    consume();
+    Expr *Value = at(TK::Semi) ? nullptr : parseExpr();
+    if (!expect(TK::Semi, "after return"))
+      skipToStmtEnd();
+    return Ctx.make<ReturnStmt>(Loc, Value);
+  }
+  case TK::KwBreak:
+    consume();
+    expect(TK::Semi, "after 'break'");
+    return Ctx.make<BreakStmt>(Loc);
+  case TK::KwContinue:
+    consume();
+    expect(TK::Semi, "after 'continue'");
+    return Ctx.make<ContinueStmt>(Loc);
+  case TK::KwParallel:
+  case TK::KwReduce:
+  case TK::KwUnsafe:
+  case TK::KwMatch:
+    unsupported(llvm::Twine("'") + getTokenSpelling(tok().Kind) + "'");
+    consume();
+    skipToStmtEnd();
+    return nullptr;
+  case TK::Semi:
+    Diags.error(Loc, "empty statement");
+    consume();
+    return nullptr;
+  default: {
+    Expr *E = parseExpr();
+    if (!expect(TK::Semi, "after expression"))
+      skipToStmtEnd();
+    return E ? Ctx.make<ExprStmt>(Loc, E) : nullptr;
+  }
+  }
+}
+
+Stmt *Parser::parseLet() {
+  SourceLoc Loc = consume().Loc; // let
+  bool Mut = tryConsume(TK::KwMut);
+  Token Name = tok();
+  if (!expect(TK::Identifier, "as variable name")) {
+    skipToStmtEnd();
+    return nullptr;
+  }
+  TypeRepr *Ty = tryConsume(TK::Colon) ? parseType() : nullptr;
+  Expr *Init = tryConsume(TK::Eq) ? parseExpr() : nullptr;
+  if (!expect(TK::Semi, "after variable declaration"))
+    skipToStmtEnd();
+  auto *Var = Ctx.make<VarDecl>(Name.Loc, Name.Text, Ty, Init);
+  Var->Mutable = Mut;
+  return Ctx.make<LetStmt>(Loc, Var);
+}
+
+Stmt *Parser::parseIf() {
+  SourceLoc Loc = consume().Loc; // if
+  Expr *Cond = parseCond();
+  BlockStmt *Then = parseBlock();
+  Stmt *Else = nullptr;
+  if (tryConsume(TK::KwElse))
+    Else = at(TK::KwIf) ? parseIf() : parseBlock();
+  return Ctx.make<IfStmt>(Loc, Cond, Then, Else);
+}
+
+Stmt *Parser::parseFor() {
+  SourceLoc Loc = consume().Loc; // for
+  std::vector<ForStmt::Iter> Iters;
+  do {
+    Token Name = tok();
+    if (!expect(TK::Identifier, "as loop variable") ||
+        !expect(TK::KwIn, "after loop variable")) {
+      skipToStmtEnd();
+      return nullptr;
+    }
+    ForStmt::Iter It;
+    It.Var = Ctx.make<VarDecl>(Name.Loc, Name.Text, nullptr, nullptr);
+    It.Lo = parseCond();
+    It.Inclusive = at(TK::DotDotEq);
+    if (!tryConsume(TK::DotDot) && !tryConsume(TK::DotDotEq)) {
+      Diags.error(tok().Loc, "expected '..' or '..=' in loop range");
+      skipToStmtEnd();
+      return nullptr;
+    }
+    It.Hi = parseCond();
+    It.Step = tryConsume(TK::KwStep) ? parseCond() : nullptr;
+    Iters.push_back(It);
+  } while (tryConsume(TK::Comma));
+  BlockStmt *Body = parseBlock();
+  return Ctx.make<ForStmt>(Loc, std::move(Iters), Body);
+}
+
+//===----------------------------------------------------------------------===//
+// Expressions
+//===----------------------------------------------------------------------===//
+
+static bool getAssignOp(TK K, bool &HasOp, BinaryOp &Op) {
+  HasOp = true;
+  switch (K) {
+  case TK::Eq:
+    HasOp = false;
+    return true;
+  case TK::PlusEq:
+    Op = BinaryOp::Add;
+    return true;
+  case TK::MinusEq:
+    Op = BinaryOp::Sub;
+    return true;
+  case TK::StarEq:
+    Op = BinaryOp::Mul;
+    return true;
+  case TK::SlashEq:
+    Op = BinaryOp::Div;
+    return true;
+  case TK::PercentEq:
+    Op = BinaryOp::Rem;
+    return true;
+  case TK::AmpEq:
+    Op = BinaryOp::BitAnd;
+    return true;
+  case TK::PipeEq:
+    Op = BinaryOp::BitOr;
+    return true;
+  case TK::CaretEq:
+    Op = BinaryOp::BitXor;
+    return true;
+  case TK::ShlEq:
+    Op = BinaryOp::Shl;
+    return true;
+  case TK::ShrEq:
+    Op = BinaryOp::Shr;
+    return true;
+  default:
+    return false;
+  }
+}
+
+Expr *Parser::parseExpr() {
+  Expr *LHS = parseTernary();
+  bool HasOp;
+  BinaryOp Op = BinaryOp::Add;
+  if (!getAssignOp(tok().Kind, HasOp, Op))
+    return LHS;
+  SourceLoc Loc = consume().Loc;
+  Expr *RHS = parseExpr();
+  if (HasOp)
+    return Ctx.make<AssignExpr>(Loc, Op, LHS, RHS);
+  return Ctx.make<AssignExpr>(Loc, LHS, RHS);
+}
+
+Expr *Parser::parseCond() {
+  bool Saved = NoStructLit;
+  NoStructLit = true;
+  Expr *E = parseTernary();
+  NoStructLit = Saved;
+  return E;
+}
+
+Expr *Parser::parseTernary() {
+  Expr *Cond = parseBinary(1);
+  if (!at(TK::Question))
+    return Cond;
+  SourceLoc Loc = consume().Loc;
+  Expr *Then = parseExpr();
+  expect(TK::Colon, "in conditional expression");
+  Expr *Else = parseTernary();
+  return Ctx.make<TernaryExpr>(Loc, Cond, Then, Else);
+}
+
+/// Precedence of plan §4: unlike C, bitwise operators bind tighter than
+/// comparisons.
+static unsigned getBinaryOp(TK K, BinaryOp &Op) {
+  switch (K) {
+  case TK::PipePipe:
+    Op = BinaryOp::LogOr;
+    return 1;
+  case TK::AmpAmp:
+    Op = BinaryOp::LogAnd;
+    return 2;
+  case TK::EqEq:
+    Op = BinaryOp::Eq;
+    return 3;
+  case TK::NotEq:
+    Op = BinaryOp::Ne;
+    return 3;
+  case TK::Less:
+    Op = BinaryOp::Lt;
+    return 4;
+  case TK::LessEq:
+    Op = BinaryOp::Le;
+    return 4;
+  case TK::Greater:
+    Op = BinaryOp::Gt;
+    return 4;
+  case TK::GreaterEq:
+    Op = BinaryOp::Ge;
+    return 4;
+  case TK::Pipe:
+    Op = BinaryOp::BitOr;
+    return 5;
+  case TK::Caret:
+    Op = BinaryOp::BitXor;
+    return 6;
+  case TK::Amp:
+    Op = BinaryOp::BitAnd;
+    return 7;
+  case TK::Shl:
+    Op = BinaryOp::Shl;
+    return 8;
+  case TK::Shr:
+    Op = BinaryOp::Shr;
+    return 8;
+  case TK::Plus:
+    Op = BinaryOp::Add;
+    return 9;
+  case TK::Minus:
+    Op = BinaryOp::Sub;
+    return 9;
+  case TK::Star:
+    Op = BinaryOp::Mul;
+    return 10;
+  case TK::Slash:
+    Op = BinaryOp::Div;
+    return 10;
+  case TK::Percent:
+    Op = BinaryOp::Rem;
+    return 10;
+  default:
+    return 0;
+  }
+}
+
+Expr *Parser::parseBinary(unsigned MinPrec) {
+  Expr *LHS = parseCast();
+  for (;;) {
+    BinaryOp Op;
+    unsigned Prec = getBinaryOp(tok().Kind, Op);
+    if (Prec == 0 || Prec < MinPrec)
+      return LHS;
+    SourceLoc Loc = consume().Loc;
+    Expr *RHS = parseBinary(Prec + 1);
+    LHS = Ctx.make<BinaryExpr>(Loc, Op, LHS, RHS);
+  }
+}
+
+Expr *Parser::parseCast() {
+  Expr *E = parseUnary();
+  while (at(TK::KwAs)) {
+    SourceLoc Loc = consume().Loc;
+    E = Ctx.make<CastExpr>(Loc, E, parseType());
+  }
+  return E;
+}
+
+Expr *Parser::parseUnary() {
+  SourceLoc Loc = tok().Loc;
+  switch (tok().Kind) {
+  case TK::Minus:
+    consume();
+    return Ctx.make<UnaryExpr>(Loc, UnaryOp::Neg, parseUnary());
+  case TK::Bang:
+    consume();
+    return Ctx.make<UnaryExpr>(Loc, UnaryOp::Not, parseUnary());
+  case TK::Tilde:
+    consume();
+    return Ctx.make<UnaryExpr>(Loc, UnaryOp::BitNot, parseUnary());
+  case TK::Star:
+    consume();
+    return Ctx.make<DerefExpr>(Loc, parseUnary());
+  case TK::Amp: {
+    consume();
+    bool Mut = tryConsume(TK::KwMut);
+    return Ctx.make<AddrOfExpr>(Loc, Mut, parseUnary());
+  }
+  case TK::AmpAmp: {
+    consume();
+    bool Mut = tryConsume(TK::KwMut);
+    Expr *Inner = Ctx.make<AddrOfExpr>(Loc, Mut, parseUnary());
+    return Ctx.make<AddrOfExpr>(Loc, false, Inner);
+  }
+  case TK::KwTry:
+    unsupported("'try'");
+    consume();
+    return parseUnary();
+  default:
+    return parsePostfix();
+  }
+}
+
+std::vector<Expr *> Parser::parseExprList(TK Close) {
+  std::vector<Expr *> List;
+  bool Saved = NoStructLit;
+  NoStructLit = false;
+  while (!at(Close) && !at(TK::Eof)) {
+    List.push_back(parseExpr());
+    if (!tryConsume(TK::Comma))
+      break;
+  }
+  NoStructLit = Saved;
+  return List;
+}
+
+Expr *Parser::parsePostfix() {
+  Expr *E = parsePrimary();
+  for (;;) {
+    SourceLoc Loc = tok().Loc;
+    if (tryConsume(TK::LParen)) {
+      std::vector<Expr *> Args = parseExprList(TK::RParen);
+      expect(TK::RParen, "after arguments");
+      E = Ctx.make<CallExpr>(Loc, E, std::move(Args));
+    } else if (tryConsume(TK::LBracket)) {
+      if (at(TK::DotDot))
+        unsupported("a sub-view");
+      std::vector<Expr *> Indices = parseExprList(TK::RBracket);
+      if (at(TK::DotDot)) {
+        unsupported("a sub-view");
+        while (!at(TK::RBracket) && !at(TK::Eof))
+          consume();
+      }
+      expect(TK::RBracket, "after index");
+      E = Ctx.make<IndexExpr>(Loc, E, std::move(Indices));
+    } else if (tryConsume(TK::Dot)) {
+      Token Name = tok();
+      if (!expect(TK::Identifier, "after '.'"))
+        return E;
+      E = Ctx.make<FieldExpr>(Loc, E, Name.Text);
+    } else {
+      return E;
+    }
+  }
+}
+
+Expr *Parser::parsePrimary() {
+  Token T = tok();
+  switch (T.Kind) {
+  case TK::IntLiteral:
+    consume();
+    return parseIntLiteral(T);
+  case TK::FloatLiteral:
+    consume();
+    return parseFloatLiteral(T);
+  case TK::StringLiteral:
+    consume();
+    return parseStringLiteral(T);
+  case TK::KwTrue:
+  case TK::KwFalse:
+    consume();
+    return Ctx.make<BoolLitExpr>(T.Loc, T.is(TK::KwTrue));
+  case TK::Identifier: {
+    consume();
+    if (at(TK::ColonColon)) {
+      unsupported("a qualified name");
+      while (at(TK::ColonColon)) {
+        consume();
+        if (at(TK::Identifier))
+          consume();
+      }
+    }
+    if (at(TK::LBrace) && !NoStructLit) {
+      consume();
+      std::vector<StructLitExpr::FieldInit> Fields;
+      while (!at(TK::RBrace) && !at(TK::Eof)) {
+        Token FName = tok();
+        if (!expect(TK::Identifier, "as field name") ||
+            !expect(TK::Colon, "after field name")) {
+          skipToStmtEnd();
+          break;
+        }
+        Fields.push_back({FName.Loc, FName.Text, parseExpr()});
+        if (!tryConsume(TK::Comma))
+          break;
+      }
+      expect(TK::RBrace, "to close the struct literal");
+      return Ctx.make<StructLitExpr>(T.Loc, T.Text, std::move(Fields));
+    }
+    return Ctx.make<NameExpr>(T.Loc, T.Text);
+  }
+  case TK::LParen: {
+    consume();
+    bool Saved = NoStructLit;
+    NoStructLit = false;
+    Expr *Sub = parseExpr();
+    NoStructLit = Saved;
+    expect(TK::RParen, "to close the parenthesis");
+    return Ctx.make<ParenExpr>(T.Loc, Sub);
+  }
+  case TK::LBracket: {
+    consume();
+    bool Saved = NoStructLit;
+    NoStructLit = false;
+    std::vector<Expr *> Elements;
+    Expr *Result = nullptr;
+    if (!at(TK::RBracket)) {
+      Expr *First = parseExpr();
+      if (tryConsume(TK::Semi)) {
+        Result = Ctx.make<ArrayRepeatExpr>(T.Loc, First, parseExpr());
+      } else {
+        Elements.push_back(First);
+        while (tryConsume(TK::Comma) && !at(TK::RBracket))
+          Elements.push_back(parseExpr());
+      }
+    }
+    NoStructLit = Saved;
+    expect(TK::RBracket, "to close the array literal");
+    if (at(TK::LParen) && !Result)
+      unsupported("a lambda");
+    return Result ? Result : Ctx.make<ArrayLitExpr>(T.Loc, std::move(Elements));
+  }
+  default:
+    Diags.error(T.Loc, llvm::Twine("expected an expression, found '") +
+                           (T.is(TK::Eof) ? "end of file" : T.Text) + "'");
+    return Ctx.make<IntLitExpr>(T.Loc, 0, "");
+  }
+}
+
+Expr *Parser::parseIntLiteral(const Token &T) {
+  llvm::StringRef Text = T.Text;
+  unsigned Radix = 10;
+  if (Text.starts_with_insensitive("0x")) {
+    Radix = 16;
+    Text = Text.drop_front(2);
+  } else if (Text.starts_with_insensitive("0b")) {
+    Radix = 2;
+    Text = Text.drop_front(2);
+  }
+  uint64_t Value = 0;
+  bool Overflow = false;
+  size_t I = 0;
+  for (; I != Text.size(); ++I) {
+    char C = Text[I];
+    if (C == '_')
+      continue;
+    unsigned Digit = llvm::hexDigitValue(C);
+    if (Digit >= Radix)
+      break;
+    uint64_t Next = Value * Radix + Digit;
+    if ((Next - Digit) / Radix != Value)
+      Overflow = true;
+    Value = Next;
+  }
+  if (Overflow)
+    Diags.error(T.Loc, "integer literal is too large");
+  return Ctx.make<IntLitExpr>(T.Loc, Value, Text.substr(I));
+}
+
+Expr *Parser::parseFloatLiteral(const Token &T) {
+  std::string Digits;
+  size_t I = 0;
+  for (; I != T.Text.size(); ++I) {
+    char C = T.Text[I];
+    if (C == '_')
+      continue;
+    bool IsExp = (C == 'e' || C == 'E') && I + 1 < T.Text.size() &&
+                 (llvm::isDigit(T.Text[I + 1]) || T.Text[I + 1] == '+' ||
+                  T.Text[I + 1] == '-');
+    if (IsExp) {
+      Digits += C;
+      Digits += T.Text[++I];
+      continue;
+    }
+    if (!llvm::isDigit(C) && C != '.')
+      break;
+    Digits += C;
+  }
+  return Ctx.make<FloatLitExpr>(T.Loc, std::strtod(Digits.c_str(), nullptr),
+                                T.Text.substr(I));
+}
+
+Expr *Parser::parseStringLiteral(const Token &T) {
+  llvm::StringRef Body = T.Text.drop_front(1);
+  if (Body.ends_with("\""))
+    Body = Body.drop_back(1);
+  std::string Value;
+  for (size_t I = 0; I < Body.size(); ++I) {
+    char C = Body[I];
+    if (C != '\\' || I + 1 == Body.size()) {
+      Value += C;
+      continue;
+    }
+    char E = Body[++I];
+    switch (E) {
+    case 'n':
+      Value += '\n';
+      break;
+    case 't':
+      Value += '\t';
+      break;
+    case 'r':
+      Value += '\r';
+      break;
+    case '0':
+      Value += '\0';
+      break;
+    case '\\':
+    case '"':
+    case '\'':
+      Value += E;
+      break;
+    case 'x':
+      if (I + 2 < Body.size() && llvm::isHexDigit(Body[I + 1]) &&
+          llvm::isHexDigit(Body[I + 2])) {
+        Value += static_cast<char>(llvm::hexDigitValue(Body[I + 1]) * 16 +
+                                   llvm::hexDigitValue(Body[I + 2]));
+        I += 2;
+        break;
+      }
+      [[fallthrough]];
+    default:
+      Diags.error(SourceLoc(T.Loc.Offset + 1 + I - 1),
+                  "unknown escape sequence in string literal");
+      break;
+    }
+  }
+  return Ctx.make<StringLitExpr>(T.Loc, Ctx.intern(Value));
+}

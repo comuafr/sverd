@@ -1,0 +1,99 @@
+#include "sverd/AST/Type.h"
+#include "sverd/AST/AST.h"
+
+using namespace sverd;
+using llvm::cast;
+using llvm::dyn_cast;
+
+const char *BuiltinType::getName() const {
+  static const char *const Names[] = {"i8",  "i16", "i32",  "i64", "isize",
+                                      "u8",  "u16", "u32",  "u64", "usize",
+                                      "f32", "f64", "bool", "void"};
+  return Names[BK];
+}
+
+unsigned BuiltinType::getBitWidth() const {
+  switch (BK) {
+  case I8:
+  case U8:
+    return 8;
+  case I16:
+  case U16:
+    return 16;
+  case I32:
+  case U32:
+  case F32:
+    return 32;
+  case I64:
+  case U64:
+  case ISize:
+  case USize:
+  case F64:
+    return 64;
+  case Bool:
+    return 1;
+  case Void:
+    return 0;
+  }
+  return 0;
+}
+
+static bool isBuiltin(const Type *T, BuiltinType::BuiltinKind Lo,
+                      BuiltinType::BuiltinKind Hi) {
+  const auto *B = dyn_cast<BuiltinType>(T);
+  return B && B->getBuiltinKind() >= Lo && B->getBuiltinKind() <= Hi;
+}
+
+bool Type::isVoid() const {
+  return isBuiltin(this, BuiltinType::Void, BuiltinType::Void);
+}
+bool Type::isBool() const {
+  return isBuiltin(this, BuiltinType::Bool, BuiltinType::Bool);
+}
+bool Type::isInteger() const {
+  return isBuiltin(this, BuiltinType::I8, BuiltinType::USize);
+}
+bool Type::isSignedInteger() const {
+  return isBuiltin(this, BuiltinType::I8, BuiltinType::ISize);
+}
+bool Type::isFloat() const {
+  return isBuiltin(this, BuiltinType::F32, BuiltinType::F64);
+}
+
+std::string Type::str() const {
+  switch (K) {
+  case TK_Builtin:
+    return cast<BuiltinType>(this)->getName();
+  case TK_Pointer: {
+    const auto *P = cast<PointerType>(this);
+    return (P->isMut() ? "*mut " : "*") + P->getPointee()->str();
+  }
+  case TK_Reference: {
+    const auto *R = cast<ReferenceType>(this);
+    return (R->isMut() ? "&mut " : "&") + R->getPointee()->str();
+  }
+  case TK_Array: {
+    const auto *A = cast<ArrayType>(this);
+    return "[" + std::to_string(A->getSize()) + "]" + A->getElement()->str();
+  }
+  case TK_Struct:
+    return cast<StructType>(this)->getDecl()->Name.str();
+  case TK_Function: {
+    const auto *F = cast<FunctionType>(this);
+    std::string S = "fn(";
+    for (size_t I = 0; I != F->getParams().size(); ++I)
+      S += (I ? ", " : "") + F->getParams()[I]->str();
+    if (F->isVariadic())
+      S += F->getParams().empty() ? "..." : ", ...";
+    S += ")";
+    if (!F->getResult()->isVoid())
+      S += " -> " + F->getResult()->str();
+    return S;
+  }
+  case TK_TypeParam:
+    return cast<TypeParamType>(this)->getName().str();
+  case TK_Error:
+    return "<error>";
+  }
+  return "";
+}

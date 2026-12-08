@@ -1,0 +1,294 @@
+#include "sverd/AST/AST.h"
+#include "llvm/Support/Format.h"
+
+using namespace sverd;
+using llvm::cast;
+using llvm::raw_ostream;
+
+const char *sverd::getSpelling(UnaryOp Op) {
+  switch (Op) {
+  case UnaryOp::Neg:
+    return "-";
+  case UnaryOp::Not:
+    return "!";
+  case UnaryOp::BitNot:
+    return "~";
+  }
+  return "";
+}
+
+const char *sverd::getSpelling(BinaryOp Op) {
+  static const char *const Names[] = {
+      "*", "/", "%",  "+", "-",  "<<", ">>", "&",  "^",
+      "|", "<", "<=", ">", ">=", "==", "!=", "&&", "||"};
+  return Names[static_cast<unsigned>(Op)];
+}
+
+namespace {
+
+class Printer {
+  raw_ostream &OS;
+  unsigned Depth = 0;
+
+  raw_ostream &line() {
+    OS << '\n';
+    OS.indent(Depth * 2);
+    return OS;
+  }
+
+  struct Nest {
+    Printer &P;
+    explicit Nest(Printer &P) : P(P) { ++P.Depth; }
+    ~Nest() { --P.Depth; }
+  };
+
+public:
+  explicit Printer(raw_ostream &OS) : OS(OS) {}
+
+  void type(const TypeRepr *T) {
+    if (!T) {
+      OS << "void";
+      return;
+    }
+    switch (T->K) {
+    case TypeRepr::Named:
+      OS << T->Name;
+      return;
+    case TypeRepr::Array:
+      OS << "[";
+      inlineExpr(T->Size);
+      OS << "]";
+      type(T->Inner);
+      return;
+    case TypeRepr::Reference:
+      OS << (T->Mut ? "&mut " : "&");
+      type(T->Inner);
+      return;
+    case TypeRepr::Pointer:
+      OS << (T->Mut ? "*mut " : "*");
+      type(T->Inner);
+      return;
+    }
+  }
+
+  /// Array sizes are almost always literals: print those on one line.
+  void inlineExpr(const Expr *E) {
+    if (const auto *I = llvm::dyn_cast<IntLitExpr>(E))
+      OS << I->Value << I->Suffix;
+    else
+      OS << "<expr>";
+  }
+
+  void expr(const Expr *E) {
+    line() << '(';
+    Nest N(*this);
+    switch (E->getKind()) {
+    case Expr::EK_IntLit:
+      OS << "int " << cast<IntLitExpr>(E)->Value << cast<IntLitExpr>(E)->Suffix;
+      break;
+    case Expr::EK_FloatLit:
+      OS << "float " << llvm::format("%g", cast<FloatLitExpr>(E)->Value)
+         << cast<FloatLitExpr>(E)->Suffix;
+      break;
+    case Expr::EK_BoolLit:
+      OS << "bool " << (cast<BoolLitExpr>(E)->Value ? "true" : "false");
+      break;
+    case Expr::EK_StringLit:
+      OS << "string \"";
+      OS.write_escaped(cast<StringLitExpr>(E)->Value);
+      OS << '"';
+      break;
+    case Expr::EK_Name:
+      OS << "name " << cast<NameExpr>(E)->Name;
+      break;
+    case Expr::EK_Paren:
+      OS << "paren";
+      expr(cast<ParenExpr>(E)->Sub);
+      break;
+    case Expr::EK_Unary:
+      OS << "unary " << getSpelling(cast<UnaryExpr>(E)->Op);
+      expr(cast<UnaryExpr>(E)->Sub);
+      break;
+    case Expr::EK_Binary:
+      OS << "binary " << getSpelling(cast<BinaryExpr>(E)->Op);
+      expr(cast<BinaryExpr>(E)->LHS);
+      expr(cast<BinaryExpr>(E)->RHS);
+      break;
+    case Expr::EK_Assign: {
+      const auto *A = cast<AssignExpr>(E);
+      OS << "assign ";
+      if (A->HasOp)
+        OS << getSpelling(A->Op);
+      OS << '=';
+      expr(A->LHS);
+      expr(A->RHS);
+      break;
+    }
+    case Expr::EK_Ternary:
+      OS << "ternary";
+      expr(cast<TernaryExpr>(E)->Cond);
+      expr(cast<TernaryExpr>(E)->Then);
+      expr(cast<TernaryExpr>(E)->Else);
+      break;
+    case Expr::EK_Call:
+      OS << "call";
+      expr(cast<CallExpr>(E)->Callee);
+      for (const Expr *A : cast<CallExpr>(E)->Args)
+        expr(A);
+      break;
+    case Expr::EK_Index:
+      OS << "index";
+      expr(cast<IndexExpr>(E)->Base);
+      for (const Expr *I : cast<IndexExpr>(E)->Indices)
+        expr(I);
+      break;
+    case Expr::EK_Field:
+      OS << "field " << cast<FieldExpr>(E)->Name;
+      expr(cast<FieldExpr>(E)->Base);
+      break;
+    case Expr::EK_Cast:
+      OS << "cast ";
+      type(cast<CastExpr>(E)->To);
+      expr(cast<CastExpr>(E)->Sub);
+      break;
+    case Expr::EK_AddrOf:
+      OS << (cast<AddrOfExpr>(E)->Mut ? "addr-of mut" : "addr-of");
+      expr(cast<AddrOfExpr>(E)->Sub);
+      break;
+    case Expr::EK_Deref:
+      OS << "deref";
+      expr(cast<DerefExpr>(E)->Sub);
+      break;
+    case Expr::EK_ArrayLit:
+      OS << "array";
+      for (const Expr *El : cast<ArrayLitExpr>(E)->Elements)
+        expr(El);
+      break;
+    case Expr::EK_ArrayRepeat:
+      OS << "array-repeat";
+      expr(cast<ArrayRepeatExpr>(E)->Value);
+      expr(cast<ArrayRepeatExpr>(E)->Count);
+      break;
+    case Expr::EK_StructLit:
+      OS << "struct-lit " << cast<StructLitExpr>(E)->Name;
+      for (const auto &F : cast<StructLitExpr>(E)->Fields) {
+        line() << "(init " << F.Name;
+        {
+          Nest N2(*this);
+          expr(F.Value);
+        }
+        OS << ')';
+      }
+      break;
+    }
+    OS << ')';
+  }
+
+  void var(const VarDecl *V) {
+    OS << (V->Mutable ? "mut " : "") << V->Name;
+    if (V->TyRepr) {
+      OS << ": ";
+      type(V->TyRepr);
+    }
+  }
+
+  void stmt(const Stmt *S) {
+    line() << '(';
+    Nest N(*this);
+    switch (S->getKind()) {
+    case Stmt::SK_Block:
+      OS << "block";
+      for (const Stmt *Sub : cast<BlockStmt>(S)->Stmts)
+        stmt(Sub);
+      break;
+    case Stmt::SK_Let:
+      OS << "let ";
+      var(cast<LetStmt>(S)->Var);
+      if (cast<LetStmt>(S)->Var->Init)
+        expr(cast<LetStmt>(S)->Var->Init);
+      break;
+    case Stmt::SK_Expr:
+      OS << "expr";
+      expr(cast<ExprStmt>(S)->E);
+      break;
+    case Stmt::SK_Return:
+      OS << "return";
+      if (cast<ReturnStmt>(S)->Value)
+        expr(cast<ReturnStmt>(S)->Value);
+      break;
+    case Stmt::SK_Break:
+      OS << "break";
+      break;
+    case Stmt::SK_Continue:
+      OS << "continue";
+      break;
+    case Stmt::SK_If:
+      OS << "if";
+      expr(cast<IfStmt>(S)->Cond);
+      stmt(cast<IfStmt>(S)->Then);
+      if (cast<IfStmt>(S)->Else)
+        stmt(cast<IfStmt>(S)->Else);
+      break;
+    case Stmt::SK_While:
+      OS << "while";
+      expr(cast<WhileStmt>(S)->Cond);
+      stmt(cast<WhileStmt>(S)->Body);
+      break;
+    case Stmt::SK_For:
+      OS << "for";
+      for (const ForStmt::Iter &It : cast<ForStmt>(S)->Iters) {
+        line() << "(iter " << It.Var->Name << (It.Inclusive ? " ..=" : " ..");
+        {
+          Nest N2(*this);
+          expr(It.Lo);
+          expr(It.Hi);
+          if (It.Step)
+            expr(It.Step);
+        }
+        OS << ')';
+      }
+      stmt(cast<ForStmt>(S)->Body);
+      break;
+    }
+    OS << ')';
+  }
+
+  void function(const FunctionDecl *F) {
+    OS << '(' << (F->IsPub ? "pub " : "") << (F->IsExternC ? "extern-c " : "")
+       << "fn " << F->Name << " (";
+    for (size_t I = 0; I != F->Params.size(); ++I) {
+      OS << (I ? ", " : "");
+      var(F->Params[I]);
+    }
+    if (F->IsVariadic)
+      OS << (F->Params.empty() ? "..." : ", ...");
+    OS << ") -> ";
+    type(F->RetRepr);
+    if (F->Body) {
+      Nest N(*this);
+      stmt(F->Body);
+    }
+    OS << ")\n";
+  }
+
+  void structDecl(const StructDecl *S) {
+    OS << '(' << (S->IsPub ? "pub " : "") << "struct " << S->Name;
+    for (const FieldDecl *F : S->Fields) {
+      OS << "\n  (field " << F->Name << ": ";
+      type(F->TyRepr);
+      OS << ')';
+    }
+    OS << ")\n";
+  }
+};
+
+} // namespace
+
+void sverd::printAST(const TranslationUnit &TU, raw_ostream &OS) {
+  OS << "(module " << TU.ModuleName << ")\n";
+  Printer P(OS);
+  for (const StructDecl *S : TU.Structs)
+    P.structDecl(S);
+  for (const FunctionDecl *F : TU.Functions)
+    P.function(F);
+}

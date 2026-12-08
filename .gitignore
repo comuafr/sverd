@@ -69,3 +69,6 @@ Testing/
 
 # Sverd
 bench/build/
+
+# Build trees
+/build/

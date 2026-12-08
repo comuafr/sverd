@@ -1,0 +1,405 @@
+//===- HIR.h - High-level intermediate representation -----------*- C++ -*-===//
+//
+// The HIR sits between Sema and CodeGen (plan §6.3). It is typed, desugared
+// and structured: loops and array accesses keep their shape, places and
+// copies are explicit, calls are resolved. Analyses, constant evaluation,
+// monomorphisation and elaboration will all work on it.
+//
+// M0 has the concrete state only (no type parameters, no witness slots).
+//
+//===----------------------------------------------------------------------===//
+#ifndef SVERD_HIR_HIR_H
+#define SVERD_HIR_HIR_H
+
+#include "sverd/AST/AST.h"
+#include "sverd/Basic/Diagnostics.h"
+#include <string>
+#include <vector>
+
+namespace sverd {
+namespace hir {
+
+class Function;
+
+/// A parameter, a `let` variable or a loop variable.
+struct Local {
+  unsigned Id;
+  llvm::StringRef Name;
+  Type *Ty;
+  bool Mutable;
+  bool IsParam;
+  bool MayAlias;
+};
+
+class Expr {
+public:
+  enum Kind {
+    // Places: expressions that designate memory.
+    EK_Local,
+    EK_Field,
+    EK_Index,
+    EK_Deref,
+    EK_Materialize,
+    // Values.
+    EK_IntLit,
+    EK_FloatLit,
+    EK_BoolLit,
+    EK_StringLit,
+    EK_Copy,
+    EK_AddrOf,
+    EK_Unary,
+    EK_Binary,
+    EK_Cast,
+    EK_Coerce,
+    EK_Call,
+    EK_Select,
+    EK_ArrayLit,
+    EK_ArrayRepeat,
+    EK_StructLit,
+  };
+
+private:
+  const Kind K;
+
+public:
+  Type *Ty;
+  SourceLoc Loc;
+
+  Expr(Kind K, Type *Ty, SourceLoc Loc) : K(K), Ty(Ty), Loc(Loc) {}
+  Kind getKind() const { return K; }
+  bool isPlace() const { return K <= EK_Materialize; }
+};
+
+class LocalExpr : public Expr {
+public:
+  Local *L;
+  LocalExpr(Local *L, SourceLoc Loc) : Expr(EK_Local, L->Ty, Loc), L(L) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Local; }
+};
+
+/// A field of the struct place `Base`.
+class FieldExpr : public Expr {
+public:
+  Expr *Base;
+  FieldDecl *Field;
+  FieldExpr(Expr *Base, FieldDecl *Field, SourceLoc Loc)
+      : Expr(EK_Field, Field->Ty, Loc), Base(Base), Field(Field) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Field; }
+};
+
+/// Element of the array place `Base`. The index stays unlinearised.
+class IndexExpr : public Expr {
+public:
+  Expr *Base;
+  Expr *Index;
+  IndexExpr(Expr *Base, Expr *Index, Type *Ty, SourceLoc Loc)
+      : Expr(EK_Index, Ty, Loc), Base(Base), Index(Index) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Index; }
+};
+
+/// The place a reference value points to.
+class DerefExpr : public Expr {
+public:
+  Expr *Ref;
+  DerefExpr(Expr *Ref, Type *Ty, SourceLoc Loc)
+      : Expr(EK_Deref, Ty, Loc), Ref(Ref) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Deref; }
+};
+
+/// An anonymous temporary holding `Value`, used as a place (`f().x`).
+class MaterializeExpr : public Expr {
+public:
+  Expr *Value;
+  MaterializeExpr(Expr *Value, SourceLoc Loc)
+      : Expr(EK_Materialize, Value->Ty, Loc), Value(Value) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Materialize; }
+};
+
+class IntLitExpr : public Expr {
+public:
+  uint64_t Value;
+  IntLitExpr(uint64_t Value, Type *Ty, SourceLoc Loc)
+      : Expr(EK_IntLit, Ty, Loc), Value(Value) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_IntLit; }
+};
+
+class FloatLitExpr : public Expr {
+public:
+  double Value;
+  FloatLitExpr(double Value, Type *Ty, SourceLoc Loc)
+      : Expr(EK_FloatLit, Ty, Loc), Value(Value) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_FloatLit; }
+};
+
+class BoolLitExpr : public Expr {
+public:
+  bool Value;
+  BoolLitExpr(bool Value, Type *Ty, SourceLoc Loc)
+      : Expr(EK_BoolLit, Ty, Loc), Value(Value) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_BoolLit; }
+};
+
+class StringLitExpr : public Expr {
+public:
+  llvm::StringRef Value;
+  StringLitExpr(llvm::StringRef Value, Type *Ty, SourceLoc Loc)
+      : Expr(EK_StringLit, Ty, Loc), Value(Value) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_StringLit; }
+};
+
+/// Reads the value of a place. Every type is Copy in M0; `move` joins it
+/// with destructors (M1).
+class CopyExpr : public Expr {
+public:
+  Expr *Place;
+  CopyExpr(Expr *Place, SourceLoc Loc)
+      : Expr(EK_Copy, Place->Ty, Loc), Place(Place) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Copy; }
+};
+
+class AddrOfExpr : public Expr {
+public:
+  Expr *Place;
+  bool Mut;
+  AddrOfExpr(Expr *Place, bool Mut, Type *Ty, SourceLoc Loc)
+      : Expr(EK_AddrOf, Ty, Loc), Place(Place), Mut(Mut) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_AddrOf; }
+};
+
+class UnaryExpr : public Expr {
+public:
+  UnaryOp Op;
+  Expr *Sub;
+  UnaryExpr(UnaryOp Op, Expr *Sub, SourceLoc Loc)
+      : Expr(EK_Unary, Sub->Ty, Loc), Op(Op), Sub(Sub) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Unary; }
+};
+
+/// `&&` and `||` evaluate their right operand only when needed.
+class BinaryExpr : public Expr {
+public:
+  BinaryOp Op;
+  Expr *LHS, *RHS;
+  BinaryExpr(BinaryOp Op, Expr *LHS, Expr *RHS, Type *Ty, SourceLoc Loc)
+      : Expr(EK_Binary, Ty, Loc), Op(Op), LHS(LHS), RHS(RHS) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Binary; }
+};
+
+/// Explicit numeric conversion (`as`).
+class CastExpr : public Expr {
+public:
+  Expr *Sub;
+  CastExpr(Expr *Sub, Type *Ty, SourceLoc Loc)
+      : Expr(EK_Cast, Ty, Loc), Sub(Sub) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Cast; }
+};
+
+/// Implicit coercion that drops `mut` from a reference or pointer type.
+class CoerceExpr : public Expr {
+public:
+  Expr *Sub;
+  CoerceExpr(Expr *Sub, Type *Ty, SourceLoc Loc)
+      : Expr(EK_Coerce, Ty, Loc), Sub(Sub) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Coerce; }
+};
+
+class CallExpr : public Expr {
+public:
+  Function *Callee;
+  std::vector<Expr *> Args;
+  CallExpr(Function *Callee, std::vector<Expr *> Args, Type *Ty, SourceLoc Loc)
+      : Expr(EK_Call, Ty, Loc), Callee(Callee), Args(std::move(Args)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Call; }
+};
+
+/// `c ? a : b`; only the chosen operand is evaluated.
+class SelectExpr : public Expr {
+public:
+  Expr *Cond, *Then, *Else;
+  SelectExpr(Expr *Cond, Expr *Then, Expr *Else, SourceLoc Loc)
+      : Expr(EK_Select, Then->Ty, Loc), Cond(Cond), Then(Then), Else(Else) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Select; }
+};
+
+class ArrayLitExpr : public Expr {
+public:
+  std::vector<Expr *> Elements;
+  ArrayLitExpr(std::vector<Expr *> Elements, Type *Ty, SourceLoc Loc)
+      : Expr(EK_ArrayLit, Ty, Loc), Elements(std::move(Elements)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_ArrayLit; }
+};
+
+/// `[value; N]`, N being the size of the array type.
+class ArrayRepeatExpr : public Expr {
+public:
+  Expr *Value;
+  ArrayRepeatExpr(Expr *Value, Type *Ty, SourceLoc Loc)
+      : Expr(EK_ArrayRepeat, Ty, Loc), Value(Value) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_ArrayRepeat; }
+};
+
+/// Field values in declaration order.
+class StructLitExpr : public Expr {
+public:
+  std::vector<Expr *> Fields;
+  StructLitExpr(std::vector<Expr *> Fields, Type *Ty, SourceLoc Loc)
+      : Expr(EK_StructLit, Ty, Loc), Fields(std::move(Fields)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_StructLit; }
+};
+
+//===----------------------------------------------------------------------===//
+
+class Stmt {
+public:
+  enum Kind {
+    SK_Block,
+    SK_Let,
+    SK_Assign,
+    SK_Expr,
+    SK_If,
+    SK_While,
+    SK_For,
+    SK_Break,
+    SK_Continue,
+    SK_Return,
+  };
+
+private:
+  const Kind K;
+
+public:
+  SourceLoc Loc;
+  Stmt(Kind K, SourceLoc Loc) : K(K), Loc(Loc) {}
+  Kind getKind() const { return K; }
+};
+
+class BlockStmt : public Stmt {
+public:
+  std::vector<Stmt *> Stmts;
+  BlockStmt(std::vector<Stmt *> Stmts, SourceLoc Loc)
+      : Stmt(SK_Block, Loc), Stmts(std::move(Stmts)) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Block; }
+};
+
+class LetStmt : public Stmt {
+public:
+  Local *L;
+  Expr *Init;
+  LetStmt(Local *L, Expr *Init, SourceLoc Loc)
+      : Stmt(SK_Let, Loc), L(L), Init(Init) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Let; }
+};
+
+/// `place = value`, or `place op= value` when HasOp is set. The place is
+/// evaluated once.
+class AssignStmt : public Stmt {
+public:
+  Expr *Place;
+  Expr *Value;
+  bool HasOp;
+  BinaryOp Op;
+  AssignStmt(Expr *Place, Expr *Value, bool HasOp, BinaryOp Op, SourceLoc Loc)
+      : Stmt(SK_Assign, Loc), Place(Place), Value(Value), HasOp(HasOp), Op(Op) {
+  }
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Assign; }
+};
+
+class ExprStmt : public Stmt {
+public:
+  Expr *E;
+  ExprStmt(Expr *E, SourceLoc Loc) : Stmt(SK_Expr, Loc), E(E) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Expr; }
+};
+
+class IfStmt : public Stmt {
+public:
+  Expr *Cond;
+  BlockStmt *Then;
+  BlockStmt *Else; // may be null
+  IfStmt(Expr *Cond, BlockStmt *Then, BlockStmt *Else, SourceLoc Loc)
+      : Stmt(SK_If, Loc), Cond(Cond), Then(Then), Else(Else) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_If; }
+};
+
+class WhileStmt : public Stmt {
+public:
+  Expr *Cond;
+  BlockStmt *Body;
+  WhileStmt(Expr *Cond, BlockStmt *Body, SourceLoc Loc)
+      : Stmt(SK_While, Loc), Cond(Cond), Body(Body) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_While; }
+};
+
+/// Canonical counted loop (plan §3.13). `Lo`, `Hi` and `Step` are evaluated
+/// once, the trip count is fixed on entry, and `Var` is read-only in the
+/// body. A multi-index `for` becomes nested ForStmt, outermost first.
+class ForStmt : public Stmt {
+public:
+  Local *Var;
+  Expr *Lo, *Hi;
+  Expr *Step; // never null: 1 when the source has no `step`
+  bool Inclusive;
+  BlockStmt *Body;
+  ForStmt(Local *Var, Expr *Lo, Expr *Hi, Expr *Step, bool Inclusive,
+          BlockStmt *Body, SourceLoc Loc)
+      : Stmt(SK_For, Loc), Var(Var), Lo(Lo), Hi(Hi), Step(Step),
+        Inclusive(Inclusive), Body(Body) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_For; }
+};
+
+class BreakStmt : public Stmt {
+public:
+  explicit BreakStmt(SourceLoc Loc) : Stmt(SK_Break, Loc) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Break; }
+};
+
+class ContinueStmt : public Stmt {
+public:
+  explicit ContinueStmt(SourceLoc Loc) : Stmt(SK_Continue, Loc) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Continue; }
+};
+
+class ReturnStmt : public Stmt {
+public:
+  Expr *Value; // may be null
+  ReturnStmt(Expr *Value, SourceLoc Loc) : Stmt(SK_Return, Loc), Value(Value) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Return; }
+};
+
+//===----------------------------------------------------------------------===//
+
+enum class Linkage { Internal, External };
+
+class Function {
+public:
+  llvm::StringRef Name; // source name
+  std::string Symbol;   // linker name
+  FunctionType *Ty = nullptr;
+  std::vector<Local *> Params;
+  /// Every local of the function, parameters first.
+  std::vector<Local *> Locals;
+  BlockStmt *Body = nullptr; // null for a declaration
+  Linkage Link = Linkage::Internal;
+  /// Uses the C ABI of the platform instead of the internal one.
+  bool IsExternC = false;
+  InlineKind Inline = InlineKind::Default;
+  bool IsCold = false;
+  SourceLoc Loc;
+};
+
+struct Module {
+  llvm::StringRef Name;
+  std::vector<Function *> Functions;
+};
+
+/// Prints the module in a stable textual form (`sverdc --emit-hir`).
+void print(const Module &M, llvm::raw_ostream &OS);
+
+/// Checks the invariants CodeGen relies on. Reports through \p Diags and
+/// returns false if any is broken; that is a compiler bug, not a user error.
+bool verify(const Module &M, DiagnosticEngine &Diags);
+
+} // namespace hir
+} // namespace sverd
+
+#endif

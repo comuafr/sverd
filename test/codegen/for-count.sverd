@@ -1,0 +1,54 @@
+// The trip count of a `for` loop (plan §3.13): computed on entry, with the
+// formula of the Fortran DO loop.
+//
+// RUN: %sverdc --emit-llvm -O0 %s | %FileCheck %s
+
+extern "C" { fn sink(i: isize); }
+
+pub fn unit(a: isize, b: isize) { for i in a..b { sink(i); } }
+// CHECK-LABEL: define void @_Sv9for_count4unitzz(
+// CHECK: [[D:%.*]] = sub nsw i64 %b{{.*}}, %a
+// CHECK: %for.count = call i64 @llvm.smax.i64(i64 [[D]], i64 0)
+
+pub fn inclusive(a: isize, b: isize) { for i in a..=b { sink(i); } }
+// CHECK-LABEL: define void @_Sv9for_count9inclusivezz(
+// CHECK: [[D:%.*]] = sub nsw i64 %b{{.*}}, %a
+// CHECK: [[L:%.*]] = add nsw i64 [[D]], 1
+// CHECK: %for.count = call i64 @llvm.smax.i64(i64 [[L]], i64 0)
+
+pub fn stride(a: isize, b: isize) { for i in a..b step 3 { sink(i); } }
+// CHECK-LABEL: define void @_Sv9for_count6stridezz(
+// CHECK: [[D:%.*]] = sub nsw i64 %b{{.*}}, %a
+// CHECK: [[M:%.*]] = sub i64 [[D]], 1
+// CHECK: [[Q:%.*]] = udiv i64 [[M]], 3
+// CHECK: [[C:%.*]] = add i64 [[Q]], 1
+// CHECK: [[P:%.*]] = icmp sgt i64 [[D]], 0
+// CHECK: %for.count = select i1 [[P]], i64 [[C]], i64 0
+// CHECK: [[KS:%.*]] = mul nsw i64 %for.k, 3
+// CHECK: add nsw i64 %a{{.*}}, [[KS]]
+
+pub fn down(a: isize, b: isize) { for i in a..=b step -1 { sink(i); } }
+// A negative step swaps the roles of the bounds.
+// CHECK-LABEL: define void @_Sv9for_count4downzz(
+// CHECK: [[D:%.*]] = sub nsw i64 %a{{.*}}, %b
+// CHECK: [[L:%.*]] = add nsw i64 [[D]], 1
+// CHECK: %for.count = call i64 @llvm.smax.i64(i64 [[L]], i64 0)
+
+pub fn dynamic(a: isize, b: isize, s: isize) { for i in a..b step s { sink(i); } }
+// With a step unknown at compile time, its sign is tested once, on entry.
+// CHECK-LABEL: define void @_Sv9for_count7dynamiczzz(
+// CHECK: [[UP:%.*]] = icmp sgt i64 %s{{.*}}, 0
+// CHECK: select i1 [[UP]],
+// CHECK: %for.count = select
+// CHECK: for.head:
+// CHECK-NOT: select
+// CHECK: for.exit:
+
+pub fn spin(n: isize) -> isize {
+    let mut k: isize = n;
+    while k > 0 { k -= 1; }
+    return k;
+}
+// Only `for` loops carry mustprogress; a `while` loop may run forever.
+// CHECK-LABEL: define i64 @_Sv9for_count4spinz(
+// CHECK: br label %while.cond{{$}}

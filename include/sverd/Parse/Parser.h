@@ -1,0 +1,88 @@
+//===- Parser.h - Recursive-descent parser ----------------------*- C++ -*-===//
+#ifndef SVERD_PARSE_PARSER_H
+#define SVERD_PARSE_PARSER_H
+
+#include "sverd/AST/AST.h"
+#include "sverd/AST/ASTContext.h"
+#include "sverd/Basic/Diagnostics.h"
+#include "sverd/Lex/Lexer.h"
+
+namespace sverd {
+
+/// Hand-written recursive descent, with precedence climbing for binary
+/// operators (plan D15, grammar in plan §4).
+class Parser {
+  ASTContext &Ctx;
+  DiagnosticEngine &Diags;
+  std::vector<Token> Tokens;
+  size_t Pos = 0;
+  /// Set while parsing a `cond`: a struct literal is not allowed at its top
+  /// level, since `if x { ... }` would read as the start of `x { ... }`.
+  bool NoStructLit = false;
+
+  struct Attributes {
+    InlineKind Inline = InlineKind::Default;
+    bool Cold = false;
+    bool MayAlias = false;
+    llvm::StringRef ExportName;
+    SourceLoc Loc;
+    bool Any = false;
+  };
+
+  const Token &tok() const { return Tokens[Pos]; }
+  const Token &peek(unsigned Ahead = 1) const {
+    return Tokens[std::min(Pos + Ahead, Tokens.size() - 1)];
+  }
+  bool at(TokenKind K) const { return tok().is(K); }
+  Token consume() {
+    Token T = tok();
+    if (Pos + 1 < Tokens.size())
+      ++Pos;
+    return T;
+  }
+  bool tryConsume(TokenKind K) {
+    if (!at(K))
+      return false;
+    consume();
+    return true;
+  }
+  bool expect(TokenKind K, const char *Context);
+  void unsupported(const llvm::Twine &What);
+  void skipToStmtEnd();
+  void skipToItem();
+
+  Attributes parseAttributes();
+  void parseItem(TranslationUnit &TU);
+  void parseExtern(TranslationUnit &TU, const Attributes &Attrs, bool IsPub);
+  FunctionDecl *parseFunction(bool IsProto);
+  StructDecl *parseStruct();
+  TypeRepr *parseType();
+
+  BlockStmt *parseBlock();
+  Stmt *parseStmt();
+  Stmt *parseLet();
+  Stmt *parseIf();
+  Stmt *parseFor();
+
+  Expr *parseExpr();
+  Expr *parseCond();
+  Expr *parseTernary();
+  Expr *parseBinary(unsigned MinPrec);
+  Expr *parseCast();
+  Expr *parseUnary();
+  Expr *parsePostfix();
+  Expr *parsePrimary();
+  Expr *parseIntLiteral(const Token &T);
+  Expr *parseFloatLiteral(const Token &T);
+  Expr *parseStringLiteral(const Token &T);
+  std::vector<Expr *> parseExprList(TokenKind Close);
+
+public:
+  Parser(Lexer &Lex, ASTContext &Ctx, DiagnosticEngine &Diags);
+
+  TranslationUnit parseTranslationUnit(llvm::StringRef DefaultModuleName);
+};
+
+} // namespace sverd
+
+#endif

@@ -1,0 +1,44 @@
+// RUN: %sverdc --emit-llvm -O0 %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O0 -march=haswell %s | %FileCheck %s --check-prefix=CPU
+// RUN: %sverdc --emit-llvm -O0 -ffp-contract=off %s | %FileCheck %s --check-prefix=NOFMA
+
+struct S { a: f64, b: i32 }
+
+// Private by default: internal linkage and unnamed_addr (plan D12).
+fn helper(x: f64) -> f64 { return x * x + 1.0; }
+// CHECK: define internal double @_Sv10attributes6helperd(double %x) unnamed_addr [[ATTRS:#[0-9]+]]
+// CHECK: fmul contract double
+// NOFMA: fmul double
+// NOFMA-NOT: contract
+
+pub fn exported(x: f64) -> f64 { return helper(x); }
+// CHECK: define double @_Sv10attributes8exportedd(double %x) [[ATTRS]]
+
+[[export_name("sverd_named")]] pub fn named() { }
+// CHECK: define void @sverd_named()
+
+// `[[may_alias]]` removes noalias from one parameter (plan §3.4).
+pub fn alias([[may_alias]] p: &mut f64, q: &f64, s: &mut S) { *p = *q; }
+// CHECK: define void @_Sv10attributes5aliasMdRdM1S(
+// CHECK-SAME: ptr noundef nonnull align 8 dereferenceable(8) %p,
+// CHECK-SAME: ptr noalias noundef nonnull readonly align 8 dereferenceable(8) %q,
+// CHECK-SAME: ptr noalias noundef nonnull align 8 dereferenceable(16) %s)
+
+[[inline]] fn small() -> i32 { return 1; }
+[[noinline]] [[cold]] fn rare() -> i32 { return small(); }
+pub fn use() -> i32 { return rare(); }
+// `small` is inlined even at -O0, then dropped since it is private.
+// CHECK-NOT: @_Sv10attributes5smallv
+// CHECK: define internal i32 @_Sv10attributes4rarev() unnamed_addr [[COLD:#[0-9]+]]
+// CHECK: ret i32 1
+// CHECK: call i32 @_Sv10attributes4rarev()
+
+// A C function is called with the C conventions and no Sverd promises.
+extern "C" { fn takes_small(c: i8, u: u16, b: bool, p: &f64) -> i16; }
+pub fn c_call(x: &f64) -> i16 { return takes_small(-1, 2, true, x); }
+// CHECK: declare signext i16 @takes_small(i8 signext, i16 zeroext, i1 zeroext, ptr)
+// CHECK: call signext i16 @takes_small(i8 signext -1, i16 zeroext 2, i1 zeroext true, ptr
+
+// CHECK-DAG: attributes [[ATTRS]] = { nounwind "target-cpu"="{{[^"]+}}" }
+// CHECK-DAG: attributes [[COLD]] = { cold noinline nounwind
+// CPU: "target-cpu"="haswell"

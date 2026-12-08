@@ -1,0 +1,36 @@
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+module shapes;
+// CHECK: (module shapes)
+
+pub struct Point { x: f64, y: f64, }
+// CHECK:      (pub struct Point
+// CHECK-NEXT:   (field x: f64)
+// CHECK-NEXT:   (field y: f64))
+
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+}
+// CHECK: (extern-c fn printf (fmt: *u8, ...) -> i32)
+
+pub fn origin(buf: &mut [4]Point, p: *mut u8) -> Point {
+    /* block comments /* nest */ */
+    let mut i: isize = 0x10 + 0b11 + 1_000;
+    for j in 0..4 step 2, k in j..=3 { }
+    return Point { x: 0.0, y: 1e-3 };
+}
+// CHECK:      (pub fn origin (buf: &mut [4]Point, p: *mut u8) -> Point
+// CHECK:          (let mut i: isize
+// CHECK:                (int 16)
+// CHECK:                (int 3)
+// CHECK:              (int 1000)))
+// CHECK:          (for
+// CHECK-NEXT:       (iter j ..
+// CHECK-NEXT:         (int 0)
+// CHECK-NEXT:         (int 4)
+// CHECK-NEXT:         (int 2))
+// CHECK-NEXT:       (iter k ..=
+// CHECK:          (struct-lit Point
+// CHECK-NEXT:       (init x
+// CHECK:            (init y
+// CHECK-NEXT:         (float 0.001))
