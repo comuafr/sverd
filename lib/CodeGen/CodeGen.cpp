@@ -589,6 +589,34 @@ class CodeGenFunction {
     return Index;
   }
 
+  /// Two reference parameters must not designate overlapping memory.
+  void emitAliasCheck(const hir::AliasCheckStmt *S) {
+    auto Range = [&](const hir::Local *P, llvm::Value *&Begin,
+                     llvm::Value *&End) {
+      const Type *Target = cast<ReferenceType>(P->Ty)->getPointee();
+      llvm::Value *Ptr = loadScalar(Locals.at(P), P->Ty);
+      Begin = B.CreatePtrToInt(Ptr, B.getInt64Ty());
+      End = B.CreateAdd(Begin, B.getInt64(CGM.sizeOf(Target)));
+    };
+    llvm::Value *BeginA, *EndA, *BeginB, *EndB;
+    Range(S->A, BeginA, EndA);
+    Range(S->B, BeginB, EndB);
+    llvm::Value *Disjoint = B.CreateOr(B.CreateICmpULE(EndA, BeginB),
+                                       B.CreateICmpULE(EndB, BeginA));
+    std::string Message =
+        ("parameters '" + S->A->Name + "' and '" + S->B->Name +
+         "' overlap, against the aliasing "
+         "contract")
+            .str();
+    llvm::BasicBlock *ContBB = newBlock("ok");
+    llvm::BasicBlock *FailBB = newBlock("panic");
+    B.CreateCondBr(Disjoint, ContBB, FailBB);
+    B.SetInsertPoint(FailBB);
+    emitPanicCall("sverd_panic", {B.CreateGlobalString(Message, "msg")},
+                  S->Loc);
+    B.SetInsertPoint(ContBB);
+  }
+
   /// The integer operations whose undefined cases are caught in debug.
   llvm::Value *emitCheckedOp(BinaryOp Op, llvm::Value *L, llvm::Value *R,
                              bool Signed, SourceLoc Loc) {
@@ -1167,6 +1195,9 @@ class CodeGenFunction {
     }
     case hir::Stmt::SK_For:
       emitFor(cast<hir::ForStmt>(S));
+      return;
+    case hir::Stmt::SK_AliasCheck:
+      emitAliasCheck(cast<hir::AliasCheckStmt>(S));
       return;
     case hir::Stmt::SK_Drop:
       emitDropLocal(cast<hir::DropStmt>(S)->L, cast<hir::DropStmt>(S)->IfLive);

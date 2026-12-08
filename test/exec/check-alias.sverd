@@ -1,0 +1,52 @@
+// The dynamic guard of the aliasing contract (plan §3.4, D10).
+//
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t
+// RUN: %t 0 | %FileCheck %s --check-prefix=OK
+// RUN: %not --crash %t 1 2>&1 | %FileCheck %s --check-prefix=SAME
+// RUN: %not --crash %t 2 2>&1 | %FileCheck %s --check-prefix=PART
+// RUN: %t 3 | %FileCheck %s --check-prefix=OK
+// RUN: %sverdc --emit-hir -fcheck-alias %s | %FileCheck %s --check-prefix=HIR
+// Without the flag there is no check: the behaviour would be undefined, so
+// only the absence of the check is tested.
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=NOCHECK
+// NOCHECK-NOT: check-noalias
+
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn atoi(s: *u8) -> i32;
+}
+
+struct Pair { a: [4]f64, b: [4]f64 }
+
+fn axpy(k: f64, x: &[4]f64, y: &mut [4]f64) {
+    for i in 0..4 { y[i] += k * x[i]; }
+}
+// HIR:      fn _Sv11check_alias4axpydRA4_dMA4_d(k: f64, x: &[4]f64, y: &mut [4]f64) -> void {
+// HIR-NEXT:   check-noalias x, y;
+
+// Two read-only references may overlap; one check per pair with a `&mut`.
+fn three(a: &f64, b: &f64, c: &mut f64, [[may_alias]] d: &mut f64) { *c = *a + *b; *d = *c; }
+// HIR:      fn _Sv11check_alias5threeRdRdMdMd(
+// HIR-NEXT:   check-noalias a, c;
+// HIR-NEXT:   check-noalias b, c;
+// HIR-NEXT:   (*copy c) =
+
+fn whole(p: &mut Pair, x: &[4]f64) { p.a[0] = x[0]; }
+
+pub extern "C" fn main(argc: i32, argv: *[8]*u8) -> i32 {
+    let mut p = Pair { a: [1.0; 4], b: [2.0; 4] };
+    let mut v: f64 = 1.0;
+    unsafe {
+        let which = atoi((*argv)[1]);
+        // Inside `unsafe` the caller answers for the contract.
+        if which == 0 { axpy(2.0, &p.a, &mut p.b); }
+        if which == 1 { axpy(2.0, &p.a, &mut p.a); }
+        // SAME: check-alias.sverd:[[@LINE-23]]:4: panic: parameters 'x' and 'y' overlap, against the aliasing contract
+        if which == 2 { whole(&mut p, &p.b); }
+        // PART: check-alias.sverd:[[@LINE-12]]:4: panic: parameters 'p' and 'x' overlap, against the aliasing contract
+        if which == 3 { three(&v, &v, &mut p.a[0], &mut p.a[0]); }
+        printf("%g %g\n", p.b[0], p.a[0]);
+        // OK: {{4|2}} {{1|2}}
+    }
+    return 0;
+}

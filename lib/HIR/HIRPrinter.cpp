@@ -240,6 +240,13 @@ public:
       local(cast<DropStmt>(S)->L);
       OS << ';';
       break;
+    case hir::Stmt::SK_AliasCheck:
+      OS << "check-noalias ";
+      local(cast<AliasCheckStmt>(S)->A);
+      OS << ", ";
+      local(cast<AliasCheckStmt>(S)->B);
+      OS << ';';
+      break;
     case hir::Stmt::SK_Break:
       OS << "break;";
       break;

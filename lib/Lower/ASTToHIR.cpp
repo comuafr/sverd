@@ -379,6 +379,25 @@ class Lowering {
     llvm_unreachable("expression cannot be lowered as a value");
   }
 
+  /// The dynamic guard of the aliasing contract: one check per pair of
+  /// reference parameters that the contract says are disjoint.
+  void addAliasChecks(SourceLoc Loc) {
+    std::vector<hir::Stmt *> Checks;
+    auto Checked = [](const hir::Local *P) {
+      return isa<ReferenceType>(P->Ty) && !P->MayAlias;
+    };
+    for (size_t I = 0; I != Cur->Params.size(); ++I)
+      for (size_t J = I + 1; J != Cur->Params.size(); ++J) {
+        hir::Local *A = Cur->Params[I], *B = Cur->Params[J];
+        if (Checked(A) && Checked(B) &&
+            (cast<ReferenceType>(A->Ty)->isMut() ||
+             cast<ReferenceType>(B->Ty)->isMut()))
+          Checks.push_back(Ctx.make<hir::AliasCheckStmt>(A, B, Loc));
+      }
+    Cur->Body->Stmts.insert(Cur->Body->Stmts.begin(), Checks.begin(),
+                            Checks.end());
+  }
+
   Type *stringType() { return Ctx.getPointer(Ctx.getU8(), /*Mut=*/false); }
 
   hir::Expr *makePanic(hir::Expr *Message, SourceLoc Loc) {
@@ -549,6 +568,8 @@ public:
       for (const VarDecl *P : FD->Params)
         Cur->Params.push_back(makeLocal(P));
       Cur->Body = lowerBlock(FD->Body);
+      if (Opts.CheckAlias)
+        addAliasChecks(FD->Loc);
     }
     return M;
   }

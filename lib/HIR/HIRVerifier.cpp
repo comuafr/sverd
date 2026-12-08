@@ -279,6 +279,16 @@ class Verifier {
         fail(S->Loc, "conditional drop of a local without a drop flag");
       break;
     }
+    case hir::Stmt::SK_AliasCheck: {
+      const auto *C = cast<AliasCheckStmt>(S);
+      const auto *RA = dyn_cast<ReferenceType>(C->A->Ty);
+      const auto *RB = dyn_cast<ReferenceType>(C->B->Ty);
+      if (!RA || !RB || !C->A->IsParam || !C->B->IsParam ||
+          !(RA->isMut() || RB->isMut()))
+        fail(S->Loc, "alias check that is not on two reference parameters, "
+                     "one of them mutable");
+      break;
+    }
     case hir::Stmt::SK_Break:
     case hir::Stmt::SK_Continue:
       if (LoopDepth == 0)

@@ -57,6 +57,8 @@ const char *const Usage =
     "  -ffp-contract=on|off  allow fused multiply-add (default: on)\n"
     "  -fchecks, -fno-checks  debug checks: array bounds, integer overflow,\n"
     "                      division by zero (default: on at -O0 only)\n"
+    "  -fcheck-alias       check at run time, on entry to each function,\n"
+    "                      that its reference parameters do not overlap\n"
     "  -fno-assert         remove the calls to assert\n"
     "  -fno-noalias        do not tell LLVM that reference parameters do\n"
     "                      not alias\n"
@@ -106,6 +108,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.CG.NoAlias = false;
     } else if (A == "-fchecks" || A == "-fno-checks") {
       O.Checks = A == "-fchecks";
+    } else if (A == "-fcheck-alias") {
+      O.Lower.CheckAlias = true;
     } else if (A == "-fassert" || A == "-fno-assert") {
       O.Lower.Asserts = A == "-fassert";
     } else if (A == "--verify") {

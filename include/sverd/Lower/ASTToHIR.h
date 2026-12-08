@@ -12,6 +12,9 @@ struct LowerOptions {
   /// Insert the debug checks: array bounds, signed overflow, division by
   /// zero, shift amounts, zero loop step (plan §7).
   bool Checks = false;
+  /// At the entry of each function, check that no mutable reference
+  /// parameter overlaps another parameter (`-fcheck-alias`, plan §3.4).
+  bool CheckAlias = false;
   /// Keep `assert(cond)`; when false it disappears, condition included.
   bool Asserts = true;
 };

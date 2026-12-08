@@ -449,6 +449,7 @@ class Elaborator {
       return;
     }
     case Stmt::SK_Drop:
+    case Stmt::SK_AliasCheck:
       break;
     }
     Out.push_back(St);

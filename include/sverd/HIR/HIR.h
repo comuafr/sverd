@@ -308,6 +308,7 @@ public:
     SK_Continue,
     SK_Return,
     SK_Drop,
+    SK_AliasCheck,
   };
 
 private:
@@ -431,6 +432,17 @@ public:
   DropStmt(Local *L, bool IfLive, SourceLoc Loc)
       : Stmt(SK_Drop, Loc), L(L), IfLive(IfLive) {}
   static bool classof(const Stmt *S) { return S->getKind() == SK_Drop; }
+};
+
+/// Panics if the targets of the reference parameters `A` and `B` overlap
+/// (`-fcheck-alias`, plan §3.4). Placed at the entry of a function, for
+/// each pair of parameters of which one at least is mutable.
+class AliasCheckStmt : public Stmt {
+public:
+  Local *A, *B;
+  AliasCheckStmt(Local *A, Local *B, SourceLoc Loc)
+      : Stmt(SK_AliasCheck, Loc), A(A), B(B) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_AliasCheck; }
 };
 
 //===----------------------------------------------------------------------===//
