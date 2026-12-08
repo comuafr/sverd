@@ -37,3 +37,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Commit sur `main` des quatre fichiers, sans ligne `Co-Authored-By`.
 
 **Écarts** : l'e-mail du commit est l'adresse noreply GitHub, pas l'adresse protonmail du commit initial (gh ne l'expose pas). Rien n'est poussé.
+
+### Tour 4
+
+**Demandé** : « Que dois-je installer ? »
+
+**Fait** :
+- Inventaire de la machine : Ubuntu 26.04 x86-64, 6 cœurs, 11 Go de RAM, 25 Go libres ; gcc, g++ et python3 présents.
+- Vérification des paquets disponibles : LLVM 22 au plus dans les dépôts Ubuntu, pas de LLVM 23 ni de Chapel.
+- Liste des installations donnée en réponse (toolchain LLVM 23 via apt.llvm.org, outils de build, gfortran, puis Mojo et Chapel pour le critère D).
+
+**Écarts** : rien n'est installé (sudo requis, à lancer par l'auteur). La disponibilité de LLVM 23 sur apt.llvm.org pour Ubuntu 26.04 n'a pas été vérifiée.
