@@ -48,3 +48,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Liste des installations donnée en réponse (toolchain LLVM 23 via apt.llvm.org, outils de build, gfortran, puis Mojo et Chapel pour le critère D).
 
 **Écarts** : rien n'est installé (sudo requis, à lancer par l'auteur). La disponibilité de LLVM 23 sur apt.llvm.org pour Ubuntu 26.04 n'a pas été vérifiée.
+
+### Tour 5
+
+**Demandé** : « 1 et 2 sont installés » (outils de build et LLVM 23).
+
+**Fait** :
+- Installation vérifiée : cmake 4.2.3, ninja, gfortran 15.2, hyperfine, perf ; LLVM 23.1.8 avec clang, opt, llc, flang, lld, FileCheck, lit, clang-format, Polly, libomp, `llvm-23-dev`, `libclang-23-dev`.
+- Essais à blanc réussis : C++ `-O3 -march=native -fopenmp` (boucle vectorisée), `opt -passes=verify`, Polly, flang, gfortran, lit avec FileCheck.
+- Processeur du VPS : AVX2 et FMA, pas d'AVX-512.
+
+**Écarts** : aucun. Mojo et Chapel (étape 3) restent à installer, au moment des variantes 6 et 7.
