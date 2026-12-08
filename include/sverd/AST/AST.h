@@ -229,7 +229,7 @@ public:
 };
 
 /// Functions the compiler provides until the standard library does.
-enum class BuiltinFn { None, Panic, Assert };
+enum class BuiltinFn { None, Panic, Assert, Drop };
 
 class CallExpr : public Expr {
 public:
@@ -237,7 +237,8 @@ public:
   std::vector<Expr *> Args;
   /// Set by Sema: the overload chosen.
   FunctionDecl *Target = nullptr;
-  /// Set by Sema: `panic(msg)` or `assert(cond)`; Target is then null.
+  /// Set by Sema: `panic(msg)`, `assert(cond)` or `std::drop(x)`; Target is
+  /// then null.
   BuiltinFn Builtin = BuiltinFn::None;
   /// Set by Sema for `x.f(y)`: the receiver has become the first argument.
   bool IsMethodCall = false;
@@ -472,6 +473,8 @@ public:
   InlineKind Inline = InlineKind::Default;
   bool IsCold = false;
   llvm::StringRef ExportName; // `[[export_name("...")]]`, else empty
+  /// Set by Sema: `fn drop(x: &mut T)`, the destructor of T (plan §3.5).
+  bool IsDestructor = false;
   /// `fn operator+(...)`: the name is then "operator+".
   bool IsOperator = false;
   /// The type of the enclosing `impl` block, if any: the function is then
@@ -506,6 +509,10 @@ public:
   bool IsPub = false;
   /// Set by the parser's caller (the ASTContext owns the type).
   StructType *Ty = nullptr;
+  /// Set by Sema: the destructor, if the struct has one.
+  FunctionDecl *Drop = nullptr;
+  /// Set by Sema: the struct has a destructor or a move-only field.
+  bool IsMoveOnly = false;
 
   StructDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
   FieldDecl *findField(llvm::StringRef FieldName) const {

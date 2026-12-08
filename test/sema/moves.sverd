@@ -1,0 +1,80 @@
+// Use after move and the moves that are not allowed (plan §3.5). These
+// errors come from the elaboration of the HIR.
+//
+// RUN: %sverdc --verify %s
+
+extern "C" { fn free(p: *mut void); }
+
+struct Buf { p: *mut void }
+fn drop(b: &mut Buf) { unsafe { free(b.p); } }
+struct Two { a: Buf, b: Buf }
+struct Plain { x: f64 }
+
+fn make() -> Buf { unsafe { return Buf { p: 0usize as *mut void }; } }
+fn take(b: Buf) { }
+fn look(b: &Buf) -> bool { return true; }
+
+fn after_move() {
+    let a = make();
+    let b = a;                    // expected-note {{moved here}}
+    look(&a);                     // expected-error {{use of 'a' after it was moved}}
+    let c = make();
+    take(c);                      // expected-note {{moved here}}
+    take(c);                      // expected-error {{use of 'c' after it was moved}}
+    let d = make();
+    let e = Two { a: d, b: d };   // expected-error {{use of 'd' after it was moved}} expected-note {{moved here}}
+    // A Copy type is copied: no such error.
+    let p = Plain { x: 1.0 };
+    let q = p;
+    let r = p.x + q.x;
+}
+
+fn conditional(c: bool) {
+    let a = make();
+    if c { take(a); }             // expected-note {{moved here on some paths}}
+    look(&a);                     // expected-error {{use of 'a' after it was moved}}
+    let b = make();
+    let t = c && look(&b) || c;
+    if c { take(b); } else { take(b); }   // expected-note {{moved here}}
+    look(&b);                     // expected-error {{use of 'b' after it was moved}}
+}
+
+fn in_loop(n: isize) {
+    let a = make();
+    for i in 0..n {
+        take(a);                  // expected-error {{use of 'a' after it was moved}} expected-note {{moved here on some paths}}
+    }
+    let mut b = make();
+    while n > 0 {
+        take(b);                  // moved, then given a new value: fine
+        b = make();
+    }
+    let c = make();
+    for i in 0..n {
+        if i == 3 { take(c); break; }     // leaves the loop at once: fine
+    }
+}
+
+fn reassigned() {
+    let mut a = make();
+    take(a);
+    a = make();
+    look(&a);
+}
+
+fn not_allowed(r: &Buf, m: &mut Two, arr: [2]Buf) {
+    let a = *r;                   // expected-error {{cannot move a value of type 'Buf' out of a reference}}
+    let b = m.a;                  // expected-error {{cannot move a value of type 'Buf' out of a field}}
+    let c = arr[0];               // expected-error {{cannot move a value of type 'Buf' out of an array element}}
+    let d = [make(); 4];          // expected-error {{cannot repeat a value of the move-only type 'Buf'}}
+    let e = make().p;             // expected-error {{using a temporary of the move-only type 'Buf' in place is not supported yet; bind it to a variable first}}
+    m.b = make();                 // assigning through a reference is fine
+    let whole = arr;              // and so is moving the whole array
+}
+
+fn early_drop() {
+    let x = make();
+    std::drop(x);                 // expected-note {{moved here}}
+    look(&x);                     // expected-error {{use of 'x' after it was moved}}
+    std::drop(1.5);               // a Copy value: nothing happens
+}

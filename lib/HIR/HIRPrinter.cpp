@@ -79,7 +79,7 @@ public:
       OS << '"';
       break;
     case hir::Expr::EK_Copy:
-      OS << "copy ";
+      OS << (cast<CopyExpr>(E)->IsMove ? "move " : "copy ");
       expr(cast<CopyExpr>(E)->Place);
       break;
     case hir::Expr::EK_AddrOf:
@@ -188,6 +188,8 @@ public:
       const auto *A = cast<AssignStmt>(S);
       if (A->Checked)
         OS << "checked ";
+      if (A->DropOld != AssignStmt::DO_No)
+        OS << (A->DropOld == AssignStmt::DO_Yes ? "drop " : "drop-if-live ");
       expr(A->Place);
       OS << ' ';
       if (A->HasOp)
@@ -233,6 +235,11 @@ public:
       block(F->Body, Indent);
       break;
     }
+    case hir::Stmt::SK_Drop:
+      OS << (cast<DropStmt>(S)->IfLive ? "drop-if-live " : "drop ");
+      local(cast<DropStmt>(S)->L);
+      OS << ';';
+      break;
     case hir::Stmt::SK_Break:
       OS << "break;";
       break;

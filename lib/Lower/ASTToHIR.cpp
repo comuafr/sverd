@@ -451,9 +451,17 @@ class Lowering {
         AS->Checked = Opts.Checks && A->HasOp && isCheckedOp(A->Op, Place->Ty);
         return AS;
       }
-      if (const auto *C = dyn_cast<CallExpr>(E))
+      if (const auto *C = dyn_cast<CallExpr>(E)) {
         if (C->Builtin == BuiltinFn::Assert)
           return lowerAssert(C);
+        // `std::drop(x)`: bind the value in a scope that ends at once.
+        if (C->Builtin == BuiltinFn::Drop) {
+          hir::Expr *Value = lowerValue(C->Args[0]);
+          hir::Stmt *Let = Ctx.make<hir::LetStmt>(
+              makeTemp("dropped", Value->Ty), Value, Loc);
+          return Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Let}, Loc);
+        }
+      }
       return Ctx.make<hir::ExprStmt>(lowerValue(E), Loc);
     }
     case Stmt::SK_Return: {
@@ -525,6 +533,14 @@ public:
                                                  : hir::Linkage::Internal;
       Functions[FD] = F;
       M.Functions.push_back(F);
+      if (FD->IsDestructor) {
+        const StructDecl *S =
+            cast<StructType>(
+                cast<ReferenceType>(FD->Params[0]->Ty)->getPointee())
+                ->getDecl();
+        if (S->Drop == FD)
+          M.Destructors[S] = F;
+      }
     }
     for (const FunctionDecl *FD : TU.Functions) {
       if (!FD->Body)

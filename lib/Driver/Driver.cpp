@@ -390,12 +390,17 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
   // Sema needs a syntactically valid tree.
   if (!Diags.hasErrors())
     Sema(Ctx, Diags).check(TU);
+  // Moves are checked on the HIR, where the destructions are inserted too.
+  hir::Module HIR;
+  if (!Diags.hasErrors()) {
+    HIR = lowerToHIR(TU, Ctx, O.Lower);
+    hir::elaborate(HIR, Ctx, Diags);
+  }
   if (O.Verify)
     return verifyDiagnostics(SM, Diags);
   if (Diags.hasErrors())
     return 1;
 
-  hir::Module HIR = lowerToHIR(TU, Ctx, O.Lower);
   if (!hir::verify(HIR, Diags)) {
     llvm::errs() << "sverdc: internal error: invalid HIR; please report it\n";
     return 3;

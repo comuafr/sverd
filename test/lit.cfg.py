@@ -20,5 +20,6 @@ if not os.path.exists(sverdc):
     lit_config.fatal("sverdc not found at %s; build it first" % sverdc)
 
 config.substitutions.append(("%sverdc", sverdc))
-for tool in ["FileCheck", "not", "opt"]:
+config.substitutions.append(("%rt", os.path.join(os.path.dirname(sverdc), "libsverd_rt.a")))
+for tool in ["FileCheck", "not", "opt", "clang"]:
     config.substitutions.append(("%" + tool, os.path.join(tools, tool)))

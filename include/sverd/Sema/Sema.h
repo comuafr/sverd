@@ -46,6 +46,8 @@ class Sema {
   void declareStructs(TranslationUnit &TU);
   void declareEnums(TranslationUnit &TU);
   void declareFunctions(TranslationUnit &TU);
+  void declareDestructor(FunctionDecl *F);
+  void computeMoveOnly(TranslationUnit &TU);
   void checkFunction(FunctionDecl *F);
   void declareVar(VarDecl *V);
   VarDecl *lookupVar(llvm::StringRef Name) const;

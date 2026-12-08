@@ -47,6 +47,7 @@ public:
   const llvm::DataLayout &DL;
   const CodeGenOptions &Opts;
   const SourceManager &SM;
+  const hir::Module &HIR;
 
 private:
   llvm::Value *FileName = nullptr;
@@ -58,9 +59,10 @@ private:
 
 public:
   CodeGenModule(llvm::LLVMContext &C, const llvm::TargetMachine &TM,
-                const CodeGenOptions &Opts, const SourceManager &SM)
+                const CodeGenOptions &Opts, const SourceManager &SM,
+                const hir::Module &HIR)
       : C(C), Mod(std::make_unique<llvm::Module>(SM.getFilename(), C)),
-        DL(Mod->getDataLayout()), Opts(Opts), SM(SM) {
+        DL(Mod->getDataLayout()), Opts(Opts), SM(SM), HIR(HIR) {
     Mod->setTargetTriple(TM.getTargetTriple());
     Mod->setDataLayout(TM.createDataLayout());
     Mod->setSourceFileName(SM.getFilename());
@@ -410,11 +412,95 @@ class CodeGenFunction {
       storeScalar(emitScalar(E), Dest, E->Ty);
   }
 
+  //===--------------------------------------------------------------------===//
+  // Moves and destructions (plan §3.5)
+  //===--------------------------------------------------------------------===//
+
+  /// Records in the drop flag of \p L, if it has one, whether it holds a
+  /// value.
+  void setLive(const hir::Local *L, bool Live) {
+    if (!L->DropFlag)
+      return;
+    auto It = Locals.find(L->DropFlag);
+    if (It == Locals.end())
+      It = Locals
+               .emplace(L->DropFlag,
+                        createAlloca(L->DropFlag->Ty, L->DropFlag->Name))
+               .first;
+    storeScalar(B.getInt1(Live), It->second, L->DropFlag->Ty);
+  }
+
+  /// A move leaves its source without a value.
+  void noteMove(const hir::CopyExpr *E) {
+    if (E->IsMove)
+      if (const auto *L = dyn_cast<hir::LocalExpr>(E->Place))
+        setLive(L->L, false);
+  }
+
+  /// Destroys the value at \p A: the destructor of the type, then its
+  /// fields in declaration order.
+  void emitDrop(Address A, const Type *T) {
+    if (!T->isMoveOnly())
+      return;
+    llvm::Type *LT = CGM.convertTypeForMem(T);
+    if (const auto *ST = dyn_cast<StructType>(T)) {
+      const StructDecl *D = ST->getDecl();
+      auto It = CGM.HIR.Destructors.find(D);
+      if (It != CGM.HIR.Destructors.end())
+        B.CreateCall(CGM.getFunction(It->second).Fn, {A.Ptr});
+      for (const FieldDecl *Field : D->Fields)
+        emitDrop({B.CreateStructGEP(LT, A.Ptr, Field->Index),
+                  CGM.alignOf(Field->Ty)},
+                 Field->Ty);
+      return;
+    }
+    const auto *AT = cast<ArrayType>(T);
+    if (AT->getSize() == 0)
+      return;
+    llvm::BasicBlock *Pre = B.GetInsertBlock();
+    llvm::BasicBlock *LoopBB = newBlock("drop.elem");
+    llvm::BasicBlock *EndBB = newBlock("drop.end");
+    B.CreateBr(LoopBB);
+    B.SetInsertPoint(LoopBB);
+    llvm::PHINode *I = B.CreatePHI(B.getInt64Ty(), 2, "drop.i");
+    I->addIncoming(B.getInt64(0), Pre);
+    emitDrop({B.CreateInBoundsGEP(LT, A.Ptr, {B.getInt64(0), I}),
+              CGM.alignOf(AT->getElement())},
+             AT->getElement());
+    llvm::Value *Next = B.CreateAdd(I, B.getInt64(1), "", true, true);
+    I->addIncoming(Next, B.GetInsertBlock());
+    B.CreateCondBr(B.CreateICmpULT(Next, B.getInt64(AT->getSize())), LoopBB,
+                   EndBB);
+    B.SetInsertPoint(EndBB);
+  }
+
+  /// Destroys the value of \p L; with \p IfLive, only when its drop flag
+  /// says it still has one.
+  void emitDropLocal(const hir::Local *L, bool IfLive) {
+    llvm::BasicBlock *EndBB = nullptr;
+    if (IfLive) {
+      llvm::BasicBlock *DropBB = newBlock("drop");
+      EndBB = newBlock("drop.done");
+      llvm::Value *Live =
+          loadScalar(Locals.at(L->DropFlag), L->DropFlag->Ty, "live");
+      B.CreateCondBr(Live, DropBB, EndBB);
+      B.SetInsertPoint(DropBB);
+    }
+    emitDrop(Locals.at(L), L->Ty);
+    if (EndBB) {
+      B.CreateBr(EndBB);
+      B.SetInsertPoint(EndBB);
+    }
+  }
+
   /// Address of an aggregate value: its place when it is one, else a
   /// temporary.
   Address emitAggregateAddress(const hir::Expr *E) {
-    if (const auto *Copy = dyn_cast<hir::CopyExpr>(E))
-      return emitPlace(Copy->Place);
+    if (const auto *Copy = dyn_cast<hir::CopyExpr>(E)) {
+      Address A = emitPlace(Copy->Place);
+      noteMove(Copy);
+      return A;
+    }
     Address Tmp = createAlloca(E->Ty, "tmp");
     emitAggregate(E, Tmp);
     return Tmp;
@@ -810,6 +896,7 @@ class CodeGenFunction {
     switch (E->getKind()) {
     case hir::Expr::EK_Copy:
       copyAggregate(Dest, emitPlace(cast<hir::CopyExpr>(E)->Place), E->Ty);
+      noteMove(cast<hir::CopyExpr>(E));
       return;
     case hir::Expr::EK_Call:
       emitCall(cast<hir::CallExpr>(E), &Dest);
@@ -914,7 +1001,15 @@ class CodeGenFunction {
       // The right-hand side may read the destination: build it apart, then
       // copy. A plain copy of another place needs no temporary.
       Address Src = emitAggregateAddress(S->Value);
-      copyAggregate(emitPlace(S->Place), Src, T);
+      Address Dest = emitPlace(S->Place);
+      const auto *L = dyn_cast<hir::LocalExpr>(S->Place);
+      if (S->DropOld == hir::AssignStmt::DO_Yes)
+        emitDrop(Dest, T);
+      else if (S->DropOld == hir::AssignStmt::DO_IfLive)
+        emitDropLocal(L->L, /*IfLive=*/true);
+      copyAggregate(Dest, Src, T);
+      if (L)
+        setLive(L->L, true);
       return;
     }
     if (!S->HasOp) {
@@ -1021,6 +1116,7 @@ class CodeGenFunction {
       // The initializer cannot refer to the variable: bind it afterwards.
       emitInit(L->Init, A);
       Locals[L->L] = A;
+      setLive(L->L, true);
       return;
     }
     case hir::Stmt::SK_Assign:
@@ -1071,6 +1167,9 @@ class CodeGenFunction {
     }
     case hir::Stmt::SK_For:
       emitFor(cast<hir::ForStmt>(S));
+      return;
+    case hir::Stmt::SK_Drop:
+      emitDropLocal(cast<hir::DropStmt>(S)->L, cast<hir::DropStmt>(S)->IfLive);
       return;
     case hir::Stmt::SK_Break:
       B.CreateBr(Loops.back().Break);
@@ -1146,6 +1245,9 @@ public:
       }
     }
 
+    for (const hir::Local *P : F.Params)
+      setLive(P, true);
+
     emitBlock(F.Body);
 
     // Sema guarantees that a function with a result returns on every path.
@@ -1166,7 +1268,7 @@ std::unique_ptr<llvm::Module> sverd::generateLLVM(const hir::Module &M,
                                                   const llvm::TargetMachine &TM,
                                                   const CodeGenOptions &Options,
                                                   const SourceManager &SM) {
-  CodeGenModule CGM(Context, TM, Options, SM);
+  CodeGenModule CGM(Context, TM, Options, SM, M);
   // Declare in source order so the output is stable.
   for (const hir::Function *F : M.Functions)
     CGM.getFunction(F);

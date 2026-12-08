@@ -60,6 +60,14 @@ bool Type::isFloat() const {
   return isBuiltin(this, BuiltinType::F32, BuiltinType::F64);
 }
 
+bool Type::isMoveOnly() const {
+  if (const auto *A = dyn_cast<ArrayType>(this))
+    return A->getElement()->isMoveOnly();
+  if (const auto *S = dyn_cast<StructType>(this))
+    return S->getDecl()->IsMoveOnly;
+  return false;
+}
+
 std::string Type::str() const {
   switch (K) {
   case TK_Builtin:

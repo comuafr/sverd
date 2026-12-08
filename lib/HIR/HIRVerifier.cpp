@@ -97,6 +97,8 @@ class Verifier {
       break;
     case hir::Expr::EK_Copy:
       place(cast<CopyExpr>(E)->Place);
+      if (E->Ty->isMoveOnly() != cast<CopyExpr>(E)->IsMove)
+        fail(E->Loc, "copy of a move-only value, or move of a Copy one");
       break;
     case hir::Expr::EK_AddrOf: {
       const auto *AE = cast<hir::AddrOfExpr>(E);
@@ -267,6 +269,14 @@ class Verifier {
       ++LoopDepth;
       block(L->Body);
       --LoopDepth;
+      break;
+    }
+    case hir::Stmt::SK_Drop: {
+      const auto *D = cast<DropStmt>(S);
+      if (!Declared.count(D->L) || !D->L->Ty->isMoveOnly())
+        fail(S->Loc, "drop of an unknown or Copy local");
+      if (D->IfLive && !D->L->DropFlag)
+        fail(S->Loc, "conditional drop of a local without a drop flag");
       break;
     }
     case hir::Stmt::SK_Break:

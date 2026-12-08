@@ -58,6 +58,10 @@ public:
   /// Structs and arrays: values that live in memory rather than in a register.
   bool isAggregate() const { return K == TK_Struct || K == TK_Array; }
 
+  /// Whether values of this type are moved rather than copied: the type has
+  /// a destructor, or contains one that has (plan §3.5).
+  bool isMoveOnly() const;
+
   /// Source spelling of the type, as used in diagnostics and in the HIR.
   std::string str() const;
 };

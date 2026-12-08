@@ -282,6 +282,44 @@ void Sema::checkOperatorDecl(FunctionDecl *F) {
   }
 }
 
+/// `fn drop(x: &mut T)` is the destructor of the struct T (plan §3.5).
+void Sema::declareDestructor(FunctionDecl *F) {
+  StructType *ST = nullptr;
+  if (F->Params.size() == 1 && !F->ImplOf && !F->IsExternC && F->Body)
+    if (auto *R = dyn_cast<ReferenceType>(F->Params[0]->Ty); R && R->isMut())
+      ST = dyn_cast<StructType>(R->getPointee());
+  bool AnyError = false;
+  for (VarDecl *P : F->Params)
+    AnyError |= P->Ty->isError();
+  if (!ST || !F->Ty->getResult()->isVoid()) {
+    if (!AnyError)
+      Diags.error(F->Loc, "'drop' is the destructor: it must be declared as "
+                          "'fn drop(x: &mut T)' for a struct T");
+    return;
+  }
+  F->IsDestructor = true;
+  if (!ST->getDecl()->Drop)
+    ST->getDecl()->Drop = F; // a second one is reported as a redefinition
+}
+
+void Sema::computeMoveOnly(TranslationUnit &TU) {
+  for (StructDecl *S : TU.Structs)
+    S->IsMoveOnly = S->Drop != nullptr;
+  // A struct is move-only as soon as one of its fields is.
+  for (bool Changed = true; Changed;) {
+    Changed = false;
+    for (StructDecl *S : TU.Structs) {
+      if (S->IsMoveOnly)
+        continue;
+      for (FieldDecl *F : S->Fields)
+        if (F->Ty && F->Ty->isMoveOnly()) {
+          S->IsMoveOnly = Changed = true;
+          break;
+        }
+    }
+  }
+}
+
 void Sema::declareFunctions(TranslationUnit &TU) {
   for (FunctionDecl *F : TU.Functions) {
     if (F->ImplOf) {
@@ -318,6 +356,8 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       Diags.error(F->Loc, "'main' must be declared as 'fn main() -> i32'");
     if (F->IsOperator)
       checkOperatorDecl(F);
+    if (F->Name == "drop")
+      declareDestructor(F);
 
     std::vector<FunctionDecl *> &Set =
         F->ImplOf ? ImplFunctions[{F->ImplTy, F->Name}] : Functions[F->Name];
@@ -418,6 +458,7 @@ bool Sema::check(TranslationUnit &TU) {
   declareEnums(TU);
   declareStructs(TU);
   declareFunctions(TU);
+  computeMoveOnly(TU);
   for (FunctionDecl *F : TU.Functions)
     checkFunction(F);
   return !Diags.hasErrors();
@@ -1323,6 +1364,18 @@ Type *Sema::checkCall(CallExpr *E) {
     E->IsMethodCall = true;
   } else if (auto *Path = dyn_cast<PathExpr>(Callee)) {
     Type *T = lookupNamedType(Path->Qualifier);
+    if (!T && Path->Qualifier == "std" && Path->Name == "drop") {
+      // `std::drop(x)` consumes a value to destroy it early (plan §3.5).
+      E->Builtin = BuiltinFn::Drop;
+      if (E->Args.size() != 1) {
+        Diags.error(E->Loc, "'std::drop' expects 1 argument, " +
+                                Twine(E->Args.size()) + " given");
+        CheckArgsOnly();
+      } else if (check(E->Args[0], nullptr)->isVoid()) {
+        Diags.error(E->Args[0]->Loc, "argument of 'std::drop' has no value");
+      }
+      return Ctx.getVoid();
+    }
     if (!T) {
       Diags.error(Path->Loc, "unknown type '" + Path->Qualifier + "'");
       return CheckArgsOnly();
@@ -1386,6 +1439,9 @@ Type *Sema::checkCall(CallExpr *E) {
       return Ctx.getError();
   }
   E->Target = Target;
+  if (Target->IsDestructor)
+    Diags.error(E->Loc, "a destructor cannot be called directly; use "
+                        "'std::drop(x)' to destroy a value early");
   if (Target->IsExternC && !Target->Body)
     requireUnsafe(E->Loc, "calling the extern function '" + Name + "'");
   return Target->Ty->getResult();

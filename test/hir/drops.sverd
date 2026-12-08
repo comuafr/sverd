@@ -1,0 +1,68 @@
+// What elaboration adds for move-only types (plan §3.5, §6.3).
+//
+// RUN: %sverdc --emit-hir %s | %FileCheck %s
+
+struct Res { id: i32 }
+fn drop(r: &mut Res) { }
+
+fn make(id: i32) -> Res { return Res { id: id }; }
+fn take(r: Res) { }
+// A by-value parameter belongs to the callee, which destroys it.
+// CHECK:      internal fn _Sv5drops4take3Res(r: Res) -> void {
+// CHECK-NEXT:   drop r;
+// CHECK-NEXT: }
+
+pub fn scopes(c: bool) -> i32 {
+    let a = make(1);
+    let b = a;
+    let d = make(2);
+    if c { take(d); }
+    make(3);
+    return b.id;
+}
+// CHECK-LABEL: fn _Sv5drops6scopesb(c: bool) -> i32 {
+// CHECK-NEXT:   let a: Res = _Sv5drops4makei(1i32);
+// CHECK-NEXT:   let b: Res = move a;
+// CHECK-NEXT:   let d: Res = _Sv5drops4makei(2i32);
+// CHECK-NEXT:   if copy c {
+// CHECK-NEXT:     _Sv5drops4take3Res(move d);
+// CHECK-NEXT:   }
+// A result nobody takes is destroyed at once.
+// CHECK-NEXT:   let unused: Res = _Sv5drops4makei(3i32);
+// CHECK-NEXT:   drop unused;
+// The result is read before the locals go: `d` only if it is still there,
+// `a` not at all since it was moved.
+// CHECK-NEXT:   let result: i32 = copy b.id;
+// CHECK-NEXT:   drop-if-live d;
+// CHECK-NEXT:   drop b;
+// CHECK-NEXT:   return copy result;
+// CHECK-NEXT: }
+
+pub fn loops(n: isize) {
+    let mut cur = make(0);
+    for i in 0..n {
+        let tmp = make(1);
+        if i == 2 { break; }
+        cur = make(2);
+        if i == 3 { continue; }
+        take(tmp);
+    }
+    cur = make(4);
+}
+// CHECK-LABEL: fn _Sv5drops5loopsz(n: isize) -> void {
+// CHECK:          let tmp: Res = _Sv5drops4makei(1i32);
+// CHECK-NEXT:     if (copy i == 2isize) {
+// CHECK-NEXT:       drop tmp;
+// CHECK-NEXT:       break;
+// CHECK-NEXT:     }
+// Assigning destroys the value held before.
+// CHECK-NEXT:     drop cur = _Sv5drops4makei(2i32);
+// CHECK-NEXT:     if (copy i == 3isize) {
+// CHECK-NEXT:       drop tmp;
+// CHECK-NEXT:       continue;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     _Sv5drops4take3Res(move tmp);
+// CHECK-NEXT:   }
+// CHECK-NEXT:   drop cur = _Sv5drops4makei(4i32);
+// CHECK-NEXT:   drop cur;
+// CHECK-NEXT: }

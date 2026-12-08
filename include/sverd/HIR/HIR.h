@@ -12,7 +12,9 @@
 #define SVERD_HIR_HIR_H
 
 #include "sverd/AST/AST.h"
+#include "sverd/AST/ASTContext.h"
 #include "sverd/Basic/Diagnostics.h"
+#include <map>
 #include <string>
 #include <vector>
 
@@ -29,6 +31,10 @@ struct Local {
   bool Mutable;
   bool IsParam;
   bool MayAlias;
+  /// A `bool` local that tells at run time whether this one still holds a
+  /// value to destroy. Set by elaboration, for the locals whose state is
+  /// not known statically at a point of destruction (plan §3.5).
+  Local *DropFlag = nullptr;
 };
 
 class Expr {
@@ -150,13 +156,15 @@ public:
   static bool classof(const Expr *E) { return E->getKind() == EK_StringLit; }
 };
 
-/// Reads the value of a place. Every type is Copy in M0; `move` joins it
-/// with destructors (M1).
+/// Reads the value of a place. For a move-only type the read is a move: the
+/// place, a local, no longer holds a value afterwards (plan §3.5).
 class CopyExpr : public Expr {
 public:
   Expr *Place;
+  bool IsMove;
   CopyExpr(Expr *Place, SourceLoc Loc)
-      : Expr(EK_Copy, Place->Ty, Loc), Place(Place) {}
+      : Expr(EK_Copy, Place->Ty, Loc), Place(Place),
+        IsMove(Place->Ty->isMoveOnly()) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Copy; }
 };
 
@@ -299,6 +307,7 @@ public:
     SK_Break,
     SK_Continue,
     SK_Return,
+    SK_Drop,
   };
 
 private:
@@ -337,6 +346,11 @@ public:
   BinaryOp Op;
   /// As BinaryExpr::Checked, for the operation of `op=`.
   bool Checked = false;
+  /// Whether the value the place held is destroyed first: always, or only
+  /// if the drop flag of the local says it is still there. Set by
+  /// elaboration for move-only types.
+  enum DropOldKind { DO_No, DO_Yes, DO_IfLive };
+  DropOldKind DropOld = DO_No;
   AssignStmt(Expr *Place, Expr *Value, bool HasOp, BinaryOp Op, SourceLoc Loc)
       : Stmt(SK_Assign, Loc), Place(Place), Value(Value), HasOp(HasOp), Op(Op) {
   }
@@ -407,6 +421,18 @@ public:
   static bool classof(const Stmt *S) { return S->getKind() == SK_Return; }
 };
 
+/// Destroys the value of a local: its destructor, then its fields (plan
+/// §3.5). Inserted by elaboration at the ends of scopes.
+class DropStmt : public Stmt {
+public:
+  Local *L;
+  /// Only if the drop flag of the local is set.
+  bool IfLive;
+  DropStmt(Local *L, bool IfLive, SourceLoc Loc)
+      : Stmt(SK_Drop, Loc), L(L), IfLive(IfLive) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Drop; }
+};
+
 //===----------------------------------------------------------------------===//
 
 enum class Linkage { Internal, External };
@@ -431,7 +457,15 @@ public:
 struct Module {
   llvm::StringRef Name;
   std::vector<Function *> Functions;
+  /// The destructor of each struct that has one.
+  std::map<const StructDecl *, Function *> Destructors;
 };
+
+/// Checks moves and inserts destructions (plan §3.5, §6.3): reports the use
+/// of a moved value and the moves that are not allowed, then adds the
+/// `drop` statements on every way out of a scope, with drop flags where a
+/// move is conditional. Returns false if errors were reported.
+bool elaborate(Module &M, ASTContext &Ctx, DiagnosticEngine &Diags);
 
 /// Prints the module in a stable textual form (`sverdc --emit-hir`).
 void print(const Module &M, llvm::raw_ostream &OS);

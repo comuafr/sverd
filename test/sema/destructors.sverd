@@ -1,0 +1,25 @@
+// RUN: %sverdc --verify %s
+
+extern "C" { fn free(p: *mut void); }
+
+struct Buf { p: *mut void }
+fn drop(b: &mut Buf) { unsafe { free(b.p); } }
+struct Plain { x: f64 }
+// At most one destructor per type.
+struct Other { n: i32 }
+fn drop(o: &mut Other) { }                        // expected-note {{previous declaration is here}}
+fn drop(p: &mut Other) { }                        // expected-error {{redefinition of function 'drop'}}
+
+fn rules(b: Buf) {
+    let mut x = b;
+    drop(&mut x);                 // expected-error {{a destructor cannot be called directly; use 'std::drop(x)' to destroy a value early}}
+    (&mut x).drop();              // expected-error {{a destructor cannot be called directly; use 'std::drop(x)' to destroy a value early}}
+    std::drop(x);
+    std::drop(1, 2);              // expected-error {{'std::drop' expects 1 argument, 2 given}}
+    let t = &b;
+    let u = &Buf { p: b.p };      // expected-error {{cannot take the address of a temporary value}}
+}
+
+fn drop(x: f64) { }               // expected-error {{'drop' is the destructor: it must be declared as 'fn drop(x: &mut T)' for a struct T}}
+fn drop(b: &mut Plain) -> i32 { return 0; }   // expected-error {{'drop' is the destructor: it must be declared as 'fn drop(x: &mut T)' for a struct T}}
+impl Plain { fn drop(p: &mut Plain) { } }     // expected-error {{'drop' is the destructor: it must be declared as 'fn drop(x: &mut T)' for a struct T}}
