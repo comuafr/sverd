@@ -136,3 +136,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Incohérence du plan à signaler** : l'exemple §5.3 définit `fn step(...)` alors que `step` est un mot-clé réservé (§3.1) ; le test correspondant nomme la fonction `advance`.
 - Reste de M1, non commencé : provenance et garde-fous statiques, `split_at` (il lui faut un type de retour à deux vues), `clone`, modules minimaux. Les vues attendent la décision n° 15 de §13 (garde-fous ad hoc ou projections à la Hylo), que le plan réserve à l'auteur.
 - Les commits d'implémentation sont sur `main` en local, non poussés : l'accord de push portait sur l'état de M-1.
+
+## 2026-12-09
+
+### Tour 8
+
+**Demandé** : « oui, pousse les commits ».
+
+**Fait** :
+- Poussé sur `origin/main` les 13 commits locaux du tour 7 (de `79dd39b` à `a765207`), plus celui-ci qui ne contient que cette entrée.
+
+**Écarts** : aucun.
