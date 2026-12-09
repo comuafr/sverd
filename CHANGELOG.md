@@ -232,3 +232,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - La licence MIT a été publique sur `origin/main` entre les tours 12 et 13 (commit `4f3e778`) : elle reste dans l'historique.
 - Le titulaire du copyright est indiqué dans le README, pas dans `LICENSE`, qui reste le texte standard. Pas d'en-tête SPDX dans les fichiers source.
+
+### Tour 14
+
+**Demandé** : « retrouve le tmux, je veux que tu puisses continuer pendant que je ne suis pas là », puis, une fois dans tmux, « pousse et dis moi la suite du plan ».
+
+**Fait** :
+- Retrouvé le serveur tmux `sverd` (`tmux -L sverd`) ; la session en cours tournait hors tmux, l'auteur l'y a relancée.
+- Poussé sur `origin/main` le commit `fd5493f` (licence Apache 2.0 avec exception LLVM) et celui-ci.
+- Présenté la suite du plan (reste de M2, puis M3).
+
+**Écarts** : aucun.
