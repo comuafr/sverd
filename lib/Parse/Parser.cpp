@@ -315,6 +315,61 @@ static bool isOverloadableOperator(TK K) {
   }
 }
 
+/// A lambda starts with a capture list, `[`, names with an optional `&` or
+/// `&mut`, `]`, followed by `(`. An array literal is never followed by `(`.
+bool Parser::atLambda() const {
+  for (unsigned N = 1;; ++N) {
+    const Token &T = peek(N);
+    if (T.is(TK::RBracket))
+      return peek(N + 1).is(TK::LParen);
+    if (!T.is(TK::Identifier) && !T.is(TK::Amp) && !T.is(TK::KwMut) &&
+        !T.is(TK::Comma))
+      return false;
+  }
+}
+
+Expr *Parser::parseLambda() {
+  Token Open = consume(); // [
+  std::vector<LambdaExpr::Capture> Captures;
+  while (!at(TK::RBracket) && !at(TK::Eof)) {
+    LambdaExpr::CaptureKind Kind = LambdaExpr::ByCopy;
+    if (tryConsume(TK::Amp))
+      Kind = tryConsume(TK::KwMut) ? LambdaExpr::ByMutRef : LambdaExpr::ByRef;
+    Token Name = tok();
+    if (!expect(TK::Identifier, "as captured variable"))
+      break;
+    Captures.push_back({Name.Loc, Name.Text, Kind});
+    if (!tryConsume(TK::Comma))
+      break;
+  }
+  expect(TK::RBracket, "to close the capture list");
+  auto *F = Ctx.make<FunctionDecl>(Open.Loc, "lambda");
+  expect(TK::LParen, "after the capture list");
+  while (!at(TK::RParen) && !at(TK::Eof)) {
+    Token PName = tok();
+    if (!expect(TK::Identifier, "as parameter name"))
+      break;
+    expect(TK::Colon, "after parameter name");
+    auto *P = Ctx.make<VarDecl>(PName.Loc, PName.Text, parseType(), nullptr);
+    P->IsParam = true;
+    F->Params.push_back(P);
+    if (!tryConsume(TK::Comma))
+      break;
+  }
+  expect(TK::RParen, "after parameters");
+  F->RetRepr = tryConsume(TK::Arrow) ? parseType() : nullptr;
+  bool Saved = NoStructLit;
+  NoStructLit = false;
+  if (at(TK::LBrace))
+    F->Body = parseBlock();
+  else
+    Diags.error(tok().Loc, "expected the body of the lambda");
+  NoStructLit = Saved;
+  auto *L = Ctx.make<LambdaExpr>(Open.Loc, std::move(Captures), F);
+  F->Lambda = L;
+  return L;
+}
+
 FunctionDecl *Parser::parseFunction(bool IsProto) {
   consume(); // fn
   Token Name = tok();
@@ -1037,6 +1092,8 @@ Expr *Parser::parsePrimary() {
     return Ctx.make<ParenExpr>(T.Loc, Sub);
   }
   case TK::LBracket: {
+    if (atLambda())
+      return parseLambda();
     consume();
     bool Saved = NoStructLit;
     NoStructLit = false;
@@ -1054,8 +1111,6 @@ Expr *Parser::parsePrimary() {
     }
     NoStructLit = Saved;
     expect(TK::RBracket, "to close the array literal");
-    if (at(TK::LParen) && !Result)
-      unsupported("a lambda");
     return Result ? Result : Ctx.make<ArrayLitExpr>(T.Loc, std::move(Elements));
   }
   default:

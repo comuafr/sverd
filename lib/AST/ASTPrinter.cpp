@@ -258,6 +258,26 @@ public:
       expr(cast<ArrayRepeatExpr>(E)->Value);
       expr(cast<ArrayRepeatExpr>(E)->Count);
       break;
+    case Expr::EK_Lambda: {
+      const auto *L = cast<LambdaExpr>(E);
+      OS << "lambda [";
+      for (size_t I = 0; I != L->Captures.size(); ++I)
+        OS << (I ? ", " : "")
+           << (L->Captures[I].Kind == LambdaExpr::ByCopy  ? ""
+               : L->Captures[I].Kind == LambdaExpr::ByRef ? "&"
+                                                          : "&mut ")
+           << L->Captures[I].Name;
+      OS << "] (";
+      for (size_t I = 0; I != L->Fn->Params.size(); ++I) {
+        OS << (I ? ", " : "");
+        var(L->Fn->Params[I]);
+      }
+      OS << ") -> ";
+      type(L->Fn->RetRepr);
+      if (L->Fn->Body)
+        stmt(L->Fn->Body);
+      break;
+    }
     case Expr::EK_StructLit:
       OS << "struct-lit " << cast<StructLitExpr>(E)->Name;
       for (const auto &F : cast<StructLitExpr>(E)->Fields) {

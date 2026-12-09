@@ -1,0 +1,15 @@
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+fn f(k: f64) {
+    let a = [k, &b, &mut c](x: f64, n: isize) -> f64 { return k; };
+// CHECK: lambda [k, &b, &mut c] (x: f64, n: isize) -> f64
+    let d = []() { };
+// CHECK: lambda [] () -> void
+    let e = [k](x: f64) -> f64 { return x; }(1.0);
+// CHECK: (call
+// CHECK: lambda [k] (x: f64) -> f64
+    let g = [k];
+// CHECK: (array
+    let h = [k, 1.0];
+// CHECK: (array
+}

@@ -293,6 +293,12 @@ fn name<T, N: isize>(a: T, b: &mut [N]T) -> T where T: Numeric, N > 0 { ... }
 - Chaque lambda a un **type anonyme unique** (struct des captures). Un appel direct est donc inlinable.
 - Contrainte de type appelable : `where F: fn(f64) -> f64` (« `F` est appelable avec cette signature » : type de fonction, pointeur ou closure).
 - Une closure qui capture par référence a pour racines celles de ses captures (§3.4) : elle ne peut pas être retournée si elle capture un local.
+- **Précisions de l'implémentation** (PROPOSITION) :
+  - Le corps ne voit que ses captures et ses paramètres ; il n'hérite ni du bloc `unsafe` ni de la boucle où la lambda est écrite.
+  - Dans le corps, une capture `&x` ou `&mut x` est une variable de type `&T` ou `&mut T`, comme un paramètre référence : `*acc += x`, mais `p.x` et `v[i]` sans `*`.
+  - Une capture par copie n'est pas modifiable dans le corps : appeler une closure ne la change pas.
+  - Sans `-> type`, la lambda ne retourne rien, comme une fonction : le type de retour n'est pas inféré.
+  - Le type de la closure n'a pas de nom dans le source : avant les génériques (M3), une closure vit dans une variable locale et s'appelle directement ; seule une lambda sans capture, convertie en `fn(...)`, se passe à une autre fonction.
 - Pas de type effacé (`dyn`) en v1. Un `FnRef<A..., R>` non propriétaire peut venir en v2.
 
 ### 3.9 Génériques et concepts (D5)

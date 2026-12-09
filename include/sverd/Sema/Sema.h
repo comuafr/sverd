@@ -34,6 +34,10 @@ class Sema {
   std::map<llvm::StringRef, std::vector<FunctionDecl *>> Methods;
   std::vector<std::map<llvm::StringRef, VarDecl *>> Scopes;
   [[maybe_unused]] ConstraintEnv Env;
+  /// The scopes of the functions enclosing the lambda being checked: its
+  /// body does not see them (plan §3.8).
+  std::vector<std::vector<std::map<llvm::StringRef, VarDecl *>>> Hidden;
+  TranslationUnit *Unit = nullptr;
   FunctionDecl *CurFn = nullptr;
   unsigned LoopDepth = 0;
   /// Number of enclosing `unsafe` blocks.
@@ -62,6 +66,7 @@ class Sema {
   Type *check(Expr *E, Type *Hint);
   Type *checkImpl(Expr *E, Type *Hint);
   bool expectType(Expr *E, Type *Expected);
+  void mismatch(Expr *E, Type *Expected, Type *Actual);
   bool isCoercible(Type *From, Type *To) const;
   Type *checkIntLit(IntLitExpr *E, Type *Hint, bool Negated);
   Type *checkBinary(BinaryExpr *E, Type *Hint);
@@ -77,6 +82,7 @@ class Sema {
                            llvm::ArrayRef<FunctionDecl *> Candidates,
                            Type *Hint, FunctionDecl *&Chosen);
   Type *checkIndirectCall(CallExpr *E, Type *CalleeTy);
+  Type *checkLambda(LambdaExpr *L);
   Type *checkElementOrSubview(IndexExpr *I, DescriptorType *D);
   Type *checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
                               DescriptorType *D);

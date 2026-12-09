@@ -1,0 +1,99 @@
+// Lambdas with explicit captures (plan §3.8): by copy, by `&`, by `&mut`,
+// by move; direct calls; conversion to a function pointer. Under the
+// address sanitizer too: a closure destroys what it owns.
+//
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc -O0 -c %s -o %t.o && %clang -fsanitize=address %t.o %rt -o %t.asan
+// RUN: env ASAN_OPTIONS=detect_leaks=1 %t.asan | %FileCheck %s
+
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn qsort(base: *mut i32, n: usize, size: usize, cmp: fn(*i32, *i32) -> i32);
+}
+
+struct P { x: f64, y: f64 }
+
+fn apply(f: fn(f64) -> f64, x: f64) -> f64 { return f(x); }
+
+fn integrate(f: fn(f64) -> f64, a: f64, b: f64, n: isize) -> f64 {
+    let h: f64 = (b - a) / (n as f64);
+    let mut s: f64 = 0.0;
+    for i in 0..n {
+        s += f(a + ((i as f64) + 0.5) * h) * h;
+    }
+    return s;
+}
+
+fn main() -> i32 {
+    let k: f64 = 2.0;
+    let mut acc: f64 = 0.0;
+
+    // By copy: the closure keeps the value it saw.
+    let mut scale: f64 = 3.0;
+    let times = [scale](x: f64) -> f64 { return scale * x; };
+    scale = 100.0;
+    // CHECK: 6 300
+    unsafe { printf("%g %g\n", times(2.0), scale * 3.0); }
+
+    // By reference: it sees and makes the changes.
+    let add = [&mut acc, k](x: f64) { *acc += k * x; };
+    add(1.0);
+    add(2.0);
+    let read = [&acc]() -> f64 { return *acc; };
+    acc += 1.0;
+    // CHECK: 7 7
+    unsafe { printf("%g %g\n", acc, read()); }
+
+    // Fields and elements of a capture by reference need no `*`.
+    let mut p = P { x: 1.0, y: 2.0 };
+    let mut v = Array::<f64, 1>::new(4);
+    let fill = [&mut p, &mut v](i: isize) { p.x += 1.0; v[i] = p.x + p.y; };
+    fill(0);
+    fill(3);
+    // CHECK: 3 4 0 5
+    unsafe { printf("%g %g %g %g\n", p.x, v[0], v[1], v[3]); }
+
+    // By move: the closure owns the array.
+    let mut data = Array::<f64, 1>::new(3);
+    data[1] = 41.0;
+    let own = [data](i: isize) -> f64 { return data[i] + 1.0; };
+    let mut total: f64 = 0.0;
+    for i in 0..3 { total += own(i); }
+    // CHECK: 44
+    unsafe { printf("%g\n", total); }
+
+    // A closure is a value: copied when what it holds is.
+    let again = times;
+    // CHECK: 9 9
+    unsafe { printf("%g %g\n", times(3.0), again(3.0)); }
+
+    // No capture: also a function pointer.
+    let sq = [](x: f64) -> f64 { return x * x; };
+    let ptr: fn(f64) -> f64 = sq;
+    // CHECK: 9 16 3 0.333
+    unsafe { printf("%g %g %g %.3f\n", sq(3.0), ptr(4.0), apply([](x: f64) -> f64 { return x + 1.0; }, 2.0), integrate(sq, 0.0, 1.0, 1000)); }
+
+    // As a C callback.
+    let mut xs: [5]i32 = [3, 1, 4, 1, 5];
+    unsafe {
+        qsort(&mut xs[0] as *mut i32, 5, 4, [](a: *i32, b: *i32) -> i32 { unsafe { return *b - *a; } });
+    }
+    // CHECK: 5 4 3 1 1
+    unsafe { printf("%d %d %d %d %d\n", xs[0], xs[1], xs[2], xs[3], xs[4]); }
+
+    // A lambda in a lambda, and one called at once.
+    let outer = [k](x: f64) -> f64 {
+        let inner = [k, x](y: f64) -> f64 { return k * x + y; };
+        return inner(1.0);
+    };
+    // CHECK: 11 6
+    unsafe { printf("%g %g\n", outer(5.0), [k](y: f64) -> f64 { return k * y; }(3.0)); }
+
+    // A reference returned by a closure points into what it captured.
+    let pick = [&mut p](first: bool) -> &mut f64 { return first ? &mut p.x : &mut p.y; };
+    *pick(false) = 20.0;
+    // CHECK: 3 20
+    unsafe { printf("%g %g\n", p.x, p.y); }
+    return 0;
+}

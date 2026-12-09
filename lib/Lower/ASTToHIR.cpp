@@ -142,6 +142,9 @@ class Lowering {
   hir::Function *Cur = nullptr;
   /// Number of enclosing `unsafe` blocks.
   unsigned UnsafeDepth = 0;
+  /// In the body of a lambda, for the variable that stands for each
+  /// capture: the environment parameter and the field.
+  std::map<const VarDecl *, std::pair<hir::Local *, FieldDecl *>> Captured;
 
   hir::Local *makeLocal(const VarDecl *V) {
     auto *L = Ctx.make<hir::Local>();
@@ -319,6 +322,10 @@ class Lowering {
   hir::Expr *coerce(hir::Expr *E, Type *To) {
     if (E->Ty == To)
       return E;
+    // A closure without captures holds nothing: the function is its value.
+    if (auto *S = dyn_cast<StructType>(E->Ty); S && isa<FunctionType>(To))
+      return Ctx.make<hir::FnAddrExpr>(
+          Functions.at(S->getDecl()->ClosureOf->Fn), To, E->Loc);
     return Ctx.make<hir::CoerceExpr>(E, To, E->Loc);
   }
 
@@ -337,13 +344,59 @@ class Lowering {
     }
   }
 
+  /// The place of a variable: a local, or in the body of a lambda the
+  /// field of the environment that holds a capture.
+  hir::Expr *varPlace(const VarDecl *V, SourceLoc Loc) {
+    auto It = Captured.find(V);
+    if (It == Captured.end())
+      return Ctx.make<hir::LocalExpr>(Locals.at(V), Loc);
+    auto [Env, Field] = It->second;
+    hir::Expr *Ref =
+        Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(Env, Loc), Loc);
+    Type *Closure = cast<ReferenceType>(Env->Ty)->getPointee();
+    return Ctx.make<hir::FieldExpr>(Ctx.make<hir::DerefExpr>(Ref, Closure, Loc),
+                                    Field, Loc);
+  }
+
+  /// The closure a lambda makes: a struct of its captures.
+  hir::Expr *lowerLambda(const LambdaExpr *L) {
+    std::vector<hir::Expr *> Fields;
+    for (size_t I = 0; I != L->Captures.size(); ++I) {
+      const LambdaExpr::Capture &C = L->Captures[I];
+      hir::Expr *Place = varPlace(C.Outer, C.Loc);
+      if (C.Kind == LambdaExpr::ByCopy)
+        Fields.push_back(Ctx.make<hir::CopyExpr>(Place, C.Loc));
+      else
+        Fields.push_back(
+            Ctx.make<hir::AddrOfExpr>(Place, C.Kind == LambdaExpr::ByMutRef,
+                                      L->Closure->Fields[I]->Ty, C.Loc));
+    }
+    return Ctx.make<hir::StructLitExpr>(std::move(Fields), L->Ty, L->Loc);
+  }
+
+  /// `f(args)`, `f` being a closure: a direct call of the body of its
+  /// lambda, which takes the closure by reference when it has captures.
+  hir::Expr *lowerClosureCall(const CallExpr *C) {
+    const FunctionDecl *FD = C->Closure->Fn;
+    hir::Function *Target = Functions.at(FD);
+    std::vector<hir::Expr *> Args;
+    if (!C->Closure->Captures.empty())
+      Args.push_back(Ctx.make<hir::AddrOfExpr>(
+          lowerPlace(C->Callee), false, Target->Ty->getParams()[0], C->Loc));
+    for (size_t I = 0; I != C->Args.size(); ++I)
+      Args.push_back(lowerArg(C->Args[I], FD->Params[I]->Ty));
+    auto *Call =
+        Ctx.make<hir::CallExpr>(Target, std::move(Args), C->Ty, C->Loc);
+    Call->InUnsafe = UnsafeDepth != 0;
+    return Call;
+  }
+
   hir::Expr *lowerPlace(const Expr *E) {
     switch (E->getKind()) {
     case Expr::EK_Paren:
       return lowerPlace(cast<ParenExpr>(E)->Sub);
     case Expr::EK_Name:
-      return Ctx.make<hir::LocalExpr>(Locals.at(cast<NameExpr>(E)->Var),
-                                      E->Loc);
+      return varPlace(cast<NameExpr>(E)->Var, E->Loc);
     case Expr::EK_Deref:
       return Ctx.make<hir::DerefExpr>(lowerValue(cast<DerefExpr>(E)->Sub),
                                       E->Ty, E->Loc);
@@ -462,6 +515,8 @@ class Lowering {
       const auto *C = cast<CallExpr>(E);
       if (C->Builtin >= BuiltinFn::ArrayNew)
         return lowerDescriptorCall(C);
+      if (C->Closure)
+        return lowerClosureCall(C);
       if (C->IsIndirect) {
         hir::Expr *Callee = lowerValue(C->Callee);
         const auto *FT = cast<FunctionType>(Callee->Ty);
@@ -496,6 +551,8 @@ class Lowering {
     case Expr::EK_ArrayRepeat:
       return Ctx.make<hir::ArrayRepeatExpr>(
           lowerValue(cast<ArrayRepeatExpr>(E)->Value), E->Ty, Loc);
+    case Expr::EK_Lambda:
+      return lowerLambda(cast<LambdaExpr>(E));
     case Expr::EK_StructLit: {
       const auto *L = cast<StructLitExpr>(E);
       std::vector<hir::Expr *> Fields(L->Struct->Fields.size());
@@ -701,10 +758,46 @@ public:
           M.Destructors[S] = F;
       }
     }
-    for (const FunctionDecl *FD : TU.Functions) {
+    // The body of a lambda is an internal function. With captures, its
+    // first parameter is a reference to the closure.
+    unsigned NumLambdas = 0;
+    for (const FunctionDecl *FD : TU.Lambdas) {
+      auto *F = Ctx.make<hir::Function>();
+      const LambdaExpr *L = FD->Lambda;
+      F->Name = FD->Name;
+      F->Loc = FD->Loc;
+      F->Ty = FD->Ty;
+      if (!L->Captures.empty()) {
+        std::vector<Type *> Params = {
+            Ctx.getReference(L->Closure->Ty, /*Mut=*/false)};
+        Params.insert(Params.end(), FD->Ty->getParams().begin(),
+                      FD->Ty->getParams().end());
+        F->Ty = Ctx.getFunction(std::move(Params), FD->Ty->getResult(), false);
+        F->EnvOnlyBorrows = true;
+        for (const FieldDecl *Field : L->Closure->Fields)
+          F->EnvOnlyBorrows &=
+              Field->Ty->isReference() || isa<ViewType>(Field->Ty);
+      }
+      F->Symbol =
+          mangle(TU.ModuleName, FD) + ".L" + std::to_string(NumLambdas++);
+      F->Link = hir::Linkage::Internal;
+      Functions[FD] = F;
+      M.Functions.push_back(F);
+    }
+    std::vector<const FunctionDecl *> Bodies(TU.Functions.begin(),
+                                             TU.Functions.end());
+    Bodies.insert(Bodies.end(), TU.Lambdas.begin(), TU.Lambdas.end());
+    for (const FunctionDecl *FD : Bodies) {
       if (!FD->Body)
         continue;
       Cur = Functions.at(FD);
+      if (const LambdaExpr *L = FD->Lambda; L && !L->Captures.empty()) {
+        hir::Local *Env = makeTemp("env", Cur->Ty->getParams()[0]);
+        Env->IsParam = true;
+        Cur->Params.push_back(Env);
+        for (size_t I = 0; I != L->Captures.size(); ++I)
+          Captured[L->Captures[I].Inner] = {Env, L->Closure->Fields[I]};
+      }
       for (const VarDecl *P : FD->Params)
         Cur->Params.push_back(makeLocal(P));
       Cur->Body = lowerBlock(FD->Body);

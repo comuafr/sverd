@@ -1,0 +1,60 @@
+// M2 acceptance (plan §9): a lambda is called directly, so `-O2` inlines
+// it, whether it is called as a closure or passed as a function pointer.
+//
+// RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --check-prefix=OPT
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=HIR
+// RUN: %sverdc --emit-llvm -O0 -g %s -o /dev/null
+
+fn integrate(f: fn(f64) -> f64, a: f64, b: f64, n: isize) -> f64 {
+    let h: f64 = (b - a) / (n as f64);
+    let mut s: f64 = 0.0;
+    for i in 0..n {
+        s += f(a + ((i as f64) + 0.5) * h) * h;
+    }
+    return s;
+}
+
+// The closure is a struct of its captures; the body takes it by reference.
+// HIR-LABEL: external fn {{.*}}direct
+// HIR: let scale: closure fn(f64) -> f64 = closure fn(f64) -> f64 { k: copy k };
+// HIR: return ([[BODY:_Sv.*lambda.*]](&scale, copy x) + [[BODY]](&scale, 1f64));
+// CHECK-LABEL: define double @{{.*}}direct
+// CHECK: %scale = alloca %"struct.closure fn(f64) -> f64"
+// CHECK: call contract double @[[BODY:.*lambda[^(]*]](ptr {{.*}}%scale, double
+// OPT-LABEL: define double @{{.*}}direct
+// OPT-NOT: call {{.*}}@_Sv
+// OPT: fmul contract double %k, %x
+// OPT-NOT: call {{.*}}@_Sv
+// OPT: ret double
+pub fn direct(k: f64, x: f64) -> f64 {
+    let scale = [k](y: f64) -> f64 { return k * y; };
+    return scale(x) + scale(1.0);
+}
+
+// Without captures there is no environment, and the body is the function a
+// pointer designates.
+// HIR-LABEL: external fn {{.*}}through_pointer
+// HIR: integrate{{.*}}(fn _Sv{{.*}}lambda{{.*}}, 0f64, 1f64, copy n)
+// OPT-LABEL: define double @{{.*}}through_pointer
+// OPT-NOT: call {{.*}}@_Sv
+// OPT: ret double
+pub fn through_pointer(n: isize) -> f64 {
+    return integrate([](x: f64) -> f64 { return 2.0 * x * x; }, 0.0, 1.0, n);
+}
+
+// A capture by `&mut` in a loop: the accumulator ends up in a register.
+// OPT-LABEL: define double @{{.*}}accumulate
+// OPT-NOT: call {{.*}}lambda
+// OPT-NOT: store
+// OPT: ret double
+pub fn accumulate(v: View<f64, 1>) -> f64 {
+    let mut s: f64 = 0.0;
+    let add = [&mut s](x: f64) { *s += x; };
+    for i in 0..v.len() { add(v[i]); }
+    return s;
+}
+
+// The bodies are internal: once inlined, nothing is left of them.
+// OPT-NOT: define {{.*}}lambda
+// CHECK: define internal double @{{.*}}lambda{{.*}}(ptr noalias noundef nonnull readonly

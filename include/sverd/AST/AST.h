@@ -22,6 +22,7 @@ class StructDecl;
 class EnumDecl;
 class FieldDecl;
 class VarDecl;
+class LambdaExpr;
 
 enum class UnaryOp { Neg, Not, BitNot };
 enum class BinaryOp {
@@ -104,6 +105,7 @@ public:
     EK_ArrayLit,
     EK_ArrayRepeat,
     EK_StructLit,
+    EK_Lambda,
   };
 
 private:
@@ -296,6 +298,9 @@ public:
   bool IsMethodCall = false;
   /// Set by Sema: the callee is a value of a function type (plan §3.8).
   bool IsIndirect = false;
+  /// Set by Sema: the callee is a closure, made by this lambda; the call
+  /// is direct.
+  LambdaExpr *Closure = nullptr;
   CallExpr(SourceLoc Loc, Expr *Callee, std::vector<Expr *> Args)
       : Expr(EK_Call, Loc), Callee(Callee), Args(std::move(Args)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Call; }
@@ -510,6 +515,32 @@ public:
 //===----------------------------------------------------------------------===//
 
 /// Local variable, loop variable or parameter.
+/// `[k, &acc, &mut out](x: f64) -> f64 { ... }` (plan §3.8). Its value is
+/// a closure: a struct of the captures, of a type that only this lambda
+/// has. The body sees the captures and the parameters, nothing else of the
+/// enclosing function.
+class LambdaExpr : public Expr {
+public:
+  enum CaptureKind { ByCopy, ByRef, ByMutRef };
+  struct Capture {
+    SourceLoc Loc;
+    llvm::StringRef Name;
+    CaptureKind Kind;
+    /// Set by Sema: the variable captured, and the one that stands for it
+    /// in the body (of the same type, or a reference to it).
+    VarDecl *Outer = nullptr;
+    VarDecl *Inner = nullptr;
+  };
+  std::vector<Capture> Captures;
+  /// Parameters, result and body.
+  FunctionDecl *Fn;
+  /// Set by Sema: the type of the closure, one field per capture.
+  StructDecl *Closure = nullptr;
+  LambdaExpr(SourceLoc Loc, std::vector<Capture> Captures, FunctionDecl *Fn)
+      : Expr(EK_Lambda, Loc), Captures(std::move(Captures)), Fn(Fn) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Lambda; }
+};
+
 class VarDecl {
 public:
   SourceLoc Loc;
@@ -554,6 +585,8 @@ public:
   /// Set by Sema.
   Type *ImplTy = nullptr;
   FunctionType *Ty = nullptr;
+  /// The lambda this is the body of, if any.
+  LambdaExpr *Lambda = nullptr;
 
   FunctionDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
 };
@@ -587,6 +620,8 @@ public:
   /// For `Split<T, R>`, which the compiler defines: the type of its two
   /// fields `left` and `right`, views that share no element (plan §3.4).
   ViewType *SplitOf = nullptr;
+  /// For the type of a closure, which the compiler defines: its lambda.
+  LambdaExpr *ClosureOf = nullptr;
 
   StructDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
   FieldDecl *findField(llvm::StringRef FieldName) const {
@@ -626,6 +661,8 @@ struct TranslationUnit {
   std::vector<StructDecl *> Structs;
   std::vector<EnumDecl *> Enums;
   std::vector<FunctionDecl *> Functions;
+  /// Set by Sema: the bodies of the lambdas, innermost first.
+  std::vector<FunctionDecl *> Lambdas;
 };
 
 /// Prints the tree as indented S-expressions (`sverdc --emit-ast`).

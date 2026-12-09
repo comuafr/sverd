@@ -1,0 +1,62 @@
+// Closures under the ownership rules and the guardrails of plan §3.4, §3.5:
+// a capture by copy of a move-only value moves it, and a closure that
+// captures by reference is a reference to what it captured. These errors
+// come from the elaboration of the HIR.
+//
+// RUN: %sverdc --verify %s
+
+fn take(a: Array<f64, 1>) { }
+
+fn moves() {
+    let a = Array::<f64, 1>::new(3);
+    let own = [a](i: isize) -> f64 { return a[i]; };  // expected-note {{moved here}}
+    a.len();                      // expected-error {{use of 'a' after it was moved}}
+    let other = own;              // expected-note {{moved here}}
+    own(0);                       // expected-error {{use of 'own' after it was moved}}
+    other(0);
+}
+
+fn inside(a: Array<f64, 1>) {
+    let own = [a]() { take(a); };  // expected-error {{cannot move a value of type 'Array<f64, 1>' out of a field}}
+}
+
+fn dangling() {
+    let b = Array::<f64, 1>::new(3);
+    let peek = [&b](i: isize) -> f64 { return b[i]; };
+    peek(0);
+    take(b);                      // expected-note {{moved here}}
+    peek(0);                      // expected-error {{use of 'peek' after 'b', which it refers to, was moved}}
+}
+
+fn out_of_scope() {
+    let k: f64 = 1.0;
+    let mut f = [&k]() -> f64 { return *k; };
+    {
+        let x: f64 = 2.0;
+        let g = [&x]() -> f64 { return *x; };
+        g();
+    }
+    f();
+}
+
+fn overlap() {
+    let mut acc: f64 = 0.0;
+    let bump = [&mut acc](x: &f64) { *acc += *x; };
+    let other: f64 = 1.0;
+    bump(&other);
+    bump(&acc);                   // expected-error {{arguments 1 and 2 may overlap: both refer to 'acc' and one of them is mutable}} expected-note {{if they cannot overlap}}
+}
+
+fn returned(p: &mut f64) -> &mut f64 {
+    let mut x: f64 = 0.0;
+    let ok = [p]() -> &mut f64 { return p; };
+    let bad = [&mut x]() -> &mut f64 { return x; };
+    if *p > 0.0 { return ok(); }
+    return bad();                 // expected-error {{cannot return a reference to the local variable 'x'}}
+}
+
+// A closure that holds a value by copy can give a reference into itself.
+fn into_the_closure(k: f64) -> &f64 {
+    let c = [k]() -> &f64 { return &k; };
+    return c();                   // expected-error {{cannot return a reference to the local variable 'c'}}
+}

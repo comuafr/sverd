@@ -555,6 +555,7 @@ void Sema::checkFunction(FunctionDecl *F) {
 }
 
 bool Sema::check(TranslationUnit &TU) {
+  Unit = &TU;
   declareEnums(TU);
   declareStructs(TU);
   declareFunctions(TU);
@@ -697,6 +698,10 @@ bool Sema::isCoercible(Type *From, Type *To) const {
     if (auto *TP = dyn_cast<PointerType>(To))
       return FP->getPointee() == TP->getPointee() && FP->isMut() &&
              !TP->isMut();
+  // A lambda without captures is as good as a function (plan §3.8).
+  if (auto *FS = dyn_cast<StructType>(From))
+    if (const LambdaExpr *L = FS->getDecl()->ClosureOf)
+      return L->Captures.empty() && L->Fn->Ty == To;
   if (auto *FV = dyn_cast<ViewType>(From))
     if (auto *TV = dyn_cast<ViewType>(To))
       // A view also loses the static knowledge of its layout.
@@ -744,18 +749,113 @@ bool Sema::expectArg(Expr *E, Type *Param) {
     Diags.error(E->Loc, "passing this " + quote(stripReferences(Actual)) +
                             " as a " + quote(Param) + " needs a mutable array");
   else
-    Diags.error(E->Loc,
-                "expected " + quote(Param) + ", found " + quote(Actual));
+    mismatch(E, Param, Actual);
   return false;
+}
+
+/// Reports that \p E has type \p Actual where \p Expected is needed, with
+/// what there is to know when a closure is involved.
+void Sema::mismatch(Expr *E, Type *Expected, Type *Actual) {
+  Diags.error(E->Loc,
+              "expected " + quote(Expected) + ", found " + quote(Actual));
+  auto *S = dyn_cast<StructType>(Actual);
+  const LambdaExpr *L = S ? S->getDecl()->ClosureOf : nullptr;
+  if (!L)
+    return;
+  if (auto *FT = dyn_cast<FunctionType>(Expected)) {
+    if (!L->Captures.empty())
+      Diags.note(L->Loc, "only a lambda without captures converts to a "
+                         "function pointer");
+    else if (L->Fn->Ty != FT)
+      Diags.note(L->Loc, "the lambda is a " + quote(L->Fn->Ty));
+  } else if (auto *ES = dyn_cast<StructType>(Expected);
+             ES && ES->getDecl()->ClosureOf) {
+    Diags.note(L->Loc, "each lambda has a type of its own, even with the "
+                       "same signature");
+  }
 }
 
 bool Sema::expectType(Expr *E, Type *Expected) {
   Type *Actual = check(E, Expected);
   if (isCoercible(Actual, Expected))
     return true;
-  Diags.error(E->Loc,
-              "expected " + quote(Expected) + ", found " + quote(Actual));
+  mismatch(E, Expected, Actual);
   return false;
+}
+
+/// A lambda: its captures become the fields of a struct that only it has,
+/// and its body is checked as a function that sees them and its
+/// parameters.
+Type *Sema::checkLambda(LambdaExpr *L) {
+  // An expression can be checked twice.
+  if (L->Closure)
+    return L->Closure->Ty;
+  FunctionDecl *F = L->Fn;
+  auto *D = Ctx.make<StructDecl>(L->Loc, "closure");
+  D->ClosureOf = L;
+  std::map<llvm::StringRef, VarDecl *> Scope;
+  for (LambdaExpr::Capture &C : L->Captures) {
+    VarDecl *V = lookupVar(C.Name);
+    Type *Ty = Ctx.getError();
+    if (!V) {
+      Diags.error(C.Loc, "use of undeclared identifier '" + C.Name + "'");
+    } else if (C.Kind == LambdaExpr::ByCopy) {
+      Ty = V->Ty;
+    } else if (V->Ty->isReference()) {
+      Diags.error(C.Loc, "'" + C.Name +
+                             "' is a reference already; capture it by copy");
+    } else if (C.Kind == LambdaExpr::ByMutRef && !V->Mutable) {
+      Diags.error(C.Loc, "cannot capture '" + C.Name +
+                             "' by '&mut': it is not declared 'mut'");
+    } else if (!V->Ty->isError()) {
+      Ty = Ctx.getReference(V->Ty, C.Kind == LambdaExpr::ByMutRef);
+    }
+    C.Outer = V;
+    C.Inner = Ctx.make<VarDecl>(C.Loc, C.Name, nullptr, nullptr);
+    C.Inner->Ty = Ty;
+    if (!Scope.emplace(C.Name, C.Inner).second)
+      Diags.error(C.Loc, "'" + C.Name + "' is captured twice");
+    auto *Field =
+        Ctx.make<FieldDecl>(C.Loc, C.Name, nullptr, unsigned(D->Fields.size()));
+    Field->Ty = Ty;
+    D->Fields.push_back(Field);
+    D->IsMoveOnly |= Ty->isMoveOnly();
+  }
+  std::vector<Type *> Params;
+  for (VarDecl *P : F->Params) {
+    P->Ty = resolveType(P->TyRepr);
+    Params.push_back(P->Ty);
+    if (!Scope.emplace(P->Name, P).second)
+      Diags.error(P->Loc, "'" + P->Name +
+                              "' is already a capture or a parameter of the "
+                              "lambda");
+  }
+  Type *Ret = F->RetRepr ? resolveType(F->RetRepr) : Ctx.getVoid();
+  F->Ty = Ctx.getFunction(Params, Ret, /*Variadic=*/false);
+  D->Name = Ctx.intern("closure " + F->Ty->str());
+  D->Ty = Ctx.make<StructType>(D);
+  L->Closure = D;
+
+  // The body is a function of its own.
+  FunctionDecl *SavedFn = CurFn;
+  unsigned SavedLoops = LoopDepth, SavedUnsafe = UnsafeDepth;
+  Hidden.push_back(std::move(Scopes));
+  Scopes.clear();
+  Scopes.push_back(std::move(Scope));
+  CurFn = F;
+  LoopDepth = UnsafeDepth = 0;
+  if (F->Body) {
+    checkBlock(F->Body);
+    if (!Ret->isVoid() && !Ret->isError() && !alwaysReturns(F->Body))
+      Diags.error(L->Loc, "the lambda does not return a value on all paths");
+  }
+  Scopes = std::move(Hidden.back());
+  Hidden.pop_back();
+  CurFn = SavedFn;
+  LoopDepth = SavedLoops;
+  UnsafeDepth = SavedUnsafe;
+  Unit->Lambdas.push_back(F);
+  return D->Ty;
 }
 
 Type *Sema::check(Expr *E, Type *Hint) {
@@ -1061,9 +1161,19 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     }
     if (auto It = Functions.find(N->Name); It != Functions.end())
       return checkFunctionValue(E->Loc, N->Name, It->second, Hint, N->Fn);
+    for (const auto &Outer : Hidden)
+      for (const auto &Scope : Outer)
+        if (Scope.count(N->Name)) {
+          Diags.error(E->Loc, "'" + N->Name +
+                                  "' is not captured; add it to the capture "
+                                  "list of the lambda");
+          return Ctx.getError();
+        }
     Diags.error(E->Loc, "use of undeclared identifier '" + N->Name + "'");
     return Ctx.getError();
   }
+  case Expr::EK_Lambda:
+    return checkLambda(cast<LambdaExpr>(E));
   case Expr::EK_Path: {
     auto *P = cast<PathExpr>(E);
     auto It = Enums.find(P->Qualifier);
@@ -1715,6 +1825,11 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
 /// `f(args)` where `f` is a value of a function type.
 Type *Sema::checkIndirectCall(CallExpr *E, Type *CalleeTy) {
   auto *FT = dyn_cast<FunctionType>(CalleeTy);
+  // A closure is called directly: its type tells which lambda made it.
+  LambdaExpr *Closure = nullptr;
+  if (auto *S = dyn_cast<StructType>(CalleeTy))
+    if ((Closure = S->getDecl()->ClosureOf))
+      FT = Closure->Fn->Ty;
   if (!FT) {
     if (!CalleeTy->isError())
       Diags.error(E->Loc,
@@ -1723,7 +1838,8 @@ Type *Sema::checkIndirectCall(CallExpr *E, Type *CalleeTy) {
       check(A, nullptr);
     return Ctx.getError();
   }
-  E->IsIndirect = true;
+  E->IsIndirect = !Closure;
+  E->Closure = Closure;
   size_t NumParams = FT->getParams().size();
   if (E->Args.size() != NumParams) {
     Diags.error(E->Loc, "a " + quote(FT) + " expects " + Twine(NumParams) +

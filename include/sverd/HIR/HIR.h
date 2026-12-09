@@ -589,6 +589,9 @@ public:
   bool IsExternC = false;
   InlineKind Inline = InlineKind::Default;
   bool IsCold = false;
+  /// The body of a lambda whose captures are all references: its first
+  /// parameter, the closure, holds no value a result could point into.
+  bool EnvOnlyBorrows = false;
   SourceLoc Loc;
 };
 

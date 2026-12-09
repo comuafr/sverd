@@ -23,12 +23,12 @@ namespace sverd {
   X(Module, "module")                                                          \
   X(Pub, "pub")                                                                \
   X(Extern, "extern")                                                          \
-  X(Unsafe, "unsafe") X(Return, "return") X(If, "if") X(Else, "else")          \
-      X(While, "while") X(For, "for") X(In, "in") X(Parallel, "parallel")      \
-          X(Reduce, "reduce") X(Step, "step") X(Break, "break")                \
-              X(Continue, "continue") X(Match, "match") X(Try, "try")          \
-                  X(As, "as") X(True, "true") X(False, "false")                \
-                      X(Type, "type") X(Kernel, "kernel")
+  X(Unsafe, "unsafe")                                                          \
+  X(Return, "return") X(If, "if") X(Else, "else") X(While, "while")            \
+      X(For, "for") X(In, "in") X(Parallel, "parallel") X(Reduce, "reduce")    \
+          X(Step, "step") X(Break, "break") X(Continue, "continue")            \
+              X(Match, "match") X(Try, "try") X(As, "as") X(True, "true")      \
+                  X(False, "false") X(Type, "type") X(Kernel, "kernel")
 
 // Punctuators, longest spellings first where one is a prefix of another.
 #define SVERD_PUNCTUATORS(X)                                                   \
@@ -46,15 +46,16 @@ namespace sverd {
   X(CaretEq, "^=")                                                             \
   X(Shl, "<<")                                                                 \
   X(Shr, ">>")                                                                 \
-  X(AmpAmp, "&&") X(PipePipe, "||") X(EqEq, "==") X(NotEq, "!=")               \
-      X(LessEq, "<=") X(GreaterEq, ">=") X(DotDot, "..") X(Arrow, "->")        \
-          X(FatArrow, "=>") X(ColonColon, "::") X(Plus, "+") X(Minus, "-")     \
-              X(Star, "*") X(Slash, "/") X(Percent, "%") X(Amp, "&")           \
-                  X(Pipe, "|") X(Caret, "^") X(Tilde, "~") X(Bang, "!")        \
-                      X(Less, "<") X(Greater, ">") X(Eq, "=") X(Dot, ".")      \
-                          X(Comma, ",") X(Semi, ";") X(Colon, ":")             \
-                              X(Question, "?") X(At, "@") X(LParen, "(")       \
-                                  X(RParen, ")") X(LBrace, "{") X(RBrace, "}") \
+  X(AmpAmp, "&&")                                                              \
+  X(PipePipe, "||") X(EqEq, "==") X(NotEq, "!=") X(LessEq, "<=")               \
+      X(GreaterEq, ">=") X(DotDot, "..") X(Arrow, "->") X(FatArrow, "=>")      \
+          X(ColonColon, "::") X(Plus, "+") X(Minus, "-") X(Star, "*")          \
+              X(Slash, "/") X(Percent, "%") X(Amp, "&") X(Pipe, "|")           \
+                  X(Caret, "^") X(Tilde, "~") X(Bang, "!") X(Less, "<")        \
+                      X(Greater, ">") X(Eq, "=") X(Dot, ".") X(Comma, ",")     \
+                          X(Semi, ";") X(Colon, ":") X(Question, "?")          \
+                              X(At, "@") X(LParen, "(") X(RParen, ")")         \
+                                  X(LBrace, "{") X(RBrace, "}")                \
                                       X(LBracket, "[") X(RBracket, "]")
 
 enum class TokenKind {

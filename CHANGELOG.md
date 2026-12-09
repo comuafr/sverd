@@ -264,3 +264,20 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Fait** :
 - Point 2 de §13 reporté comme tranché : interprétation (a), `const fn` dans le même langage (§3.10, ligne D5).
 - Poussé sur `origin/main` le commit `5344050` (conformité aux concepts) et celui de cette décision.
+- **Lambdas à capture explicite** (§3.8) : `[k, &acc, &mut out](x: f64) -> f64 { ... }`. Capture par copie (par move pour un type move-only), par `&`, par `&mut`. Aucune capture implicite : nommer une variable non capturée est une erreur qui le dit.
+- **Closures** : chaque lambda a son type, un struct de ses captures défini par le compilateur. Le corps devient une fonction interne qui reçoit la closure par référence ; `f(x)` sur une closure est un appel direct.
+- **Conversion** d'une lambda sans capture en `fn(...)`, y compris comme rappel pour du C (`qsort`, testé).
+- **Propriété et garde-fous** sans code spécifique ou presque : une closure qui possède un `Array` le détruit (testé sous ASan) ; une closure qui capture par référence a pour racines celles de ses captures (règles 1 à 3 de §3.4).
+- Tests : `test/parse/lambdas.sverd`, `test/sema/lambdas.sverd`, `test/sema/lambda-ownership.sverd`, `test/exec/lambdas.sverd` (`-O0 -fcheck-alias`, `-O2`, ASan), `test/codegen/lambdas.sverd`. 61 tests passent, aussi avec le compilateur sous ASan ; fuzzing : 4320 exécutions, aucun crash.
+- **Critère d'acceptation de M2**, dans la mesure du possible sans générique : après `-O2`, l'appel d'une closure est inliné, et `integrate` appelé avec une lambda sans capture (par pointeur de fonction) l'est aussi (vérifié par `test/codegen/lambdas.sverd`).
+- Commit local des lambdas, non poussé.
+
+**Écarts** :
+- Le critère de M2 tel que l'écrit le plan (`integrate<F>` avec `where F: fn(f64) -> f64`, `reduce`, lambda **à capture** passée en argument) n'est pas atteignable avant M3 et M4 : sans générique, le type d'une closure ne se nomme pas, donc une closure à captures ne se passe à aucune fonction.
+- Choix pris seul, écrits dans §3.8 sous le statut PROPOSITION, à confirmer :
+  - dans le corps, une capture par référence est une variable de type référence (`*acc += x`), pas un alias de la variable d'origine comme en C++ ;
+  - une capture par copie n'est pas modifiable dans le corps ;
+  - le corps n'hérite pas du bloc `unsafe` englobant ;
+  - pas d'inférence du type de retour ;
+  - capturer par `&` une variable qui est déjà une référence est refusé (on la capture par copie).
+- Limites : deux lambdas de même signature ont des types distincts et le message d'erreur affiche deux fois le même nom (une note l'explique) ; une lambda ne peut pas s'appeler elle-même ; pas d'exclusivité vérifiée entre une closure qui tient `&mut x` et un usage direct de `x` hors appel (contrat à la Fortran, comme pour les références).

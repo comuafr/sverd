@@ -1,0 +1,67 @@
+// Lambdas and closures (plan §3.8): captures are explicit, each lambda has
+// a type of its own, and only one without captures is a function pointer.
+//
+// RUN: %sverdc --verify %s
+
+fn apply(f: fn(f64) -> f64, x: f64) -> f64 { return f(x); }
+
+fn captures(n: isize) {
+    let k: f64 = 2.0;
+    let mut acc: f64 = 0.0;
+    let r = &acc;
+    let a = [](x: f64) -> f64 { return k * x; };  // expected-error {{'k' is not captured; add it to the capture list of the lambda}}
+    let b = [missing]() { };      // expected-error {{use of undeclared identifier 'missing'}}
+    let c = [&mut k]() { };       // expected-error {{cannot capture 'k' by '&mut': it is not declared 'mut'}}
+    let d = [k, k]() { };         // expected-error {{'k' is captured twice}}
+    let e = [k](k: f64) { };      // expected-error {{'k' is already a capture or a parameter of the lambda}}
+    let f = [&r]() { };           // expected-error {{'r' is a reference already; capture it by copy}}
+    let g = [r]() -> f64 { return *r; };
+    let h = [&acc, &mut acc]() { };  // expected-error {{'acc' is captured twice}}
+}
+
+fn bodies(n: isize) {
+    let k: f64 = 2.0;
+    let mut acc: f64 = 0.0;
+    let a = [k]() -> f64 { if k > 0.0 { return k; } };  // expected-error {{the lambda does not return a value on all paths}}
+    let b = [k]() -> f64 { return 1; };    // expected-error {{expected 'f64', found 'isize'}}
+    let c = [k]() { return k; };           // expected-error {{function 'lambda' does not return a value}}
+    // A capture by copy cannot be changed: the call does not modify the closure.
+    let d = [k]() { k = 1.0; };            // expected-error {{cannot assign to 'k', which is not declared 'mut'}} expected-note {{declared here}}
+    let e = [&acc]() { *acc = 1.0; };      // expected-error {{cannot assign through a '&' reference; it needs '&mut'}}
+    let f = [&mut acc]() { *acc = 1.0; };
+    for i in 0..n {
+        let g = []() { break; };           // expected-error {{'break' outside of a loop}}
+        let h = [i]() -> isize { return i + 1; };
+    }
+    // The body is not in the `unsafe` block the lambda is written in.
+    unsafe {
+        let p = &acc as *f64;
+        let i = [p]() -> f64 { return *p; };   // expected-error {{dereferencing a raw pointer requires an 'unsafe' block}}
+        let j = [p]() -> f64 { unsafe { return *p; } };
+    }
+}
+
+fn calls() {
+    let k: f64 = 2.0;
+    let f = [k](x: f64) -> f64 { return k * x; };
+    let y: f64 = f(1.0);
+    f();                          // expected-error {{a 'fn(f64) -> f64' expects 1 argument, 0 given}}
+    f(1);                         // expected-error {{expected 'f64', found 'isize'}}
+    let z: i32 = f(1.0);          // expected-error {{expected 'i32', found 'f64'}}
+    k(1.0);                       // expected-error {{a value of type 'f64' cannot be called}}
+    [1.0, 2.0](3.0);              // expected-error {{a value of type '[2]f64' cannot be called}}
+}
+
+fn conversions() {
+    let k: f64 = 2.0;
+    let f = [k](x: f64) -> f64 { return k * x; };  // expected-note 2 {{only a lambda without captures converts to a function pointer}}
+    let sq = [](x: f64) -> f64 { return x * x; };
+    apply(sq, 1.0);
+    apply([](x: f64) -> f64 { return x; }, 1.0);
+    let p: fn(f64) -> f64 = sq;
+    apply(f, 1.0);                // expected-error {{expected 'fn(f64) -> f64', found 'closure fn(f64) -> f64'}}
+    let q: fn(f64) -> f64 = f;    // expected-error {{expected 'fn(f64) -> f64', found 'closure fn(f64) -> f64'}}
+    let s: fn(f64) -> f64 = [](x: f32) -> f32 { return x; };  // expected-error {{expected 'fn(f64) -> f64', found 'closure fn(f32) -> f32'}} expected-note {{the lambda is a 'fn(f32) -> f32'}}
+    let mut m = [k]() -> f64 { return k; };
+    m = [k]() -> f64 { return k; };  // expected-error {{expected 'closure fn() -> f64', found 'closure fn() -> f64'}} expected-note {{each lambda has a type of its own, even with the same signature}}
+}

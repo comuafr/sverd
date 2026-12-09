@@ -587,8 +587,16 @@ class Elaborator {
       return valueRoots(cast<CastExpr>(E)->Sub, Out);
     case Expr::EK_Call:
       // The result may point wherever an argument does.
-      for (Expr *A : cast<CallExpr>(E)->Args)
-        valueRoots(A, Out);
+      for (Expr *A : cast<CallExpr>(E)->Args) {
+        // But not into a closure that only holds references: into what
+        // they designate.
+        auto *Env = dyn_cast<AddrOfExpr>(A);
+        if (Env && cast<CallExpr>(E)->Callee->EnvOnlyBorrows &&
+            A == cast<CallExpr>(E)->Args[0])
+          contentRoots(Env->Place, Out);
+        else
+          valueRoots(A, Out);
+      }
       return;
     case Expr::EK_CallIndirect:
       for (Expr *A : cast<CallIndirectExpr>(E)->Args)
