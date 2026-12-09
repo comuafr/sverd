@@ -68,6 +68,26 @@ bool Type::isMoveOnly() const {
   return K == TK_HeapArray;
 }
 
+static bool findBorrow(const Type *T, bool MutOnly) {
+  if (const auto *R = dyn_cast<ReferenceType>(T))
+    return !MutOnly || R->isMut() || findBorrow(R->getPointee(), MutOnly);
+  if (const auto *V = dyn_cast<ViewType>(T))
+    return !MutOnly || V->isMut() || findBorrow(V->getElement(), MutOnly);
+  if (const auto *A = dyn_cast<ArrayType>(T))
+    return findBorrow(A->getElement(), MutOnly);
+  if (const auto *H = dyn_cast<HeapArrayType>(T))
+    return findBorrow(H->getElement(), MutOnly);
+  if (const auto *S = dyn_cast<StructType>(T)) {
+    for (const FieldDecl *F : S->getDecl()->Fields)
+      if (F->Ty && findBorrow(F->Ty, MutOnly))
+        return true;
+  }
+  return false;
+}
+
+bool Type::hasBorrow() const { return findBorrow(this, false); }
+bool Type::hasMutBorrow() const { return findBorrow(this, true); }
+
 std::string Type::str() const {
   switch (K) {
   case TK_Builtin:

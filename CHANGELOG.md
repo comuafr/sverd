@@ -147,3 +147,32 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Poussé sur `origin/main` les 13 commits locaux du tour 7 (de `79dd39b` à `a765207`), plus celui-ci qui ne contient que cette entrée.
 
 **Écarts** : aucun.
+
+### Tour 9
+
+**Demandé** : « explique-moi les deux options de §13.15 », puis « option 1, implémente les garde-fous ».
+
+**Fait** :
+- Expliqué les deux options (règles ad hoc de §3.4, projections à la Hylo) avec une recommandation pour la première.
+- **Décision reportée dans le plan** : §13 point 15 tranché, nouvelle ligne D26 dans la table §2, roadmap M1 mise à jour.
+- **Provenance** (§3.4, §6.5 point 7), dans l'élaboration du HIR, sur le même parcours que les moves : chaque variable qui contient une référence ou une vue porte l'ensemble de ses racines, suivi par flot de données (fusion aux jonctions, point fixe sur les boucles).
+- **Règle 1** : dans un appel (direct ou par pointeur de fonction), deux arguments de même racine dont un mutable sont refusés. Acceptés : sections disjointes à bornes constantes ou à borne commune (`v[..k]` et `v[k..]`), appel dans `unsafe`, paramètre `[[may_alias]]`.
+- **Règle 2** : `return` d'une référence ou d'une vue sur une variable locale refusé, y compris à travers une variable, un appel ou un struct.
+- **Règle 3** : usage d'une référence ou d'une vue après le move, le `drop` ou la sortie de portée de sa racine refusé.
+- **Règle 4** : les champs référence étaient déjà refusés ; un struct à champs `View` hérite de leurs racines.
+- Tests : `test/sema/aliasing.sverd` (règle 1), `test/sema/provenance.sverd` (règles 2 et 3), `test/exec/guardrails.sverd` (les appels acceptés comme disjoints passent `-fcheck-alias` à l'exécution). 53 tests passent, aussi avec le compilateur sous ASan ; fuzzing par mutation : 3840 exécutions, aucun crash.
+- **Critères d'acceptation de M1** : les deux qui manquaient (vue retournée sur un `Array` local, deux vues de même racine dont une mutable) sont atteints. Tous sont couverts par des tests.
+- Commit local, non poussé (l'accord de push du tour 8 portait sur les commits d'alors).
+
+**Écarts** :
+- La revue des projections de Hylo, que le plan demandait en préalable, n'a pas été faite : l'explication reposait sur ma connaissance générale du langage, et l'auteur a tranché sur cette base.
+- Précisions ajoutées à §3.4 sous le statut PROPOSITION, à confirmer :
+  - un paramètre passé par valeur n'est pas une racine retournable (`fn f(x: f64) -> &f64 { return &x; }` est refusé), alors que le plan dit « toutes les racines sont des paramètres » ;
+  - l'exception de la règle 1 couvre aussi deux champs distincts d'un struct et deux positions constantes distinctes ; sans cela `stencil(g.cur, g.next)` serait refusé ;
+  - la règle 2 s'applique aussi à l'écriture dans la mémoire de l'appelant (`*out = a.view()`) ;
+  - la règle 3 s'applique aussi à l'affectation d'une valeur move-only, qui détruit l'ancienne.
+- Limites connues, par construction (racines par variable, pas par chemin) :
+  - refus injustifiés : après `g.data = ...`, une référence sur `g.nx` est refusée ; deux vues rangées dans les champs d'un même struct ne peuvent pas être passées ensemble si l'une est mutable ; `f(&mut a[i], &a[j])` avec des indices non constants est refusé. La sortie est `unsafe`, `split_at` n'existant pas encore ;
+  - le résultat d'un appel prend pour racines l'union de celles de ses arguments, comme le dit le plan ;
+  - les pointeurs bruts ne sont pas suivis : une référence reconstruite depuis un pointeur brut n'a pas de racine.
+- Reste de M1 : `split_at` (il lui faut un type de retour à deux vues), `clone` (concepts, M3).

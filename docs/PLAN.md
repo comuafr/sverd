@@ -156,6 +156,7 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D23 | IR intermédiaire | HIR typé et structuré entre Sema et CodeGen (§6.3) | PROPOSITION |
 | D24 | Cohérence des concepts | Un seul jeu de witnesses par couple (concept, type) dans le programme, règle de l'orphelin (§3.9) | PROPOSITION |
 | D25 | Clang en bibliothèque | `import c` et ABI C par valeur (thunks) passent par les bibliothèques Clang (§6.7) | PROPOSITION |
+| D26 | Garde-fous des vues | Règles ad hoc de §3.4 (provenance locale, quatre règles), pas de projections à la Hylo (§13, point 15) | DÉCIDÉ |
 
 ---
 
@@ -223,6 +224,12 @@ Règles :
   3. Utiliser une référence ou une vue après le move ou le `drop` de sa racine est une erreur (même analyse que le use-after-move, §6.5).
   4. Les champs de type référence sont interdits en v1. Les champs de type `View` sont permis ; le struct est alors soumis aux règles 1 à 3.
 - **Sorties prévues** quand le compilateur ne sait pas prouver la disjonction : `split_at(v, k)` rend deux vues disjointes de `v` ; à défaut, l'appel s'écrit dans un bloc `unsafe`, où la règle 1 n'est pas appliquée et où le programmeur répond du contrat.
+- **Précisions de l'implémentation** (PROPOSITION) :
+  - Une racine est soit une variable (sa mémoire, ou ce qu'elle possède), soit ce qu'un paramètre référence ou vue a reçu de l'appelant. Seul le second cas peut être retourné : `&x` ou `a.view()` sur un paramètre passé **par valeur** est refusé comme pour une variable locale.
+  - Règle 1, disjonction décidée à la compilation : en plus des sections, deux champs distincts d'un même struct (`g.cur` et `g.next`) et deux positions constantes distinctes (`&mut t[0]`, `&t[1]`), tant que le chemin ne traverse ni référence ni vue après le point de séparation. Un paramètre `[[may_alias]]` n'est pas soumis à la règle.
+  - Règle 2, étendue à l'écriture : ranger dans la mémoire de l'appelant (`*out = a.view()`) une référence ou une vue sur une variable locale est refusé.
+  - Règle 3, étendue à l'affectation : remplacer une valeur move-only (`a = Array::new(...)`, `g.data = ...`) invalide les références et les vues de même racine, l'ancienne valeur étant détruite.
+  - L'analyse suit les racines par variable, pas par chemin : après `g.data = ...`, une référence prise sur `g.nx` est refusée elle aussi.
 - **Garde-fou dynamique** (`-fcheck-alias`, debug) : à l'entrée de chaque fonction, vérification qu'aucun paramètre mutable (référence ou vue) ne chevauche un autre paramètre. Le test est exact pour les vues contiguës et pour les vues à pas de rang 1 (intersection de progressions arithmétiques). Dans les autres cas, il ne signale que les chevauchements certains (`-fcheck-alias=strict` signale aussi les cas indécidables).
 - Pas de borrow checker (D22). Une analyse plus poussée peut venir plus tard comme linter optionnel.
 
@@ -910,7 +917,7 @@ Prévoir dès maintenant dans la structure : `TypeParam`, `ConstraintEnv`, `Link
 - `View<T,R,Layout>` (scalarisation ABI, `ColMajor` par défaut, typage du layout des sous-vues), `Array<T,R>` heap (alloc/free), indexation N-dim, passage implicite `Array` vers `View`, bornes en debug, `panic`.
 - Move-only, `drop`, élaboration des destructions sur le HIR, drop flags, détection use-after-move, `clone`.
 - Opérateurs surchargés, UFCS, `impl` comme namespace.
-- En préalable : revue des projections de Hylo, pour décider si les garde-fous de §3.4 restent ad hoc ou s'en inspirent (§13).
+- Garde-fous de §3.4 : règles ad hoc, tranché (D26).
 - Provenance et garde-fous des références et des vues (§3.4), `split_at`, `-fcheck-alias` (debug).
 - `unsafe` et pointeurs bruts. Modules minimaux (un fichier).
 - Enums sans charge utile.
@@ -1053,7 +1060,7 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 12. **Strings** : type chaîne propriétaire (`String`) et `str` vue ? Hors v1 ; seulement `*u8`.
 13. **Licence, hébergement** (dépôt indépendant vs sous-projet LLVM).
 14. **MLIR** : moment de bascule, éclairé par le critère C de M-1.
-15. **Garde-fous des vues** : règles ad hoc de §3.4 *(actuel)* ou projections à la Hylo. À trancher au début de M1.
+15. **Garde-fous des vues** : **tranché le 2026-12-09 : règles ad hoc de §3.4** (D26). L'alternative écartée était les projections à la Hylo : elles prouvent l'exclusivité, mais retirent les vues en champ et les vues entrelacées, et reviennent à un vérificateur d'exclusivité que D22 écarte. La revue détaillée de Hylo prévue en préalable n'a pas été faite.
 
 ---
 

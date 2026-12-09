@@ -135,6 +135,8 @@ class Lowering {
   std::map<const FunctionDecl *, hir::Function *> Functions;
   std::map<const VarDecl *, hir::Local *> Locals;
   hir::Function *Cur = nullptr;
+  /// Number of enclosing `unsafe` blocks.
+  unsigned UnsafeDepth = 0;
 
   hir::Local *makeLocal(const VarDecl *V) {
     auto *L = Ctx.make<hir::Local>();
@@ -248,8 +250,10 @@ class Lowering {
       Lowered.push_back(I < Target->Params.size()
                             ? lowerArg(Args[I], Target->Params[I]->Ty)
                             : lowerValue(Args[I]));
-    return Ctx.make<hir::CallExpr>(Functions.at(Target), std::move(Lowered),
-                                   Target->Ty->getResult(), Loc);
+    auto *Call = Ctx.make<hir::CallExpr>(
+        Functions.at(Target), std::move(Lowered), Target->Ty->getResult(), Loc);
+    Call->InUnsafe = UnsafeDepth != 0;
+    return Call;
   }
 
   hir::Expr *lowerIndexOperator(const IndexExpr *I) {
@@ -292,10 +296,11 @@ class Lowering {
             ? static_cast<hir::Expr *>(Ctx.make<hir::AddrOfExpr>(
                   MakePlace(), cast<ReferenceType>(P0)->isMut(), P0, LHS->Loc))
             : coerce(Ctx.make<hir::CopyExpr>(MakePlace(), LHS->Loc), P0);
-    hir::Expr *Call = Ctx.make<hir::CallExpr>(
+    auto *Call = Ctx.make<hir::CallExpr>(
         Functions.at(Op),
         std::vector<hir::Expr *>{First, lowerArg(A->RHS, Op->Params[1]->Ty)},
         Op->Ty->getResult(), Loc);
+    Call->InUnsafe = UnsafeDepth != 0;
     Stmts.push_back(Ctx.make<hir::AssignStmt>(MakePlace(), Call, false,
                                               BinaryOp::Add, Loc));
     if (Stmts.size() == 1)
@@ -455,8 +460,10 @@ class Lowering {
         std::vector<hir::Expr *> Args;
         for (size_t I = 0; I != C->Args.size(); ++I)
           Args.push_back(lowerArg(C->Args[I], FT->getParams()[I]));
-        return Ctx.make<hir::CallIndirectExpr>(Callee, std::move(Args), E->Ty,
-                                               Loc);
+        auto *Call = Ctx.make<hir::CallIndirectExpr>(Callee, std::move(Args),
+                                                     E->Ty, Loc);
+        Call->InUnsafe = UnsafeDepth != 0;
+        return Call;
       }
       if (C->Builtin == BuiltinFn::Math) {
         std::vector<hir::Expr *> Args;
@@ -543,8 +550,10 @@ class Lowering {
 
   hir::BlockStmt *lowerBlock(const BlockStmt *B) {
     std::vector<hir::Stmt *> Stmts;
+    UnsafeDepth += B->IsUnsafe;
     for (const Stmt *S : B->Stmts)
       Stmts.push_back(lowerStmt(S));
+    UnsafeDepth -= B->IsUnsafe;
     return Ctx.make<hir::BlockStmt>(std::move(Stmts), B->Loc);
   }
 

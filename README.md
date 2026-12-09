@@ -13,7 +13,7 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 |-------|------|
 | M-1, expérience oracle | Mesurée pour les variantes 1 à 5 : voir [bench/ANALYSE.md](bench/ANALYSE.md). Mojo et Chapel restent à faire |
 | M0, noyau du compilateur | En place : lexer, parser, sémantique, HIR, génération LLVM, pilote, tests |
-| M1, mémoire, RAII, vues | Entamé : `unsafe` et pointeurs bruts, `panic`, `assert`, contrôles debug, enums simples, `impl`, UFCS, opérateurs, types move-only et `drop`, `Array` et `View`, sous-vues, `-fcheck-alias`, `math`, `-g`. Restent les garde-fous statiques d'aliasing (§13.15), `split_at`, `clone` |
+| M1, mémoire, RAII, vues | Critères d'acceptation atteints : `unsafe` et pointeurs bruts, `panic`, `assert`, contrôles debug, enums simples, `impl`, UFCS, opérateurs, types move-only et `drop`, `Array` et `View`, sous-vues, `-fcheck-alias`, garde-fous statiques d'aliasing (§3.4), `math`, `-g`. Restent `split_at` et `clone` |
 | M2, types fonction et closures | Entamé : `fn(A, B) -> C`, fonctions comme valeurs, appel indirect. Restent les lambdas |
 | M3 et suivants | À faire |
 

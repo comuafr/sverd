@@ -1,0 +1,89 @@
+// Rule 1 of plan §3.4: two arguments of one call that share a root, one of
+// them being mutable, are refused unless they are provably disjoint. These
+// errors come from the elaboration of the HIR.
+//
+// RUN: %sverdc --verify %s
+
+struct Grid { nx: isize, a: Array<f64, 1>, b: Array<f64, 1> }
+struct Pair { u: View<mut f64, 1>, v: View<f64, 1> }
+struct Cell { x: f64, y: f64 }
+
+fn axpy(alpha: f64, x: View<f64, 1>, y: View<mut f64, 1>) { }
+fn rows(alpha: f64, x: View<f64, 1, Strided>, y: View<mut f64, 1, Strided>) { }
+fn two(a: &mut f64, b: &f64) { }
+fn ro(a: &f64, b: &f64) { }
+fn loose(a: &mut f64, [[may_alias]] b: &f64) { }
+fn whole(c: &mut Cell, x: &f64) { }
+fn sum(v: View<f64, 1>) -> f64 { return v[0]; }
+
+fn same_root(n: isize) {
+    let mut v = Array::<f64, 1>::new(n);
+    let mut w = Array::<f64, 1>::new(n);
+    let mut x: f64 = 1.0;
+    axpy(1.0, v, w);
+    axpy(1.0, v,                  // expected-note {{if they cannot overlap, make the call in an 'unsafe' block}}
+         v);                      // expected-error {{arguments 2 and 3 may overlap: both refer to 'v' and one of them is mutable}}
+    two(&mut x, &x);              // expected-error {{arguments 1 and 2 may overlap: both refer to 'x' and one of them is mutable}} expected-note {{if they cannot overlap}}
+    ro(&x, &x);                   // two readers
+    loose(&mut x, &x);            // [[may_alias]]
+    unsafe { axpy(1.0, v, v); }   // the programmer answers for the contract
+    two(&mut x, &w[0]);
+    two(&mut v[0], &x);
+}
+
+fn through_variables(n: isize) {
+    let mut v = Array::<f64, 1>::new(n);
+    let m = v.view_mut();
+    let part = m[1..3];
+    axpy(1.0, v, m);              // expected-error {{arguments 2 and 3 may overlap: both refer to 'v'}} expected-note {{if they cannot overlap}}
+    axpy(1.0, part, m);           // expected-error {{arguments 2 and 3 may overlap: both refer to 'v'}} expected-note {{if they cannot overlap}}
+}
+
+fn parameters(a: &mut Array<f64, 1>, u: View<mut f64, 1>, v: View<f64, 1>) {
+    axpy(1.0, v, u);              // the caller answers for `u` and `v`
+    axpy(1.0, a.view(),           // expected-note {{if they cannot overlap}}
+         a.view_mut());           // expected-error {{arguments 2 and 3 may overlap: both refer to 'a'}}
+    axpy(1.0, u, u);              // expected-error {{arguments 2 and 3 may overlap: both refer to 'u'}} expected-note {{if they cannot overlap}}
+}
+
+fn sections(n: isize, k: isize) {
+    let mut v = Array::<f64, 1>::new(n);
+    let mut m = Array::<f64, 2>::new(n, n);
+    axpy(1.0, v[..k], v[k..]);    // a common bound
+    axpy(1.0, v[k..], v[..k]);
+    axpy(1.0, v[0..4], v[4..8]);  // constant bounds
+    axpy(1.0, v[0..5], v[4..8]);  // expected-error {{arguments 2 and 3 may overlap}} expected-note {{if they cannot overlap}}
+    axpy(1.0, v[..k], v[k - 1..]);  // expected-error {{arguments 2 and 3 may overlap}} expected-note {{if they cannot overlap}}
+    axpy(1.0, m[.., 0], m[.., 1]);  // two columns
+    rows(1.0, m[0, ..], m[1, ..]);  // two rows
+    rows(1.0, m[.., 0], m[0, ..]);  // expected-error {{arguments 2 and 3 may overlap}} expected-note {{if they cannot overlap}}
+    two(&mut v[k], &v[k]);        // expected-error {{arguments 1 and 2 may overlap}} expected-note {{if they cannot overlap}}
+    two(&mut v[0], &v[1]);
+    let w = v.view_mut();
+    axpy(1.0, w[..k], w[k..]);    // sections of one view
+}
+
+fn fields(n: isize, r: &mut Grid, p: Pair) {
+    let mut g = Grid { nx: n, a: Array::<f64, 1>::new(n), b: Array::<f64, 1>::new(n) };
+    let mut c = Cell { x: 0.0, y: 0.0 };
+    let mut fixed: [4]f64 = [0.0; 4];
+    axpy(1.0, g.a, g.b);          // two fields never overlap
+    axpy(1.0, r.a, r.b);
+    axpy(1.0, g.a, g.a);          // expected-error {{arguments 2 and 3 may overlap: both refer to 'g'}} expected-note {{if they cannot overlap}}
+    two(&mut c.x, &c.y);
+    whole(&mut c, &c.x);          // expected-error {{arguments 1 and 2 may overlap: both refer to 'c'}} expected-note {{if they cannot overlap}}
+    two(&mut fixed[0], &fixed[1]);
+    two(&mut fixed[1], &fixed[1]);  // expected-error {{arguments 1 and 2 may overlap: both refer to 'fixed'}} expected-note {{if they cannot overlap}}
+    // Two views held in fields may point anywhere.
+    axpy(1.0, p.v, p.u);          // expected-error {{arguments 2 and 3 may overlap: both refer to 'p'}} expected-note {{if they cannot overlap}}
+}
+
+fn indirect(f: fn(&mut f64, &f64), x: &mut f64) {
+    f(x, x);                      // expected-error {{arguments 1 and 2 may overlap: both refer to 'x'}} expected-note {{if they cannot overlap}}
+}
+
+fn by_value(n: isize) -> f64 {
+    let mut v = Array::<f64, 1>::new(n);
+    v[0] = sum(v);                // a value computed from `v` is not a view of it
+    return v[0];
+}

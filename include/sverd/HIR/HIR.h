@@ -247,6 +247,9 @@ class CallExpr : public Expr {
 public:
   Function *Callee;
   std::vector<Expr *> Args;
+  /// Written in an `unsafe` block: the arguments are not checked against
+  /// each other for aliasing (plan §3.4).
+  bool InUnsafe = false;
   CallExpr(Function *Callee, std::vector<Expr *> Args, Type *Ty, SourceLoc Loc)
       : Expr(EK_Call, Ty, Loc), Callee(Callee), Args(std::move(Args)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Call; }
@@ -257,6 +260,7 @@ class CallIndirectExpr : public Expr {
 public:
   Expr *Callee;
   std::vector<Expr *> Args;
+  bool InUnsafe = false; // as in CallExpr
   CallIndirectExpr(Expr *Callee, std::vector<Expr *> Args, Type *Ty,
                    SourceLoc Loc)
       : Expr(EK_CallIndirect, Ty, Loc), Callee(Callee), Args(std::move(Args)) {}
@@ -583,7 +587,9 @@ struct Module {
 /// Checks moves and inserts destructions (plan §3.5, §6.3): reports the use
 /// of a moved value and the moves that are not allowed, then adds the
 /// `drop` statements on every way out of a scope, with drop flags where a
-/// move is conditional. Returns false if errors were reported.
+/// move is conditional. The same walk follows what references and views
+/// point into and applies the guardrails of plan §3.4. Returns false if
+/// errors were reported.
 bool elaborate(Module &M, ASTContext &Ctx, DiagnosticEngine &Diags);
 
 /// Prints the module in a stable textual form (`sverdc --emit-hir`).

@@ -69,6 +69,13 @@ public:
   /// a destructor, or contains one that has (plan §3.5).
   bool isMoveOnly() const;
 
+  /// Whether a value of this type holds a reference or a view, and so
+  /// depends on memory it does not own (plan §3.4). Raw pointers do not
+  /// count: they are outside the guardrails.
+  bool hasBorrow() const;
+  /// The same, for a reference or a view that allows writing.
+  bool hasMutBorrow() const;
+
   /// Source spelling of the type, as used in diagnostics and in the HIR.
   std::string str() const;
 };

@@ -1,0 +1,141 @@
+// Rules 2 and 3 of plan §3.4: a reference or a view does not leave the
+// function when it points into a local variable, and is not used after
+// what it points into is gone. These errors come from the elaboration of
+// the HIR.
+//
+// RUN: %sverdc --verify %s
+
+struct Grid { nx: isize, a: Array<f64, 1> }
+struct Holder { v: View<f64, 1> }
+
+fn take(a: Array<f64, 1>) { }
+fn sum(v: View<f64, 1>) -> f64 { return v[0]; }
+fn read(r: &f64) -> f64 { return *r; }
+fn pick(a: View<f64, 1>, b: View<f64, 1>) -> View<f64, 1> { return b; }
+fn hold(v: View<f64, 1>) -> Holder { return Holder { v: v }; }
+
+// Rule 2.
+
+fn view_of_local() -> View<f64, 1> {
+    let a = Array::<f64, 1>::new(3);
+    return a.view();              // expected-error {{cannot return a view of the local variable 'a'}}
+}
+
+fn ref_to_local() -> &f64 {
+    let x: f64 = 1.0;
+    return &x;                    // expected-error {{cannot return a reference to the local variable 'x'}}
+}
+
+fn ref_to_param(x: f64) -> &f64 {
+    return &x;                    // expected-error {{cannot return a reference to the parameter 'x'}}
+}
+
+fn view_of_owned_param(a: Array<f64, 1>) -> View<f64, 1> {
+    return a[1..2];               // expected-error {{cannot return a view of the parameter 'a'}}
+}
+
+fn through_a_variable() -> View<f64, 1> {
+    let a = Array::<f64, 1>::new(3);
+    let v = a.view();
+    let w = v[1..2];
+    return w;                     // expected-error {{cannot return a view of the local variable 'a'}}
+}
+
+fn through_a_call(p: View<f64, 1>) -> View<f64, 1> {
+    let a = Array::<f64, 1>::new(3);
+    return pick(p, a);            // expected-error {{cannot return a view of the local variable 'a'}}
+}
+
+fn in_a_struct() -> Holder {
+    let a = Array::<f64, 1>::new(3);
+    return hold(a);               // expected-error {{cannot return a value that refers to the local variable 'a'}}
+}
+
+fn from_parameters(a: &Array<f64, 1>, v: View<f64, 1>, g: &mut Grid, c: bool) -> View<f64, 1> {
+    let w = v[1..3];
+    if c { return a.view(); }
+    if g.nx > 0 { return g.a[0..1]; }
+    return pick(w, v);
+}
+
+fn element(g: &mut Grid) -> &mut f64 {
+    return &mut g.a[0];
+}
+
+fn store(out: &mut View<f64, 1>, v: View<f64, 1>) {
+    let a = Array::<f64, 1>::new(3);
+    *out = v;
+    *out = a.view();              // expected-error {{cannot store a view of the local variable 'a' in memory that outlives it}}
+}
+
+// Rule 3.
+
+fn after_move() {
+    let a = Array::<f64, 1>::new(3);
+    let v = a.view();
+    sum(v);
+    take(a);                      // expected-note {{moved here}}
+    sum(v);                       // expected-error {{use of 'v' after 'a', which it refers to, was moved}}
+}
+
+fn after_drop() {
+    let x = Array::<f64, 1>::new(3);
+    let r = &x[0];
+    std::drop(x);                 // expected-note {{moved here}}
+    read(r);                      // expected-error {{use of 'r' after 'x', which it refers to, was moved}}
+}
+
+fn after_assignment() {
+    let mut b = Array::<f64, 1>::new(3);
+    let w = b.view();
+    b = Array::<f64, 1>::new(4);  // expected-note {{assigned here}}
+    sum(w);                       // expected-error {{use of 'w' after 'b', which it refers to, was assigned}}
+}
+
+fn through_a_reference(g: &mut Grid) {
+    let w = g.a.view();
+    g.nx = 3;                     // does not touch the elements
+    sum(w);
+    g.a = Array::<f64, 1>::new(4);  // expected-note {{assigned here}}
+    sum(w);                       // expected-error {{use of 'w' after 'g', which it refers to, was assigned}}
+    sum(g.a);                     // `g` itself is still valid
+}
+
+fn after_scope() {
+    let b = Array::<f64, 1>::new(3);
+    let mut outer = b.view();
+    {
+        let inner = Array::<f64, 1>::new(3);
+        outer = inner.view();
+        sum(outer);
+    }
+    sum(outer);                   // expected-error {{use of 'outer' after 'inner', which it refers to, went out of scope}}
+    outer = b.view();             // a new value: valid again
+    sum(outer);
+}
+
+fn on_some_paths(c: bool) {
+    let d = Array::<f64, 1>::new(3);
+    let z = d.view();
+    if c { take(d); }             // expected-note {{moved here}}
+    sum(z);                       // expected-error {{use of 'z' after 'd', which it refers to, was moved}}
+}
+
+fn around_a_loop(n: isize) {
+    let keep = Array::<f64, 1>::new(3);
+    let mut v = keep.view();
+    for i in 0..n {
+        sum(v);                   // expected-error {{use of 'v' after 'tmp', which it refers to, went out of scope}}
+        let tmp = Array::<f64, 1>::new(3);
+        v = tmp.view();
+    }
+}
+
+fn copies(c: bool) {
+    let a = Array::<f64, 1>::new(3);
+    let b = Array::<f64, 1>::new(3);
+    let h = hold(c ? a.view() : b.view());
+    let v = h.v;
+    take(b);                      // expected-note {{moved here}}
+    sum(v);                       // expected-error {{use of 'v' after 'b', which it refers to, was moved}}
+}
