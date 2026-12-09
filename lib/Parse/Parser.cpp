@@ -540,9 +540,21 @@ TypeRepr *Parser::parseType() {
     expect(TK::RParen, "after type");
     return T;
   }
-  case TK::KwFn:
-    unsupported("a function type");
-    break;
+  case TK::KwFn: {
+    // `fn(A, B) -> C`: a pointer to a function (plan §3.8).
+    consume();
+    auto *T = Ctx.make<TypeRepr>(TypeRepr::Function, Loc);
+    expect(TK::LParen, "after 'fn'");
+    while (!at(TK::RParen) && !at(TK::Eof)) {
+      T->Params.push_back(parseType());
+      if (!tryConsume(TK::Comma))
+        break;
+    }
+    expect(TK::RParen, "after parameter types");
+    if (tryConsume(TK::Arrow))
+      T->Inner = parseType();
+    return T;
+  }
   case TK::KwMut:
     Diags.error(Loc,
                 "'mut' only qualifies the target of a reference, a pointer "

@@ -191,6 +191,16 @@ public:
       list(cast<hir::CallExpr>(E)->Args);
       OS << ')';
       break;
+    case hir::Expr::EK_CallIndirect:
+      OS << "(";
+      expr(cast<CallIndirectExpr>(E)->Callee);
+      OS << ")(";
+      list(cast<CallIndirectExpr>(E)->Args);
+      OS << ')';
+      break;
+    case hir::Expr::EK_FnAddr:
+      OS << "fn " << cast<FnAddrExpr>(E)->Fn->Symbol;
+      break;
     case hir::Expr::EK_Select:
       OS << '(';
       expr(cast<SelectExpr>(E)->Cond);

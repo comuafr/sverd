@@ -73,6 +73,10 @@ class Sema {
   bool MoveOnlyKnown = false;
   bool checkElementType(SourceLoc Loc, Type *Elem);
   Type *checkArrayNew(CallExpr *E, PathExpr *Path);
+  Type *checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
+                           llvm::ArrayRef<FunctionDecl *> Candidates,
+                           Type *Hint, FunctionDecl *&Chosen);
+  Type *checkIndirectCall(CallExpr *E, Type *CalleeTy);
   Type *checkElementOrSubview(IndexExpr *I, DescriptorType *D);
   Type *checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
                               DescriptorType *D);

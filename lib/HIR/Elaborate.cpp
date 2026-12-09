@@ -230,6 +230,12 @@ class Elaborator {
     case Expr::EK_Call:
       values(cast<CallExpr>(E)->Args);
       return;
+    case Expr::EK_CallIndirect:
+      value(cast<CallIndirectExpr>(E)->Callee);
+      values(cast<CallIndirectExpr>(E)->Args);
+      return;
+    case Expr::EK_FnAddr:
+      return;
     case Expr::EK_Select: {
       auto *Sel = cast<SelectExpr>(E);
       value(Sel->Cond);

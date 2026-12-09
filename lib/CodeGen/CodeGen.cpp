@@ -250,7 +250,9 @@ public:
       TBAAChar = MDB.createTBAAScalarTypeNode("u8", TBAARoot);
     }
     std::string Name =
-        T->isPointer() || T->isReference() ? "any pointer" : T->str();
+        T->isPointer() || T->isReference() || isa<FunctionType>(T)
+            ? "any pointer"
+            : T->str();
     llvm::MDNode *&Tag = TBAATags[Name];
     if (!Tag) {
       llvm::MDNode *Node = Name == "u8"
@@ -392,7 +394,7 @@ public:
     return Functions.emplace(F, std::move(Info)).first->second;
   }
 
-private:
+  // Shared with the calls through function pointers.
   /// C requires small integers to be extended by the caller on most targets.
   void addCExtension(llvm::AttrBuilder &AB, const Type *T) {
     const auto *B = dyn_cast<BuiltinType>(T);
@@ -1178,14 +1180,13 @@ class CodeGenFunction {
   }
 
   /// Emits a call. An aggregate result is written to \p AggDest.
-  llvm::Value *emitCall(const hir::CallExpr *E, const Address *AggDest) {
-    const FunctionInfo &Callee = CGM.getFunction(E->Callee);
-    std::vector<llvm::Value *> Args;
-    if (Callee.SRet)
-      Args.push_back(AggDest->Ptr);
-    for (size_t I = 0; I != E->Args.size(); ++I) {
-      const hir::Expr *A = E->Args[I];
-      ArgKind Kind = I < Callee.Args.size() ? Callee.Args[I] : ArgKind::Direct;
+  /// Evaluates the arguments of a call, each as its kind says.
+  void emitCallArgs(llvm::ArrayRef<hir::Expr *> ArgExprs,
+                    const std::vector<ArgKind> &Kinds,
+                    std::vector<llvm::Value *> &Args) {
+    for (size_t I = 0; I != ArgExprs.size(); ++I) {
+      const hir::Expr *A = ArgExprs[I];
+      ArgKind Kind = I < Kinds.size() ? Kinds[I] : ArgKind::Direct;
       switch (Kind) {
       case ArgKind::Direct:
         Args.push_back(emitScalar(A));
@@ -1208,6 +1209,14 @@ class CodeGenFunction {
       }
       }
     }
+  }
+
+  llvm::Value *emitCall(const hir::CallExpr *E, const Address *AggDest) {
+    const FunctionInfo &Callee = CGM.getFunction(E->Callee);
+    std::vector<llvm::Value *> Args;
+    if (Callee.SRet)
+      Args.push_back(AggDest->Ptr);
+    emitCallArgs(E->Args, Callee.Args, Args);
     llvm::CallInst *Call = B.CreateCall(Callee.Fn, Args);
     // Parameter and return attributes carry ABI information (sret, sign
     // extension): repeat them at the call site.
@@ -1220,9 +1229,63 @@ class CodeGenFunction {
     return Call->getType()->isVoidTy() ? nullptr : Call;
   }
 
+  /// A call through a function pointer (plan §3.8). Its type alone gives
+  /// the convention: the one of a Sverd function, which is that of C when
+  /// no aggregate is passed by value.
+  llvm::Value *emitIndirectCall(const hir::CallIndirectExpr *E,
+                                const Address *AggDest) {
+    const auto *FT = cast<FunctionType>(E->Callee->Ty);
+    llvm::Value *Callee = emitScalar(E->Callee);
+    std::vector<llvm::Type *> ParamTys;
+    std::vector<llvm::AttributeSet> ParamAttrs;
+    std::vector<ArgKind> Kinds;
+    std::vector<llvm::Value *> Args;
+    llvm::Type *RetTy = CGM.convertType(FT->getResult());
+    Address Tmp;
+    if (FT->getResult()->isAggregate()) {
+      if (!AggDest) {
+        Tmp = createAlloca(FT->getResult(), "result");
+        AggDest = &Tmp;
+      }
+      llvm::AttrBuilder AB(CGM.C);
+      AB.addStructRetAttr(RetTy);
+      AB.addAlignmentAttr(CGM.alignOf(FT->getResult()));
+      ParamTys.push_back(B.getPtrTy());
+      ParamAttrs.push_back(llvm::AttributeSet::get(CGM.C, AB));
+      Args.push_back(AggDest->Ptr);
+      RetTy = B.getVoidTy();
+    }
+    for (const Type *P : FT->getParams()) {
+      ArgKind Kind = CGM.classifyArg(P);
+      Kinds.push_back(Kind);
+      if (Kind == ArgKind::Expand) {
+        CGM.countLeafTypes(P, ParamTys);
+      } else if (Kind == ArgKind::Indirect) {
+        ParamTys.push_back(B.getPtrTy());
+      } else {
+        // The callee may be a C function, which expects small integers
+        // extended; a Sverd one does not mind.
+        ParamTys.push_back(CGM.convertType(P));
+        ParamAttrs.resize(ParamTys.size() - 1);
+        llvm::AttrBuilder AB(CGM.C);
+        CGM.addCExtension(AB, P);
+        ParamAttrs.push_back(llvm::AttributeSet::get(CGM.C, AB));
+      }
+      ParamAttrs.resize(ParamTys.size());
+    }
+    emitCallArgs(E->Args, Kinds, Args);
+    llvm::CallInst *Call = B.CreateCall(
+        llvm::FunctionType::get(RetTy, ParamTys, false), Callee, Args);
+    Call->setAttributes(llvm::AttributeList::get(
+        CGM.C, llvm::AttributeSet(), llvm::AttributeSet(), ParamAttrs));
+    Call->setDoesNotThrow();
+    return Call->getType()->isVoidTy() ? nullptr : Call;
+  }
+
   llvm::Value *emitScalar(const hir::Expr *E) {
-    if (isa<hir::CallExpr>(E) || isa<hir::BinaryExpr>(E) ||
-        isa<hir::MathExpr>(E) || isa<hir::BoundsCheckExpr>(E))
+    if (isa<hir::CallExpr>(E) || isa<hir::CallIndirectExpr>(E) ||
+        isa<hir::BinaryExpr>(E) || isa<hir::MathExpr>(E) ||
+        isa<hir::BoundsCheckExpr>(E))
       setLocation(E->Loc);
     switch (E->getKind()) {
     case hir::Expr::EK_IntLit:
@@ -1290,6 +1353,10 @@ class CodeGenFunction {
       return emitScalar(cast<hir::CoerceExpr>(E)->Sub);
     case hir::Expr::EK_Call:
       return emitCall(cast<hir::CallExpr>(E), nullptr);
+    case hir::Expr::EK_CallIndirect:
+      return emitIndirectCall(cast<hir::CallIndirectExpr>(E), nullptr);
+    case hir::Expr::EK_FnAddr:
+      return CGM.getFunction(cast<hir::FnAddrExpr>(E)->Fn).Fn;
     case hir::Expr::EK_Select: {
       const auto *S = cast<hir::SelectExpr>(E);
       llvm::BasicBlock *ThenBB = newBlock("sel.then");
@@ -1327,6 +1394,9 @@ class CodeGenFunction {
       return;
     case hir::Expr::EK_Call:
       emitCall(cast<hir::CallExpr>(E), &Dest);
+      return;
+    case hir::Expr::EK_CallIndirect:
+      emitIndirectCall(cast<hir::CallIndirectExpr>(E), &Dest);
       return;
     case hir::Expr::EK_ArrayNew:
       emitArrayNew(cast<hir::ArrayNewExpr>(E), Dest);

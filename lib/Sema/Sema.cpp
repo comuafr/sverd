@@ -151,6 +151,19 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
   }
   case TypeRepr::Generic:
     return resolveGeneric(T);
+  case TypeRepr::Function: {
+    std::vector<Type *> Params;
+    bool Ok = true;
+    for (const TypeRepr *P : T->Params) {
+      Params.push_back(resolveType(P));
+      Ok &= !Params.back()->isError();
+    }
+    Type *Result =
+        T->Inner ? resolveType(T->Inner, /*AllowVoid=*/true) : Ctx.getVoid();
+    if (!Ok || Result->isError())
+      return Ctx.getError();
+    return Ctx.getFunction(std::move(Params), Result, /*Variadic=*/false);
+  }
   }
   return Ctx.getError();
 }
@@ -409,6 +422,17 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       if (F->IsExternC && P->Ty->isAggregate())
         Diags.error(P->Loc, "passing " + quote(P->Ty) +
                                 " by value to C is not supported yet");
+      // A function pointer follows the Sverd convention, which is that of
+      // C only as long as no aggregate is passed by value.
+      if (auto *FT = dyn_cast<FunctionType>(P->Ty); FT && F->IsExternC) {
+        bool Agg = FT->getResult()->isAggregate();
+        for (Type *T : FT->getParams())
+          Agg |= T->isAggregate();
+        if (Agg)
+          Diags.error(P->Loc, "passing to C a " + quote(P->Ty) +
+                                  ", which takes or returns an aggregate by "
+                                  "value, is not supported yet");
+      }
     }
     Type *Ret = F->RetRepr ? resolveType(F->RetRepr, /*AllowVoid=*/true)
                            : Ctx.getVoid();
@@ -1025,17 +1049,21 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
       N->Var = V;
       return V->Ty;
     }
-    if (Functions.count(N->Name))
-      Diags.error(E->Loc, "using function '" + N->Name +
-                              "' as a value is not supported yet");
-    else
-      Diags.error(E->Loc, "use of undeclared identifier '" + N->Name + "'");
+    if (auto It = Functions.find(N->Name); It != Functions.end())
+      return checkFunctionValue(E->Loc, N->Name, It->second, Hint, N->Fn);
+    Diags.error(E->Loc, "use of undeclared identifier '" + N->Name + "'");
     return Ctx.getError();
   }
   case Expr::EK_Path: {
     auto *P = cast<PathExpr>(E);
     auto It = Enums.find(P->Qualifier);
     if (It == Enums.end()) {
+      if (Type *T = P->QualRepr ? nullptr : lookupNamedType(P->Qualifier))
+        if (auto Fns = ImplFunctions.find({T, P->Name});
+            Fns != ImplFunctions.end())
+          return checkFunctionValue(
+              E->Loc, Ctx.intern((P->Qualifier + "::" + P->Name).str()),
+              Fns->second, Hint, P->Fn);
       if (Structs.count(P->Qualifier) || Ctx.lookupBuiltin(P->Qualifier))
         Diags.error(P->NameLoc,
                     "'" + P->Qualifier + "::" + P->Name + "' is not a value");
@@ -1633,6 +1661,73 @@ Type *Sema::checkMath(CallExpr *E, MathFn Fn, Type *Hint) {
   return OK ? T : Ctx.getError();
 }
 
+/// A function named where a value is expected: a pointer to it (plan
+/// §3.8). Among overloads, the expected type chooses.
+Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
+                               llvm::ArrayRef<FunctionDecl *> Candidates,
+                               Type *Hint, FunctionDecl *&Chosen) {
+  FunctionDecl *F = nullptr;
+  if (Candidates.size() == 1) {
+    F = Candidates[0];
+  } else {
+    for (FunctionDecl *C : Candidates)
+      if (C->Ty == Hint)
+        F = C;
+    if (!F) {
+      Diags.error(Loc, "'" + Name +
+                           "' is overloaded: the context must say "
+                           "which function is meant, as in "
+                           "'let f: fn(...) -> ... = " +
+                           Name + ";'");
+      for (FunctionDecl *C : Candidates)
+        Diags.note(C->Loc, "candidate: " + C->Ty->str());
+      return Ctx.getError();
+    }
+  }
+  if (F->Ty->isError())
+    return Ctx.getError();
+  if (F->IsVariadic) {
+    Diags.error(Loc, "using the variadic function '" + Name +
+                         "' as a value is not supported yet");
+    return Ctx.getError();
+  }
+  if (F->IsDestructor) {
+    Diags.error(Loc, "a destructor cannot be used as a value");
+    return Ctx.getError();
+  }
+  // Calling it through the pointer would escape the check of the call.
+  if (F->IsExternC && !F->Body)
+    requireUnsafe(Loc, "using the extern function '" + Name + "' as a value");
+  Chosen = F;
+  return F->Ty;
+}
+
+/// `f(args)` where `f` is a value of a function type.
+Type *Sema::checkIndirectCall(CallExpr *E, Type *CalleeTy) {
+  auto *FT = dyn_cast<FunctionType>(CalleeTy);
+  if (!FT) {
+    if (!CalleeTy->isError())
+      Diags.error(E->Loc,
+                  "a value of type " + quote(CalleeTy) + " cannot be called");
+    for (Expr *A : E->Args)
+      check(A, nullptr);
+    return Ctx.getError();
+  }
+  E->IsIndirect = true;
+  size_t NumParams = FT->getParams().size();
+  if (E->Args.size() != NumParams) {
+    Diags.error(E->Loc, "a " + quote(FT) + " expects " + Twine(NumParams) +
+                            (NumParams == 1 ? " argument, " : " arguments, ") +
+                            Twine(E->Args.size()) + " given");
+    for (Expr *A : E->Args)
+      check(A, nullptr);
+    return Ctx.getError();
+  }
+  for (size_t I = 0; I != NumParams; ++I)
+    expectArg(E->Args[I], FT->getParams()[I]);
+  return FT->getResult();
+}
+
 /// `Array::<T, R>::new(n0, ...)`: one extent per dimension.
 Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
   Type *T = resolveType(Path->QualRepr);
@@ -1728,6 +1823,10 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
 
   std::vector<FunctionDecl *> Candidates;
   llvm::StringRef Name;
+  // `(x.f)(y)` calls the field `f`, a function value; `x.f(y)` is always
+  // `f(x, y)`.
+  if (isa<ParenExpr>(E->Callee) && isa<FieldExpr>(Callee) && !E->IsMethodCall)
+    return checkIndirectCall(E, check(E->Callee, nullptr));
   if (auto *Field = dyn_cast<FieldExpr>(Callee)) {
     // `x.f(y)` is `f(x, y)` (plan §3.7). The functions of impl blocks are
     // candidates too, whatever their type.
@@ -1747,6 +1846,12 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     if (Candidates.empty()) {
       Diags.error(Field->Loc,
                   "no function '" + Name + "' to call on a " + quote(BaseTy));
+      if (auto *S = dyn_cast<StructType>(stripReferences(BaseTy)))
+        if (FieldDecl *FD = S->getDecl()->findField(Name);
+            FD && isa<FunctionType>(FD->Ty))
+          Diags.note(Field->Loc, "to call the field '" + Name +
+                                     "', put it in parentheses: '(x." + Name +
+                                     ")(...)'");
       return CheckArgsOnly();
     }
     if (!E->IsMethodCall)
@@ -1783,10 +1888,8 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     Candidates = It->second;
   } else if (auto *N = dyn_cast<NameExpr>(Callee)) {
     Name = N->Name;
-    if (lookupVar(Name)) {
-      Diags.error(E->Loc, "'" + Name + "' is a variable, not a function");
-      return CheckArgsOnly();
-    }
+    if (lookupVar(Name))
+      return checkIndirectCall(E, check(Callee, nullptr));
     auto It = Functions.find(Name);
     if (It == Functions.end())
       for (MathFn Fn = MathFn::Sqrt;; Fn = MathFn(unsigned(Fn) + 1)) {
@@ -1821,10 +1924,7 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     }
     Candidates = It->second;
   } else {
-    Diags.error(E->Loc, "calling the result of an expression is not "
-                        "supported yet");
-    check(E->Callee, nullptr);
-    return CheckArgsOnly();
+    return checkIndirectCall(E, check(E->Callee, nullptr));
   }
 
   FunctionDecl *Target;

@@ -59,6 +59,8 @@ public:
     EK_Cast,
     EK_Coerce,
     EK_Call,
+    EK_CallIndirect,
+    EK_FnAddr,
     EK_Select,
     EK_ArrayLit,
     EK_ArrayRepeat,
@@ -248,6 +250,26 @@ public:
   CallExpr(Function *Callee, std::vector<Expr *> Args, Type *Ty, SourceLoc Loc)
       : Expr(EK_Call, Ty, Loc), Callee(Callee), Args(std::move(Args)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Call; }
+};
+
+/// Call through a value of a function type (plan §3.8).
+class CallIndirectExpr : public Expr {
+public:
+  Expr *Callee;
+  std::vector<Expr *> Args;
+  CallIndirectExpr(Expr *Callee, std::vector<Expr *> Args, Type *Ty,
+                   SourceLoc Loc)
+      : Expr(EK_CallIndirect, Ty, Loc), Callee(Callee), Args(std::move(Args)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_CallIndirect; }
+};
+
+/// A function used as a value: a pointer to it.
+class FnAddrExpr : public Expr {
+public:
+  Function *Fn;
+  FnAddrExpr(Function *Fn, Type *Ty, SourceLoc Loc)
+      : Expr(EK_FnAddr, Ty, Loc), Fn(Fn) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_FnAddr; }
 };
 
 /// `c ? a : b`; only the chosen operand is evaluated.

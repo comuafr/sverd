@@ -52,7 +52,16 @@ static void mangleType(const Type *T, std::string &Out) {
     Out += std::to_string(Name.size()) + Name.str();
     return;
   }
-  case Type::TK_Function:
+  case Type::TK_Function: {
+    // F <parameters> E <result>, as in the Itanium C++ ABI.
+    const auto *F = cast<FunctionType>(T);
+    Out += 'F';
+    for (const Type *P : F->getParams())
+      mangleType(P, Out);
+    Out += 'E';
+    mangleType(F->getResult(), Out);
+    return;
+  }
   case Type::TK_TypeParam:
   case Type::TK_Error:
     Out += '?';
@@ -380,6 +389,8 @@ class Lowering {
     case Expr::EK_Paren:
       return lowerValue(cast<ParenExpr>(E)->Sub);
     case Expr::EK_Path:
+      if (const FunctionDecl *Fn = cast<PathExpr>(E)->Fn)
+        return Ctx.make<hir::FnAddrExpr>(Functions.at(Fn), E->Ty, Loc);
       return Ctx.make<hir::EnumLitExpr>(cast<PathExpr>(E)->Variant, E->Ty, Loc);
     case Expr::EK_Index:
       if (cast<IndexExpr>(E)->isSubview())
@@ -389,6 +400,9 @@ class Lowering {
         return lowerIndexOperator(I);
       [[fallthrough]];
     case Expr::EK_Name:
+      if (const auto *N = dyn_cast<NameExpr>(E); N && N->Fn)
+        return Ctx.make<hir::FnAddrExpr>(Functions.at(N->Fn), E->Ty, Loc);
+      [[fallthrough]];
     case Expr::EK_Deref:
     case Expr::EK_Field:
       return Ctx.make<hir::CopyExpr>(lowerPlace(E), Loc);
@@ -435,6 +449,15 @@ class Lowering {
       const auto *C = cast<CallExpr>(E);
       if (C->Builtin >= BuiltinFn::ArrayNew)
         return lowerDescriptorCall(C);
+      if (C->IsIndirect) {
+        hir::Expr *Callee = lowerValue(C->Callee);
+        const auto *FT = cast<FunctionType>(Callee->Ty);
+        std::vector<hir::Expr *> Args;
+        for (size_t I = 0; I != C->Args.size(); ++I)
+          Args.push_back(lowerArg(C->Args[I], FT->getParams()[I]));
+        return Ctx.make<hir::CallIndirectExpr>(Callee, std::move(Args), E->Ty,
+                                               Loc);
+      }
       if (C->Builtin == BuiltinFn::Math) {
         std::vector<hir::Expr *> Args;
         for (const Expr *A : C->Args)

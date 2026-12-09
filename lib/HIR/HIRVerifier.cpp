@@ -263,6 +263,28 @@ class Verifier {
         fail(E->Loc, "call with a wrong result type");
       break;
     }
+    case hir::Expr::EK_CallIndirect: {
+      const auto *CE = cast<CallIndirectExpr>(E);
+      value(CE->Callee);
+      const auto *FT = dyn_cast<FunctionType>(CE->Callee->Ty);
+      if (!FT || FT->isVariadic() ||
+          FT->getParams().size() != CE->Args.size()) {
+        fail(E->Loc, "indirect call through a wrong type");
+        break;
+      }
+      for (size_t I = 0; I != CE->Args.size(); ++I) {
+        value(CE->Args[I]);
+        if (!same(CE->Args[I]->Ty, FT->getParams()[I]))
+          fail(CE->Args[I]->Loc, "argument type differs from parameter type");
+      }
+      if (E->Ty != FT->getResult())
+        fail(E->Loc, "call with a wrong result type");
+      break;
+    }
+    case hir::Expr::EK_FnAddr:
+      if (E->Ty != cast<FnAddrExpr>(E)->Fn->Ty)
+        fail(E->Loc, "function value with a wrong type");
+      break;
     case hir::Expr::EK_Select: {
       const auto *SE = cast<SelectExpr>(E);
       value(SE->Cond);

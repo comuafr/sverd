@@ -1,0 +1,86 @@
+// Function pointers (plan §3.8, §5.4): stored, passed, called, and handed
+// to C as a callback.
+//
+// RUN: %sverdc %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O0 %s -o %t.O0 && %t.O0 | %FileCheck %s
+
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn qsort(base: *mut void, n: usize, size: usize, cmp: fn(*void, *void) -> i32);
+}
+
+struct V2 { x: f64, y: f64 }
+struct Big { a: [12]f64 }
+struct Op { name: *u8, f: fn(f64, f64) -> f64 }
+
+fn sq(x: f64) -> f64 { return x * x; }
+fn half(x: f64) -> f64 { return 0.5 * x; }
+fn add(a: f64, b: f64) -> f64 { return a + b; }
+fn mul(a: f64, b: f64) -> f64 { return a * b; }
+fn swap(v: V2) -> V2 { return V2 { x: v.y, y: v.x }; }            // aggregate in registers
+fn rev(b: Big) -> Big {                                            // aggregate in memory
+    let mut r = b;
+    for i in 0..12 { r.a[i] = b.a[11 - i]; }
+    return r;
+}
+fn incr(r: &mut f64) { *r += 1.0; }
+fn total(v: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..v.len() { s += v[i]; }
+    return s;
+}
+
+// Plan §5.4.
+fn apply_all(xs: View<mut f64, 1>, f: fn(f64) -> f64) {
+    for i in 0..xs.len() { xs[i] = f(xs[i]); }
+}
+fn choose(first: bool) -> fn(f64) -> f64 {
+    if first { return sq; }
+    return half;
+}
+fn compose(f: fn(f64) -> f64, g: fn(f64) -> f64, x: f64) -> f64 { return f(g(x)); }
+
+// A Sverd function called back by C: scalars and pointers only, so the
+// conventions agree.
+fn by_value(a: *void, b: *void) -> i32 {
+    unsafe {
+        let x = *(a as *i32);
+        let y = *(b as *i32);
+        return (x > y) as i32 - (x < y) as i32;
+    }
+}
+
+fn main() -> i32 {
+    let mut xs = Array::<f64, 1>::new(4);
+    for i in 0..4 { xs[i] = (i + 1) as f64; }
+    apply_all(xs, sq);
+    apply_all(xs, choose(false));
+    let ops: [2]Op = [Op { name: "add", f: add }, Op { name: "mul", f: mul }];
+    let sw: fn(V2) -> V2 = swap;
+    let rv: fn(Big) -> Big = rev;
+    let inc: fn(&mut f64) = incr;
+    let tot: fn(View<f64, 1>) -> f64 = total;
+    let v = sw(V2 { x: 1.0, y: 2.0 });
+    let mut big = Big { a: [0.0; 12] };
+    big.a[0] = 7.0;
+    let r = rv(big);
+    let mut c = 1.0;
+    inc(&mut c);
+    inc(&mut c);
+    let mut data: [5]i32 = [42, -3, 17, 0, 8];
+    unsafe {
+        printf("%g %g %g %g\n", xs[0], xs[1], xs[2], xs[3]);
+        // CHECK: 0.5 2 4.5 8
+        for i in 0..2 { printf("%s %g\n", ops[i].name, (ops[i].f)(3.0, 4.0)); }
+        // CHECK-NEXT: add 7
+        // CHECK-NEXT: mul 12
+        printf("%g %g %g %g %g %g\n", v.x, v.y, r.a[11], r.a[0], c, tot(xs));
+        // CHECK-NEXT: 2 1 7 0 3 15
+        printf("%g %g\n", compose(sq, half, 6.0), compose(choose(true), choose(true), 2.0));
+        // CHECK-NEXT: 9 16
+        qsort(&mut data as *mut [5]i32 as *mut void, 5, 4, by_value);
+        printf("%d %d %d %d %d\n", data[0], data[1], data[2], data[3], data[4]);
+        // CHECK-NEXT: -3 0 8 17 42
+    }
+    return 0;
+}

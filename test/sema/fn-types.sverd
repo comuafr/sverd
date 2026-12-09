@@ -1,0 +1,64 @@
+// Function types (plan §3.8): `fn(A, B) -> C` is a pointer to a function.
+//
+// RUN: %sverdc --verify %s
+
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn cos(x: f64) -> f64;
+    fn qsort(base: *mut void, n: usize, size: usize, cmp: fn(*void, *void) -> i32);
+}
+
+struct P { x: f64 }
+extern "C" { fn register(cb: fn(P) -> f64); }    // expected-error {{passing to C a 'fn(P) -> f64', which takes or returns an aggregate by value, is not supported yet}}
+impl P { fn norm(p: &P) -> f64 { return p.x; } }
+fn drop(p: &mut Res) { }
+struct Res { h: i32 }
+
+fn sq(x: f64) -> f64 { return x * x; }
+fn twice(x: f64) -> f64 { return 2.0 * x; }
+fn over(x: f64) -> f64 { return x; }      // expected-note {{candidate: fn(f64) -> f64}}
+fn over(x: i32) -> i32 { return x; }      // expected-note {{candidate: fn(i32) -> i32}}
+fn noop() { }
+fn bump(r: &mut f64) { *r += 1.0; }
+
+struct Handler { f: fn(f64) -> f64, k: f64 }
+
+fn apply(f: fn(f64) -> f64, x: f64) -> f64 { return f(x); }   // expected-note {{declared here}}
+
+fn ok(v: View<f64, 1>) -> f64 {
+    let f: fn(f64) -> f64 = sq;
+    let g = twice;                        // the type of the function
+    let mut h = f;
+    h = g;
+    let o: fn(i32) -> i32 = over;         // the expected type picks the overload
+    let n: fn() = noop;
+    let m: fn(&P) -> f64 = P::norm;
+    let b: fn(&mut f64) = bump;
+    let hd = Handler { f: sq, k: 2.0 };
+    let mut y = 1.0;
+    b(&mut y);
+    n();
+    return apply(sq, 2.0) + apply(h, 1.0) + f(3.0) + (hd.f)(hd.k) + o(1) as f64;
+}
+
+fn errors(x: f64, i: i32) {
+    let a: fn(f64) -> f64 = over;         // fine: over(f64)
+    let b: fn(i32) -> f64 = sq;           // expected-error {{expected 'fn(i32) -> f64', found 'fn(f64) -> f64'}}
+    let c = over;                         // expected-error {{'over' is overloaded: the context must say which function is meant, as in 'let f: fn(...) -> ... = over;'}}
+    let d = printf;                       // expected-error {{using the variadic function 'printf' as a value is not supported yet}}
+    let e = cos;                          // expected-error {{using the extern function 'cos' as a value requires an 'unsafe' block}}
+    let f = drop;                         // expected-error {{a destructor cannot be used as a value}}
+    let g = sqrt;                         // expected-error {{use of undeclared identifier 'sqrt'}}
+    x(1.0);                               // expected-error {{a value of type 'f64' cannot be called}}
+    sq(1.0)(2.0);                         // expected-error {{a value of type 'f64' cannot be called}}
+    apply(sq);                            // expected-error {{function 'apply' expects 2 arguments, 1 given}}
+    let h = sq;
+    h();                                  // expected-error {{a 'fn(f64) -> f64' expects 1 argument, 0 given}}
+    h(i);                                 // expected-error {{expected 'f64', found 'i32'}}
+    let k: i32 = h(1.0);                  // expected-error {{expected 'i32', found 'f64'}}
+    let l = &sq;                          // expected-error {{cannot take the address of a temporary value}}
+    let hd = Handler { f: twice, k: 1.0 };
+    hd.f(1.0);                            // expected-error {{no function 'f' to call on a 'Handler'}} expected-note {{to call the field 'f', put it in parentheses: '(x.f)(...)'}}
+    let t: fn(void) = noop;               // expected-error {{'void' is only allowed as a return type}}
+    unsafe { let ok = cos; let z = ok(0.0); }
+}

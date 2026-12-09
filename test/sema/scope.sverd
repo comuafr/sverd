@@ -22,9 +22,9 @@ fn scopes() -> isize {             // expected-note {{declared here}}
 fn calls() {
     missing(1);                   // expected-error {{use of undeclared function 'missing'}}
     scopes(1);                    // expected-error {{function 'scopes' expects 0 arguments, 1 given}}
-    let f = scopes;               // expected-error {{using function 'scopes' as a value is not supported yet}}
+    let f = scopes;               // a function is a value (plan §3.8)
     let n = 3;
-    n(1);                         // expected-error {{'n' is a variable, not a function}}
+    n(1);                         // expected-error {{a value of type 'isize' cannot be called}}
 }
 
 fn dup(a: i32) { }                // expected-note {{previous declaration is here}}

@@ -58,7 +58,7 @@ inline bool isLogical(BinaryOp Op) {
 //===----------------------------------------------------------------------===//
 
 struct TypeRepr {
-  enum Kind { Named, Array, Reference, Pointer, Generic };
+  enum Kind { Named, Array, Reference, Pointer, Generic, Function };
   Kind K;
   SourceLoc Loc;
   llvm::StringRef Name;      // Named
@@ -70,6 +70,8 @@ struct TypeRepr {
   llvm::StringRef Layout;
   SourceLoc LayoutLoc;
   unsigned NumArgs = 0;
+  // Function: `fn(A, B) -> C`; Inner is the result, null for none.
+  std::vector<TypeRepr *> Params;
 
   TypeRepr(Kind K, SourceLoc Loc) : K(K), Loc(Loc) {}
 };
@@ -156,6 +158,8 @@ public:
   llvm::StringRef Name;
   /// Set by Sema when the name is a variable.
   VarDecl *Var = nullptr;
+  /// Set by Sema when the name is a function used as a value.
+  FunctionDecl *Fn = nullptr;
   NameExpr(SourceLoc Loc, llvm::StringRef Name)
       : Expr(EK_Name, Loc), Name(Name) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Name; }
@@ -172,6 +176,8 @@ public:
   SourceLoc NameLoc;
   /// Set by Sema when the path names an enum variant.
   EnumDecl *Enum = nullptr;
+  /// Set by Sema when the path is a function used as a value.
+  FunctionDecl *Fn = nullptr;
   unsigned Variant = 0;
   PathExpr(SourceLoc Loc, llvm::StringRef Qualifier, llvm::StringRef Name,
            SourceLoc NameLoc)
@@ -287,6 +293,8 @@ public:
   MathFn Math = MathFn::Sqrt;
   /// Set by Sema for `x.f(y)`: the receiver has become the first argument.
   bool IsMethodCall = false;
+  /// Set by Sema: the callee is a value of a function type (plan §3.8).
+  bool IsIndirect = false;
   CallExpr(SourceLoc Loc, Expr *Callee, std::vector<Expr *> Args)
       : Expr(EK_Call, Loc), Callee(Callee), Args(std::move(Args)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Call; }

@@ -1,0 +1,45 @@
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --check-prefix=OPT
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=HIR
+
+struct V2 { x: f64, y: f64 }
+struct Big { a: [12]f64 }
+
+fn sq(x: f64) -> f64 { return x * x; }
+
+// A function pointer is a plain `ptr`; the call follows the convention its
+// type describes.
+pub fn apply(f: fn(f64) -> f64, x: f64) -> f64 { return f(x); }
+// CHECK-LABEL: define double @_Sv11fn_pointers5applyFdEdd(ptr %f, double %x)
+// CHECK: [[F:%.*]] = load ptr, ptr %f.addr
+// CHECK: call contract double [[F]](double %{{.*}})
+// HIR-LABEL: fn _Sv11fn_pointers5applyFdEdd(f: fn(f64) -> f64, x: f64) -> f64 {
+// HIR-NEXT:   return (copy f)(copy x);
+
+// Small integers are extended, as a C callee expects.
+pub fn narrow(f: fn(i8, u16, bool) -> i8) -> i8 { return f(1, 2, true); }
+// CHECK-LABEL: define i8 @_Sv11fn_pointers6narrowFctbEc(ptr %f)
+// CHECK: call i8 %{{.*}}(i8 signext 1, i16 zeroext 2, i1 zeroext true)
+
+// Aggregates: expanded when small, through pointers when large, as for a
+// direct call.
+pub fn small(f: fn(V2) -> V2, v: V2) -> V2 { return f(v); }
+// CHECK-LABEL: define void @_Sv11fn_pointers5smallF2V2E2V22V2(ptr noalias sret(%struct.V2) align 8 %result, ptr %f, double %v.0, double %v.1)
+// CHECK: call void %{{.*}}(ptr sret(%struct.V2) align 8 %result, double %{{.*}}, double %{{.*}})
+pub fn large(f: fn(Big) -> Big, b: Big) -> Big { return f(b); }
+// CHECK-LABEL: define void @_Sv11fn_pointers5largeF3BigE3Big3Big(
+// CHECK: call void %{{.*}}(ptr sret(%struct.Big) align 8 %result, ptr %arg)
+
+// A function named as a value is its address.
+pub fn pick() -> fn(f64) -> f64 { return sq; }
+// CHECK-LABEL: define ptr @_Sv11fn_pointers4pickv()
+// CHECK: ret ptr @_Sv11fn_pointers2sqd
+// HIR-LABEL: fn _Sv11fn_pointers4pickv() -> fn(f64) -> f64 {
+// HIR-NEXT:   return fn _Sv11fn_pointers2sqd;
+
+// When the pointer is known the optimizer calls directly, and inlines.
+pub fn known(x: f64) -> f64 { return apply(sq, x); }
+// OPT-LABEL: define {{.*}}double @_Sv11fn_pointers5knownd(double %x)
+// OPT-NEXT: entry:
+// OPT-NEXT:   [[R:%.*]] = fmul contract double %x, %x
+// OPT-NEXT:   ret double [[R]]

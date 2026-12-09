@@ -116,6 +116,19 @@ public:
       OS << (T->Mut ? "*mut " : "*");
       type(T->Inner);
       return;
+    case TypeRepr::Function:
+      OS << "fn(";
+      for (size_t I = 0; I != T->Params.size(); ++I) {
+        if (I)
+          OS << ", ";
+        type(T->Params[I]);
+      }
+      OS << ")";
+      if (T->Inner) {
+        OS << " -> ";
+        type(T->Inner);
+      }
+      return;
     case TypeRepr::Generic:
       OS << T->Name << (T->Mut ? "<mut " : "<");
       type(T->Inner);
