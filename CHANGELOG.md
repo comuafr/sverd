@@ -243,3 +243,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Présenté la suite du plan (reste de M2, puis M3).
 
 **Écarts** : aucun.
+
+### Tour 15
+
+**Demandé** : « Points 2 : détaille les options. Points 3 : oui c'est ça ».
+
+**Fait** :
+- Point 3 de §13 (conformité aux concepts) reporté comme tranché dans le plan : hybride structurel + `impl` explicite. Nouvelle ligne D27 en §2, §3.9 passé de PROPOSITION à DÉCIDÉ.
+- Point 2 (langage dans le langage) : options (a) et (b) détaillées dans la réponse, avec une recommandation pour (a). Rien de décidé, rien changé dans le plan sur ce point.
+- Commit local, non poussé.
+
+**Écarts** :
+- « oui c'est ça » répondait à mon résumé en une ligne ; j'ai compris que l'exception pour les types importés de C suit le texte de §3.9, sans la marquer DÉCIDÉE à part (D24 reste PROPOSITION). À corriger si ce n'était pas l'intention.
+- Les lambdas de M2, proposées au tour précédent, ne sont pas commencées : pas de feu vert explicite, et ce tour demandait autre chose.

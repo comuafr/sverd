@@ -157,6 +157,7 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D24 | Cohérence des concepts | Un seul jeu de witnesses par couple (concept, type) dans le programme, règle de l'orphelin (§3.9) | PROPOSITION |
 | D25 | Clang en bibliothèque | `import c` et ABI C par valeur (thunks) passent par les bibliothèques Clang (§6.7) | PROPOSITION |
 | D26 | Garde-fous des vues | Règles ad hoc de §3.4 (provenance locale, quatre règles), pas de projections à la Hylo (§13, point 15) | DÉCIDÉ |
+| D27 | Conformité aux concepts | Hybride : structurelle par défaut, `impl Concept<T> for T` explicite comme adaptateur (§3.9 ; §13, point 3) | DÉCIDÉ |
 
 ---
 
@@ -320,7 +321,7 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
   - combinaisons : `&&`, `||`, `!`.
 - **Concept** : ensemble d'exigences : fonctions et opérateurs (`fn ...;`), types associés (`type Scalar;`), plus éventuellement d'autres concepts (`requires Other<T>`).
 - **Fonctions associées** : une exigence dont aucun paramètre ne mentionne `T` (`fn zero() -> T`) est satisfaite par une fonction du bloc `impl` de `T` et s'appelle `T::zero()`. Il n'y a pas de surcharge sur le type de retour.
-- **Conformité hybride** (PROPOSITION) :
+- **Conformité hybride** (D27, DÉCIDÉ) :
   - par défaut **structurelle** : `T` satisfait `Numeric` s'il existe les fonctions requises ;
   - `impl Numeric<MyType> for MyType { ... }` permet de fournir explicitement les fonctions manquantes (adaptateur).
 - **Cohérence** (D24) : pour un couple `(Concept, T)`, le jeu de fonctions témoins (*witnesses*) est **unique dans tout le programme** et ne dépend pas du site d'instanciation. Il est cherché :
@@ -1049,7 +1050,7 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 
 1. **Base des indices** : **tranché le 2026-12-08 : base 0** (cohérent avec la syntaxe C et les intervalles semi-ouverts). Les alternatives écartées étaient la base 1 et les bornes inférieures libres, à la Fortran ; c'est le seul point où la règle d'arbitrage n'a pas été suivie.
 2. **Langage dans le langage** : (a) sous-ensemble compile-time du même langage *(proposé)* ou (b) mini-langage déclaratif de prédicats. À confirmer avant M3.
-3. **Conformité aux concepts** : hybride structurel + `impl` explicite avec cohérence *(proposé)* vs strictement nominal. En particulier, l'exception accordée aux types importés de C. Précédents : Carbon et Rust ont choisi le nominal ; Go tient le structurel en imposant les méthodes dans le paquet du type, ce que reprend D24.
+3. **Conformité aux concepts** : **tranché le 2026-12-09 : hybride structurel + `impl` explicite avec cohérence** (D27, §3.9). L'alternative écartée était le strictement nominal (choix de Carbon et de Rust). L'exception accordée aux types importés de C suit le texte de §3.9 et reste liée à D24 (PROPOSITION).
 4. **Indexation par un autre entier signé** (`i32`) sans cast : exception sans perte à la règle de non-conversion, utile pour les formats creux (CSR).
 5. **Non signés** : wrap *(actuel)* ou overflow illégal comme pour les signés, avec opérateurs wrapping explicites.
 6. **Réassociation flottante** : IEEE strict hors `reduce` *(proposé)* ou règle Fortran (réassociation libre hors parenthèses). Dans les deux cas, respect des parenthèses sous `[[fastmath]]` : `llvm.arithmetic.fence` existe, son support par cible est à vérifier.
