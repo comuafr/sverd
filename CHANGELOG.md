@@ -219,3 +219,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Pas d'en-tête de licence ajouté dans les fichiers source.
 - À savoir : le plan envisageait Apache-2.0 avec exception LLVM pour une intégration éventuelle au monorepo LLVM ; avec MIT, elle demanderait un changement de licence. MIT ne contient pas de concession de brevets.
+
+### Tour 13
+
+**Demandé** : « donc apache 2 avec exception LLVM ».
+
+**Fait** :
+- `LICENSE` remplacé : texte d'Apache 2.0 suivi des exceptions LLVM, dans la forme du `LICENSE.TXT` de LLVM (textes repris des copies installées sur la machine, pas retapés). La licence MIT du tour 12 est retirée.
+- README, §6 et §13 point 13 du plan mis à jour.
+- Commit local, non poussé.
+
+**Écarts** :
+- La licence MIT a été publique sur `origin/main` entre les tours 12 et 13 (commit `4f3e778`) : elle reste dans l'historique.
+- Le titulaire du copyright est indiqué dans le README, pas dans `LICENSE`, qui reste le texte standard. Pas d'en-tête SPDX dans les fichiers source.

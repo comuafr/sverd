@@ -705,7 +705,7 @@ sverd/
 
 - Conventions : style LLVM (`StringRef`, `SmallVector`, `Expected<T>`, `BumpPtrAllocator`, `-fno-rtti`/`-fno-exceptions` si cohérent avec la version de LLVM liée).
 - Format : `clang-format` (style LLVM). CI : build Linux x86-64 puis AArch64, avec cache LLVM.
-- **Licence** : MIT (tranché le 2026-12-09, fichier `LICENSE`). Une intégration future au monorepo LLVM demanderait de passer à Apache-2.0 avec exception LLVM.
+- **Licence** : Apache-2.0 avec exception LLVM (tranché le 2026-12-09, fichier `LICENSE`), celle du projet LLVM : une intégration future au monorepo reste possible sans changement de licence.
 
 ### 6.2 Pipeline
 
@@ -1059,7 +1059,7 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 10. **`-fcheck-alias` sur les cas indécidables** (vues à pas de rang ≥ 2) : silencieux *(proposé)* ou erreur.
 11. **Généricité sur la mutabilité des vues** : absente en v1 ; à évaluer si les doubles surcharges prolifèrent.
 12. **Strings** : type chaîne propriétaire (`String`) et `str` vue ? Hors v1 ; seulement `*u8`.
-13. **Licence, hébergement** : licence **tranchée le 2026-12-09 : MIT**. L'hébergement (dépôt indépendant *(actuel)* vs sous-projet LLVM) reste ouvert.
+13. **Licence, hébergement** : licence **tranchée le 2026-12-09 : Apache-2.0 avec exception LLVM** (`Apache-2.0 WITH LLVM-exception`). L'hébergement (dépôt indépendant *(actuel)* vs sous-projet LLVM) reste ouvert.
 14. **MLIR** : moment de bascule, éclairé par le critère C de M-1.
 15. **Garde-fous des vues** : **tranché le 2026-12-09 : règles ad hoc de §3.4** (D26). L'alternative écartée était les projections à la Hylo : elles prouvent l'exclusivité, mais retirent les vues en champ et les vues entrelacées, et reviennent à un vérificateur d'exclusivité que D22 écarte. La revue détaillée de Hylo prévue en préalable n'a pas été faite.
 

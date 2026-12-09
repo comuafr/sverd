@@ -59,4 +59,4 @@ fn main() -> i32 {
 
 ## Licence
 
-[MIT](LICENSE).
+[Apache-2.0 avec exception LLVM](LICENSE) (`Apache-2.0 WITH LLVM-exception`), la licence du projet LLVM. Copyright 2026 Portalez Régis.
