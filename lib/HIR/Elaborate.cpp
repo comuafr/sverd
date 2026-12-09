@@ -57,11 +57,30 @@ struct Root {
   };
   Local *L;
   Kind K;
+  /// The halves of `split_at` results the memory was reached through:
+  /// for each, the variable that holds the `Split` and which of its two
+  /// fields. Two roots that went through different halves of the same
+  /// `Split` have nothing in common.
+  std::vector<std::pair<unsigned, unsigned>> Halves = {};
+
   bool operator<(const Root &O) const {
     unsigned A = L ? L->Id + 1 : 0, B = O.L ? O.L->Id + 1 : 0;
-    return std::tie(A, K) < std::tie(B, O.K);
+    return std::tie(A, K, Halves) < std::tie(B, O.K, O.Halves);
   }
-  bool operator==(const Root &O) const { return L == O.L && K == O.K; }
+  bool operator==(const Root &O) const {
+    return L == O.L && K == O.K && Halves == O.Halves;
+  }
+  /// The same memory as far as the variable goes.
+  bool sameBase(const Root &O) const { return L == O.L && K == O.K; }
+  bool mayOverlap(const Root &O) const {
+    if (!sameBase(O))
+      return false;
+    for (const auto &[Holder, Side] : Halves)
+      for (const auto &[OtherHolder, OtherSide] : O.Halves)
+        if (Holder == OtherHolder && Side != OtherSide)
+          return false;
+    return true;
+  }
 };
 using RootSet = std::set<Root>;
 
@@ -427,9 +446,20 @@ class Elaborator {
   /// The locals in \p Keep are not affected.
   void kill(State &St, Root R, Death Why, SourceLoc Loc,
             const std::set<Local *> &Keep = {}) const {
-    for (auto &[L, Set] : St.Roots)
-      if (!Keep.count(L) && Set.erase(R))
+    for (auto &[L, Set] : St.Roots) {
+      if (Keep.count(L))
+        continue;
+      bool Hit = false;
+      for (auto It = Set.begin(); It != Set.end();)
+        if (It->sameBase(R)) {
+          It = Set.erase(It);
+          Hit = true;
+        } else {
+          ++It;
+        }
+      if (Hit)
         Set.insert({R.L, Root::Dead});
+    }
     Deaths[R.L] = {Why, Loc};
   }
 
@@ -492,8 +522,23 @@ class Elaborator {
         Out.insert(It->second.begin(), It->second.end());
       return;
     }
-    case Expr::EK_Field:
-      return contentRoots(cast<FieldExpr>(P)->Base, Out);
+    case Expr::EK_Field: {
+      auto *F = cast<FieldExpr>(P);
+      // One half of a `Split` held in a variable that is never assigned
+      // again: remember which.
+      auto *ST = dyn_cast<StructType>(F->Base->Ty);
+      auto *Holder = dyn_cast<LocalExpr>(F->Base);
+      if (!ST || !ST->getDecl()->SplitOf || !Holder || Holder->L->Mutable)
+        return contentRoots(F->Base, Out);
+      RootSet Whole;
+      contentRoots(F->Base, Whole);
+      for (Root X : Whole) {
+        if (X.K == Root::Storage || X.K == Root::Pointee)
+          X.Halves.push_back({Holder->L->Id, F->Field->Index});
+        Out.insert(X);
+      }
+      return;
+    }
     case Expr::EK_Index:
       return contentRoots(cast<IndexExpr>(P)->Base, Out);
     case Expr::EK_Element: {
@@ -534,6 +579,8 @@ class Elaborator {
       return;
     case Expr::EK_Subview:
       return containerRoots(cast<SubviewExpr>(E)->Base, Out);
+    case Expr::EK_Split:
+      return containerRoots(cast<SplitExpr>(E)->Base, Out);
     case Expr::EK_Coerce:
       return valueRoots(cast<CoerceExpr>(E)->Sub, Out);
     case Expr::EK_Cast:
@@ -652,9 +699,10 @@ class Elaborator {
           continue;
         const Root *Shared = nullptr;
         for (const Root &X : Roots[I])
-          if ((X.K == Root::Storage || X.K == Root::Pointee) &&
-              Roots[J].count(X))
-            Shared = &X;
+          if (X.K == Root::Storage || X.K == Root::Pointee)
+            for (const Root &Y : Roots[J])
+              if (X.mayOverlap(Y))
+                Shared = &X;
         if (!Shared || provablyDisjoint(Args[I], Args[J]))
           continue;
         if (!Reported.insert(Args[J]->Loc.Offset).second)
@@ -871,6 +919,10 @@ class Elaborator {
         for (Expr *X : {D.Lo, D.Hi})
           if (X)
             value(X);
+      return;
+    case Expr::EK_Split:
+      container(cast<SplitExpr>(E)->Base);
+      value(cast<SplitExpr>(E)->At);
       return;
     case Expr::EK_Extent:
       container(cast<ExtentExpr>(E)->Base);

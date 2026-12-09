@@ -120,7 +120,7 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
     auto EnumIt = Enums.find(T->Name);
     if (EnumIt != Enums.end())
       return EnumIt->second->Ty;
-    if (T->Name == "View" || T->Name == "Array")
+    if (T->Name == "View" || T->Name == "Array" || T->Name == "Split")
       Diags.error(T->Loc, "'" + T->Name + "' needs type arguments: '" +
                               T->Name + "<T, R>'");
     else if (T->Name == "f16" || T->Name == "bf16" || T->Name == "complex")
@@ -181,14 +181,20 @@ bool Sema::checkElementType(SourceLoc Loc, Type *Elem) {
 
 /// `Array<T, R>` and `View<[mut] T, R[, Layout]>` (plan §3.6).
 Type *Sema::resolveGeneric(const TypeRepr *T) {
-  bool IsView = T->Name == "View";
+  // `Split<...>` takes what `View<...>` does: it is two such views.
+  bool IsSplit = T->Name == "Split";
+  bool IsView = T->Name == "View" || IsSplit;
   Type *Elem = resolveType(T->Inner);
   bool Ok = !Elem->isError();
   if (T->NumArgs < 2 || (!IsView && T->NumArgs > 2)) {
-    Diags.error(T->Loc, IsView ? "'View' takes an element type, a rank and "
-                                 "optionally a layout: 'View<T, R>'"
-                               : "'Array' takes an element type and a rank: "
-                                 "'Array<T, R>'");
+    if (IsView)
+      Diags.error(T->Loc, "'" + T->Name +
+                              "' takes an element type, a rank and "
+                              "optionally a layout: '" +
+                              T->Name + "<T, R>'");
+    else
+      Diags.error(T->Loc, "'Array' takes an element type and a rank: "
+                          "'Array<T, R>'");
     return Ctx.getError();
   }
   if (T->Mut && !IsView) {
@@ -221,10 +227,14 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
   }
   if (!Ok)
     return Ctx.getError();
-  if (IsView)
-    return Ctx.getView(Elem, T->Mut, *Rank,
-                       T->Layout == "Strided" ? ViewLayout::Strided
-                                              : ViewLayout::ColMajor);
+  if (IsView) {
+    ViewType *V = Ctx.getView(Elem, T->Mut, *Rank,
+                              T->Layout == "Strided" ? ViewLayout::Strided
+                                                     : ViewLayout::ColMajor);
+    if (IsSplit)
+      return Ctx.getSplit(V);
+    return V;
+  }
   return Ctx.getHeapArray(Elem, *Rank);
 }
 
@@ -1757,12 +1767,12 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
   return T;
 }
 
-/// `len`, `extent`, `view` and `view_mut` of an array or a view; the
-/// receiver is used in place, not moved.
+/// `len`, `extent`, `view`, `view_mut` and `split_at` of an array or a
+/// view; the receiver is used in place, not moved.
 Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
                                   DescriptorType *D) {
   llvm::StringRef Name = Callee->Name;
-  unsigned Expected = Name == "extent" ? 1 : 0;
+  unsigned Expected = Name == "extent" || Name == "split_at" ? 1 : 0;
   if (E->Args.size() != Expected) {
     Diags.error(E->Loc, "'" + Name + "' expects " + Twine(Expected) +
                             (Expected == 1 ? " argument, " : " arguments, ") +
@@ -1787,9 +1797,23 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
   }
   bool Temporary = !V && !isa<ReferenceType>(Callee->Base->Ty) &&
                    classifyPlace(Callee->Base) == PlaceKind::NotPlace;
-  if (Temporary && (Name == "view" || Name == "view_mut")) {
+  if (Name == "split_at") {
+    expectType(E->Args[0], Ctx.getISize());
+    if (auto C = evalConstInt(E->Args[0]); C && *C < 0)
+      Diags.error(E->Args[0]->Loc, "position " + Twine(*C) + " is negative");
+  }
+  if (Temporary) {
     Diags.error(E->Loc, "cannot take a view of a temporary array");
     return Ctx.getError();
+  }
+  if (Name == "split_at") {
+    // The two halves are writable when the elements of the receiver are,
+    // as for a sub-view. The cut is along the last dimension, which keeps
+    // the layout.
+    E->Builtin = BuiltinFn::SplitAt;
+    bool Mut = V ? V->isMut() : isMutableContainer(Callee->Base);
+    return Ctx.getSplit(Ctx.getView(D->getElement(), Mut, D->getRank(),
+                                    V ? V->getLayout() : ViewLayout::ColMajor));
   }
   if (Name == "view") {
     E->Builtin = BuiltinFn::View;
@@ -1840,7 +1864,7 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     if (auto *D = dyn_cast<DescriptorType>(stripReferences(BaseTy));
         D && !E->IsMethodCall &&
         (Name == "len" || Name == "extent" || Name == "view" ||
-         Name == "view_mut"))
+         Name == "view_mut" || Name == "split_at"))
       return checkDescriptorMethod(E, Field, D);
     Candidates = visibleFunctions(Name);
     if (Candidates.empty()) {

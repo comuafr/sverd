@@ -1,0 +1,28 @@
+// `split_at` and the type `Split<T, R>` (plan §3.4).
+//
+// RUN: %sverdc --verify %s
+
+fn axpy(alpha: f64, x: View<f64, 1>, y: View<mut f64, 1>) { }
+fn make() -> Array<f64, 1> { return Array::<f64, 1>::new(3); }
+
+fn types(a: &Array<f64, 2>, v: View<mut f64, 1, Strided>, k: isize) {
+    let x: Split<f64, 2> = a.split_at(k);
+    let y: Split<mut f64, 1, Strided> = v.split_at(k);
+    let left: View<f64, 2> = x.left;
+    let right: View<mut f64, 1, Strided> = y.right;
+    let z: Split<mut f64, 2> = a.split_at(k);  // expected-error {{expected 'Split<mut f64, 2>', found 'Split<f64, 2>'}}
+    let w: Split = a.split_at(k);              // expected-error {{'Split' needs type arguments: 'Split<T, R>'}}
+    let u: Split<f64> = a.split_at(k);         // expected-error {{'Split' takes an element type, a rank and optionally a layout: 'Split<T, R>'}}
+}
+
+fn arguments(k: isize) {
+    let mut a = Array::<f64, 1>::new(8);
+    let fixed = Array::<f64, 1>::new(8);
+    a.split_at();                 // expected-error {{'split_at' expects 1 argument, 0 given}}
+    a.split_at(1.5);              // expected-error {{expected 'isize', found 'f64'}}
+    a.split_at(-1);               // expected-error {{position -1 is negative}}
+    make().split_at(1);           // expected-error {{cannot take a view of a temporary array}}
+    let s = fixed.split_at(k);
+    axpy(1.0, s.left, s.right);   // expected-error {{expected 'View<mut f64, 1>', found 'View<f64, 1>'}}
+    s.middle;                     // expected-error {{no field 'middle' in struct 'Split<f64, 1>'}}
+}

@@ -43,6 +43,11 @@ static void mangleType(const Type *T, std::string &Out) {
     return;
   }
   case Type::TK_Struct: {
+    if (const ViewType *Half = cast<StructType>(T)->getDecl()->SplitOf) {
+      Out += 'S';
+      mangleType(Half, Out);
+      return;
+    }
     llvm::StringRef Name = cast<StructType>(T)->getDecl()->Name;
     Out += std::to_string(Name.size()) + Name.str();
     return;
@@ -222,6 +227,9 @@ class Lowering {
     if (C->Builtin == BuiltinFn::View || C->Builtin == BuiltinFn::ViewMut)
       return lowerView(Recv, C->Ty);
     hir::Expr *Base = lowerContainer(Recv);
+    if (C->Builtin == BuiltinFn::SplitAt)
+      return Ctx.make<hir::SplitExpr>(Base, lowerValue(C->Args[0]), Opts.Checks,
+                                      C->Ty, Loc);
     hir::Expr *Dim = nullptr;
     if (C->Builtin == BuiltinFn::Extent) {
       Dim = lowerValue(C->Args[0]);

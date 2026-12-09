@@ -868,6 +868,38 @@ class CodeGenFunction {
     storeView(Dest, V, Data, Extents, Strides);
   }
 
+  /// The two halves of `x.split_at(k)`: the same extents and strides but
+  /// along the last dimension, cut at `k`.
+  void emitSplit(const hir::SplitExpr *E, Address Dest) {
+    const auto *D = cast<DescriptorType>(E->Base->Ty);
+    const StructDecl *SD = cast<StructType>(E->Ty)->getDecl();
+    const ViewType *V = SD->SplitOf;
+    Address Desc = emitContainer(E->Base);
+    llvm::Value *At = emitScalar(E->At);
+    unsigned Last = D->getRank() - 1;
+    llvm::SmallVector<llvm::Value *, 4> Extents, Strides;
+    for (unsigned I = 0; I != D->getRank(); ++I) {
+      Extents.push_back(loadDesc(Desc, D, 1 + I, "extent"));
+      Strides.push_back(loadStride(Desc, D, I));
+    }
+    llvm::Value *Whole = Extents[Last];
+    if (E->Checked)
+      emitRangeCheck(B.CreateICmpULE(At, Whole), B.getInt64(0), At, Whole,
+                     E->At->Loc);
+    llvm::Value *Data = loadDesc(Desc, D, 0, "data");
+    llvm::Type *LT = CGM.convertTypeForMem(E->Ty);
+    llvm::Align Align = CGM.alignOf(V);
+    Extents[Last] = At;
+    storeView({B.CreateStructGEP(LT, Dest.Ptr, 0, "left"), Align}, V, Data,
+              Extents, Strides);
+    Extents[Last] = B.CreateNSWSub(Whole, At);
+    llvm::Value *Right =
+        B.CreateInBoundsGEP(CGM.convertTypeForMem(D->getElement()), Data,
+                            B.CreateNSWMul(At, Strides[Last]), "right.data");
+    storeView({B.CreateStructGEP(LT, Dest.Ptr, 1, "right"), Align}, V, Right,
+              Extents, Strides);
+  }
+
   llvm::Value *emitExtent(const hir::ExtentExpr *E) {
     const auto *D = cast<DescriptorType>(E->Base->Ty);
     Address Desc = emitContainer(E->Base);
@@ -1406,6 +1438,9 @@ class CodeGenFunction {
       return;
     case hir::Expr::EK_Subview:
       emitSubview(cast<hir::SubviewExpr>(E), Dest);
+      return;
+    case hir::Expr::EK_Split:
+      emitSplit(cast<hir::SplitExpr>(E), Dest);
       return;
     case hir::Expr::EK_Coerce: {
       // `View<mut T, R>` as `View<T, R>` has the same representation; a

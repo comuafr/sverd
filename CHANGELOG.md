@@ -185,3 +185,24 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Poussé sur `origin/main` le commit `088e547` (garde-fous statiques d'aliasing), plus celui-ci qui ne contient que cette entrée.
 
 **Écarts** : aucun.
+
+### Tour 11
+
+**Demandé** : « implémente split_at avec un struct dédié ».
+
+**Fait** :
+- **`x.split_at(k)`** sur `Array` et `View` : rend un `Split<T, R>`, struct défini par le compilateur, à deux champs `left` et `right` (les vues `x[.., ..k]` et `x[.., k..]`). Le type se nomme dans le source (`Split<mut f64, 1>`, `Split<f64, 2, Strided>`) : paramètre, résultat, variable annotée.
+- Nouveau nœud HIR `SplitExpr` (le receveur et `k` sont évalués une fois), génération de code directe, contrôle `0 <= k <= extent` en debug (panic « range 0..k is out of bounds »).
+- **Garde-fous** : les racines retiennent par quelle moitié de quel `Split` on est passé. Deux arguments issus de moitiés différentes d'un même `Split` sont acceptés par la règle 1, y compris après copie dans des variables (`let l = s.left; let r = s.right; axpy(1.0, l, r)`), sous-vue ou nouvelle coupe. Les règles 2 et 3 s'appliquent au `Split` comme à toute vue.
+- Tests : `test/exec/split-at.sverd` (rangs 1 et 2, ligne à pas, coupes vides, récursion, panics, sous `-fcheck-alias` et à `-O2`), `test/sema/split-at.sverd`, `test/sema/split-at-aliasing.sverd`. 56 tests passent, aussi avec le compilateur sous ASan ; fuzzing : 4020 exécutions, aucun crash.
+- `split_at` décrit dans §3.4 du plan sous le statut PROPOSITION. Commit local, non poussé.
+
+**Écarts** :
+- Choix pris seul, à confirmer :
+  - noms : type `Split`, champs `left` et `right` ;
+  - forme méthode `x.split_at(k)`, comme `len`, `extent` et `view` ; le plan écrit `split_at(v, k)`, forme libre qui n'existe pour aucune de ces opérations ;
+  - au-delà du rang 1, la coupe est le long de la dernière dimension (entre deux colonnes en `ColMajor`), sans paramètre pour en choisir une autre ;
+  - `Split` devient un nom réservé avec arguments de type, comme `Array` et `View`.
+- Limite : la disjonction n'est reconnue que si la variable qui tient le `Split` n'est pas `mut` (sinon elle a pu changer entre deux lectures), et pas entre deux coupes différentes du même tableau (`v.split_at(k).left` et `v.split_at(k + 1).right`).
+- Pas de coupe en plus de deux morceaux ni de découpage pair/impair : `unsafe` reste la sortie pour les vues entrelacées.
+- Reste de M1 : `clone`, qui attend les concepts de M3.

@@ -1,4 +1,5 @@
 #include "sverd/AST/ASTContext.h"
+#include "sverd/AST/AST.h"
 
 using namespace sverd;
 
@@ -69,3 +70,23 @@ FunctionType *ASTContext::getFunction(std::vector<Type *> Params, Type *Result,
     T = make<FunctionType>(std::move(Params), Result, Variadic);
   return T;
 }
+
+namespace sverd {
+StructType *ASTContext::getSplit(ViewType *Half) {
+  StructType *&T = Splits[Half];
+  if (T)
+    return T;
+  // "View<mut f64, 1>" gives "Split<mut f64, 1>".
+  auto *D =
+      make<StructDecl>(SourceLoc(), intern("Split" + Half->str().substr(4)));
+  D->SplitOf = Half;
+  unsigned Index = 0;
+  for (const char *Name : {"left", "right"}) {
+    auto *F = make<FieldDecl>(SourceLoc(), Name, nullptr, Index++);
+    F->Ty = Half;
+    D->Fields.push_back(F);
+  }
+  T = D->Ty = make<StructType>(D);
+  return T;
+}
+} // namespace sverd

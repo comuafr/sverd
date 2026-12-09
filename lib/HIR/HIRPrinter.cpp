@@ -87,6 +87,15 @@ public:
       OS << ')';
       break;
     }
+    case hir::Expr::EK_Split: {
+      const auto *Sp = cast<SplitExpr>(E);
+      OS << (Sp->Checked ? "split-checked(" : "split(");
+      expr(Sp->Base);
+      OS << ", ";
+      expr(Sp->At);
+      OS << ')';
+      break;
+    }
     case hir::Expr::EK_Extent: {
       const auto *Ex = cast<ExtentExpr>(E);
       OS << (Ex->Dim ? "extent(" : "len(");

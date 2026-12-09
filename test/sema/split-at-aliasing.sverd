@@ -1,0 +1,58 @@
+// The halves of `split_at` under the guardrails of plan §3.4: they are
+// known to be disjoint, and are views of what was split like any other.
+//
+// RUN: %sverdc --verify %s
+
+fn axpy(alpha: f64, x: View<f64, 1>, y: View<mut f64, 1>) { }
+fn take(a: Array<f64, 1>) { }
+
+fn disjoint(n: isize, k: isize) {
+    let mut v = Array::<f64, 1>::new(n);
+    let s = v.split_at(k);
+    axpy(1.0, s.left, s.right);
+    axpy(1.0, s.right, s.left);
+    let l = s.left;
+    let r = s.right;
+    axpy(1.0, l, r);
+    axpy(1.0, l[1..], r[..2]);
+    let t = r.split_at(1);
+    axpy(1.0, t.left, t.right);
+    axpy(1.0, l, t.right);        // still on either side of the first cut
+}
+
+fn overlapping(n: isize, k: isize) {
+    let mut v = Array::<f64, 1>::new(n);
+    let s = v.split_at(k);
+    let l = s.left;
+    axpy(1.0, l, s.left);         // expected-error {{arguments 2 and 3 may overlap: both refer to 'v'}} expected-note {{if they cannot overlap}}
+    axpy(1.0, v, s.right);        // expected-error {{arguments 2 and 3 may overlap: both refer to 'v'}} expected-note {{if they cannot overlap}}
+    // Two cuts of the same array say nothing about each other.
+    let other = v.split_at(k + 1);
+    axpy(1.0, s.left, other.right);  // expected-error {{arguments 2 and 3 may overlap: both refer to 'v'}} expected-note {{if they cannot overlap}}
+}
+
+fn reassigned(n: isize, k: isize) {
+    let mut v = Array::<f64, 1>::new(n);
+    let mut s = v.split_at(k);
+    let l = s.left;
+    s = v.split_at(k + 1);
+    // `s` may have changed between the two reads: not accepted.
+    axpy(1.0, l, s.right);        // expected-error {{arguments 2 and 3 may overlap: both refer to 'v'}} expected-note {{if they cannot overlap}}
+}
+
+fn escaping() -> Split<f64, 1> {
+    let v = Array::<f64, 1>::new(3);
+    return v.split_at(1);         // expected-error {{cannot return a value that refers to the local variable 'v'}}
+}
+
+fn from_a_parameter(v: View<mut f64, 1>, s: Split<mut f64, 1>) -> Split<mut f64, 1> {
+    axpy(1.0, s.left, s.right);
+    return v.split_at(1);
+}
+
+fn dangling() {
+    let v = Array::<f64, 1>::new(3);
+    let s = v.split_at(1);
+    take(v);                      // expected-note {{moved here}}
+    s.left.len();                 // expected-error {{use of 's' after 'v', which it refers to, was moved}}
+}

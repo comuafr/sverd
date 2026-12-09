@@ -71,6 +71,7 @@ public:
     EK_ArrayNew,
     EK_ViewOf,
     EK_Subview,
+    EK_Split,
     EK_Extent,
     EK_EnumLit,
   };
@@ -390,6 +391,20 @@ public:
       : Expr(EK_Subview, ViewTy, Loc), Base(Base), Dims(std::move(Dims)),
         Checked(Checked) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Subview; }
+};
+
+/// `x.split_at(k)`: the two views `x[.., ..k]` and `x[.., k..]`, cut along
+/// the last dimension, as a `Split` struct (plan §3.4). `Base` is as in
+/// ElementExpr and is evaluated once. With `Checked`, `0 <= k <= extent`
+/// is verified.
+class SplitExpr : public Expr {
+public:
+  Expr *Base;
+  Expr *At;
+  bool Checked;
+  SplitExpr(Expr *Base, Expr *At, bool Checked, Type *SplitTy, SourceLoc Loc)
+      : Expr(EK_Split, SplitTy, Loc), Base(Base), At(At), Checked(Checked) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Split; }
 };
 
 /// `x.extent(d)`, or `x.len()` when `Dim` is null: the product of the

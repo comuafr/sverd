@@ -255,6 +255,7 @@ enum class BuiltinFn {
   Extent,   // x.extent(d)
   View,     // x.view()
   ViewMut,  // x.view_mut()
+  SplitAt,  // x.split_at(k)
 };
 
 /// The functions of `math` (plan §11), known to the compiler: they map to
@@ -583,6 +584,9 @@ public:
   FunctionDecl *Drop = nullptr;
   /// Set by Sema: the struct has a destructor or a move-only field.
   bool IsMoveOnly = false;
+  /// For `Split<T, R>`, which the compiler defines: the type of its two
+  /// fields `left` and `right`, views that share no element (plan §3.4).
+  ViewType *SplitOf = nullptr;
 
   StructDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
   FieldDecl *findField(llvm::StringRef FieldName) const {

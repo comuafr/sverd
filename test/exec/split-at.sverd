@@ -1,0 +1,103 @@
+// `split_at` (plan §3.4): the two halves of an array or a view, which the
+// compiler knows to be disjoint; their use passes `-fcheck-alias`.
+//
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t
+// RUN: %t 0 | %FileCheck %s
+// RUN: %not --crash %t 1 2>&1 | %FileCheck %s --check-prefix=HIGH
+// RUN: %not --crash %t 2 2>&1 | %FileCheck %s --check-prefix=NEG
+// RUN: %sverdc -O2 %s -o %t.opt
+// RUN: %t.opt 0 | %FileCheck %s
+
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn atoi(s: *u8) -> i32;
+}
+
+fn axpy(alpha: f64, x: View<f64, 1>, y: View<mut f64, 1>) {
+    for i in 0..x.len() {
+        y[i] += alpha * x[i];
+    }
+}
+
+fn add(x: View<f64, 2>, y: View<mut f64, 2>) {
+    for j in 0..x.extent(1), i in 0..x.extent(0) {
+        y[i, j] += x[i, j];
+    }
+}
+
+fn rows(x: View<f64, 1, Strided>, y: View<mut f64, 1, Strided>) {
+    for i in 0..x.len() {
+        y[i] += x[i];
+    }
+}
+
+// A `Split` is a value like another: a parameter, a result.
+fn fold(s: Split<mut f64, 1>) {
+    axpy(1.0, s.left, s.right);
+}
+
+fn halves(v: View<mut f64, 1>) -> Split<mut f64, 1> {
+    return v.split_at(v.len() / 2);
+}
+
+fn total(v: View<f64, 1>) -> f64 {
+    if v.len() == 1 { return v[0]; }
+    let s = v.split_at(v.len() / 2);
+    return total(s.left) + total(s.right);
+}
+
+pub extern "C" fn main(argc: i32, argv: *[8]*u8) -> i32 {
+    let mut which: i32 = 0;
+    unsafe { which = atoi((*argv)[1]); }
+    let n: isize = 8;
+    let mut v = Array::<f64, 1>::new(n);
+    for i in 0..n { v[i] = i as f64; }
+
+    let k: isize = which == 1 ? 9 : which == 2 ? 0 - 1 : 3;
+    let s = v.split_at(k);
+    // HIGH: split-at.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: range 0..9 is out of bounds for extent 8
+    // NEG: split-at.sverd:[[@LINE-2]]:{{[0-9]+}}: panic: range 0..-1 is out of bounds for extent 8
+    // CHECK: 3 5
+    unsafe { printf("%lld %lld\n", s.left.len(), s.right.len()); }
+    let l = s.left;
+    let r = s.right;
+    axpy(10.0, l, r[0..3]);
+    // CHECK: 0 1 2 3 14 25 6 7
+    unsafe { printf("%g %g %g %g %g %g %g %g\n", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]); }
+
+    // The halves of a half.
+    let again = r.split_at(1);
+    axpy(1.0, again.left, again.right[0..1]);
+    axpy(1.0, l[0..1], again.left);
+    // CHECK: 3 17
+    unsafe { printf("%g %g\n", v[3], v[4]); }
+
+    fold(halves(v.view_mut()));
+    // CHECK: 3 17 26 10
+    unsafe { printf("%g %g %g %g\n", v[3], v[4], v[5], v[7]); }
+    // CHECK: 67
+    unsafe { printf("%g\n", total(v)); }
+
+    // Empty halves.
+    let edge = v.split_at(0);
+    let end = v.split_at(n);
+    // CHECK: 0 8 8 0
+    unsafe { printf("%lld %lld %lld %lld\n", edge.left.len(), edge.right.len(), end.left.len(), end.right.len()); }
+
+    // Rank 2: the cut is along the last dimension, between two columns.
+    let mut m = Array::<f64, 2>::new(2, 4);
+    for j in 0..4, i in 0..2 { m[i, j] = (10 * i + j) as f64; }
+    let cols = m.split_at(2);
+    // CHECK: 2 2 2 2
+    unsafe { printf("%lld %lld %lld %lld\n", cols.left.extent(0), cols.left.extent(1), cols.right.extent(0), cols.right.extent(1)); }
+    add(cols.left, cols.right);
+    // CHECK: 0 1 2 4 10 11 22 24
+    unsafe { printf("%g %g %g %g %g %g %g %g\n", m[0, 0], m[0, 1], m[0, 2], m[0, 3], m[1, 0], m[1, 1], m[1, 2], m[1, 3]); }
+
+    // A row is strided, and so are its halves.
+    let row = m[1, ..].split_at(2);
+    rows(row.left, row.right);
+    // CHECK: 10 11 32 35
+    unsafe { printf("%g %g %g %g\n", m[1, 0], m[1, 1], m[1, 2], m[1, 3]); }
+    return 0;
+}

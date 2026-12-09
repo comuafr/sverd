@@ -501,7 +501,8 @@ TypeRepr *Parser::parseType() {
   case TK::Identifier: {
     auto *T = Ctx.make<TypeRepr>(TypeRepr::Named, Loc);
     T->Name = consume().Text;
-    if (at(TK::Less) && (T->Name == "Array" || T->Name == "View"))
+    if (at(TK::Less) &&
+        (T->Name == "Array" || T->Name == "View" || T->Name == "Split"))
       return parseGenericArgs(T->Name, Loc);
     if (at(TK::Less) || at(TK::ColonColon))
       unsupported("a generic or qualified type");

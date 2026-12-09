@@ -22,11 +22,12 @@ namespace sverd {
   X(Import, "import")                                                          \
   X(Module, "module")                                                          \
   X(Pub, "pub")                                                                \
-  X(Extern, "extern") X(Unsafe, "unsafe") X(Return, "return") X(If, "if")      \
-      X(Else, "else") X(While, "while") X(For, "for") X(In, "in")              \
-          X(Parallel, "parallel") X(Reduce, "reduce") X(Step, "step")          \
-              X(Break, "break") X(Continue, "continue") X(Match, "match")      \
-                  X(Try, "try") X(As, "as") X(True, "true") X(False, "false")  \
+  X(Extern, "extern")                                                          \
+  X(Unsafe, "unsafe") X(Return, "return") X(If, "if") X(Else, "else")          \
+      X(While, "while") X(For, "for") X(In, "in") X(Parallel, "parallel")      \
+          X(Reduce, "reduce") X(Step, "step") X(Break, "break")                \
+              X(Continue, "continue") X(Match, "match") X(Try, "try")          \
+                  X(As, "as") X(True, "true") X(False, "false")                \
                       X(Type, "type") X(Kernel, "kernel")
 
 // Punctuators, longest spellings first where one is a prefix of another.
@@ -44,7 +45,8 @@ namespace sverd {
   X(PipeEq, "|=")                                                              \
   X(CaretEq, "^=")                                                             \
   X(Shl, "<<")                                                                 \
-  X(Shr, ">>") X(AmpAmp, "&&") X(PipePipe, "||") X(EqEq, "==") X(NotEq, "!=")  \
+  X(Shr, ">>")                                                                 \
+  X(AmpAmp, "&&") X(PipePipe, "||") X(EqEq, "==") X(NotEq, "!=")               \
       X(LessEq, "<=") X(GreaterEq, ">=") X(DotDot, "..") X(Arrow, "->")        \
           X(FatArrow, "=>") X(ColonColon, "::") X(Plus, "+") X(Minus, "-")     \
               X(Star, "*") X(Slash, "/") X(Percent, "%") X(Amp, "&")           \

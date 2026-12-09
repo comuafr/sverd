@@ -27,6 +27,7 @@ class ASTContext {
   std::map<std::tuple<Type *, bool, unsigned, ViewLayout>, ViewType *> Views;
   std::map<std::tuple<std::vector<Type *>, Type *, bool>, FunctionType *>
       Functions;
+  std::map<ViewType *, StructType *> Splits;
 
 public:
   ASTContext();
@@ -62,6 +63,9 @@ public:
   HeapArrayType *getHeapArray(Type *Element, unsigned Rank);
   ViewType *getView(Type *Element, bool Mut, unsigned Rank,
                     ViewLayout Layout = ViewLayout::ColMajor);
+  /// `Split<T, R>`: the struct of two views of type \p Half that
+  /// `split_at` returns.
+  StructType *getSplit(ViewType *Half);
   ArrayType *getArray(Type *Element, uint64_t Size);
   FunctionType *getFunction(std::vector<Type *> Params, Type *Result,
                             bool Variadic);

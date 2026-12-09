@@ -141,6 +141,19 @@ class Verifier {
         fail(E->Loc, "sub-view with a wrong rank or element type");
       break;
     }
+    case hir::Expr::EK_Split: {
+      const auto *Sp = cast<SplitExpr>(E);
+      const DescriptorType *D = container(Sp->Base);
+      value(Sp->At);
+      const auto *ST = dyn_cast<StructType>(E->Ty);
+      const ViewType *Half = ST ? ST->getDecl()->SplitOf : nullptr;
+      if (!isISize(Sp->At->Ty))
+        fail(E->Loc, "position of a split is not an isize");
+      if (!D || !Half || Half->getRank() != D->getRank() ||
+          Half->getElement() != D->getElement())
+        fail(E->Loc, "split with a wrong rank or element type");
+      break;
+    }
     case hir::Expr::EK_Extent: {
       const auto *Ex = cast<ExtentExpr>(E);
       container(Ex->Base);
