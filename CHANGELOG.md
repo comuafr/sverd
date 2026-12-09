@@ -206,3 +206,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Limite : la disjonction n'est reconnue que si la variable qui tient le `Split` n'est pas `mut` (sinon elle a pu changer entre deux lectures), et pas entre deux coupes différentes du même tableau (`v.split_at(k).left` et `v.split_at(k + 1).right`).
 - Pas de coupe en plus de deux morceaux ni de découpage pair/impair : `unsafe` reste la sortie pour les vues entrelacées.
 - Reste de M1 : `clone`, qui attend les concepts de M3.
+
+### Tour 12
+
+**Demandé** : « oui pousse et met une license MIT ».
+
+**Fait** :
+- Ajouté `LICENSE` (MIT, « Copyright (c) 2026 Portalez Régis », nom repris de la configuration git), une section « Licence » au README.
+- Décision reportée dans le plan : §6 (la ligne proposait Apache-2.0 avec exception LLVM) et §13 point 13, où l'hébergement reste ouvert.
+- Poussé sur `origin/main` le commit `df1ffdc` (`split_at`) et celui-ci.
+
+**Écarts** :
+- Pas d'en-tête de licence ajouté dans les fichiers source.
+- À savoir : le plan envisageait Apache-2.0 avec exception LLVM pour une intégration éventuelle au monorepo LLVM ; avec MIT, elle demanderait un changement de licence. MIT ne contient pas de concession de brevets.
