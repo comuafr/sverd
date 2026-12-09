@@ -1,0 +1,63 @@
+// Ownership of arrays through structs, moves, reassignment and loops, and
+// views kept in structs or returned (plan §3.5, §3.6). Under the address
+// sanitizer: nothing leaks, nothing is freed twice.
+//
+// RUN: %sverdc %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O0 -c %s -o %t.o && %clang -fsanitize=address %t.o %rt -o %t.asan
+// RUN: env ASAN_OPTIONS=detect_leaks=1 %t.asan | %FileCheck %s
+// CHECK: 12 3.5 0 2 9 0 6
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct P { x: f64, y: f64 }
+struct Field { name: i32, cells: Array<P, 2>, tmp: Array<[3]f64, 1> }
+struct Window { v: View<mut f64, 1>, lo: isize }
+
+fn make(n: isize) -> Field {
+    return Field { name: 7, cells: Array::<P, 2>::new(n, n), tmp: Array::<[3]f64, 1>::new(n) };
+}
+fn consume(f: Field) -> f64 { return f.cells[1, 1].x + f.tmp[0][2]; }
+fn pick(c: bool, a: Array<f64, 1>, b: Array<f64, 1>) -> Array<f64, 1> {
+    if c { return a; }
+    return b;
+}
+fn tail(v: View<mut f64, 1>, k: isize) -> View<mut f64, 1> { return v[k..]; }
+fn window(v: View<mut f64, 1>, k: isize) -> Window { return Window { v: tail(v, k), lo: k }; }
+fn through(r: &View<mut f64, 1>) -> isize { r[0] = 9.0; return r.len() + r.extent(0); }
+fn sum(a: &Array<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..a.len() { s += a[i]; }
+    return s;
+}
+
+fn main() -> i32 {
+    let mut f = make(3);
+    f.cells[1, 1] = P { x: 1.5, y: 2.5 };
+    f.cells[2, 0].y = 4.0;
+    f.tmp[0] = [1.0, 2.0, 3.0];
+    f.tmp[1][1] = 8.0;
+    let y = f.cells[2, 0].y + f.tmp[1][1];
+    f.cells = Array::<P, 2>::new(2, 2);          // the old cells are freed
+    f.cells[1, 1].x = 0.5;
+    let r = consume(f);
+
+    let mut a = Array::<f64, 1>::new(4);
+    a = Array::<f64, 1>::new(6);                 // reassigned: old one freed
+    for i in 0..6 { a[i] = i as f64; }
+    let b = Array::<f64, 1>::new(2);
+    let c = pick(y > 100.0, a, b);               // both moved, one comes back
+    let mut d = Array::<f64, 1>::new(5);
+    let w = window(d, 2);
+    w.v[0] = 3.0;
+    let n = through(&w.v);
+    let mut keep = Array::<f64, 1>::new(1);
+    if n > 100 { std::drop(keep); }              // conditional: drop flag
+    for k in 0..3 {
+        let t = Array::<f64, 1>::new(8);
+        if k == 1 { continue; }
+        let u = Array::<f64, 1>::new(8);
+        if k == 2 { break; }
+    }
+    unsafe { printf("%g %g %g %d %g %g %d\n", y, r, sum(&c), c.len() as i32, d[2], d[4], n as i32); }
+    return 0;
+}
