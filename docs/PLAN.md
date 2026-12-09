@@ -135,7 +135,7 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D2 | Mémoire | RAII, move par défaut pour les types à destructeur, pas de GC | DÉCIDÉ |
 | D3 | GPU | Plus tard, mais le design le prépare (§3.17) | DÉCIDÉ |
 | D4 | Interop | Oui : C, Fortran. C++ via wrappers `extern "C"` | DÉCIDÉ |
-| D5 | Génériques | À la C# : paramètres de type et de valeur, contraintes `where`, **vérification et résolution à la définition**, monomorphisation. Les contraintes sont exprimées dans un « langage dans le langage » | DÉCIDÉ (interprétation (a)/(b) en §13) |
+| D5 | Génériques | À la C# : paramètres de type et de valeur, contraintes `where`, **vérification et résolution à la définition**, monomorphisation. Les contraintes sont exprimées dans un « langage dans le langage » | DÉCIDÉ ; interprétation (a) : DÉCIDÉ (§13, point 2) |
 | D6 | Mutabilité | **Immutable par défaut** : `let mut`, `&mut T`, `View<mut T, R>` | DÉCIDÉ |
 | D7 | Implémentation | **C++** (style LLVM), CMake | DÉCIDÉ |
 | D8 | Surcharge | Autorisée (fonctions, opérateurs), avec résolution tenant compte des contraintes | DÉCIDÉ |
@@ -339,12 +339,12 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
 
 ### 3.10 Évaluation à la compilation (le « langage dans le langage »)
 
-- **Interprétation (a), en PROPOSITION** : le sous-ensemble compile-time du **même langage**.
+- **Interprétation (a), DÉCIDÉ** : le sous-ensemble compile-time du **même langage**.
 - `const fn` : fonction exécutable à la compilation (pas d'I/O, pas d'allocation heap, pas d'`unsafe`, appelle uniquement des `const fn`). Ensemble : entiers, flottants, booléens, structs, tableaux stack, boucles bornées, récursion bornée.
 - `const X: T = expr;` : constante calculée à la compilation.
 - Les prédicats `where` et les paramètres de valeur sont des **expressions constantes**, calculées par le même interpréteur.
 - Mise en œuvre : un **interpréteur sur HIR** (§6.3, M3), donc un seul évaluateur et une seule sémantique partagés avec le reste du compilateur. Évolution possible : compiler la `const fn` avec LLVM ORC JIT et l'exécuter.
-- Alternative (b) : un mini-langage déclaratif distinct pour les contraintes. Non retenue (voir §13).
+- Alternative (b) : un mini-langage déclaratif distinct pour les contraintes. Écartée (§13, point 2).
 
 ### 3.11 Flottants (D13)
 
@@ -1049,7 +1049,7 @@ Prévoir dès maintenant dans la structure : `TypeParam`, `ConstraintEnv`, `Link
 Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, contraction FMA, overflow signé et type des indices, borrow checking, layout par défaut, modèle de parallélisme. Tranchée par la roadmap : date des enums.
 
 1. **Base des indices** : **tranché le 2026-12-08 : base 0** (cohérent avec la syntaxe C et les intervalles semi-ouverts). Les alternatives écartées étaient la base 1 et les bornes inférieures libres, à la Fortran ; c'est le seul point où la règle d'arbitrage n'a pas été suivie.
-2. **Langage dans le langage** : (a) sous-ensemble compile-time du même langage *(proposé)* ou (b) mini-langage déclaratif de prédicats. À confirmer avant M3.
+2. **Langage dans le langage** : **tranché le 2026-12-09 : (a), sous-ensemble compile-time du même langage** (`const fn`, interpréteur sur HIR, §3.10). L'alternative écartée était (b), un mini-langage déclaratif de prédicats. Mise en œuvre étalée : d'abord les expressions constantes sans appel, puis les `const fn`.
 3. **Conformité aux concepts** : **tranché le 2026-12-09 : hybride structurel + `impl` explicite avec cohérence** (D27, §3.9). L'alternative écartée était le strictement nominal (choix de Carbon et de Rust). L'exception accordée aux types importés de C suit le texte de §3.9 et reste liée à D24 (PROPOSITION).
 4. **Indexation par un autre entier signé** (`i32`) sans cast : exception sans perte à la règle de non-conversion, utile pour les formats creux (CSR).
 5. **Non signés** : wrap *(actuel)* ou overflow illégal comme pour les signés, avec opérateurs wrapping explicites.

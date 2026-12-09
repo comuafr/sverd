@@ -256,3 +256,11 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - « oui c'est ça » répondait à mon résumé en une ligne ; j'ai compris que l'exception pour les types importés de C suit le texte de §3.9, sans la marquer DÉCIDÉE à part (D24 reste PROPOSITION). À corriger si ce n'était pas l'intention.
 - Les lambdas de M2, proposées au tour précédent, ne sont pas commencées : pas de feu vert explicite, et ce tour demandait autre chose.
+
+### Tour 16
+
+**Demandé** : « oui (a), pousse et continue sur les lambdas ».
+
+**Fait** :
+- Point 2 de §13 reporté comme tranché : interprétation (a), `const fn` dans le même langage (§3.10, ligne D5).
+- Poussé sur `origin/main` le commit `5344050` (conformité aux concepts) et celui de cette décision.
