@@ -66,6 +66,18 @@ class Sema {
   Type *checkIntLit(IntLitExpr *E, Type *Hint, bool Negated);
   Type *checkBinary(BinaryExpr *E, Type *Hint);
   Type *checkMath(CallExpr *E, MathFn Fn, Type *Hint);
+  Type *resolveGeneric(const TypeRepr *T);
+  /// Element types seen before the move-only structs are known; checked
+  /// once they are.
+  std::vector<std::pair<SourceLoc, Type *>> PendingElements;
+  bool MoveOnlyKnown = false;
+  bool checkElementType(SourceLoc Loc, Type *Elem);
+  Type *checkArrayNew(CallExpr *E, PathExpr *Path);
+  Type *checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
+                              DescriptorType *D);
+  bool isMutableContainer(const Expr *E) const;
+  bool canViewArg(const Expr *Arg, Type *Param, bool &NeedsMut) const;
+  bool expectArg(Expr *E, Type *Param);
   Type *checkBinaryOperands(SourceLoc Loc, BinaryOp Op, Type *LT, Type *RT);
   Type *checkCall(CallExpr *E, Type *Hint);
   Type *lookupNamedType(llvm::StringRef Name) const;

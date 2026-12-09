@@ -45,6 +45,22 @@ ArrayType *ASTContext::getArray(Type *Element, uint64_t Size) {
   return T;
 }
 
+HeapArrayType *ASTContext::getHeapArray(Type *Element, unsigned Rank) {
+  HeapArrayType *&T = HeapArrays[{Element, Rank}];
+  if (!T)
+    T = make<HeapArrayType>(Element, Rank, getPointer(Element, true),
+                            getISize());
+  return T;
+}
+
+ViewType *ASTContext::getView(Type *Element, bool Mut, unsigned Rank) {
+  ViewType *&T = Views[{Element, Mut, Rank}];
+  if (!T)
+    T = make<ViewType>(Element, Mut, Rank, getPointer(Element, Mut),
+                       getISize());
+  return T;
+}
+
 FunctionType *ASTContext::getFunction(std::vector<Type *> Params, Type *Result,
                                       bool Variadic) {
   FunctionType *&T = Functions[{Params, Result, Variadic}];

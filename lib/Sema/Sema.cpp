@@ -120,8 +120,10 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
     auto EnumIt = Enums.find(T->Name);
     if (EnumIt != Enums.end())
       return EnumIt->second->Ty;
-    if (T->Name == "f16" || T->Name == "bf16" || T->Name == "complex" ||
-        T->Name == "View" || T->Name == "Array")
+    if (T->Name == "View" || T->Name == "Array")
+      Diags.error(T->Loc, "'" + T->Name + "' needs type arguments: '" +
+                              T->Name + "<T, R>'");
+    else if (T->Name == "f16" || T->Name == "bf16" || T->Name == "complex")
       Diags.error(T->Loc, "type '" + T->Name + "' is not supported yet");
     else if (T->Name != "<error>")
       Diags.error(T->Loc, "unknown type '" + T->Name + "'");
@@ -147,8 +149,68 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
     Type *Pointee = resolveType(T->Inner, /*AllowVoid=*/true);
     return Pointee->isError() ? Pointee : Ctx.getPointer(Pointee, T->Mut);
   }
+  case TypeRepr::Generic:
+    return resolveGeneric(T);
   }
   return Ctx.getError();
+}
+
+bool Sema::checkElementType(SourceLoc Loc, Type *Elem) {
+  if (Elem->isReference())
+    Diags.error(Loc, "references cannot be the elements of an array or a view");
+  else if (Elem->isDescriptor() || Elem->isMoveOnly())
+    Diags.error(Loc,
+                "elements of type " + quote(Elem) + " are not supported yet");
+  else
+    return true;
+  return false;
+}
+
+/// `Array<T, R>` and `View<[mut] T, R[, Layout]>` (plan §3.6).
+Type *Sema::resolveGeneric(const TypeRepr *T) {
+  bool IsView = T->Name == "View";
+  Type *Elem = resolveType(T->Inner);
+  bool Ok = !Elem->isError();
+  if (T->NumArgs < 2 || (!IsView && T->NumArgs > 2)) {
+    Diags.error(T->Loc, IsView ? "'View' takes an element type, a rank and "
+                                 "optionally a layout: 'View<T, R>'"
+                               : "'Array' takes an element type and a rank: "
+                                 "'Array<T, R>'");
+    return Ctx.getError();
+  }
+  if (T->Mut && !IsView) {
+    Diags.error(T->Loc, "'mut' only qualifies the target of a reference, a "
+                        "pointer or a view");
+    Ok = false;
+  }
+  if (Ok) {
+    if (MoveOnlyKnown)
+      Ok = checkElementType(T->Inner->Loc, Elem);
+    else
+      PendingElements.push_back({T->Inner->Loc, Elem});
+  }
+  // Fortran allows 15 dimensions; 7 was its limit for long and is plenty.
+  auto Rank = evalConstInt(T->Size);
+  if (!Rank || *Rank < 1 || *Rank > 7) {
+    Diags.error(T->Size->Loc, "the rank must be an integer constant between "
+                              "1 and 7");
+    Ok = false;
+  }
+  if (!T->Layout.empty() && T->Layout != "ColMajor") {
+    if (T->Layout == "RowMajor" || T->Layout == "Strided")
+      Diags.error(T->LayoutLoc,
+                  "layout '" + T->Layout + "' is not supported yet");
+    else
+      Diags.error(T->LayoutLoc,
+                  "unknown layout '" + T->Layout +
+                      "'; expected 'ColMajor', 'RowMajor' or 'Strided'");
+    Ok = false;
+  }
+  if (!Ok)
+    return Ctx.getError();
+  if (IsView)
+    return Ctx.getView(Elem, T->Mut, *Rank);
+  return Ctx.getHeapArray(Elem, *Rank);
 }
 
 void Sema::declareEnums(TranslationUnit &TU) {
@@ -338,8 +400,10 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       Params.push_back(P->Ty);
       if (!Seen.insert(P->Name).second)
         Diags.error(P->Loc, "duplicate parameter '" + P->Name + "'");
-      if (P->MayAlias && !P->Ty->isReference() && !P->Ty->isError())
-        Diags.error(P->Loc, "'may_alias' applies to a reference parameter");
+      if (P->MayAlias && !P->Ty->isReference() && !isa<ViewType>(P->Ty) &&
+          !P->Ty->isError())
+        Diags.error(P->Loc,
+                    "'may_alias' applies to a reference or view parameter");
       if (F->IsExternC && P->Ty->isAggregate())
         Diags.error(P->Loc, "passing " + quote(P->Ty) +
                                 " by value to C is not supported yet");
@@ -459,6 +523,9 @@ bool Sema::check(TranslationUnit &TU) {
   declareStructs(TU);
   declareFunctions(TU);
   computeMoveOnly(TU);
+  MoveOnlyKnown = true;
+  for (auto [Loc, Elem] : PendingElements)
+    checkElementType(Loc, Elem);
   for (FunctionDecl *F : TU.Functions)
     checkFunction(F);
   return !Diags.hasErrors();
@@ -594,6 +661,53 @@ bool Sema::isCoercible(Type *From, Type *To) const {
     if (auto *TP = dyn_cast<PointerType>(To))
       return FP->getPointee() == TP->getPointee() && FP->isMut() &&
              !TP->isMut();
+  if (auto *FV = dyn_cast<ViewType>(From))
+    if (auto *TV = dyn_cast<ViewType>(To))
+      return FV->getElement() == TV->getElement() &&
+             FV->getRank() == TV->getRank() && FV->isMut() && !TV->isMut();
+  return false;
+}
+
+/// Whether the elements of the array or view \p E can be written: through
+/// references, every one on the way must be `&mut`.
+bool Sema::isMutableContainer(const Expr *E) const {
+  Type *T = E->Ty;
+  if (!isa<ReferenceType>(T))
+    return classifyPlace(E) == PlaceKind::Mutable;
+  for (; auto *R = dyn_cast<ReferenceType>(T); T = R->getPointee())
+    if (!R->isMut())
+      return false;
+  return true;
+}
+
+/// An `Array<T, R>` passed for a `View<T, R>` parameter is converted, as an
+/// array passed to a dummy argument in Fortran (plan §3.6, D21). \p NeedsMut
+/// tells that the conversion fails only because the array is not mutable.
+bool Sema::canViewArg(const Expr *Arg, Type *Param, bool &NeedsMut) const {
+  NeedsMut = false;
+  auto *V = dyn_cast<ViewType>(Param);
+  auto *A = dyn_cast_or_null<HeapArrayType>(Arg->Ty ? stripReferences(Arg->Ty)
+                                                    : nullptr);
+  if (!V || !A || V->getElement() != A->getElement() ||
+      V->getRank() != A->getRank())
+    return false;
+  if (classifyPlace(Arg) == PlaceKind::NotPlace && !isa<ReferenceType>(Arg->Ty))
+    return false; // a temporary array would die with the call
+  NeedsMut = V->isMut() && !isMutableContainer(Arg);
+  return !NeedsMut;
+}
+
+bool Sema::expectArg(Expr *E, Type *Param) {
+  Type *Actual = check(E, Param);
+  bool NeedsMut;
+  if (isCoercible(Actual, Param) || canViewArg(E, Param, NeedsMut))
+    return true;
+  if (NeedsMut)
+    Diags.error(E->Loc, "passing this " + quote(stripReferences(Actual)) +
+                            " as a " + quote(Param) + " needs a mutable array");
+  else
+    Diags.error(E->Loc,
+                "expected " + quote(Param) + ", found " + quote(Actual));
   return false;
 }
 
@@ -660,6 +774,11 @@ Sema::PlaceKind Sema::classifyPlace(const Expr *E) const {
                           : PlaceKind::Immutable;
     }
     Base = I->Base;
+    // The elements of a view are writable when its type says so, whatever
+    // the binding (plan §3.3).
+    if (Base->Ty)
+      if (auto *V = dyn_cast<ViewType>(stripReferences(Base->Ty)))
+        return V->isMut() ? PlaceKind::Mutable : PlaceKind::Immutable;
   }
   if (!Base || !Base->Ty)
     return PlaceKind::NotPlace;
@@ -687,6 +806,24 @@ static const NameExpr *rootName(const Expr *E) {
       E = I->Base;
     else
       return nullptr;
+  }
+}
+
+/// If the place \p E is an element of a read-only view, or a part of one,
+/// returns the type of the view.
+static Type *readOnlyView(const Expr *E) {
+  for (;;) {
+    E = ignoreParens(E);
+    if (const auto *F = dyn_cast<FieldExpr>(E)) {
+      E = F->Base;
+    } else if (const auto *I = dyn_cast<IndexExpr>(E); I && !I->OpTarget) {
+      if (I->Base->Ty)
+        if (auto *V = dyn_cast<ViewType>(stripReferences(I->Base->Ty)))
+          return V->isMut() ? nullptr : V;
+      E = I->Base;
+    } else {
+      return nullptr;
+    }
   }
 }
 
@@ -723,6 +860,13 @@ bool Sema::requireMutablePlace(const Expr *E, bool IsAssignment) {
                             " to an expression that is not a place");
     return false;
   case PlaceKind::Immutable: {
+    if (Type *View = readOnlyView(E)) {
+      Diags.error(E->Loc, Twine("cannot ") + Verb + " to an element of a " +
+                              quote(View) + "; it needs a 'View<mut " +
+                              cast<ViewType>(View)->getElement()->str() + ", " +
+                              Twine(cast<ViewType>(View)->getRank()) + ">'");
+      return false;
+    }
     if (const char *Sigil = sharedIndirection(E)) {
       Diags.error(E->Loc, Twine("cannot ") + Verb + " through a '" + Sigil +
                               (Sigil[0] == '&' ? "' reference" : "' pointer") +
@@ -1108,6 +1252,20 @@ Type *Sema::checkAssign(AssignExpr *A) {
 
 Type *Sema::checkIndex(IndexExpr *I) {
   Type *BaseTy = check(I->Base, nullptr);
+  if (auto *D = dyn_cast<DescriptorType>(stripReferences(BaseTy))) {
+    for (Expr *Idx : I->Indices)
+      expectType(Idx, Ctx.getISize());
+    if (I->Indices.size() != D->getRank()) {
+      Diags.error(I->Loc, quote(D) + " takes " + Twine(D->getRank()) +
+                              (D->getRank() == 1 ? " index, " : " indices, ") +
+                              Twine(I->Indices.size()) + " given");
+      return Ctx.getError();
+    }
+    for (Expr *Idx : I->Indices)
+      if (auto C = evalConstInt(Idx); C && *C < 0)
+        Diags.error(Idx->Loc, "index " + Twine(*C) + " is negative");
+    return D->getElement();
+  }
   auto *A = dyn_cast<ArrayType>(stripReferences(BaseTy));
   if (!A && isUserOperand(BaseTy)) {
     std::vector<Expr *> Args = {I->Base};
@@ -1205,7 +1363,7 @@ bool Sema::checkArgs(CallExpr *E, FunctionDecl *F) {
   bool Ok = true;
   for (size_t I = 0; I != E->Args.size(); ++I) {
     if (I < NumParams) {
-      Ok &= expectType(E->Args[I], F->Params[I]->Ty);
+      Ok &= expectArg(E->Args[I], F->Params[I]->Ty);
       continue;
     }
     // Variadic part: C default promotions are not applied implicitly.
@@ -1293,6 +1451,8 @@ FunctionDecl *Sema::resolveOverload(SourceLoc Loc, llvm::StringRef Name,
         Cost += P != Ctx.getF64();
       } else if (isCoercible(Args[I]->Ty, P)) {
         Cost += Args[I]->Ty != P;
+      } else if (bool NeedsMut; canViewArg(Args[I], P, NeedsMut)) {
+        Cost += 1;
       } else {
         // Between `&mut T` and `&T` overloads, a mutable place takes the
         // first, as a `&mut` argument would.
@@ -1394,6 +1554,89 @@ Type *Sema::checkMath(CallExpr *E, MathFn Fn, Type *Hint) {
   return OK ? T : Ctx.getError();
 }
 
+/// `Array::<T, R>::new(n0, ...)`: one extent per dimension.
+Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
+  Type *T = resolveType(Path->QualRepr);
+  for (Expr *A : E->Args)
+    expectType(A, Ctx.getISize());
+  if (T->isError())
+    return T;
+  auto *A = dyn_cast<HeapArrayType>(T);
+  if (!A || Path->Name != "new") {
+    Diags.error(Path->NameLoc, "no function '" + Path->Name + "' in " +
+                                   quote(T) +
+                                   (A ? "; an array is created by 'new'"
+                                      : "; a view is made from an array"));
+    return Ctx.getError();
+  }
+  if (E->Args.size() != A->getRank()) {
+    Diags.error(E->Loc, "'new' of " + quote(T) + " expects " +
+                            Twine(A->getRank()) +
+                            (A->getRank() == 1 ? " extent, " : " extents, ") +
+                            Twine(E->Args.size()) + " given");
+    return Ctx.getError();
+  }
+  for (Expr *Arg : E->Args)
+    if (auto C = evalConstInt(Arg); C && *C < 0)
+      Diags.error(Arg->Loc, "extent " + Twine(*C) + " is negative");
+  E->Builtin = BuiltinFn::ArrayNew;
+  return T;
+}
+
+/// `len`, `extent`, `view` and `view_mut` of an array or a view; the
+/// receiver is used in place, not moved.
+Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
+                                  DescriptorType *D) {
+  llvm::StringRef Name = Callee->Name;
+  unsigned Expected = Name == "extent" ? 1 : 0;
+  if (E->Args.size() != Expected) {
+    Diags.error(E->Loc, "'" + Name + "' expects " + Twine(Expected) +
+                            (Expected == 1 ? " argument, " : " arguments, ") +
+                            Twine(E->Args.size()) + " given");
+    for (Expr *A : E->Args)
+      check(A, nullptr);
+    return Ctx.getError();
+  }
+  auto *V = dyn_cast<ViewType>(D);
+  if (Name == "len") {
+    E->Builtin = BuiltinFn::Len;
+    return Ctx.getISize();
+  }
+  if (Name == "extent") {
+    E->Builtin = BuiltinFn::Extent;
+    expectType(E->Args[0], Ctx.getISize());
+    if (auto C = evalConstInt(E->Args[0]);
+        C && (*C < 0 || *C >= int64_t(D->getRank())))
+      Diags.error(E->Args[0]->Loc, "dimension " + Twine(*C) +
+                                       " is out of bounds for " + quote(D));
+    return Ctx.getISize();
+  }
+  bool Temporary = !V && !isa<ReferenceType>(Callee->Base->Ty) &&
+                   classifyPlace(Callee->Base) == PlaceKind::NotPlace;
+  if (Temporary && (Name == "view" || Name == "view_mut")) {
+    Diags.error(E->Loc, "cannot take a view of a temporary array");
+    return Ctx.getError();
+  }
+  if (Name == "view") {
+    E->Builtin = BuiltinFn::View;
+    return Ctx.getView(D->getElement(), false, D->getRank());
+  }
+  E->Builtin = BuiltinFn::ViewMut;
+  if (V && !V->isMut()) {
+    Diags.error(E->Loc, "cannot make a mutable view from a " + quote(V));
+    return Ctx.getError();
+  }
+  if (!V && !isMutableContainer(Callee->Base)) {
+    if (isa<ReferenceType>(Callee->Base->Ty))
+      Diags.error(E->Loc, "cannot make a mutable view through a '&' "
+                          "reference; it needs '&mut'");
+    else
+      requireMutablePlace(Callee->Base, /*IsAssignment=*/false);
+    return Ctx.getError();
+  }
+  return Ctx.getView(D->getElement(), true, D->getRank());
+}
+
 Type *Sema::checkCall(CallExpr *E, Type *Hint) {
   Expr *Callee = ignoreParens(E->Callee);
   auto CheckArgsOnly = [&] {
@@ -1414,6 +1657,11 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     if (BaseTy->isError())
       return CheckArgsOnly();
     Name = Field->Name;
+    if (auto *D = dyn_cast<DescriptorType>(stripReferences(BaseTy));
+        D && !E->IsMethodCall &&
+        (Name == "len" || Name == "extent" || Name == "view" ||
+         Name == "view_mut"))
+      return checkDescriptorMethod(E, Field, D);
     Candidates = visibleFunctions(Name);
     if (Candidates.empty()) {
       Diags.error(Field->Loc,
@@ -1423,6 +1671,8 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     if (!E->IsMethodCall)
       E->Args.insert(E->Args.begin(), Field->Base);
     E->IsMethodCall = true;
+  } else if (auto *Path = dyn_cast<PathExpr>(Callee); Path && Path->QualRepr) {
+    return checkArrayNew(E, Path);
   } else if (auto *Path = dyn_cast<PathExpr>(Callee)) {
     Type *T = lookupNamedType(Path->Qualifier);
     if (!T && Path->Qualifier == "std" && Path->Name == "drop") {

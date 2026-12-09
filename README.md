@@ -13,10 +13,10 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 |-------|------|
 | M-1, expérience oracle | Mesurée pour les variantes 1 à 5 : voir [bench/ANALYSE.md](bench/ANALYSE.md). Mojo et Chapel restent à faire |
 | M0, noyau du compilateur | En place : lexer, parser, sémantique, HIR, génération LLVM, pilote, tests |
-| M1, mémoire, RAII, vues | Entamé : `unsafe` et pointeurs bruts, `panic`, `assert`, contrôles debug, enums simples, `impl`, UFCS, opérateurs, types move-only et `drop`. Restent `View`, `Array`, garde-fous d'aliasing |
+| M1, mémoire, RAII, vues | Entamé : `unsafe` et pointeurs bruts, `panic`, `assert`, contrôles debug, enums simples, `impl`, UFCS, opérateurs, types move-only et `drop`, `Array` et `View` (`ColMajor`), `-fcheck-alias`, `math`, `-g`. Restent sous-vues et layouts, garde-fous statiques d'aliasing (§13.15), `split_at` |
 | M2 et suivants | À faire |
 
-Ce que `sverdc` compile aujourd'hui : fonctions (surcharge comprise), structs, enums sans charge utile, tableaux `[N]T`, références `&T` et `&mut T`, pointeurs bruts et `unsafe`, blocs `impl`, appels `x.f(y)`, opérateurs surchargés, destructeurs `drop` et types move-only, `if`, `while`, `for` (pas quelconque, forme multi-indice), `panic`, `assert`, fonctions de `math`, `extern "C"`. Pas encore : vues et `Array`, génériques, closures, enums à charge utile, `parallel for`, `reduce`, modules.
+Ce que `sverdc` compile aujourd'hui : fonctions (surcharge comprise), structs, enums sans charge utile, tableaux `[N]T`, `Array<T, R>` et `View<T, R>` avec indexation N-dim, références `&T` et `&mut T`, pointeurs bruts et `unsafe`, blocs `impl`, appels `x.f(y)`, opérateurs surchargés, destructeurs `drop` et types move-only, `if`, `while`, `for` (pas quelconque, forme multi-indice), `panic`, `assert`, fonctions de `math`, `extern "C"`. Pas encore : sous-vues, génériques, closures, enums à charge utile, `parallel for`, `reduce`, modules.
 
 ## Construire et tester
 

@@ -26,6 +26,8 @@ public:
     TK_Pointer,
     TK_Reference,
     TK_Array,
+    TK_HeapArray,
+    TK_View,
     TK_Struct,
     TK_Enum,
     TK_Function,
@@ -56,7 +58,12 @@ public:
   bool isPointer() const { return K == TK_Pointer; }
   bool isEnum() const { return K == TK_Enum; }
   /// Structs and arrays: values that live in memory rather than in a register.
-  bool isAggregate() const { return K == TK_Struct || K == TK_Array; }
+  bool isAggregate() const {
+    return K == TK_Struct || K == TK_Array || isDescriptor();
+  }
+  /// `Array<T, R>` and `View<T, R>`: a pointer to the elements followed by
+  /// extents, and strides for a view (plan §3.6).
+  bool isDescriptor() const { return K == TK_HeapArray || K == TK_View; }
 
   /// Whether values of this type are moved rather than copied: the type has
   /// a destructor, or contains one that has (plan §3.5).
@@ -136,6 +143,55 @@ public:
   Type *getElement() const { return Element; }
   uint64_t getSize() const { return Size; }
   static bool classof(const Type *T) { return T->getKind() == TK_Array; }
+};
+
+/// What `Array<T, R>` and `View<T, R>` share: a rank, an element type and
+/// a representation made of a data pointer followed by `isize` values.
+class DescriptorType : public Type {
+  Type *Element;
+  unsigned Rank;
+  Type *DataPtr;
+  Type *IndexTy;
+
+protected:
+  DescriptorType(Kind K, Type *Element, unsigned Rank, Type *DataPtr,
+                 Type *IndexTy)
+      : Type(K), Element(Element), Rank(Rank), DataPtr(DataPtr),
+        IndexTy(IndexTy) {}
+
+public:
+  Type *getElement() const { return Element; }
+  unsigned getRank() const { return Rank; }
+  /// Type of the first leaf, a raw pointer to the elements.
+  Type *getDataPointer() const { return DataPtr; }
+  /// `isize`, the type of the other leaves.
+  Type *getIndexType() const { return IndexTy; }
+  /// Number of `isize` leaves: the extents, then for a view the strides of
+  /// every dimension but the first, which is 1 (`ColMajor`).
+  unsigned getNumInts() const {
+    return getKind() == TK_View ? 2 * Rank - 1 : Rank;
+  }
+  static bool classof(const Type *T) { return T->isDescriptor(); }
+};
+
+/// Heap array `Array<T, R>`: owns its elements, move-only.
+class HeapArrayType : public DescriptorType {
+public:
+  HeapArrayType(Type *Element, unsigned Rank, Type *DataPtr, Type *IndexTy)
+      : DescriptorType(TK_HeapArray, Element, Rank, DataPtr, IndexTy) {}
+  static bool classof(const Type *T) { return T->getKind() == TK_HeapArray; }
+};
+
+/// `View<T, R>` or `View<mut T, R>`, with the `ColMajor` layout: does not
+/// own its elements, Copy.
+class ViewType : public DescriptorType {
+  bool Mut;
+
+public:
+  ViewType(Type *Element, bool Mut, unsigned Rank, Type *DataPtr, Type *IndexTy)
+      : DescriptorType(TK_View, Element, Rank, DataPtr, IndexTy), Mut(Mut) {}
+  bool isMut() const { return Mut; }
+  static bool classof(const Type *T) { return T->getKind() == TK_View; }
 };
 
 class StructType : public Type {

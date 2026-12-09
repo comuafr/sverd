@@ -1,0 +1,111 @@
+// `Array<T, R>` and `View<T, R>` (plan §3.6, §5.3): allocation, N-dim
+// indexing in column-major order, implicit Array to View at a call, and
+// release by `drop`.
+//
+// RUN: %sverdc %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O0 %s -o %t.O0 && %t.O0 | %FileCheck %s
+//
+// M1 acceptance: a program allocates arrays, passes them as views and does
+// not leak. The address sanitizer checks every allocation.
+// RUN: %sverdc -O0 -c %s -o %t.o && %clang -fsanitize=address %t.o %rt -o %t.asan
+// RUN: env ASAN_OPTIONS=detect_leaks=1 %t.asan | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Grid {
+    nx: isize,
+    ny: isize,
+    data: Array<f64, 2>,
+}
+
+impl Grid {
+    fn new(nx: isize, ny: isize) -> Grid {
+        return Grid { nx: nx, ny: ny, data: Array::<f64, 2>::new(nx, ny) };
+    }
+}
+// No explicit drop: the field `data` destroys itself.
+
+fn bump(g: &mut Grid, i: isize, j: isize) {
+    let r: &mut f64 = &mut g.data[i, j];
+    *r += 1.0;
+}
+
+fn fill(v: View<mut f64, 2>) {
+    for j in 0..v.extent(1), i in 0..v.extent(0) {
+        v[i, j] = (10 * i + j) as f64;
+    }
+}
+
+fn stencil(src: View<f64, 2>, dst: View<mut f64, 2>) {
+    for j in 1..(src.extent(1) - 1), i in 1..(src.extent(0) - 1) {
+        dst[i, j] = 0.25 * (src[i-1, j] + src[i+1, j] + src[i, j-1] + src[i, j+1]);
+    }
+}
+
+fn advance(a: &Grid, b: &mut Grid) {
+    stencil(a.data, b.data);               // Array to View: implicit at the call
+}
+
+fn sum(v: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..v.len() { s += v[i]; }
+    return s;
+}
+
+fn axpy(a: f64, x: View<f64, 1>, y: View<mut f64, 1>) {
+    for i in 0..x.len() { y[i] += a * x[i]; }
+}
+
+fn make(n: isize) -> Array<f64, 1> {
+    let mut a = Array::<f64, 1>::new(n);
+    for i in 0..n { a[i] = (i + 1) as f64; }
+    return a;                              // moved to the caller
+}
+
+fn total(a: Array<i32, 3>) -> isize { return a.len(); }   // takes ownership
+
+fn main() -> i32 {
+    let mut a = Grid::new(4, 3);
+    let mut b = Grid::new(4, 3);
+    fill(a.data);
+    bump(&mut a, 1, 1);
+    advance(&a, &mut b);
+    unsafe {
+        // Zeroed at creation, and untouched outside of the interior.
+        printf("%g %g %g %g\n", a.data[1, 1], a.data[3, 2], b.data[1, 1], b.data[0, 0]);
+        // CHECK: 12 32 11 0
+        printf("%d %d %d\n", a.data.len() as i32, a.data.extent(0) as i32, a.data.extent(1) as i32);
+        // CHECK-NEXT: 12 4 3
+    }
+
+    let x = make(4);
+    let mut y = Array::<f64, 1>::new(4);
+    axpy(2.0, x, y);
+    axpy(0.5, x.view(), y.view_mut());
+    let v = y.view();
+    let w: View<f64, 1> = y.view_mut();      // View<mut> as View
+    unsafe {
+        printf("%g %g %g %g\n", sum(x), sum(y), sum(v), w[3]);
+        // CHECK-NEXT: 10 25 25 10
+    }
+
+    // Column-major: the first index is the innermost in memory.
+    let mut c = Array::<i32, 3>::new(2, 3, 4);
+    let mut k: i32 = 0;
+    for l in 0..4, j in 0..3, i in 0..2 { c[i, j, l] = k; k += 1; }
+    let cv = c.view();
+    let p = &c[0, 0, 0] as *i32;
+    unsafe {
+        printf("%d %d %d %d\n", c[1, 0, 0], c[0, 1, 0], c[0, 0, 1], cv[1, 2, 3]);
+        // CHECK-NEXT: 1 2 6 23
+        printf("%d %d\n", *((p as usize + 4 * 7) as *i32), total(c) as i32);
+        // CHECK-NEXT: 7 24
+    }
+
+    // An empty array is fine.
+    let e = Array::<f64, 2>::new(0, 5);
+    let z = Array::<f64, 1>::new(0);
+    unsafe { printf("%d %g\n", e.len() as i32, sum(z)); }
+    // CHECK-NEXT: 0 0
+    return 0;
+}

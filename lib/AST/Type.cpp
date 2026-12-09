@@ -65,7 +65,7 @@ bool Type::isMoveOnly() const {
     return A->getElement()->isMoveOnly();
   if (const auto *S = dyn_cast<StructType>(this))
     return S->getDecl()->IsMoveOnly;
-  return false;
+  return K == TK_HeapArray;
 }
 
 std::string Type::str() const {
@@ -83,6 +83,16 @@ std::string Type::str() const {
   case TK_Array: {
     const auto *A = cast<ArrayType>(this);
     return "[" + std::to_string(A->getSize()) + "]" + A->getElement()->str();
+  }
+  case TK_HeapArray: {
+    const auto *A = cast<HeapArrayType>(this);
+    return "Array<" + A->getElement()->str() + ", " +
+           std::to_string(A->getRank()) + ">";
+  }
+  case TK_View: {
+    const auto *V = cast<ViewType>(this);
+    return std::string("View<") + (V->isMut() ? "mut " : "") +
+           V->getElement()->str() + ", " + std::to_string(V->getRank()) + ">";
   }
   case TK_Struct:
     return cast<StructType>(this)->getDecl()->Name.str();

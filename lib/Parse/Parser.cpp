@@ -469,12 +469,40 @@ EnumDecl *Parser::parseEnum() {
   return E;
 }
 
+/// `<T, R>` after `Array`, `<[mut] T, R[, Layout]>` after `View`: the two
+/// type constructors the compiler knows before generics exist (plan §3.6).
+TypeRepr *Parser::parseGenericArgs(llvm::StringRef Name, SourceLoc Loc) {
+  auto *T = Ctx.make<TypeRepr>(TypeRepr::Generic, Loc);
+  T->Name = Name;
+  expect(TK::Less, "after the type constructor");
+  T->Mut = tryConsume(TK::KwMut);
+  T->Inner = parseType();
+  T->NumArgs = 1;
+  if (tryConsume(TK::Comma)) {
+    // Not a full expression: `>` would read as a comparison.
+    T->Size = parsePrimary();
+    T->NumArgs = 2;
+    if (tryConsume(TK::Comma)) {
+      T->LayoutLoc = tok().Loc;
+      if (at(TK::Identifier))
+        T->Layout = consume().Text;
+      else
+        Diags.error(tok().Loc, "expected a layout");
+      T->NumArgs = 3;
+    }
+  }
+  expect(TK::Greater, "after type arguments");
+  return T;
+}
+
 TypeRepr *Parser::parseType() {
   SourceLoc Loc = tok().Loc;
   switch (tok().Kind) {
   case TK::Identifier: {
     auto *T = Ctx.make<TypeRepr>(TypeRepr::Named, Loc);
     T->Name = consume().Text;
+    if (at(TK::Less) && (T->Name == "Array" || T->Name == "View"))
+      return parseGenericArgs(T->Name, Loc);
     if (at(TK::Less) || at(TK::ColonColon))
       unsupported("a generic or qualified type");
     return T;
@@ -927,6 +955,16 @@ Expr *Parser::parsePrimary() {
     if (at(TK::ColonColon)) {
       consume();
       Token Member = tok();
+      if (at(TK::Less) && (T.Text == "Array" || T.Text == "View")) {
+        TypeRepr *Repr = parseGenericArgs(T.Text, T.Loc);
+        expect(TK::ColonColon, "after type arguments");
+        Token Fn = tok();
+        if (!expect(TK::Identifier, "after '::'"))
+          return Ctx.make<NameExpr>(T.Loc, T.Text);
+        auto *P = Ctx.make<PathExpr>(T.Loc, T.Text, Fn.Text, Fn.Loc);
+        P->QualRepr = Repr;
+        return P;
+      }
       if (at(TK::Less)) {
         unsupported("generic arguments");
         return Ctx.make<NameExpr>(T.Loc, T.Text);

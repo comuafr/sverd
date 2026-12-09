@@ -44,6 +44,7 @@ public:
     EK_Local,
     EK_Field,
     EK_Index,
+    EK_Element,
     EK_Deref,
     EK_Materialize,
     // Values.
@@ -65,6 +66,9 @@ public:
     EK_BoundsCheck,
     EK_Panic,
     EK_Math,
+    EK_ArrayNew,
+    EK_ViewOf,
+    EK_Extent,
     EK_EnumLit,
   };
 
@@ -105,6 +109,22 @@ public:
   IndexExpr(Expr *Base, Expr *Index, Type *Ty, SourceLoc Loc)
       : Expr(EK_Index, Ty, Loc), Base(Base), Index(Index) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Index; }
+};
+
+/// Element of an `Array` or of a `View` (plan §3.6). `Base` is the place
+/// of the array, or the value of the view; there is one index per
+/// dimension, unlinearised. With `Checked`, each index is compared to the
+/// extent of its dimension.
+class ElementExpr : public Expr {
+public:
+  Expr *Base;
+  std::vector<Expr *> Indices;
+  bool Checked;
+  ElementExpr(Expr *Base, std::vector<Expr *> Indices, bool Checked, Type *Ty,
+              SourceLoc Loc)
+      : Expr(EK_Element, Ty, Loc), Base(Base), Indices(std::move(Indices)),
+        Checked(Checked) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Element; }
 };
 
 /// The place a reference value points to.
@@ -302,6 +322,37 @@ public:
   MathExpr(MathFn Fn, std::vector<Expr *> Args, Type *Ty, SourceLoc Loc)
       : Expr(EK_Math, Ty, Loc), Fn(Fn), Args(std::move(Args)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Math; }
+};
+
+/// `Array::<T, R>::new(n0, ...)`: allocates the elements, zeroed. A
+/// negative extent panics.
+class ArrayNewExpr : public Expr {
+public:
+  std::vector<Expr *> Extents;
+  ArrayNewExpr(std::vector<Expr *> Extents, Type *Ty, SourceLoc Loc)
+      : Expr(EK_ArrayNew, Ty, Loc), Extents(std::move(Extents)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_ArrayNew; }
+};
+
+/// The view of all the elements of the array at the place `Array`: what
+/// `a.view()` does, and passing an array for a view parameter.
+class ViewOfExpr : public Expr {
+public:
+  Expr *Array;
+  ViewOfExpr(Expr *Array, Type *ViewTy, SourceLoc Loc)
+      : Expr(EK_ViewOf, ViewTy, Loc), Array(Array) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_ViewOf; }
+};
+
+/// `x.extent(d)`, or `x.len()` when `Dim` is null: the product of the
+/// extents. `Base` is as in ElementExpr.
+class ExtentExpr : public Expr {
+public:
+  Expr *Base;
+  Expr *Dim;
+  ExtentExpr(Expr *Base, Expr *Dim, Type *ISizeTy, SourceLoc Loc)
+      : Expr(EK_Extent, ISizeTy, Loc), Base(Base), Dim(Dim) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Extent; }
 };
 
 //===----------------------------------------------------------------------===//

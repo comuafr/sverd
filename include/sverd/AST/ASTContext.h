@@ -23,6 +23,8 @@ class ASTContext {
   std::map<std::pair<Type *, bool>, PointerType *> Pointers;
   std::map<std::pair<Type *, bool>, ReferenceType *> References;
   std::map<std::pair<Type *, uint64_t>, ArrayType *> Arrays;
+  std::map<std::pair<Type *, unsigned>, HeapArrayType *> HeapArrays;
+  std::map<std::tuple<Type *, bool, unsigned>, ViewType *> Views;
   std::map<std::tuple<std::vector<Type *>, Type *, bool>, FunctionType *>
       Functions;
 
@@ -57,6 +59,8 @@ public:
 
   PointerType *getPointer(Type *Pointee, bool Mut);
   ReferenceType *getReference(Type *Pointee, bool Mut);
+  HeapArrayType *getHeapArray(Type *Element, unsigned Rank);
+  ViewType *getView(Type *Element, bool Mut, unsigned Rank);
   ArrayType *getArray(Type *Element, uint64_t Size);
   FunctionType *getFunction(std::vector<Type *> Params, Type *Result,
                             bool Variadic);

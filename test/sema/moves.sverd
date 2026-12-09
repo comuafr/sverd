@@ -78,3 +78,21 @@ fn early_drop() {
     look(&x);                     // expected-error {{use of 'x' after it was moved}}
     std::drop(1.5);               // a Copy value: nothing happens
 }
+
+// An `Array` owns its elements: it moves like any type with a destructor,
+// but passing it for a view parameter leaves it in place.
+fn view_of(v: View<f64, 1>) { }
+fn own(a: Array<f64, 1>) { }
+struct Holder { data: Array<f64, 1> }
+
+fn arrays(h: &Holder) {
+    let a = Array::<f64, 1>::new(8);
+    view_of(a);
+    view_of(a);
+    own(a);                       // expected-note 2 {{moved here}}
+    view_of(a);                   // expected-error {{use of 'a' after it was moved}}
+    let x = a[0];                 // expected-error {{use of 'a' after it was moved}}
+    let b = h.data;               // expected-error {{cannot move a value of type 'Array<f64, 1>' out of a field}}
+    let n = h.data.len();
+    view_of(h.data);
+}

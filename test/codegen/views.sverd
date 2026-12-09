@@ -1,0 +1,54 @@
+// ABI and aliasing contract of views (plan §3.4, §6.7).
+//
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O2 -march=x86-64-v3 %s | %FileCheck %s --check-prefix=OPT
+// RUN: %sverdc --emit-llvm -O0 -fno-checks -fno-noalias %s | %FileCheck %s --check-prefix=ALIAS
+
+// A view is passed as its leaves: the data pointer, then extents and
+// strides. The pointer carries the contract.
+pub fn axpy(a: f64, x: View<f64, 1>, y: View<mut f64, 1>) {
+    for i in 0..x.len() { y[i] += a * x[i]; }
+}
+// CHECK-LABEL: define void @_Sv5views4axpydV1_dW1_d(double %a, ptr noalias noundef readonly %x.0, i64 %x.1, ptr noalias noundef %y.0, i64 %y.1)
+// ALIAS-LABEL: define void @_Sv5views4axpydV1_dW1_d(double %a, ptr noundef readonly %x.0, i64 %x.1, ptr noundef %y.0, i64 %y.1)
+
+// With the contract, the loop vectorizes without a runtime overlap check.
+// OPT-LABEL: define void @_Sv5views4axpydV1_dW1_d(
+// OPT-NOT: memcheck
+// OPT: <4 x double>
+// OPT: ret void
+
+// Rank 2: two extents and the stride of the second dimension.
+pub fn at(m: View<f64, 2>, [[may_alias]] n: View<mut f64, 2>, i: isize, j: isize) -> f64 {
+    n[i, j] = 1.0;
+    return m[i, j];
+}
+// CHECK-LABEL: define double @_Sv5views2atV2_dW2_dzz(ptr noalias noundef readonly %m.0, i64 %m.1, i64 %m.2, i64 %m.3, ptr noundef %n.0, i64 %n.1, i64 %n.2, i64 %n.3, i64 %i, i64 %j)
+// The element is at data[i + j * stride].
+// OPT-LABEL: define double @_Sv5views2atV2_dW2_dzz(
+// OPT: mul nsw i64 %j, %n.3
+// OPT: store double 1.000000e+00, ptr %elem
+
+// An array is created by the runtime and freed where its owner dies.
+pub fn roundtrip(n: isize) -> f64 {
+    let mut a = Array::<f64, 2>::new(n, 3);
+    a[0, 1] = 2.0;
+    return a[0, 1];
+}
+// CHECK-LABEL: define double @_Sv5views9roundtripz(i64 %n)
+// CHECK: %a = alloca { ptr, i64, i64 }
+// CHECK: %data = call ptr @sverd_array_alloc(ptr %{{.*}}, i64 2, i64 8, ptr @file, i64 {{[0-9]+}}, i64 {{[0-9]+}})
+// In an array the stride is the extent: data[i + j * extent0].
+// CHECK: mul nsw i64 1, %extent
+// CHECK: call void @sverd_array_free(ptr %data
+// CHECK: ret double
+
+// Array to View at a call: the same pointer and extents, nothing is copied
+// and the array is not moved.
+fn sum(v: View<f64, 2>) -> f64 { return v[0, 0]; }
+pub fn pass(a: &Array<f64, 2>) -> f64 { return sum(a); }
+// OPT-LABEL: define double @_Sv5views4passRH2_d(
+// OPT-NOT: sverd_array_free
+// OPT: ret double
+
+// CHECK: declare noalias nonnull align 64 ptr @sverd_array_alloc(ptr, i64, i64, ptr, i64, i64)

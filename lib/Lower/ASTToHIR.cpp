@@ -32,6 +32,16 @@ static void mangleType(const Type *T, std::string &Out) {
     Out += 'A' + std::to_string(cast<ArrayType>(T)->getSize()) + '_';
     mangleType(cast<ArrayType>(T)->getElement(), Out);
     return;
+  case Type::TK_HeapArray:
+  case Type::TK_View: {
+    // H: Array; V and W: View and View<mut>.
+    const auto *D = cast<DescriptorType>(T);
+    const auto *V = dyn_cast<ViewType>(T);
+    Out += !V ? 'H' : V->isMut() ? 'W' : 'V';
+    Out += std::to_string(D->getRank()) + '_';
+    mangleType(D->getElement(), Out);
+    return;
+  }
   case Type::TK_Struct: {
     llvm::StringRef Name = cast<StructType>(T)->getDecl()->Name;
     Out += std::to_string(Name.size()) + Name.str();
@@ -150,7 +160,57 @@ class Lowering {
     return R && ArgTy != ParamTy && R->getPointee() == ArgTy;
   }
 
+  static Type *stripReferences(Type *T) {
+    while (auto *R = dyn_cast<ReferenceType>(T))
+      T = R->getPointee();
+    return T;
+  }
+
+  /// The base of an element access or of `len`, `extent`: the place of an
+  /// array, the value of a view; references are followed.
+  hir::Expr *lowerContainer(const Expr *E) {
+    if (isa<ViewType>(E->Ty))
+      return lowerValue(E);
+    hir::Expr *Place = lowerBasePlace(E);
+    if (isa<ViewType>(Place->Ty))
+      return Ctx.make<hir::CopyExpr>(Place, E->Loc);
+    return Place;
+  }
+
+  /// A view of \p E, an array or already a view.
+  hir::Expr *lowerView(const Expr *E, Type *ViewTy) {
+    hir::Expr *Base = lowerContainer(E);
+    if (isa<ViewType>(Base->Ty))
+      return coerce(Base, ViewTy);
+    return Ctx.make<hir::ViewOfExpr>(Base, ViewTy, E->Loc);
+  }
+
+  hir::Expr *lowerDescriptorCall(const CallExpr *C) {
+    SourceLoc Loc = C->Loc;
+    if (C->Builtin == BuiltinFn::ArrayNew) {
+      std::vector<hir::Expr *> Extents;
+      for (const Expr *A : C->Args)
+        Extents.push_back(lowerValue(A));
+      return Ctx.make<hir::ArrayNewExpr>(std::move(Extents), C->Ty, Loc);
+    }
+    const Expr *Recv = cast<FieldExpr>(C->Callee)->Base;
+    if (C->Builtin == BuiltinFn::View || C->Builtin == BuiltinFn::ViewMut)
+      return lowerView(Recv, C->Ty);
+    hir::Expr *Base = lowerContainer(Recv);
+    hir::Expr *Dim = nullptr;
+    if (C->Builtin == BuiltinFn::Extent) {
+      Dim = lowerValue(C->Args[0]);
+      if (Opts.Checks && !isa<hir::IntLitExpr>(Dim))
+        Dim = Ctx.make<hir::BoundsCheckExpr>(
+            Dim, cast<DescriptorType>(Base->Ty)->getRank(), Dim->Loc);
+    }
+    return Ctx.make<hir::ExtentExpr>(Base, Dim, C->Ty, Loc);
+  }
+
   hir::Expr *lowerArg(const Expr *A, Type *ParamTy) {
+    // An array passed for a view parameter is not moved (plan §3.6).
+    if (isa<ViewType>(ParamTy) && isa<HeapArrayType>(stripReferences(A->Ty)))
+      return lowerView(A, ParamTy);
     if (isAutoRef(A->Ty, ParamTy))
       return Ctx.make<hir::AddrOfExpr>(lowerPlace(A),
                                        cast<ReferenceType>(ParamTy)->isMut(),
@@ -265,6 +325,14 @@ class Lowering {
           return Ctx.make<hir::DerefExpr>(Call, E->Ty, E->Loc);
         return Ctx.make<hir::MaterializeExpr>(Call, E->Loc);
       }
+      if (isa<DescriptorType>(stripReferences(I->Base->Ty))) {
+        hir::Expr *Base = lowerContainer(I->Base);
+        std::vector<hir::Expr *> Indices;
+        for (const Expr *Idx : I->Indices)
+          Indices.push_back(lowerValue(Idx));
+        return Ctx.make<hir::ElementExpr>(Base, std::move(Indices), Opts.Checks,
+                                          E->Ty, E->Loc);
+      }
       hir::Expr *Base = lowerBasePlace(I->Base);
       hir::Expr *Index = lowerValue(I->Indices[0]);
       // Sema has already checked constant indices.
@@ -347,6 +415,8 @@ class Lowering {
     }
     case Expr::EK_Call: {
       const auto *C = cast<CallExpr>(E);
+      if (C->Builtin >= BuiltinFn::ArrayNew)
+        return lowerDescriptorCall(C);
       if (C->Builtin == BuiltinFn::Math) {
         std::vector<hir::Expr *> Args;
         for (const Expr *A : C->Args)
@@ -390,14 +460,18 @@ class Lowering {
   void addAliasChecks(SourceLoc Loc) {
     std::vector<hir::Stmt *> Checks;
     auto Checked = [](const hir::Local *P) {
-      return isa<ReferenceType>(P->Ty) && !P->MayAlias;
+      return (isa<ReferenceType>(P->Ty) || isa<ViewType>(P->Ty)) &&
+             !P->MayAlias;
+    };
+    auto IsMut = [](const hir::Local *P) {
+      if (auto *R = dyn_cast<ReferenceType>(P->Ty))
+        return R->isMut();
+      return cast<ViewType>(P->Ty)->isMut();
     };
     for (size_t I = 0; I != Cur->Params.size(); ++I)
       for (size_t J = I + 1; J != Cur->Params.size(); ++J) {
         hir::Local *A = Cur->Params[I], *B = Cur->Params[J];
-        if (Checked(A) && Checked(B) &&
-            (cast<ReferenceType>(A->Ty)->isMut() ||
-             cast<ReferenceType>(B->Ty)->isMut()))
+        if (Checked(A) && Checked(B) && (IsMut(A) || IsMut(B)))
           Checks.push_back(Ctx.make<hir::AliasCheckStmt>(A, B, Loc));
       }
     Cur->Body->Stmts.insert(Cur->Body->Stmts.begin(), Checks.begin(),

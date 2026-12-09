@@ -58,13 +58,18 @@ inline bool isLogical(BinaryOp Op) {
 //===----------------------------------------------------------------------===//
 
 struct TypeRepr {
-  enum Kind { Named, Array, Reference, Pointer };
+  enum Kind { Named, Array, Reference, Pointer, Generic };
   Kind K;
   SourceLoc Loc;
   llvm::StringRef Name;      // Named
   Expr *Size = nullptr;      // Array
   TypeRepr *Inner = nullptr; // Array element, or pointee
   bool Mut = false;          // Reference, Pointer
+  // Generic: `Array<T, R>` or `View<[mut] T, R[, Layout]>`. Name is the
+  // constructor, Inner the element, Mut its qualifier, Size the rank.
+  llvm::StringRef Layout;
+  SourceLoc LayoutLoc;
+  unsigned NumArgs = 0;
 
   TypeRepr(Kind K, SourceLoc Loc) : K(K), Loc(Loc) {}
 };
@@ -160,6 +165,8 @@ public:
 class PathExpr : public Expr {
 public:
   llvm::StringRef Qualifier;
+  /// `Array::<f64, 2>::new`: the type the qualifier spells.
+  TypeRepr *QualRepr = nullptr;
   llvm::StringRef Name;
   SourceLoc NameLoc;
   /// Set by Sema when the path names an enum variant.
@@ -229,7 +236,19 @@ public:
 };
 
 /// Functions the compiler provides until the standard library does.
-enum class BuiltinFn { None, Panic, Assert, Drop, Math };
+enum class BuiltinFn {
+  None,
+  Panic,
+  Assert,
+  Drop,
+  Math,
+  // The operations of `Array` and `View` (plan §3.6).
+  ArrayNew, // Array::<T, R>::new(n0, ...)
+  Len,      // x.len()
+  Extent,   // x.extent(d)
+  View,     // x.view()
+  ViewMut,  // x.view_mut()
+};
 
 /// The functions of `math` (plan §11), known to the compiler: they map to
 /// LLVM intrinsics, which the optimizer folds and vectorizes.

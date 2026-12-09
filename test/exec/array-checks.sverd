@@ -1,0 +1,46 @@
+// What is detected at run time on arrays and views (plan §3.6): an index
+// out of bounds in debug, a negative extent always.
+//
+// RUN: %sverdc -O0 %s -o %t
+// RUN: %t 0 | %FileCheck %s --check-prefix=OK
+// RUN: %not --crash %t 1 2>&1 | %FileCheck %s --check-prefix=HIGH
+// RUN: %not --crash %t 2 2>&1 | %FileCheck %s --check-prefix=NEG
+// RUN: %not --crash %t 3 2>&1 | %FileCheck %s --check-prefix=DIM2
+// RUN: %not --crash %t 4 2>&1 | %FileCheck %s --check-prefix=VIEW
+// RUN: %not --crash %t 5 2>&1 | %FileCheck %s --check-prefix=EXTENT
+// RUN: %not --crash %t 6 2>&1 | %FileCheck %s --check-prefix=WHICH
+// The extent is checked without -fchecks too.
+// RUN: %sverdc -O2 %s -o %t.opt
+// RUN: %t.opt 0 | %FileCheck %s --check-prefix=OK
+// RUN: %not --crash %t.opt 5 2>&1 | %FileCheck %s --check-prefix=EXTENT
+
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn atoi(s: *u8) -> i32;
+}
+
+fn get(v: View<f64, 2>, i: isize, j: isize) -> f64 { return v[i, j]; }
+
+pub extern "C" fn main(argc: i32, argv: *[8]*u8) -> i32 {
+    let mut which: i32 = 0;
+    unsafe { which = atoi((*argv)[1]); }
+    let mut a = Array::<f64, 2>::new(3, 2);
+    let n: isize = which as isize;
+    let mut r = 0.0;
+    if which == 0 { a[2, 1] = 5.0; r = a[2, 1] + get(a, 2, 1); }
+    if which == 1 { r = a[3, 0]; }
+    // HIGH: array-checks.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: index 3 is out of bounds for extent 3
+    if which == 2 { r = a[0 - n, 0]; }
+    // NEG: array-checks.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: index -2 is out of bounds for extent 3
+    if which == 3 { r = a[0, n - 1]; }
+    // DIM2: array-checks.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: index 2 is out of bounds for extent 2
+    if which == 4 { r = get(a, 1, 2); }
+    // VIEW: array-checks.sverd:22:66: panic: index 2 is out of bounds for extent 2
+    if which == 5 { let b = Array::<f64, 2>::new(4, 2 - n); r = b[0, 0]; }
+    // EXTENT: array-checks.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: extent -3 of an array is negative
+    if which == 6 { r = a.extent(n - 4) as f64; }
+    // WHICH: array-checks.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: index 2 is out of bounds for extent 2
+    unsafe { printf("%g\n", r); }
+    // OK: 10
+    return 0;
+}

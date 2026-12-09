@@ -116,6 +116,17 @@ public:
       OS << (T->Mut ? "*mut " : "*");
       type(T->Inner);
       return;
+    case TypeRepr::Generic:
+      OS << T->Name << (T->Mut ? "<mut " : "<");
+      type(T->Inner);
+      if (T->Size) {
+        OS << ", ";
+        inlineExpr(T->Size);
+      }
+      if (!T->Layout.empty())
+        OS << ", " << T->Layout;
+      OS << ">";
+      return;
     }
   }
 
@@ -150,8 +161,12 @@ public:
       OS << "name " << cast<NameExpr>(E)->Name;
       break;
     case Expr::EK_Path:
-      OS << "path " << cast<PathExpr>(E)->Qualifier
-         << "::" << cast<PathExpr>(E)->Name;
+      OS << "path ";
+      if (cast<PathExpr>(E)->QualRepr)
+        type(cast<PathExpr>(E)->QualRepr);
+      else
+        OS << cast<PathExpr>(E)->Qualifier;
+      OS << "::" << cast<PathExpr>(E)->Name;
       break;
     case Expr::EK_Paren:
       OS << "paren";

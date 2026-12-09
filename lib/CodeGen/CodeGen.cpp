@@ -145,6 +145,14 @@ public:
       return llvm::ArrayType::get(convertTypeForMem(A->getElement()),
                                   A->getSize());
     }
+    case Type::TK_HeapArray:
+    case Type::TK_View: {
+      // A data pointer, the extents, and for a view the strides.
+      std::vector<llvm::Type *> Fields(
+          1 + cast<DescriptorType>(T)->getNumInts(), llvm::Type::getInt64Ty(C));
+      Fields[0] = llvm::PointerType::getUnqual(C);
+      return llvm::StructType::get(C, Fields);
+    }
     case Type::TK_Struct: {
       const StructDecl *D = cast<StructType>(T)->getDecl();
       llvm::StructType *&ST = StructTypes[D];
@@ -196,6 +204,8 @@ public:
       }
       return N;
     }
+    if (const auto *D = dyn_cast<DescriptorType>(T))
+      return 1 + D->getNumInts();
     return 1;
   }
 
@@ -219,6 +229,11 @@ public:
       llvm::Type *LT = convertTypeForMem(T);
       for (const FieldDecl *F : S->getDecl()->Fields)
         forEachLeaf(F->Ty, B, B.CreateStructGEP(LT, Addr, F->Index), Fn);
+    } else if (const auto *D = dyn_cast<DescriptorType>(T)) {
+      llvm::Type *LT = convertTypeForMem(T);
+      Fn(D->getDataPointer(), B.CreateStructGEP(LT, Addr, 0));
+      for (unsigned I = 1; I <= D->getNumInts(); ++I)
+        Fn(D->getIndexType(), B.CreateStructGEP(LT, Addr, I));
     } else {
       Fn(T, Addr);
     }
@@ -305,9 +320,22 @@ public:
         break;
       }
       case ArgKind::Expand: {
+        size_t First = ParamTys.size();
         countLeafTypes(T, ParamTys);
         while (ParamAttrs.size() < ParamTys.size())
           ParamAttrs.emplace_back();
+        // The aliasing contract covers the elements of a view parameter as
+        // it does the target of a reference (plan §3.4).
+        if (const auto *V = dyn_cast<ViewType>(T)) {
+          llvm::AttrBuilder AB(C);
+          bool MayAlias = I < F->Params.size() && F->Params[I]->MayAlias;
+          if (Opts.NoAlias && !MayAlias)
+            AB.addAttribute(llvm::Attribute::NoAlias);
+          if (!V->isMut())
+            AB.addAttribute(llvm::Attribute::ReadOnly);
+          AB.addAttribute(llvm::Attribute::NoUndef);
+          ParamAttrs[First] = llvm::AttributeSet::get(C, AB);
+        }
         break;
       }
       case ArgKind::Indirect: {
@@ -381,6 +409,10 @@ private:
     } else if (const auto *S = dyn_cast<StructType>(T)) {
       for (const FieldDecl *F : S->getDecl()->Fields)
         countLeafTypes(F->Ty, Out);
+    } else if (const auto *D = dyn_cast<DescriptorType>(T)) {
+      Out.push_back(convertType(D->getDataPointer()));
+      for (unsigned I = 0; I != D->getNumInts(); ++I)
+        Out.push_back(convertType(D->getIndexType()));
     } else {
       Out.push_back(convertType(T));
     }
@@ -490,6 +522,15 @@ class CodeGenFunction {
                  Field->Ty);
       return;
     }
+    if (const auto *HT = dyn_cast<HeapArrayType>(T)) {
+      // The elements are Copy: only the memory goes.
+      llvm::Value *Data = loadDesc(A, HT, 0, "data");
+      llvm::FunctionCallee Free = CGM.Mod->getOrInsertFunction(
+          "sverd_array_free",
+          llvm::FunctionType::get(B.getVoidTy(), {B.getPtrTy()}, false));
+      B.CreateCall(Free, {Data});
+      return;
+    }
     const auto *AT = cast<ArrayType>(T);
     if (AT->getSize() == 0)
       return;
@@ -566,6 +607,8 @@ class CodeGenFunction {
                                            Base.Ptr, {B.getInt64(0), Index});
       return {P, CGM.alignOf(E->Ty)};
     }
+    case hir::Expr::EK_Element:
+      return emitElement(cast<hir::ElementExpr>(E));
     case hir::Expr::EK_Deref:
       return {emitScalar(cast<hir::DerefExpr>(E)->Ref), CGM.alignOf(E->Ty)};
     case hir::Expr::EK_Materialize: {
@@ -623,6 +666,135 @@ class CodeGenFunction {
     emitPanicCall("sverd_panic_bounds", {Index, Extent}, E->Loc);
     B.SetInsertPoint(ContBB);
     return Index;
+  }
+
+  //===--------------------------------------------------------------------===//
+  // Arrays and views (plan §3.6)
+  //===--------------------------------------------------------------------===//
+
+  /// Leaf \p Field of the descriptor at \p A: 0 is the data pointer, then
+  /// come the extents and, for a view, the strides.
+  Address descField(Address A, const DescriptorType *D, unsigned Field) {
+    return {B.CreateStructGEP(CGM.convertTypeForMem(D), A.Ptr, Field),
+            llvm::Align(8)};
+  }
+  llvm::Value *loadDesc(Address A, const DescriptorType *D, unsigned Field,
+                        const llvm::Twine &Name = "") {
+    return loadScalar(descField(A, D, Field),
+                      Field ? D->getIndexType() : D->getDataPointer(), Name);
+  }
+  void storeDesc(llvm::Value *V, Address A, const DescriptorType *D,
+                 unsigned Field) {
+    storeScalar(V, descField(A, D, Field),
+                Field ? D->getIndexType() : D->getDataPointer());
+  }
+
+  /// Address of the descriptor an element access starts from: the place of
+  /// an array, or a view value.
+  Address emitContainer(const hir::Expr *Base) {
+    return isa<ViewType>(Base->Ty) ? emitAggregateAddress(Base)
+                                   : emitPlace(Base);
+  }
+
+  Address emitElement(const hir::ElementExpr *E) {
+    const auto *D = cast<DescriptorType>(E->Base->Ty);
+    bool IsView = isa<ViewType>(D);
+    Address Desc = emitContainer(E->Base);
+    unsigned Rank = D->getRank();
+    llvm::SmallVector<llvm::Value *, 4> Idx;
+    for (unsigned I = 0; I != Rank; ++I) {
+      llvm::Value *V = emitScalar(E->Indices[I]);
+      if (E->Checked) {
+        llvm::Value *Extent = loadDesc(Desc, D, 1 + I, "extent");
+        llvm::BasicBlock *ContBB = newBlock("ok");
+        llvm::BasicBlock *FailBB = newBlock("panic");
+        B.CreateCondBr(B.CreateICmpULT(V, Extent), ContBB, FailBB);
+        B.SetInsertPoint(FailBB);
+        emitPanicCall("sverd_panic_bounds", {V, Extent}, E->Indices[I]->Loc);
+        B.SetInsertPoint(ContBB);
+      }
+      Idx.push_back(V);
+    }
+    // Column-major: the first index varies fastest (plan §3.6, D18). A view
+    // has the stride of each further dimension; in an array it is the
+    // product of the extents before it.
+    llvm::Value *Linear;
+    if (IsView) {
+      Linear = Idx[0];
+      for (unsigned I = 1; I != Rank; ++I) {
+        llvm::Value *Stride = loadDesc(Desc, D, Rank + I, "stride");
+        Linear = B.CreateNSWAdd(Linear, B.CreateNSWMul(Idx[I], Stride));
+      }
+    } else {
+      Linear = Idx[Rank - 1];
+      for (unsigned I = Rank - 1; I-- != 0;) {
+        llvm::Value *Extent = loadDesc(Desc, D, 1 + I, "extent");
+        Linear = B.CreateNSWAdd(B.CreateNSWMul(Linear, Extent), Idx[I]);
+      }
+    }
+    llvm::Value *Data = loadDesc(Desc, D, 0, "data");
+    llvm::Value *P = B.CreateInBoundsGEP(CGM.convertTypeForMem(D->getElement()),
+                                         Data, Linear, "elem");
+    return {P, CGM.alignOf(D->getElement())};
+  }
+
+  void emitArrayNew(const hir::ArrayNewExpr *E, Address Dest) {
+    const auto *A = cast<HeapArrayType>(E->Ty);
+    for (unsigned I = 0; I != A->getRank(); ++I)
+      storeDesc(emitScalar(E->Extents[I]), Dest, A, 1 + I);
+    llvm::Type *I64 = B.getInt64Ty();
+    llvm::Type *Ptr = B.getPtrTy();
+    llvm::FunctionCallee Alloc = CGM.Mod->getOrInsertFunction(
+        "sverd_array_alloc",
+        llvm::FunctionType::get(Ptr, {Ptr, I64, I64, Ptr, I64, I64}, false));
+    if (auto *Fn = dyn_cast<llvm::Function>(Alloc.getCallee())) {
+      Fn->setReturnDoesNotAlias();
+      Fn->addRetAttr(llvm::Attribute::NonNull);
+      Fn->addRetAttr(llvm::Attribute::getWithAlignment(CGM.C, llvm::Align(64)));
+      Fn->addFnAttr(llvm::Attribute::NoUnwind);
+    }
+    LineCol LC = CGM.SM.getLineCol(E->Loc);
+    llvm::Value *Data = B.CreateCall(
+        Alloc,
+        {descField(Dest, A, 1).Ptr, B.getInt64(A->getRank()),
+         B.getInt64(CGM.sizeOf(A->getElement())), CGM.getFileName(B),
+         B.getInt64(LC.Line), B.getInt64(LC.Col)},
+        "data");
+    storeDesc(Data, Dest, A, 0);
+  }
+
+  /// The view of a whole array: same data and extents; the stride of each
+  /// dimension after the first is the product of the extents before it.
+  void emitViewOf(const hir::ViewOfExpr *E, Address Dest) {
+    const auto *A = cast<HeapArrayType>(E->Array->Ty);
+    const auto *V = cast<ViewType>(E->Ty);
+    Address Src = emitPlace(E->Array);
+    unsigned Rank = A->getRank();
+    storeDesc(loadDesc(Src, A, 0, "data"), Dest, V, 0);
+    llvm::Value *Stride = nullptr;
+    for (unsigned I = 0; I != Rank; ++I) {
+      llvm::Value *Extent = loadDesc(Src, A, 1 + I, "extent");
+      storeDesc(Extent, Dest, V, 1 + I);
+      if (I != 0)
+        storeDesc(Stride, Dest, V, Rank + I);
+      Stride = Stride ? B.CreateNSWMul(Stride, Extent) : Extent;
+    }
+  }
+
+  llvm::Value *emitExtent(const hir::ExtentExpr *E) {
+    const auto *D = cast<DescriptorType>(E->Base->Ty);
+    Address Desc = emitContainer(E->Base);
+    if (!E->Dim) {
+      llvm::Value *Len = loadDesc(Desc, D, 1, "extent");
+      for (unsigned I = 1; I != D->getRank(); ++I)
+        Len = B.CreateNSWMul(Len, loadDesc(Desc, D, 1 + I, "extent"));
+      return Len;
+    }
+    // The extents follow one another after the data pointer.
+    llvm::Value *Dim = emitScalar(E->Dim);
+    llvm::Value *P =
+        B.CreateInBoundsGEP(B.getInt64Ty(), descField(Desc, D, 1).Ptr, Dim);
+    return loadScalar({P, llvm::Align(8)}, D->getIndexType(), "extent");
   }
 
   /// The functions of `math` are LLVM intrinsics, so that the optimizer
@@ -684,18 +856,46 @@ class CodeGenFunction {
 
   /// Two reference parameters must not designate overlapping memory.
   void emitAliasCheck(const hir::AliasCheckStmt *S) {
+    // The bytes a parameter designates: [Begin, End). For a view the range
+    // is that of its elements when they are contiguous, which is known at
+    // run time (`Exact`); a view of rank 2 or more may also be a block with
+    // gaps, and then only its first element is certain.
     auto Range = [&](const hir::Local *P, llvm::Value *&Begin,
-                     llvm::Value *&End) {
-      const Type *Target = cast<ReferenceType>(P->Ty)->getPointee();
-      llvm::Value *Ptr = loadScalar(Locals.at(P), P->Ty);
-      Begin = B.CreatePtrToInt(Ptr, B.getInt64Ty());
-      End = B.CreateAdd(Begin, B.getInt64(CGM.sizeOf(Target)));
+                     llvm::Value *&End, llvm::Value *&Exact) {
+      Exact = B.getTrue();
+      if (const auto *R = dyn_cast<ReferenceType>(P->Ty)) {
+        llvm::Value *Ptr = loadScalar(Locals.at(P), P->Ty);
+        Begin = B.CreatePtrToInt(Ptr, B.getInt64Ty());
+        End = B.CreateAdd(Begin, B.getInt64(CGM.sizeOf(R->getPointee())));
+        return;
+      }
+      const auto *V = cast<ViewType>(P->Ty);
+      Address Desc = Locals.at(P);
+      unsigned Rank = V->getRank();
+      Begin = B.CreatePtrToInt(loadDesc(Desc, V, 0), B.getInt64Ty());
+      llvm::Value *Len = loadDesc(Desc, V, 1);
+      for (unsigned I = 1; I != Rank; ++I) {
+        Exact = B.CreateAnd(Exact,
+                            B.CreateICmpEQ(loadDesc(Desc, V, Rank + I), Len));
+        Len = B.CreateMul(Len, loadDesc(Desc, V, 1 + I));
+      }
+      // Without contiguity, or with no element, keep an empty range unless
+      // the first elements coincide.
+      End = B.CreateAdd(
+          Begin, B.CreateMul(Len, B.getInt64(CGM.sizeOf(V->getElement()))));
     };
-    llvm::Value *BeginA, *EndA, *BeginB, *EndB;
-    Range(S->A, BeginA, EndA);
-    Range(S->B, BeginB, EndB);
-    llvm::Value *Disjoint = B.CreateOr(B.CreateICmpULE(EndA, BeginB),
-                                       B.CreateICmpULE(EndB, BeginA));
+    llvm::Value *BeginA, *EndA, *BeginB, *EndB, *ExactA, *ExactB;
+    Range(S->A, BeginA, EndA, ExactA);
+    Range(S->B, BeginB, EndB, ExactB);
+    llvm::Value *NonEmpty = B.CreateAnd(B.CreateICmpULT(BeginA, EndA),
+                                        B.CreateICmpULT(BeginB, EndB));
+    llvm::Value *Overlap = B.CreateAnd(B.CreateICmpULT(BeginA, EndB),
+                                       B.CreateICmpULT(BeginB, EndA));
+    // Certain overlap: both ranges exact, or the same first element.
+    llvm::Value *Certain =
+        B.CreateOr(B.CreateAnd(ExactA, ExactB), B.CreateICmpEQ(BeginA, BeginB));
+    llvm::Value *Disjoint =
+        B.CreateNot(B.CreateAnd(NonEmpty, B.CreateAnd(Overlap, Certain)));
     std::string Message =
         ("parameters '" + S->A->Name + "' and '" + S->B->Name +
          "' overlap, against the aliasing "
@@ -979,6 +1179,8 @@ class CodeGenFunction {
       return emitBoundsCheck(cast<hir::BoundsCheckExpr>(E));
     case hir::Expr::EK_Math:
       return emitMath(cast<hir::MathExpr>(E));
+    case hir::Expr::EK_Extent:
+      return emitExtent(cast<hir::ExtentExpr>(E));
     case hir::Expr::EK_Panic:
       emitPanicCall("sverd_panic",
                     {emitScalar(cast<hir::PanicExpr>(E)->Message)}, E->Loc);
@@ -1026,6 +1228,16 @@ class CodeGenFunction {
       return;
     case hir::Expr::EK_Call:
       emitCall(cast<hir::CallExpr>(E), &Dest);
+      return;
+    case hir::Expr::EK_ArrayNew:
+      emitArrayNew(cast<hir::ArrayNewExpr>(E), Dest);
+      return;
+    case hir::Expr::EK_ViewOf:
+      emitViewOf(cast<hir::ViewOfExpr>(E), Dest);
+      return;
+    case hir::Expr::EK_Coerce:
+      // `View<mut T, R>` as `View<T, R>`: the same representation.
+      emitAggregate(cast<hir::CoerceExpr>(E)->Sub, Dest);
       return;
     case hir::Expr::EK_Select: {
       const auto *S = cast<hir::SelectExpr>(E);

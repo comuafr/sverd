@@ -1,0 +1,48 @@
+// Arrays and views in the HIR (plan §3.6, §6.3): indices stay
+// unlinearised, an array passed as a view is not moved, and elaboration
+// frees what is still owned.
+//
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-hir -fchecks %s | %FileCheck %s --check-prefix=CHECKED
+
+fn sum(v: View<f64, 2>) -> f64 {
+    let mut s = 0.0;
+    for j in 0..v.extent(1), i in 0..v.extent(0) { s += v[i, j]; }
+    return s;
+}
+// CHECK-LABEL: fn _Sv6arrays3sumV2_d(v: View<f64, 2>) -> f64 {
+// CHECK:   for j in 0isize..extent(copy v, 1isize) step 1isize {
+// CHECK:     for i in 0isize..extent(copy v, 0isize) step 1isize {
+// CHECK:       s += copy (copy v)[copy i, copy j];
+// CHECKED:     s += copy (copy v)[checked copy i, copy j];
+
+fn zero(v: View<mut f64, 2>) { v[0, 0] = 0.0; }
+
+pub fn run(n: isize, keep: bool) -> f64 {
+    let mut a = Array::<f64, 2>::new(n, n);
+    a[1, 2] = 3.0;
+    zero(a);
+    let v = a.view();
+    let total = sum(a) + sum(v) + a.len() as f64;
+    if keep { return total; }
+    let b = a;
+    return sum(b.view());
+}
+// CHECK-LABEL: fn _Sv6arrays4zeroW2_d(v: View<mut f64, 2>) -> void {
+// CHECK-NEXT:   (copy v)[0isize, 0isize] = 0f64;
+
+// CHECK-LABEL: fn _Sv6arrays3runzb(n: isize, keep: bool) -> f64 {
+// CHECK-NEXT:   let mut a: Array<f64, 2> = Array<f64, 2>::new(copy n, copy n);
+// CHECK-NEXT:   a[1isize, 2isize] = 3f64;
+// CHECK-NEXT:   _Sv6arrays4zeroW2_d(view_mut(a));
+// CHECK-NEXT:   let v: View<f64, 2> = view(a);
+// CHECK-NEXT:   let total: f64 = ((_Sv6arrays3sumV2_d(view(a)) + _Sv6arrays3sumV2_d(copy v)) + (len(a) as f64));
+// CHECK-NEXT:   if copy keep {
+// CHECK-NEXT:     drop a;
+// CHECK-NEXT:     return copy total;
+// CHECK-NEXT:   }
+// CHECK-NEXT:   let b: Array<f64, 2> = move a;
+// CHECK-NEXT:   let result: f64 = _Sv6arrays3sumV2_d(view(b));
+// CHECK-NEXT:   drop b;
+// CHECK-NEXT:   return copy result;
+// CHECK-NEXT: }

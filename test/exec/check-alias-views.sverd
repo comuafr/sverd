@@ -1,0 +1,56 @@
+// `-fcheck-alias` on view parameters (plan §3.4, D10): a violation of the
+// aliasing contract is detected in debug.
+//
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t
+// RUN: %t 0 | %FileCheck %s --check-prefix=OK
+// RUN: %not --crash %t 1 2>&1 | %FileCheck %s --check-prefix=SAME
+// RUN: %not --crash %t 2 2>&1 | %FileCheck %s --check-prefix=MIXED
+// RUN: %not --crash %t 3 2>&1 | %FileCheck %s --check-prefix=RANK2
+// RUN: %t 4 | %FileCheck %s --check-prefix=OK
+// RUN: %sverdc --emit-hir -fcheck-alias %s | %FileCheck %s --check-prefix=HIR
+
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn atoi(s: *u8) -> i32;
+}
+
+fn axpy(a: f64, x: View<f64, 1>, y: View<mut f64, 1>) {
+    for i in 0..x.len() { y[i] += a * x[i]; }
+}
+// HIR:      fn _Sv17check_alias_views4axpydV1_dW1_d(
+// HIR-NEXT:   check-noalias x, y;
+
+fn first(x: &f64, y: View<mut f64, 1>) { y[0] = *x; }
+fn copy2(src: View<f64, 2>, dst: View<mut f64, 2>) { dst[0, 0] = src[0, 0]; }
+// Two read-only views may overlap, and `[[may_alias]]` opts out.
+fn relaxed(x: View<f64, 1>, y: View<f64, 1>, [[may_alias]] z: View<mut f64, 1>) -> f64 {
+    z[0] = x[0] + y[0];
+    return z[0];
+}
+// HIR:      fn _Sv17check_alias_views7relaxedV1_dV1_dW1_d(
+// HIR-NOT:    check-noalias
+// HIR:      {{^}}}
+
+pub extern "C" fn main(argc: i32, argv: *[8]*u8) -> i32 {
+    let mut which: i32 = 0;
+    unsafe { which = atoi((*argv)[1]); }
+    let mut a = Array::<f64, 1>::new(8);
+    let mut b = Array::<f64, 1>::new(8);
+    let mut m = Array::<f64, 2>::new(3, 3);
+    let n = Array::<f64, 2>::new(3, 3);
+    let empty = Array::<f64, 1>::new(0);
+    a[0] = 1.0;
+    unsafe {
+        if which == 0 { axpy(2.0, a, b); copy2(n, m); first(&a[0], b); axpy(1.0, empty, b); }
+        if which == 1 { axpy(2.0, a, a.view_mut()); }
+        // SAME: check-alias-views.sverd:17:4: panic: parameters 'x' and 'y' overlap, against the aliasing contract
+        if which == 2 { first(&a[0], a); }
+        // MIXED: check-alias-views.sverd:23:4: panic: parameters 'x' and 'y' overlap, against the aliasing contract
+        if which == 3 { copy2(m, m); }
+        // RANK2: check-alias-views.sverd:24:4: panic: parameters 'src' and 'dst' overlap, against the aliasing contract
+        if which == 4 { b[0] = relaxed(a, a, a) - 2.0; }
+        printf("%g %g\n", a[0], b[0]);
+        // OK: {{1 1|2 0}}
+    }
+    return 0;
+}

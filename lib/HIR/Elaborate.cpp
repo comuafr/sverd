@@ -138,6 +138,10 @@ class Elaborator {
       place(cast<IndexExpr>(E)->Base);
       value(cast<IndexExpr>(E)->Index);
       return;
+    case Expr::EK_Element:
+      container(cast<ElementExpr>(E)->Base);
+      values(cast<ElementExpr>(E)->Indices);
+      return;
     case Expr::EK_Deref:
       value(cast<DerefExpr>(E)->Ref);
       return;
@@ -152,6 +156,15 @@ class Elaborator {
     default:
       llvm_unreachable("not a place");
     }
+  }
+
+  /// The base of an element access: an array is used in place, a view is
+  /// a value.
+  void container(Expr *E) {
+    if (isa<ViewType>(E->Ty))
+      value(E);
+    else
+      place(E);
   }
 
   void move(CopyExpr *E) {
@@ -245,6 +258,17 @@ class Elaborator {
       return;
     case Expr::EK_Math:
       values(cast<MathExpr>(E)->Args);
+      return;
+    case Expr::EK_ArrayNew:
+      values(cast<ArrayNewExpr>(E)->Extents);
+      return;
+    case Expr::EK_ViewOf:
+      place(cast<ViewOfExpr>(E)->Array);
+      return;
+    case Expr::EK_Extent:
+      container(cast<ExtentExpr>(E)->Base);
+      if (cast<ExtentExpr>(E)->Dim)
+        value(cast<ExtentExpr>(E)->Dim);
       return;
     case Expr::EK_Panic:
       value(cast<PanicExpr>(E)->Message);

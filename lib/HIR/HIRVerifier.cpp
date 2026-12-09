@@ -5,6 +5,7 @@ using namespace sverd;
 using namespace sverd::hir;
 using llvm::cast;
 using llvm::dyn_cast;
+using llvm::isa;
 
 namespace {
 
@@ -33,6 +34,24 @@ class Verifier {
     if (E->isPlace())
       fail(E->Loc, "a place is used as a value without 'copy'");
     expr(E);
+  }
+
+  /// The base of an element access: the place of an array, or the value
+  /// of a view.
+  const DescriptorType *container(const hir::Expr *E) {
+    if (isa<ViewType>(E->Ty))
+      value(E);
+    else
+      place(E);
+    const auto *D = dyn_cast<DescriptorType>(E->Ty);
+    if (!D)
+      fail(E->Loc, "expected an array or a view");
+    return D;
+  }
+
+  bool isISize(const Type *T) {
+    const auto *B = dyn_cast<BuiltinType>(T);
+    return B && B->getBuiltinKind() == BuiltinType::ISize;
   }
 
   void expr(const hir::Expr *E) {
@@ -64,6 +83,52 @@ class Verifier {
           cast<BuiltinType>(IE->Index->Ty)->getBuiltinKind() !=
               BuiltinType::ISize)
         fail(E->Loc, "index is not an isize");
+      break;
+    }
+    case hir::Expr::EK_Element: {
+      const auto *El = cast<ElementExpr>(E);
+      const DescriptorType *D = container(El->Base);
+      for (const hir::Expr *I : El->Indices) {
+        value(I);
+        if (!isISize(I->Ty))
+          fail(E->Loc, "index is not an isize");
+      }
+      if (D && (D->getRank() != El->Indices.size() || D->getElement() != E->Ty))
+        fail(E->Loc, "element access with a wrong rank or element type");
+      break;
+    }
+    case hir::Expr::EK_ArrayNew: {
+      const auto *N = cast<ArrayNewExpr>(E);
+      const auto *A = dyn_cast<HeapArrayType>(E->Ty);
+      if (!A || A->getRank() != N->Extents.size())
+        fail(E->Loc, "malformed array allocation");
+      for (const hir::Expr *X : N->Extents) {
+        value(X);
+        if (!isISize(X->Ty))
+          fail(E->Loc, "extent is not an isize");
+      }
+      break;
+    }
+    case hir::Expr::EK_ViewOf: {
+      const auto *V = cast<ViewOfExpr>(E);
+      place(V->Array);
+      const auto *A = dyn_cast<HeapArrayType>(V->Array->Ty);
+      const auto *VT = dyn_cast<ViewType>(E->Ty);
+      if (!A || !VT || A->getRank() != VT->getRank() ||
+          A->getElement() != VT->getElement())
+        fail(E->Loc, "view of something else than a matching array");
+      break;
+    }
+    case hir::Expr::EK_Extent: {
+      const auto *Ex = cast<ExtentExpr>(E);
+      container(Ex->Base);
+      if (Ex->Dim) {
+        value(Ex->Dim);
+        if (!isISize(Ex->Dim->Ty))
+          fail(E->Loc, "dimension is not an isize");
+      }
+      if (!isISize(E->Ty))
+        fail(E->Loc, "extent is not an isize");
       break;
     }
     case hir::Expr::EK_Deref: {
@@ -296,12 +361,17 @@ class Verifier {
     }
     case hir::Stmt::SK_AliasCheck: {
       const auto *C = cast<AliasCheckStmt>(S);
-      const auto *RA = dyn_cast<ReferenceType>(C->A->Ty);
-      const auto *RB = dyn_cast<ReferenceType>(C->B->Ty);
-      if (!RA || !RB || !C->A->IsParam || !C->B->IsParam ||
-          !(RA->isMut() || RB->isMut()))
-        fail(S->Loc, "alias check that is not on two reference parameters, "
-                     "one of them mutable");
+      auto Kind = [](const Type *T) { // 0: neither, 1: read-only, 2: mutable
+        if (const auto *R = dyn_cast<ReferenceType>(T))
+          return R->isMut() ? 2 : 1;
+        if (const auto *V = dyn_cast<ViewType>(T))
+          return V->isMut() ? 2 : 1;
+        return 0;
+      };
+      int KA = Kind(C->A->Ty), KB = Kind(C->B->Ty);
+      if (!KA || !KB || KA + KB < 3 || !C->A->IsParam || !C->B->IsParam)
+        fail(S->Loc, "alias check that is not on two reference or view "
+                     "parameters, one of them mutable");
       break;
     }
     case hir::Stmt::SK_Break:

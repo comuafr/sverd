@@ -1,0 +1,99 @@
+// Typing of `Array<T, R>` and `View<T, R>` (plan §3.2, §3.3, §3.6).
+//
+// RUN: %sverdc --verify %s
+
+struct Res { p: *mut void }
+fn drop(r: &mut Res) { }
+
+fn types(
+    a: Array<f64>,                // expected-error {{'Array' takes an element type and a rank: 'Array<T, R>'}}
+    b: Array<mut f64, 1>,         // expected-error {{'mut' only qualifies the target of a reference, a pointer or a view}}
+    c: View<f64, 0>,              // expected-error {{the rank must be an integer constant between 1 and 7}}
+    d: View<f64, 8>,              // expected-error {{the rank must be an integer constant between 1 and 7}}
+    e: View<f64, 1, RowMajor>,    // expected-error {{layout 'RowMajor' is not supported yet}}
+    f: View<f64, 2, Strided>,     // expected-error {{layout 'Strided' is not supported yet}}
+    g: View<f64, 2, Diagonal>,    // expected-error {{unknown layout 'Diagonal'; expected 'ColMajor', 'RowMajor' or 'Strided'}}
+    h: Array<&f64, 1>,            // expected-error {{references cannot be the elements of an array or a view}}
+    i: Array<Res, 1>,             // expected-error {{elements of type 'Res' are not supported yet}}
+    j: View<Array<f64, 1>, 1>,    // expected-error {{elements of type 'Array<f64, 1>' are not supported yet}}
+    k: Array,                     // expected-error {{'Array' needs type arguments: 'Array<T, R>'}}
+    l: View<f64, 2, ColMajor>,
+    m: Array<[3]f64, 2>,
+) { }
+
+fn indexing(a: &Array<f64, 2>, v: View<f64, 1>, i: i32, n: isize) -> f64 {
+    let x = a[n];                 // expected-error {{'Array<f64, 2>' takes 2 indices, 1 given}}
+    let y = v[n, n];              // expected-error {{'View<f64, 1>' takes 1 index, 2 given}}
+    let z = v[i];                 // expected-error {{expected 'isize', found 'i32'}}
+    let w = v[-1];                // expected-error {{index -1 is negative}}
+    let e = a.extent(2);          // expected-error {{dimension 2 is out of bounds for 'Array<f64, 2>'}}
+    let l = a.len(1);             // expected-error {{'len' expects 0 arguments, 1 given}}
+    let k = v.extent();           // expected-error {{'extent' expects 1 argument, 0 given}}
+    let t: i32 = v.len();         // expected-error {{expected 'i32', found 'isize'}}
+    return a[n, 0] + v[n] + a.extent(1) as f64;
+}
+
+fn creation(n: isize, i: i32) {
+    let a = Array::<f64, 2>::new(n);          // expected-error {{'new' of 'Array<f64, 2>' expects 2 extents, 1 given}}
+    let b = Array::<f64, 1>::new(i);          // expected-error {{expected 'isize', found 'i32'}}
+    let c = Array::<f64, 1>::new(-3);         // expected-error {{extent -3 is negative}}
+    let d = Array::<f64, 1>::make(n);         // expected-error {{no function 'make' in 'Array<f64, 1>'; an array is created by 'new'}}
+    let e = View::<f64, 1>::new(n);           // expected-error {{no function 'new' in 'View<f64, 1>'; a view is made from an array}}
+    let f: Array<f32, 1> = Array::<f64, 1>::new(n);   // expected-error {{expected 'Array<f32, 1>', found 'Array<f64, 1>'}}
+    let g = Array::<f64, 1>::new(n).view();   // expected-error {{cannot take a view of a temporary array}}
+}
+
+fn read(v: View<f64, 1>) { }
+fn write(v: View<mut f64, 1>) { }
+fn two(v: View<f64, 2>) { }
+fn make() -> Array<f64, 1> { return Array::<f64, 1>::new(1); }
+
+// The mutability of the elements is in the type of a view, and follows the
+// binding for an array.
+fn mutability(ro: View<f64, 1>, rw: View<mut f64, 1>, a: &Array<f64, 1>, m: &mut Array<f64, 1>) {
+    ro[0] = 1.0;                  // expected-error {{cannot assign to an element of a 'View<f64, 1>'; it needs a 'View<mut f64, 1>'}}
+    rw[0] = 1.0;
+    let r = &mut ro[0];           // expected-error {{cannot take a mutable reference to an element of a 'View<f64, 1>'; it needs a 'View<mut f64, 1>'}}
+    a[0] = 1.0;                   // expected-error {{cannot assign through a '&' reference; it needs '&mut'}}
+    m[0] = 1.0;
+    let local = Array::<f64, 1>::new(4);      // expected-note 2 {{declared here}}
+    local[0] = 1.0;               // expected-error {{cannot assign to 'local', which is not declared 'mut'}}
+    let mut owned = Array::<f64, 1>::new(4);
+    owned[0] = 1.0;
+
+    let v1 = ro.view_mut();       // expected-error {{cannot make a mutable view from a 'View<f64, 1>'}}
+    let v2 = a.view_mut();        // expected-error {{cannot make a mutable view through a '&' reference; it needs '&mut'}}
+    let v3 = local.view_mut();    // expected-error {{cannot take a mutable reference to 'local', which is not declared 'mut'}}
+    let v4 = m.view_mut();
+    let v5 = rw.view();
+    let v6: View<mut f64, 1> = ro;            // expected-error {{expected 'View<mut f64, 1>', found 'View<f64, 1>'}}
+    let v7: View<f64, 1> = rw;
+    // A view binding that is not `mut` cannot be reassigned.
+    v7 = ro;                      // expected-error {{cannot assign to 'v7', which is not declared 'mut'}} expected-note@-2 {{declared here}}
+}
+
+// Array to View happens at a call only, and never moves the array.
+fn calls(a: &Array<f64, 1>, m: &mut Array<f64, 1>, big: &Array<f64, 2>, rw: View<mut f64, 1>) {
+    read(a);
+    read(m);
+    write(m);
+    write(a);                     // expected-error {{passing this 'Array<f64, 1>' as a 'View<mut f64, 1>' needs a mutable array}}
+    read(big);                    // expected-error {{expected 'View<f64, 1>', found '&Array<f64, 2>'}}
+    two(a);                       // expected-error {{expected 'View<f64, 2>', found '&Array<f64, 1>'}}
+    read(rw);
+    write(rw);
+    read(make());                 // expected-error {{expected 'View<f64, 1>', found 'Array<f64, 1>'}}
+    let owned = Array::<f64, 1>::new(4);
+    read(owned);
+    read(owned);
+    let v: View<f64, 1> = owned;  // expected-error {{expected 'View<f64, 1>', found 'Array<f64, 1>'}}
+}
+
+fn over(v: View<f64, 1>) -> i32 { return 1; }
+fn over(v: View<mut f64, 1>) -> i32 { return 2; }
+fn over(x: f64) -> i32 { return 3; }
+fn overloads(a: &Array<f64, 1>, rw: View<mut f64, 1>, ro: View<f64, 1>) {
+    over(ro);
+    over(rw);
+    over(a);
+}

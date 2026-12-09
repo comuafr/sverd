@@ -47,6 +47,40 @@ public:
       expr(cast<hir::IndexExpr>(E)->Index);
       OS << ']';
       break;
+    case hir::Expr::EK_Element: {
+      const auto *El = cast<ElementExpr>(E);
+      // A view is a value: tell it from the place of an array.
+      if (!El->Base->isPlace())
+        OS << '(';
+      expr(El->Base);
+      if (!El->Base->isPlace())
+        OS << ')';
+      OS << (El->Checked ? "[checked " : "[");
+      list(El->Indices);
+      OS << ']';
+      break;
+    }
+    case hir::Expr::EK_ArrayNew:
+      OS << E->Ty->str() << "::new(";
+      list(cast<ArrayNewExpr>(E)->Extents);
+      OS << ')';
+      break;
+    case hir::Expr::EK_ViewOf:
+      OS << (cast<ViewType>(E->Ty)->isMut() ? "view_mut(" : "view(");
+      expr(cast<ViewOfExpr>(E)->Array);
+      OS << ')';
+      break;
+    case hir::Expr::EK_Extent: {
+      const auto *Ex = cast<ExtentExpr>(E);
+      OS << (Ex->Dim ? "extent(" : "len(");
+      expr(Ex->Base);
+      if (Ex->Dim) {
+        OS << ", ";
+        expr(Ex->Dim);
+      }
+      OS << ')';
+      break;
+    }
     case hir::Expr::EK_Deref:
       OS << "(*";
       expr(cast<hir::DerefExpr>(E)->Ref);
