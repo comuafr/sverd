@@ -46,3 +46,16 @@ pub fn run(n: isize, keep: bool) -> f64 {
 // CHECK-NEXT:   drop b;
 // CHECK-NEXT:   return copy result;
 // CHECK-NEXT: }
+
+// A sub-view is a value; each dimension is an index or a range, whose
+// missing bounds stay missing.
+fn row(v: View<f64, 1, Strided>) -> f64 { return v[0]; }
+pub fn parts(a: &Array<f64, 2>, n: isize) -> f64 {
+    let b = a[1..n, ..];
+    return row(a[n, ..]) + row(b[.., 0]) + b[..2, 1..][0, 0];
+}
+// CHECK-LABEL: fn _Sv6arrays5partsRH2_dz(a: &Array<f64, 2>, n: isize) -> f64 {
+// CHECK-NEXT:   let b: View<f64, 2> = subview((*copy a), 1isize..copy n, ..);
+// CHECK-NEXT:   return ((_Sv6arrays3rowX1_d(subview((*copy a), copy n, ..)) + _Sv6arrays3rowX1_d(coerce<View<f64, 1, Strided>>(subview(copy b, .., 0isize)))) + copy (subview(copy b, ..2isize, 1isize..))[0isize, 0isize]);
+// CHECKED-LABEL: fn _Sv6arrays5partsRH2_dz(
+// CHECKED-NEXT:   let b: View<f64, 2> = subview-checked((*copy a), 1isize..copy n, ..);

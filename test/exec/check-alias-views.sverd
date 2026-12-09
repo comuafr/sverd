@@ -7,6 +7,12 @@
 // RUN: %not --crash %t 2 2>&1 | %FileCheck %s --check-prefix=MIXED
 // RUN: %not --crash %t 3 2>&1 | %FileCheck %s --check-prefix=RANK2
 // RUN: %t 4 | %FileCheck %s --check-prefix=OK
+// M1 acceptance: two interleaved views that share no element are accepted,
+// as in Fortran; the same rows shifted onto one another are not.
+// RUN: %t 5 | %FileCheck %s --check-prefix=INTER
+// RUN: %not --crash %t 6 2>&1 | %FileCheck %s --check-prefix=ROWS
+// RUN: %not --crash %t 7 2>&1 | %FileCheck %s --check-prefix=CROSS
+// RUN: %t 8 | %FileCheck %s --check-prefix=INTER
 // RUN: %sverdc --emit-hir -fcheck-alias %s | %FileCheck %s --check-prefix=HIR
 
 extern "C" {
@@ -19,6 +25,10 @@ fn axpy(a: f64, x: View<f64, 1>, y: View<mut f64, 1>) {
 }
 // HIR:      fn _Sv17check_alias_views4axpydV1_dW1_d(
 // HIR-NEXT:   check-noalias x, y;
+
+fn add_rows(x: View<f64, 1, Strided>, y: View<mut f64, 1, Strided>) {
+    for i in 0..x.len() { y[i] += x[i]; }
+}
 
 fn first(x: &f64, y: View<mut f64, 1>) { y[0] = *x; }
 fn copy2(src: View<f64, 2>, dst: View<mut f64, 2>) { dst[0, 0] = src[0, 0]; }
@@ -43,12 +53,24 @@ pub extern "C" fn main(argc: i32, argv: *[8]*u8) -> i32 {
     unsafe {
         if which == 0 { axpy(2.0, a, b); copy2(n, m); first(&a[0], b); axpy(1.0, empty, b); }
         if which == 1 { axpy(2.0, a, a.view_mut()); }
-        // SAME: check-alias-views.sverd:17:4: panic: parameters 'x' and 'y' overlap, against the aliasing contract
+        // SAME: check-alias-views.sverd:{{[0-9]+}}:4: panic: parameters 'x' and 'y' overlap, against the aliasing contract
         if which == 2 { first(&a[0], a); }
-        // MIXED: check-alias-views.sverd:23:4: panic: parameters 'x' and 'y' overlap, against the aliasing contract
+        // MIXED: check-alias-views.sverd:{{[0-9]+}}:4: panic: parameters 'x' and 'y' overlap, against the aliasing contract
         if which == 3 { copy2(m, m); }
-        // RANK2: check-alias-views.sverd:24:4: panic: parameters 'src' and 'dst' overlap, against the aliasing contract
+        // RANK2: check-alias-views.sverd:{{[0-9]+}}:4: panic: parameters 'src' and 'dst' overlap, against the aliasing contract
         if which == 4 { b[0] = relaxed(a, a, a) - 2.0; }
+        // Rows 0 and 1 of a column-major array alternate in memory.
+        m[0, 0] = 1.0; m[0, 1] = 2.0; m[0, 2] = 3.0;
+        if which == 5 { add_rows(m[0, ..], m[1, ..]); add_rows(m[0, ..], m[2, ..]); }
+        if which == 6 { add_rows(m[0, ..], m[0, ..]); }
+        // ROWS: check-alias-views.sverd:{{[0-9]+}}:4: panic: parameters 'x' and 'y' overlap, against the aliasing contract
+        // A row and a column cross at one element.
+        if which == 7 { add_rows(m[1, ..], m[.., 2]); }
+        // CROSS: check-alias-views.sverd:{{[0-9]+}}:4: panic: parameters 'x' and 'y' overlap, against the aliasing contract
+        // Disjoint halves of a row, and a row against another column part.
+        if which == 8 { add_rows(m[0, ..1], m[0, 1..2]); add_rows(m[0, 1..], m[1.., 1]); }
+        if which == 5 || which == 8 { printf("rows %g %g %g\n", m[1, 0], m[1, 1], m[2, 2]); }
+        // INTER: rows {{1 2 3|0 3 0}}
         printf("%g %g\n", a[0], b[0]);
         // OK: {{1 1|2 0}}
     }

@@ -53,10 +53,11 @@ HeapArrayType *ASTContext::getHeapArray(Type *Element, unsigned Rank) {
   return T;
 }
 
-ViewType *ASTContext::getView(Type *Element, bool Mut, unsigned Rank) {
-  ViewType *&T = Views[{Element, Mut, Rank}];
+ViewType *ASTContext::getView(Type *Element, bool Mut, unsigned Rank,
+                              ViewLayout Layout) {
+  ViewType *&T = Views[{Element, Mut, Rank, Layout}];
   if (!T)
-    T = make<ViewType>(Element, Mut, Rank, getPointer(Element, Mut),
+    T = make<ViewType>(Element, Mut, Rank, Layout, getPointer(Element, Mut),
                        getISize());
   return T;
 }

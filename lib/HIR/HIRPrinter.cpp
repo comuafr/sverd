@@ -70,6 +70,23 @@ public:
       expr(cast<ViewOfExpr>(E)->Array);
       OS << ')';
       break;
+    case hir::Expr::EK_Subview: {
+      const auto *Sv = cast<SubviewExpr>(E);
+      OS << (Sv->Checked ? "subview-checked(" : "subview(");
+      expr(Sv->Base);
+      for (const SubviewExpr::Dim &D : Sv->Dims) {
+        OS << ", ";
+        if (D.Lo)
+          expr(D.Lo);
+        if (!D.IsRange)
+          continue;
+        OS << "..";
+        if (D.Hi)
+          expr(D.Hi);
+      }
+      OS << ')';
+      break;
+    }
     case hir::Expr::EK_Extent: {
       const auto *Ex = cast<ExtentExpr>(E);
       OS << (Ex->Dim ? "extent(" : "len(");

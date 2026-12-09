@@ -60,6 +60,7 @@ class Parser {
   void parseImpl(TranslationUnit &TU);
   void applyAttributes(FunctionDecl *F, const Attributes &Attrs, bool IsPub);
   TypeRepr *parseType();
+  std::vector<Expr *> parseIndexList();
   TypeRepr *parseGenericArgs(llvm::StringRef Name, SourceLoc Loc);
 
   BlockStmt *parseBlock();

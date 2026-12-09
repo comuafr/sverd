@@ -196,8 +196,8 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
                               "1 and 7");
     Ok = false;
   }
-  if (!T->Layout.empty() && T->Layout != "ColMajor") {
-    if (T->Layout == "RowMajor" || T->Layout == "Strided")
+  if (!T->Layout.empty() && T->Layout != "ColMajor" && T->Layout != "Strided") {
+    if (T->Layout == "RowMajor")
       Diags.error(T->LayoutLoc,
                   "layout '" + T->Layout + "' is not supported yet");
     else
@@ -209,7 +209,9 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
   if (!Ok)
     return Ctx.getError();
   if (IsView)
-    return Ctx.getView(Elem, T->Mut, *Rank);
+    return Ctx.getView(Elem, T->Mut, *Rank,
+                       T->Layout == "Strided" ? ViewLayout::Strided
+                                              : ViewLayout::ColMajor);
   return Ctx.getHeapArray(Elem, *Rank);
 }
 
@@ -663,8 +665,10 @@ bool Sema::isCoercible(Type *From, Type *To) const {
              !TP->isMut();
   if (auto *FV = dyn_cast<ViewType>(From))
     if (auto *TV = dyn_cast<ViewType>(To))
+      // A view also loses the static knowledge of its layout.
       return FV->getElement() == TV->getElement() &&
-             FV->getRank() == TV->getRank() && FV->isMut() && !TV->isMut();
+             FV->getRank() == TV->getRank() && (FV->isMut() || !TV->isMut()) &&
+             (FV->getLayout() == TV->getLayout() || TV->isStrided());
   return false;
 }
 
@@ -773,6 +777,8 @@ Sema::PlaceKind Sema::classifyPlace(const Expr *E) const {
              : R->isMut() ? PlaceKind::Mutable
                           : PlaceKind::Immutable;
     }
+    if (I->isSubview())
+      return PlaceKind::NotPlace; // a view value
     Base = I->Base;
     // The elements of a view are writable when its type says so, whatever
     // the binding (plan §3.3).
@@ -1095,6 +1101,9 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     return checkCall(cast<CallExpr>(E), Hint);
   case Expr::EK_Index:
     return checkIndex(cast<IndexExpr>(E));
+  case Expr::EK_Range:
+    Diags.error(E->Loc, "a range is only allowed as an index");
+    return Ctx.getError();
   case Expr::EK_Field: {
     auto *F = cast<FieldExpr>(E);
     Type *BaseTy = check(F->Base, nullptr);
@@ -1222,6 +1231,14 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
 
 Type *Sema::checkAssign(AssignExpr *A) {
   Type *LT = check(A->LHS, nullptr);
+  if (auto *I = dyn_cast<IndexExpr>(ignoreParens(A->LHS));
+      I && I->isSubview() && !LT->isError()) {
+    // Whole-array assignment and element-wise operations come in M4.
+    Diags.error(A->Loc, "assigning to a sub-view is not supported yet; "
+                        "write the loop over its elements");
+    check(A->RHS, nullptr);
+    return Ctx.getVoid();
+  }
   bool Writable =
       LT->isError() || requireMutablePlace(A->LHS, /*IsAssignment=*/true);
   if (!A->HasOp) {
@@ -1250,21 +1267,75 @@ Type *Sema::checkAssign(AssignExpr *A) {
   return Ctx.getVoid();
 }
 
-Type *Sema::checkIndex(IndexExpr *I) {
-  Type *BaseTy = check(I->Base, nullptr);
-  if (auto *D = dyn_cast<DescriptorType>(stripReferences(BaseTy))) {
-    for (Expr *Idx : I->Indices)
+/// `a[i, j]` is an element; with a range for one index at least, a view
+/// of the elements selected (plan §3.6).
+Type *Sema::checkElementOrSubview(IndexExpr *I, DescriptorType *D) {
+  unsigned Ranges = 0;
+  for (Expr *Idx : I->Indices) {
+    auto *R = dyn_cast<RangeExpr>(Idx);
+    if (!R) {
       expectType(Idx, Ctx.getISize());
-    if (I->Indices.size() != D->getRank()) {
-      Diags.error(I->Loc, quote(D) + " takes " + Twine(D->getRank()) +
-                              (D->getRank() == 1 ? " index, " : " indices, ") +
-                              Twine(I->Indices.size()) + " given");
-      return Ctx.getError();
-    }
-    for (Expr *Idx : I->Indices)
       if (auto C = evalConstInt(Idx); C && *C < 0)
         Diags.error(Idx->Loc, "index " + Twine(*C) + " is negative");
+      continue;
+    }
+    ++Ranges;
+    R->Ty = Ctx.getVoid();
+    for (Expr *Bound : {R->Lo, R->Hi})
+      if (Bound) {
+        expectType(Bound, Ctx.getISize());
+        if (auto C = evalConstInt(Bound); C && *C < 0)
+          Diags.error(Bound->Loc, "bound " + Twine(*C) + " is negative");
+      }
+    if (R->Lo && R->Hi)
+      if (auto Lo = evalConstInt(R->Lo), Hi = evalConstInt(R->Hi);
+          Lo && Hi && *Lo > *Hi)
+        Diags.error(R->Loc, "range " + Twine(*Lo) + ".." + Twine(*Hi) +
+                                " ends before it starts");
+  }
+  if (I->Indices.size() != D->getRank()) {
+    Diags.error(I->Loc, quote(D) + " takes " + Twine(D->getRank()) +
+                            (D->getRank() == 1 ? " index, " : " indices, ") +
+                            Twine(I->Indices.size()) + " given");
+    return Ctx.getError();
+  }
+  if (Ranges == 0)
     return D->getElement();
+
+  // A sub-view. Its elements are writable when those of the base are.
+  auto *V = dyn_cast<ViewType>(D);
+  if (!V && !isa<ReferenceType>(I->Base->Ty) &&
+      classifyPlace(I->Base) == PlaceKind::NotPlace) {
+    Diags.error(I->Loc, "cannot take a view of a temporary array");
+    return Ctx.getError();
+  }
+  bool Mut = V ? V->isMut() : isMutableContainer(I->Base);
+  // `ColMajor` survives when the first dimension is kept as a range: its
+  // stride is still 1. A row `a[i, ..]` is `Strided`.
+  bool Strided = (V && V->isStrided()) || !isa<RangeExpr>(I->Indices[0]);
+  return Ctx.getView(D->getElement(), Mut, Ranges,
+                     Strided ? ViewLayout::Strided : ViewLayout::ColMajor);
+}
+
+Type *Sema::checkIndex(IndexExpr *I) {
+  Type *BaseTy = check(I->Base, nullptr);
+  if (auto *D = dyn_cast<DescriptorType>(stripReferences(BaseTy)))
+    return checkElementOrSubview(I, D);
+  if (I->isSubview()) {
+    for (Expr *Idx : I->Indices)
+      if (auto *R = dyn_cast<RangeExpr>(Idx)) {
+        if (R->Lo)
+          check(R->Lo, nullptr);
+        if (R->Hi)
+          check(R->Hi, nullptr);
+      } else {
+        check(Idx, nullptr);
+      }
+    if (!BaseTy->isError())
+      Diags.error(I->Loc, "a sub-view of a " + quote(BaseTy) +
+                              " is not supported yet; only arrays and views "
+                              "have sub-views");
+    return Ctx.getError();
   }
   auto *A = dyn_cast<ArrayType>(stripReferences(BaseTy));
   if (!A && isUserOperand(BaseTy)) {
@@ -1450,7 +1521,15 @@ FunctionDecl *Sema::resolveOverload(SourceLoc Loc, llvm::StringRef Name,
         Viable = P->isFloat();
         Cost += P != Ctx.getF64();
       } else if (isCoercible(Args[I]->Ty, P)) {
-        Cost += Args[I]->Ty != P;
+        // One for a dropped `mut`, one for a layout that is forgotten: the
+        // overload that keeps more of the argument wins.
+        auto *FV = dyn_cast<ViewType>(Args[I]->Ty);
+        auto *TV = dyn_cast<ViewType>(P);
+        if (FV && TV)
+          Cost += (FV->isMut() != TV->isMut()) +
+                  (FV->getLayout() != TV->getLayout());
+        else
+          Cost += Args[I]->Ty != P;
       } else if (bool NeedsMut; canViewArg(Args[I], P, NeedsMut)) {
         Cost += 1;
       } else {
@@ -1619,7 +1698,8 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
   }
   if (Name == "view") {
     E->Builtin = BuiltinFn::View;
-    return Ctx.getView(D->getElement(), false, D->getRank());
+    return Ctx.getView(D->getElement(), false, D->getRank(),
+                       V ? V->getLayout() : ViewLayout::ColMajor);
   }
   E->Builtin = BuiltinFn::ViewMut;
   if (V && !V->isMut()) {
@@ -1634,7 +1714,8 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
       requireMutablePlace(Callee->Base, /*IsAssignment=*/false);
     return Ctx.getError();
   }
-  return Ctx.getView(D->getElement(), true, D->getRank());
+  return Ctx.getView(D->getElement(), true, D->getRank(),
+                     V ? V->getLayout() : ViewLayout::ColMajor);
 }
 
 Type *Sema::checkCall(CallExpr *E, Type *Hint) {

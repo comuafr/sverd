@@ -265,6 +265,13 @@ class Elaborator {
     case Expr::EK_ViewOf:
       place(cast<ViewOfExpr>(E)->Array);
       return;
+    case Expr::EK_Subview:
+      container(cast<SubviewExpr>(E)->Base);
+      for (const SubviewExpr::Dim &D : cast<SubviewExpr>(E)->Dims)
+        for (Expr *X : {D.Lo, D.Hi})
+          if (X)
+            value(X);
+      return;
     case Expr::EK_Extent:
       container(cast<ExtentExpr>(E)->Base);
       if (cast<ExtentExpr>(E)->Dim)

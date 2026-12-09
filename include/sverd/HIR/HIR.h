@@ -68,6 +68,7 @@ public:
     EK_Math,
     EK_ArrayNew,
     EK_ViewOf,
+    EK_Subview,
     EK_Extent,
     EK_EnumLit,
   };
@@ -342,6 +343,27 @@ public:
   ViewOfExpr(Expr *Array, Type *ViewTy, SourceLoc Loc)
       : Expr(EK_ViewOf, ViewTy, Loc), Array(Array) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_ViewOf; }
+};
+
+/// `x[i, lo..hi, ..]`: the view of the elements selected (plan §3.6).
+/// `Base` is as in ElementExpr. Each dimension is either fixed by an index
+/// (`Lo`, with `IsRange` false) and disappears, or kept from `Lo` (null:
+/// the start) to `Hi` (null: the end).
+class SubviewExpr : public Expr {
+public:
+  struct Dim {
+    bool IsRange;
+    Expr *Lo, *Hi;
+    SourceLoc Loc;
+  };
+  Expr *Base;
+  std::vector<Dim> Dims;
+  bool Checked;
+  SubviewExpr(Expr *Base, std::vector<Dim> Dims, bool Checked, Type *ViewTy,
+              SourceLoc Loc)
+      : Expr(EK_Subview, ViewTy, Loc), Base(Base), Dims(std::move(Dims)),
+        Checked(Checked) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Subview; }
 };
 
 /// `x.extent(d)`, or `x.len()` when `Dim` is null: the product of the

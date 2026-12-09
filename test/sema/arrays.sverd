@@ -11,7 +11,7 @@ fn types(
     c: View<f64, 0>,              // expected-error {{the rank must be an integer constant between 1 and 7}}
     d: View<f64, 8>,              // expected-error {{the rank must be an integer constant between 1 and 7}}
     e: View<f64, 1, RowMajor>,    // expected-error {{layout 'RowMajor' is not supported yet}}
-    f: View<f64, 2, Strided>,     // expected-error {{layout 'Strided' is not supported yet}}
+    f: View<f64, 2, Strided>,
     g: View<f64, 2, Diagonal>,    // expected-error {{unknown layout 'Diagonal'; expected 'ColMajor', 'RowMajor' or 'Strided'}}
     h: Array<&f64, 1>,            // expected-error {{references cannot be the elements of an array or a view}}
     i: Array<Res, 1>,             // expected-error {{elements of type 'Res' are not supported yet}}
@@ -96,4 +96,33 @@ fn overloads(a: &Array<f64, 1>, rw: View<mut f64, 1>, ro: View<f64, 1>) {
     over(ro);
     over(rw);
     over(a);
+}
+
+// Sub-views (plan §3.6): a range keeps a dimension, an index removes it.
+// `ColMajor` is kept when the first dimension is a range.
+fn col(v: View<f64, 1>) { }
+fn strided(v: View<f64, 1, Strided>) { }
+fn block(v: View<mut f64, 2>) { }
+fn subviews(a: &Array<f64, 2>, m: &mut Array<f64, 2>, ro: View<f64, 2>, s: View<f64, 2, Strided>,
+            n: isize, i: i32, stack: [4]f64) {
+    col(a[.., 0]);
+    col(a[1..n, n]);
+    strided(a[0, ..]);
+    strided(a[.., 0]);            // ColMajor as Strided: implicit
+    col(a[0, ..]);                // expected-error {{expected 'View<f64, 1>', found 'View<f64, 1, Strided>'}}
+    col(s[.., 0]);                // expected-error {{expected 'View<f64, 1>', found 'View<f64, 1, Strided>'}}
+    block(m[1.., ..n]);
+    block(a[.., ..]);             // expected-error {{expected 'View<mut f64, 2>', found 'View<f64, 2>'}}
+    block(ro[.., ..]);            // expected-error {{expected 'View<mut f64, 2>', found 'View<f64, 2>'}}
+    let e: f64 = a[.., 1][n];
+    let t = a[..];                // expected-error {{'Array<f64, 2>' takes 2 indices, 1 given}}
+    let u = a[i.., 0];            // expected-error {{expected 'isize', found 'i32'}}
+    let w = a[-1.., 0];           // expected-error {{bound -1 is negative}}
+    let x = a[3..1, 0];           // expected-error {{range 3..1 ends before it starts}}
+    let y = stack[1..2];          // expected-error {{a sub-view of a '[4]f64' is not supported yet; only arrays and views have sub-views}}
+    let z = Array::<f64, 1>::new(4)[1..];     // expected-error {{cannot take a view of a temporary array}}
+    m[.., 0] = a[.., 1];          // expected-error {{assigning to a sub-view is not supported yet; write the loop over its elements}}
+    let r = &a[.., 0];            // expected-error {{cannot take the address of a temporary value}}
+    let c: View<f64, 2, Strided> = ro;
+    let d: View<f64, 2> = s;      // expected-error {{expected 'View<f64, 2>', found 'View<f64, 2, Strided>'}}
 }

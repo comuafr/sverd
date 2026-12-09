@@ -716,14 +716,16 @@ class CodeGenFunction {
       Idx.push_back(V);
     }
     // Column-major: the first index varies fastest (plan §3.6, D18). A view
-    // has the stride of each further dimension; in an array it is the
-    // product of the extents before it.
+    // has a stride per dimension; in an array it is the product of the
+    // extents before it.
     llvm::Value *Linear;
     if (IsView) {
-      Linear = Idx[0];
-      for (unsigned I = 1; I != Rank; ++I) {
-        llvm::Value *Stride = loadDesc(Desc, D, Rank + I, "stride");
-        Linear = B.CreateNSWAdd(Linear, B.CreateNSWMul(Idx[I], Stride));
+      Linear = nullptr;
+      for (unsigned I = 0; I != Rank; ++I) {
+        llvm::Value *Term = Idx[I];
+        if (I != 0 || cast<ViewType>(D)->isStrided())
+          Term = B.CreateNSWMul(Term, loadStride(Desc, D, I));
+        Linear = Linear ? B.CreateNSWAdd(Linear, Term) : Term;
       }
     } else {
       Linear = Idx[Rank - 1];
@@ -763,22 +765,105 @@ class CodeGenFunction {
     storeDesc(Data, Dest, A, 0);
   }
 
-  /// The view of a whole array: same data and extents; the stride of each
-  /// dimension after the first is the product of the extents before it.
-  void emitViewOf(const hir::ViewOfExpr *E, Address Dest) {
-    const auto *A = cast<HeapArrayType>(E->Array->Ty);
-    const auto *V = cast<ViewType>(E->Ty);
-    Address Src = emitPlace(E->Array);
-    unsigned Rank = A->getRank();
-    storeDesc(loadDesc(Src, A, 0, "data"), Dest, V, 0);
-    llvm::Value *Stride = nullptr;
-    for (unsigned I = 0; I != Rank; ++I) {
-      llvm::Value *Extent = loadDesc(Src, A, 1 + I, "extent");
-      storeDesc(Extent, Dest, V, 1 + I);
-      if (I != 0)
-        storeDesc(Stride, Dest, V, Rank + I);
-      Stride = Stride ? B.CreateNSWMul(Stride, Extent) : Extent;
+  /// Stride of dimension \p Dim, in elements: stored in a view, except the
+  /// first of a `ColMajor` one which is 1; in an array, the product of the
+  /// extents before it.
+  llvm::Value *loadStride(Address Desc, const DescriptorType *D, unsigned Dim) {
+    unsigned Rank = D->getRank();
+    if (const auto *V = dyn_cast<ViewType>(D)) {
+      if (V->isStrided())
+        return loadDesc(Desc, D, 1 + Rank + Dim, "stride");
+      return Dim == 0 ? B.getInt64(1) : loadDesc(Desc, D, Rank + Dim, "stride");
     }
+    llvm::Value *Stride = B.getInt64(1);
+    for (unsigned I = 0; I != Dim; ++I)
+      Stride = B.CreateNSWMul(Stride, loadDesc(Desc, D, 1 + I, "extent"));
+    return Stride;
+  }
+
+  /// Writes a view at \p Dest from its parts. The first stride of a
+  /// `ColMajor` view is not stored: it is 1.
+  void storeView(Address Dest, const ViewType *V, llvm::Value *Data,
+                 llvm::ArrayRef<llvm::Value *> Extents,
+                 llvm::ArrayRef<llvm::Value *> Strides) {
+    unsigned Rank = V->getRank();
+    storeDesc(Data, Dest, V, 0);
+    for (unsigned I = 0; I != Rank; ++I) {
+      storeDesc(Extents[I], Dest, V, 1 + I);
+      if (V->isStrided())
+        storeDesc(Strides[I], Dest, V, 1 + Rank + I);
+      else if (I != 0)
+        storeDesc(Strides[I], Dest, V, Rank + I);
+    }
+  }
+
+  /// The view of every element of the array or view at \p Src, of type
+  /// \p D: `a.view()`, an array passed for a view, a `ColMajor` view used
+  /// as a `Strided` one.
+  void emitWholeView(Address Src, const DescriptorType *D, const ViewType *V,
+                     Address Dest) {
+    llvm::SmallVector<llvm::Value *, 4> Extents, Strides;
+    for (unsigned I = 0; I != D->getRank(); ++I) {
+      Extents.push_back(loadDesc(Src, D, 1 + I, "extent"));
+      Strides.push_back(loadStride(Src, D, I));
+    }
+    storeView(Dest, V, loadDesc(Src, D, 0, "data"), Extents, Strides);
+  }
+
+  void emitViewOf(const hir::ViewOfExpr *E, Address Dest) {
+    emitWholeView(emitPlace(E->Array), cast<HeapArrayType>(E->Array->Ty),
+                  cast<ViewType>(E->Ty), Dest);
+  }
+
+  /// One comparison of a sub-view bound, with its panic.
+  void emitRangeCheck(llvm::Value *Ok, llvm::Value *Lo, llvm::Value *Hi,
+                      llvm::Value *Extent, SourceLoc Loc) {
+    llvm::BasicBlock *ContBB = newBlock("ok");
+    llvm::BasicBlock *FailBB = newBlock("panic");
+    B.CreateCondBr(Ok, ContBB, FailBB);
+    B.SetInsertPoint(FailBB);
+    emitPanicCall("sverd_panic_range", {Lo, Hi, Extent}, Loc);
+    B.SetInsertPoint(ContBB);
+  }
+
+  /// `x[i, lo..hi, ..]`: the data pointer moves to the first element kept;
+  /// each dimension kept as a range keeps its stride (plan §3.6).
+  void emitSubview(const hir::SubviewExpr *E, Address Dest) {
+    const auto *D = cast<DescriptorType>(E->Base->Ty);
+    const auto *V = cast<ViewType>(E->Ty);
+    Address Desc = emitContainer(E->Base);
+    llvm::SmallVector<llvm::Value *, 4> Extents, Strides;
+    llvm::Value *Offset = B.getInt64(0);
+    for (unsigned I = 0; I != D->getRank(); ++I) {
+      const hir::SubviewExpr::Dim &Dim = E->Dims[I];
+      llvm::Value *Extent = loadDesc(Desc, D, 1 + I, "extent");
+      llvm::Value *Stride = loadStride(Desc, D, I);
+      llvm::Value *Lo = Dim.Lo ? emitScalar(Dim.Lo) : B.getInt64(0);
+      if (!Dim.IsRange) {
+        if (E->Checked) {
+          llvm::BasicBlock *ContBB = newBlock("ok");
+          llvm::BasicBlock *FailBB = newBlock("panic");
+          B.CreateCondBr(B.CreateICmpULT(Lo, Extent), ContBB, FailBB);
+          B.SetInsertPoint(FailBB);
+          emitPanicCall("sverd_panic_bounds", {Lo, Extent}, Dim.Loc);
+          B.SetInsertPoint(ContBB);
+        }
+      } else {
+        llvm::Value *Hi = Dim.Hi ? emitScalar(Dim.Hi) : Extent;
+        // 0 <= lo <= hi <= extent, as two unsigned comparisons.
+        if (E->Checked && (Dim.Lo || Dim.Hi))
+          emitRangeCheck(
+              B.CreateAnd(B.CreateICmpULE(Hi, Extent), B.CreateICmpULE(Lo, Hi)),
+              Lo, Hi, Extent, Dim.Loc);
+        Extents.push_back(B.CreateNSWSub(Hi, Lo));
+        Strides.push_back(Stride);
+      }
+      Offset = B.CreateNSWAdd(Offset, B.CreateNSWMul(Lo, Stride));
+    }
+    llvm::Value *Data =
+        B.CreateInBoundsGEP(CGM.convertTypeForMem(D->getElement()),
+                            loadDesc(Desc, D, 0, "data"), Offset, "sub");
+    storeView(Dest, V, Data, Extents, Strides);
   }
 
   llvm::Value *emitExtent(const hir::ExtentExpr *E) {
@@ -871,16 +956,12 @@ class CodeGenFunction {
       }
       const auto *V = cast<ViewType>(P->Ty);
       Address Desc = Locals.at(P);
-      unsigned Rank = V->getRank();
       Begin = B.CreatePtrToInt(loadDesc(Desc, V, 0), B.getInt64Ty());
-      llvm::Value *Len = loadDesc(Desc, V, 1);
-      for (unsigned I = 1; I != Rank; ++I) {
-        Exact = B.CreateAnd(Exact,
-                            B.CreateICmpEQ(loadDesc(Desc, V, Rank + I), Len));
+      llvm::Value *Len = B.getInt64(1);
+      for (unsigned I = 0; I != V->getRank(); ++I) {
+        Exact = B.CreateAnd(Exact, B.CreateICmpEQ(loadStride(Desc, V, I), Len));
         Len = B.CreateMul(Len, loadDesc(Desc, V, 1 + I));
       }
-      // Without contiguity, or with no element, keep an empty range unless
-      // the first elements coincide.
       End = B.CreateAdd(
           Begin, B.CreateMul(Len, B.getInt64(CGM.sizeOf(V->getElement()))));
     };
@@ -896,6 +977,24 @@ class CodeGenFunction {
         B.CreateOr(B.CreateAnd(ExactA, ExactB), B.CreateICmpEQ(BeginA, BeginB));
     llvm::Value *Disjoint =
         B.CreateNot(B.CreateAnd(NonEmpty, B.CreateAnd(Overlap, Certain)));
+    // Two views of rank 1 are arithmetic progressions of elements: the
+    // runtime intersects them exactly, so that interleaved views pass.
+    const auto *VA = dyn_cast<ViewType>(S->A->Ty);
+    const auto *VB = dyn_cast<ViewType>(S->B->Ty);
+    if (VA && VB && VA->getRank() == 1 && VB->getRank() == 1 &&
+        VA->getElement() == VB->getElement()) {
+      llvm::Type *I64 = B.getInt64Ty();
+      llvm::FunctionCallee Fn = CGM.Mod->getOrInsertFunction(
+          "sverd_views_overlap",
+          llvm::FunctionType::get(B.getInt32Ty(),
+                                  {I64, I64, I64, I64, I64, I64, I64}, false));
+      Address DA = Locals.at(S->A), DB = Locals.at(S->B);
+      llvm::Value *Shared =
+          B.CreateCall(Fn, {BeginA, loadStride(DA, VA, 0), loadDesc(DA, VA, 1),
+                            BeginB, loadStride(DB, VB, 0), loadDesc(DB, VB, 1),
+                            B.getInt64(CGM.sizeOf(VA->getElement()))});
+      Disjoint = B.CreateICmpEQ(Shared, B.getInt32(0));
+    }
     std::string Message =
         ("parameters '" + S->A->Name + "' and '" + S->B->Name +
          "' overlap, against the aliasing "
@@ -1235,10 +1334,21 @@ class CodeGenFunction {
     case hir::Expr::EK_ViewOf:
       emitViewOf(cast<hir::ViewOfExpr>(E), Dest);
       return;
-    case hir::Expr::EK_Coerce:
-      // `View<mut T, R>` as `View<T, R>`: the same representation.
-      emitAggregate(cast<hir::CoerceExpr>(E)->Sub, Dest);
+    case hir::Expr::EK_Subview:
+      emitSubview(cast<hir::SubviewExpr>(E), Dest);
       return;
+    case hir::Expr::EK_Coerce: {
+      // `View<mut T, R>` as `View<T, R>` has the same representation; a
+      // `ColMajor` view as a `Strided` one gains its first stride.
+      const hir::Expr *Sub = cast<hir::CoerceExpr>(E)->Sub;
+      const auto *From = cast<ViewType>(Sub->Ty);
+      const auto *To = cast<ViewType>(E->Ty);
+      if (From->getLayout() == To->getLayout())
+        emitAggregate(Sub, Dest);
+      else
+        emitWholeView(emitAggregateAddress(Sub), From, To, Dest);
+      return;
+    }
     case hir::Expr::EK_Select: {
       const auto *S = cast<hir::SelectExpr>(E);
       llvm::BasicBlock *ThenBB = newBlock("sel.then");

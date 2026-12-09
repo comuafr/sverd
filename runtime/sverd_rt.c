@@ -63,3 +63,64 @@ void *sverd_array_alloc(const int64_t *extents, int64_t rank,
 }
 
 void sverd_array_free(void *data) { free(data); }
+
+/* Debug check of the bounds of a sub-view against the extent. */
+_Noreturn void sverd_panic_range(int64_t lo, int64_t hi, int64_t extent,
+                                 const char *file, int64_t line, int64_t col) {
+  fflush(stdout);
+  fprintf(stderr,
+          "%s:%lld:%lld: panic: range %lld..%lld is out of bounds for extent "
+          "%lld\n",
+          file, (long long)line, (long long)col, (long long)lo, (long long)hi,
+          (long long)extent);
+  die();
+}
+
+/* `-fcheck-alias` on two views of rank 1 (plan §3.4): whether the elements
+ * a + k*sa (k < na) and b + m*sb (m < nb) have one in common. Addresses in
+ * bytes, strides in elements of `size` bytes, positive. The test is exact:
+ * interleaved views that share no element do not overlap. */
+int sverd_views_overlap(intptr_t a, int64_t sa, int64_t na, intptr_t b,
+                        int64_t sb, int64_t nb, int64_t size) {
+  if (na <= 0 || nb <= 0 || size <= 0 || sa < 0 || sb < 0)
+    return 0;
+  /* Elements that are not on a common grid can only overlap in part; that
+   * takes pointer casts, and is not reported. */
+  if ((b - a) % size != 0)
+    return 0;
+  __int128 d = (b - a) / size;
+  if (sa == 0 || na == 1) {
+    sa = 1;
+    na = 1;
+  }
+  if (sb == 0 || nb == 1) {
+    sb = 1;
+    nb = 1;
+  }
+  /* Solve k*sa - m*sb = d. */
+  int64_t g = sa, h = sb;
+  while (h) {
+    int64_t t = g % h;
+    g = h;
+    h = t;
+  }
+  if (d % g != 0)
+    return 0;
+  __int128 p = sa / g, q = sb / g, e = d / g;
+  /* k = k0 (mod q), with k0 = e * p^-1 (mod q). */
+  __int128 inv = 0, r0 = q, r1 = p % q, t0 = 0, t1 = 1;
+  while (r1) {
+    __int128 quo = r0 / r1, r2 = r0 - quo * r1, t2 = t0 - quo * t1;
+    r0 = r1;
+    r1 = r2;
+    t0 = t1;
+    t1 = t2;
+  }
+  inv = ((t0 % q) + q) % q;
+  __int128 k0 = ((((e % q) + q) % q) * inv) % q;
+  /* The smallest such k for which m = (k*p - e) / q is not negative. */
+  __int128 least = e > 0 ? (e + p - 1) / p : 0;
+  if (k0 < least)
+    k0 += ((least - k0 + q - 1) / q) * q;
+  return k0 < na && (k0 * p - e) / q < nb;
+}

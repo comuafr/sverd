@@ -73,6 +73,7 @@ class Sema {
   bool MoveOnlyKnown = false;
   bool checkElementType(SourceLoc Loc, Type *Elem);
   Type *checkArrayNew(CallExpr *E, PathExpr *Path);
+  Type *checkElementOrSubview(IndexExpr *I, DescriptorType *D);
   Type *checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
                               DescriptorType *D);
   bool isMutableContainer(const Expr *E) const;

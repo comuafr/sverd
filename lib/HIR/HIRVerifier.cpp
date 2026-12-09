@@ -119,6 +119,28 @@ class Verifier {
         fail(E->Loc, "view of something else than a matching array");
       break;
     }
+    case hir::Expr::EK_Subview: {
+      const auto *Sv = cast<SubviewExpr>(E);
+      const DescriptorType *D = container(Sv->Base);
+      unsigned Kept = 0;
+      for (const SubviewExpr::Dim &Dim : Sv->Dims) {
+        Kept += Dim.IsRange;
+        if (!Dim.IsRange && (!Dim.Lo || Dim.Hi))
+          fail(E->Loc, "malformed index of a sub-view");
+        for (const hir::Expr *X : {Dim.Lo, Dim.Hi})
+          if (X) {
+            value(X);
+            if (!isISize(X->Ty))
+              fail(E->Loc, "bound of a sub-view is not an isize");
+          }
+      }
+      const auto *VT = dyn_cast<ViewType>(E->Ty);
+      if (!D || !VT || D->getRank() != Sv->Dims.size() ||
+          VT->getRank() != Kept || Kept == 0 ||
+          VT->getElement() != D->getElement())
+        fail(E->Loc, "sub-view with a wrong rank or element type");
+      break;
+    }
     case hir::Expr::EK_Extent: {
       const auto *Ex = cast<ExtentExpr>(E);
       container(Ex->Base);

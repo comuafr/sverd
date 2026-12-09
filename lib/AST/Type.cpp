@@ -92,7 +92,8 @@ std::string Type::str() const {
   case TK_View: {
     const auto *V = cast<ViewType>(this);
     return std::string("View<") + (V->isMut() ? "mut " : "") +
-           V->getElement()->str() + ", " + std::to_string(V->getRank()) + ">";
+           V->getElement()->str() + ", " + std::to_string(V->getRank()) +
+           (V->isStrided() ? ", Strided>" : ">");
   }
   case TK_Struct:
     return cast<StructType>(this)->getDecl()->Name.str();

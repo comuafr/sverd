@@ -1,0 +1,72 @@
+// Sub-views and the `Strided` layout (plan §3.6).
+//
+// RUN: %sverdc %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O0 %s -o %t.O0 && %t.O0 | %FileCheck %s
+// RUN: %sverdc -O0 -c %s -o %t.o && %clang -fsanitize=address %t.o %rt -o %t.asan
+// RUN: env ASAN_OPTIONS=detect_leaks=1 %t.asan | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn sum(v: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..v.len() { s += v[i]; }
+    return s;
+}
+fn sum(v: View<f64, 1, Strided>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..v.len() { s += v[i]; }
+    return s;
+}
+fn total(v: View<f64, 2, Strided>) -> f64 {
+    let mut s = 0.0;
+    for j in 0..v.extent(1), i in 0..v.extent(0) { s += v[i, j]; }
+    return s;
+}
+fn scale(v: View<mut f64, 2>, k: f64) {
+    for j in 0..v.extent(1), i in 0..v.extent(0) { v[i, j] *= k; }
+}
+fn set(v: View<mut f64, 1, Strided>, x: f64) {
+    for i in 0..v.len() { v[i] = x; }
+}
+
+fn main() -> i32 {
+    // a[i, j] = 10 * i + j, 4 rows and 3 columns.
+    let mut a = Array::<f64, 2>::new(4, 3);
+    for j in 0..3, i in 0..4 { a[i, j] = (10 * i + j) as f64; }
+    unsafe {
+        // A column is contiguous, a row is strided.
+        printf("%g %g %g\n", sum(a[.., 1]), sum(a[2, ..]), sum(a[1..3, 2]));
+        // CHECK: 64 63 34
+        // A block keeps the stride of the array for its second dimension.
+        let b = a[1..3, 1..];
+        printf("%d %d %g %g %g\n", b.extent(0) as i32, b.extent(1) as i32, b[0, 0], b[1, 1], total(b));
+        // CHECK-NEXT: 2 2 11 22 66
+        // Sub-views of sub-views, and of strided views.
+        let row = a[3, ..];
+        printf("%g %g %g\n", b[1, ..][0], row[1..][1], sum(a[.., ..][0..2, 0]));
+        // CHECK-NEXT: 21 32 10
+        printf("%d %g\n", a[2..2, ..].len() as i32, total(a[.., 3..]));
+        // CHECK-NEXT: 0 0
+    }
+    // Writing through sub-views reaches the array.
+    scale(a[2.., ..2], 2.0);
+    set(a[0, ..], -1.0);
+    let s: View<mut f64, 2, Strided> = a[.., ..];
+    s[1, 1] = 0.5;
+    unsafe {
+        printf("%g %g %g %g %g %g\n", a[0, 0], a[0, 2], a[1, 1], a[2, 1], a[3, 0], a[3, 2]);
+        // CHECK-NEXT: -1 -1 0.5 42 60 32
+    }
+
+    // Rank 3: fix the middle index.
+    let mut c = Array::<i32, 3>::new(2, 3, 4);
+    let mut k: i32 = 0;
+    for l in 0..4, j in 0..3, i in 0..2 { c[i, j, l] = k; k += 1; }
+    let plane = c[.., 1, ..];
+    let line = c[1, 2, ..];
+    unsafe {
+        printf("%d %d %d %d %d\n", plane[0, 0], plane[1, 3], line[0], line[3], c[1.., 1.., 1..][0, 1, 2]);
+        // CHECK-NEXT: 2 21 5 23 23
+    }
+    return 0;
+}

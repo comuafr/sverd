@@ -904,6 +904,30 @@ std::vector<Expr *> Parser::parseExprList(TK Close) {
   return List;
 }
 
+/// index { "," index }, where an index is an expression or a range with
+/// optional bounds: `i`, `a..b`, `a..`, `..b`, `..`.
+std::vector<Expr *> Parser::parseIndexList() {
+  std::vector<Expr *> List;
+  bool Saved = NoStructLit;
+  NoStructLit = false;
+  while (!at(TK::RBracket) && !at(TK::Eof)) {
+    SourceLoc Loc = tok().Loc;
+    Expr *Lo = at(TK::DotDot) ? nullptr : parseExpr();
+    if (at(TK::DotDot)) {
+      SourceLoc RangeLoc = Lo ? Lo->Loc : Loc;
+      consume();
+      Expr *Hi = at(TK::Comma) || at(TK::RBracket) ? nullptr : parseExpr();
+      List.push_back(Ctx.make<RangeExpr>(RangeLoc, Lo, Hi));
+    } else {
+      List.push_back(Lo);
+    }
+    if (!tryConsume(TK::Comma))
+      break;
+  }
+  NoStructLit = Saved;
+  return List;
+}
+
 Expr *Parser::parsePostfix() {
   Expr *E = parsePrimary();
   for (;;) {
@@ -913,14 +937,7 @@ Expr *Parser::parsePostfix() {
       expect(TK::RParen, "after arguments");
       E = Ctx.make<CallExpr>(Loc, E, std::move(Args));
     } else if (tryConsume(TK::LBracket)) {
-      if (at(TK::DotDot))
-        unsupported("a sub-view");
-      std::vector<Expr *> Indices = parseExprList(TK::RBracket);
-      if (at(TK::DotDot)) {
-        unsupported("a sub-view");
-        while (!at(TK::RBracket) && !at(TK::Eof))
-          consume();
-      }
+      std::vector<Expr *> Indices = parseIndexList();
       expect(TK::RBracket, "after index");
       E = Ctx.make<IndexExpr>(Loc, E, std::move(Indices));
     } else if (tryConsume(TK::Dot)) {

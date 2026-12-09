@@ -209,6 +209,15 @@ public:
       for (const Expr *I : cast<IndexExpr>(E)->Indices)
         expr(I);
       break;
+    case Expr::EK_Range:
+      // A missing bound is the start or the end of the dimension.
+      OS << "range" << (cast<RangeExpr>(E)->Lo ? "" : " from-start")
+         << (cast<RangeExpr>(E)->Hi ? "" : " to-end");
+      if (cast<RangeExpr>(E)->Lo)
+        expr(cast<RangeExpr>(E)->Lo);
+      if (cast<RangeExpr>(E)->Hi)
+        expr(cast<RangeExpr>(E)->Hi);
+      break;
     case Expr::EK_Field:
       OS << "field " << cast<FieldExpr>(E)->Name;
       expr(cast<FieldExpr>(E)->Base);

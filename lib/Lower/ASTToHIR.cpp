@@ -34,10 +34,10 @@ static void mangleType(const Type *T, std::string &Out) {
     return;
   case Type::TK_HeapArray:
   case Type::TK_View: {
-    // H: Array; V and W: View and View<mut>.
+    // H: Array; V and W: View and View<mut>; X and Y: the same, Strided.
     const auto *D = cast<DescriptorType>(T);
     const auto *V = dyn_cast<ViewType>(T);
-    Out += !V ? 'H' : V->isMut() ? 'W' : 'V';
+    Out += !V ? 'H' : "VWXY"[V->isMut() + 2 * V->isStrided()];
     Out += std::to_string(D->getRank()) + '_';
     mangleType(D->getElement(), Out);
     return;
@@ -185,6 +185,20 @@ class Lowering {
     return Ctx.make<hir::ViewOfExpr>(Base, ViewTy, E->Loc);
   }
 
+  hir::Expr *lowerSubview(const IndexExpr *I) {
+    hir::Expr *Base = lowerContainer(I->Base);
+    std::vector<hir::SubviewExpr::Dim> Dims;
+    for (const Expr *Idx : I->Indices) {
+      if (const auto *R = dyn_cast<RangeExpr>(Idx))
+        Dims.push_back({true, R->Lo ? lowerValue(R->Lo) : nullptr,
+                        R->Hi ? lowerValue(R->Hi) : nullptr, R->Loc});
+      else
+        Dims.push_back({false, lowerValue(Idx), nullptr, Idx->Loc});
+    }
+    return Ctx.make<hir::SubviewExpr>(Base, std::move(Dims), Opts.Checks, I->Ty,
+                                      I->Loc);
+  }
+
   hir::Expr *lowerDescriptorCall(const CallExpr *C) {
     SourceLoc Loc = C->Loc;
     if (C->Builtin == BuiltinFn::ArrayNew) {
@@ -318,6 +332,8 @@ class Lowering {
     }
     case Expr::EK_Index: {
       const auto *I = cast<IndexExpr>(E);
+      if (I->isSubview())
+        return Ctx.make<hir::MaterializeExpr>(lowerSubview(I), E->Loc);
       if (I->OpTarget) {
         // The element a returned reference points to, or a temporary.
         hir::Expr *Call = lowerIndexOperator(I);
@@ -366,6 +382,8 @@ class Lowering {
     case Expr::EK_Path:
       return Ctx.make<hir::EnumLitExpr>(cast<PathExpr>(E)->Variant, E->Ty, Loc);
     case Expr::EK_Index:
+      if (cast<IndexExpr>(E)->isSubview())
+        return lowerSubview(cast<IndexExpr>(E));
       if (const auto *I = cast<IndexExpr>(E);
           I->OpTarget && !isa<ReferenceType>(I->OpTarget->Ty->getResult()))
         return lowerIndexOperator(I);
@@ -451,6 +469,8 @@ class Lowering {
     }
     case Expr::EK_Assign:
       break; // Sema gives assignments the type void: never a value
+    case Expr::EK_Range:
+      break; // only an index of a sub-view, lowered with it
     }
     llvm_unreachable("expression cannot be lowered as a value");
   }

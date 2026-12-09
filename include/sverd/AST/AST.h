@@ -94,6 +94,7 @@ public:
     EK_Ternary,
     EK_Call,
     EK_Index,
+    EK_Range,
     EK_Field,
     EK_Cast,
     EK_AddrOf,
@@ -297,9 +298,26 @@ public:
   std::vector<Expr *> Indices;
   /// Set by Sema when this is a call to a user `operator[]`.
   FunctionDecl *OpTarget = nullptr;
+  /// One index at least is a range: the expression is a sub-view.
+  bool isSubview() const {
+    for (const Expr *I : Indices)
+      if (I->getKind() == EK_Range)
+        return true;
+    return false;
+  }
   IndexExpr(SourceLoc Loc, Expr *Base, std::vector<Expr *> Indices)
       : Expr(EK_Index, Loc), Base(Base), Indices(std::move(Indices)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Index; }
+};
+
+/// `lo..hi` as an index: the part of a dimension a sub-view keeps (plan
+/// §3.6). Each bound may be omitted.
+class RangeExpr : public Expr {
+public:
+  Expr *Lo, *Hi;
+  RangeExpr(SourceLoc Loc, Expr *Lo, Expr *Hi)
+      : Expr(EK_Range, Loc), Lo(Lo), Hi(Hi) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Range; }
 };
 
 class FieldExpr : public Expr {

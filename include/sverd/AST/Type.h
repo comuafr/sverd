@@ -166,13 +166,16 @@ public:
   Type *getDataPointer() const { return DataPtr; }
   /// `isize`, the type of the other leaves.
   Type *getIndexType() const { return IndexTy; }
-  /// Number of `isize` leaves: the extents, then for a view the strides of
-  /// every dimension but the first, which is 1 (`ColMajor`).
-  unsigned getNumInts() const {
-    return getKind() == TK_View ? 2 * Rank - 1 : Rank;
-  }
+  /// Number of `isize` leaves: the extents, then for a view its dynamic
+  /// strides.
+  unsigned getNumInts() const;
   static bool classof(const Type *T) { return T->isDescriptor(); }
 };
+
+/// How the elements of a view are laid out (plan §3.6). `ColMajor`: the
+/// stride of the first dimension is statically 1, the others are dynamic.
+/// `Strided`: every stride is dynamic.
+enum class ViewLayout { ColMajor, Strided };
 
 /// Heap array `Array<T, R>`: owns its elements, move-only.
 class HeapArrayType : public DescriptorType {
@@ -182,17 +185,29 @@ public:
   static bool classof(const Type *T) { return T->getKind() == TK_HeapArray; }
 };
 
-/// `View<T, R>` or `View<mut T, R>`, with the `ColMajor` layout: does not
-/// own its elements, Copy.
+/// `View<T, R, Layout>` or `View<mut T, R, Layout>`: does not own its
+/// elements, Copy.
 class ViewType : public DescriptorType {
   bool Mut;
+  ViewLayout Layout;
 
 public:
-  ViewType(Type *Element, bool Mut, unsigned Rank, Type *DataPtr, Type *IndexTy)
-      : DescriptorType(TK_View, Element, Rank, DataPtr, IndexTy), Mut(Mut) {}
+  ViewType(Type *Element, bool Mut, unsigned Rank, ViewLayout Layout,
+           Type *DataPtr, Type *IndexTy)
+      : DescriptorType(TK_View, Element, Rank, DataPtr, IndexTy), Mut(Mut),
+        Layout(Layout) {}
   bool isMut() const { return Mut; }
+  ViewLayout getLayout() const { return Layout; }
+  bool isStrided() const { return Layout == ViewLayout::Strided; }
   static bool classof(const Type *T) { return T->getKind() == TK_View; }
 };
+
+inline unsigned DescriptorType::getNumInts() const {
+  if (getKind() == TK_View)
+    return static_cast<const ViewType *>(this)->isStrided() ? 2 * Rank
+                                                            : 2 * Rank - 1;
+  return Rank;
+}
 
 class StructType : public Type {
   StructDecl *Decl;

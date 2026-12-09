@@ -9,6 +9,9 @@
 // RUN: %not --crash %t 4 2>&1 | %FileCheck %s --check-prefix=VIEW
 // RUN: %not --crash %t 5 2>&1 | %FileCheck %s --check-prefix=EXTENT
 // RUN: %not --crash %t 6 2>&1 | %FileCheck %s --check-prefix=WHICH
+// RUN: %not --crash %t 7 2>&1 | %FileCheck %s --check-prefix=RANGE
+// RUN: %not --crash %t 8 2>&1 | %FileCheck %s --check-prefix=BACK
+// RUN: %not --crash %t 9 2>&1 | %FileCheck %s --check-prefix=SUBIDX
 // The extent is checked without -fchecks too.
 // RUN: %sverdc -O2 %s -o %t.opt
 // RUN: %t.opt 0 | %FileCheck %s --check-prefix=OK
@@ -35,11 +38,17 @@ pub extern "C" fn main(argc: i32, argv: *[8]*u8) -> i32 {
     if which == 3 { r = a[0, n - 1]; }
     // DIM2: array-checks.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: index 2 is out of bounds for extent 2
     if which == 4 { r = get(a, 1, 2); }
-    // VIEW: array-checks.sverd:22:66: panic: index 2 is out of bounds for extent 2
+    // VIEW: array-checks.sverd:25:66: panic: index 2 is out of bounds for extent 2
     if which == 5 { let b = Array::<f64, 2>::new(4, 2 - n); r = b[0, 0]; }
     // EXTENT: array-checks.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: extent -3 of an array is negative
     if which == 6 { r = a.extent(n - 4) as f64; }
     // WHICH: array-checks.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: index 2 is out of bounds for extent 2
+    if which == 7 { r = a[1..n - 3, 0][0]; }
+    // RANGE: array-checks.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: range 1..4 is out of bounds for extent 3
+    if which == 8 { r = a[.., n - 7..n - 8][0, 0]; }
+    // BACK: array-checks.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: range 1..0 is out of bounds for extent 2
+    if which == 9 { r = a[n - 6, ..][0]; }
+    // SUBIDX: array-checks.sverd:[[@LINE-1]]:{{[0-9]+}}: panic: index 3 is out of bounds for extent 3
     unsafe { printf("%g\n", r); }
     // OK: 10
     return 0;
