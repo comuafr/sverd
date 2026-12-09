@@ -176,3 +176,12 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
   - le résultat d'un appel prend pour racines l'union de celles de ses arguments, comme le dit le plan ;
   - les pointeurs bruts ne sont pas suivis : une référence reconstruite depuis un pointeur brut n'a pas de racine.
 - Reste de M1 : `split_at` (il lui faut un type de retour à deux vues), `clone` (concepts, M3).
+
+### Tour 10
+
+**Demandé** : « oui pousse ».
+
+**Fait** :
+- Poussé sur `origin/main` le commit `088e547` (garde-fous statiques d'aliasing), plus celui-ci qui ne contient que cette entrée.
+
+**Écarts** : aucun.
