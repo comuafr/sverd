@@ -114,9 +114,16 @@ static LitClass literalClass(const Expr *E) {
 
 Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
   switch (T->K) {
+  case TypeRepr::Value:
+    Diags.error(T->Loc, "expected a type, not a value");
+    return Ctx.getError();
   case TypeRepr::Named: {
-    if (auto It = TypeScope.find(T->Name); It != TypeScope.end())
-      return It->second;
+    if (auto It = TypeScope.find(T->Name); It != TypeScope.end()) {
+      if (!It->second->isValueParam())
+        return It->second;
+      Diags.error(T->Loc, "'" + T->Name + "' is a value parameter, not a type");
+      return Ctx.getError();
+    }
     if (Type *B = Ctx.lookupBuiltin(T->Name)) {
       if (B->isVoid() && !AllowVoid) {
         Diags.error(T->Loc, "'void' is only allowed as a return type");
@@ -148,17 +155,17 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
   }
   case TypeRepr::Array: {
     Type *Elem = resolveType(T->Inner);
-    auto N = evalConstISize(T->Size);
+    Type *N = sizeValue(T->Size);
     if (!N)
       return Ctx.getError();
-    if (*N < 0) {
+    if (auto *C = dyn_cast<ConstIntType>(N); C && C->getValue() < 0) {
       Diags.error(T->Size->Loc,
                   "array size must be a non-negative integer constant");
       return Ctx.getError();
     }
     if (Elem->isError())
       return Elem;
-    return Ctx.getArray(Elem, *N);
+    return Ctx.getArrayOfSize(Elem, N);
   }
   case TypeRepr::Reference: {
     Type *Pointee = resolveType(T->Inner);
@@ -231,7 +238,13 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
       PendingElements.push_back({T->Inner->Loc, Elem});
   }
   // Fortran allows 15 dimensions; 7 was its limit for long and is plenty.
-  auto Rank = evalConstISize(T->Size);
+  std::optional<int64_t> Rank;
+  if (mentionsValueParam(T->Size))
+    Diags.error(T->Size->Loc,
+                "a rank that depends on a generic parameter is not "
+                "supported yet");
+  else
+    Rank = evalConstISize(T->Size);
   if (!Rank) {
     Ok = false;
   } else if (*Rank < 1 || *Rank > 7) {
@@ -493,7 +506,7 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       for (GenericParam &P : F->Generics)
         if (P.Name == W.Param)
           GP = &P;
-      if (!GP) {
+      if (!GP || GP->isValue()) {
         Diags.error(W.Loc, "'" + W.Param + "' is not a type parameter of '" +
                                F->Name + "'");
         continue;
@@ -1597,6 +1610,16 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
       N->Var = V;
       return V->Ty;
     }
+    // `N` of `fn f<N: isize>`: a value known in each instance.
+    if (auto It = TypeScope.find(N->Name);
+        It != TypeScope.end() && It->second->isValueParam()) {
+      if (!N->TypeArgs.empty()) {
+        Diags.error(E->Loc, "'" + N->Name + "' takes no type arguments");
+        return Ctx.getError();
+      }
+      N->ValueParam = It->second;
+      return Ctx.getISize();
+    }
     if (auto It = Consts.find(N->Name); It != Consts.end()) {
       if (!constValue(It->second, E->Loc))
         return Ctx.getError();
@@ -1613,7 +1636,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
                                   "list of the lambda");
           return Ctx.getError();
         }
-    Diags.error(E->Loc, "use of undeclared identifier '" + N->Name + "'");
+    if (TypeScope.count(N->Name))
+      Diags.error(E->Loc, "'" + N->Name + "' is a type parameter, not a value");
+    else
+      Diags.error(E->Loc, "use of undeclared identifier '" + N->Name + "'");
     return Ctx.getError();
   }
   case Expr::EK_Lambda:
@@ -1753,7 +1779,7 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     Type *Elem = HintArr ? HintArr->getElement() : nullptr;
     if (A->Elements.empty()) {
       if (Elem)
-        return Ctx.getArray(Elem, 0);
+        return Ctx.getArray(Elem, uint64_t(0));
       Diags.error(E->Loc, "cannot infer the element type of an empty array");
       return Ctx.getError();
     }
@@ -1772,10 +1798,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     auto *A = cast<ArrayRepeatExpr>(E);
     auto *HintArr = dyn_cast_or_null<ArrayType>(Hint);
     Type *Elem = check(A->Value, HintArr ? HintArr->getElement() : nullptr);
-    auto N = evalConstISize(A->Count);
+    Type *N = sizeValue(A->Count);
     if (!N)
       return Ctx.getError();
-    if (*N < 0) {
+    if (auto *C = dyn_cast<ConstIntType>(N); C && C->getValue() < 0) {
       Diags.error(A->Count->Loc,
                   "array size must be a non-negative integer constant");
       return Ctx.getError();
@@ -1786,7 +1812,7 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
       Diags.error(A->Value->Loc, "array element has no value");
       return Ctx.getError();
     }
-    return Ctx.getArray(Elem, *N);
+    return Ctx.getArrayOfSize(Elem, N);
   }
   case Expr::EK_StructLit:
     return checkStructLit(cast<StructLitExpr>(E), Hint);
@@ -1924,8 +1950,10 @@ Type *Sema::checkIndex(IndexExpr *I) {
     Diags.error(I->Loc, "a stack array takes exactly one index");
     return Ctx.getError();
   }
+  // With a size that depends on a parameter, each instance tells.
   if (auto C = evalConstInt(I->Indices[0]))
-    if (*C < 0 || static_cast<uint64_t>(*C) >= A->getSize())
+    if (*C < 0 ||
+        (A->hasKnownSize() && static_cast<uint64_t>(*C) >= A->getSize()))
       Diags.error(I->Indices[0]->Loc,
                   "index " + Twine(*C) + " is out of bounds for " + quote(A));
   return A->getElement();
@@ -1990,12 +2018,13 @@ void Sema::declareGenerics(std::vector<GenericParam> &Params,
       Diags.error(P.Loc, "duplicate generic parameter '" + P.Name + "'");
     else if (Ctx.lookupBuiltin(P.Name))
       Diags.error(P.Loc, "'" + P.Name + "' is a builtin type");
-    if (P.ValueTy) {
-      Diags.error(P.Loc,
-                  "the value parameter '" + P.Name + "' is not supported yet");
+    if (P.ValueTy &&
+        (P.ValueTy->K != TypeRepr::Named || P.ValueTy->Name != "isize")) {
+      Diags.error(P.ValueTy->Loc, "a value parameter that is not an 'isize' "
+                                  "is not supported yet");
       Unsupported = true;
     }
-    P.Ty = Ctx.make<TypeParamType>(P.Name, Index++);
+    P.Ty = Ctx.make<TypeParamType>(P.Name, Index++, P.isValue());
   }
 }
 
@@ -2024,7 +2053,7 @@ Type *Sema::resolveInstance(const TypeRepr *T) {
   std::vector<Type *> Args;
   bool Ok = true;
   for (const TypeRepr *A : T->Args) {
-    Args.push_back(resolveType(A));
+    Args.push_back(resolveGenericArg(A));
     Ok &= !Args.back()->isError();
   }
   auto It = Structs.find(T->Name);
@@ -2051,8 +2080,168 @@ Type *Sema::resolveInstance(const TypeRepr *T) {
   }
   if (!Ok)
     return Ctx.getError();
+  for (size_t I = 0; I != Args.size(); ++I)
+    if (!checkArgKind(T->Args[I]->Loc, G->Generics[I], Args[I], true))
+      return Ctx.getError();
   StructDecl *D = Ctx.getStructInstance(G, std::move(Args));
   return checkTypeValid(T->Loc, D->Ty) ? D->Ty : Ctx.getError();
+}
+
+/// An argument of a generic: a type, or a value. A lone name is one or
+/// the other.
+Type *Sema::resolveGenericArg(const TypeRepr *A) {
+  Type *V = nullptr;
+  if (A->K == TypeRepr::Value) {
+    V = sizeValue(A->Size);
+  } else if (A->K == TypeRepr::Named) {
+    if (auto It = TypeScope.find(A->Name); It != TypeScope.end())
+      return It->second;
+    if (lookupNamedType(A->Name) || !Consts.count(A->Name))
+      return resolveType(A);
+    V = sizeValue(Ctx.make<NameExpr>(A->Loc, A->Name));
+  } else {
+    return resolveType(A);
+  }
+  if (!V)
+    return Ctx.getError();
+  if (std::string Why = Ctx.findInvalidType(V); !Why.empty()) {
+    Diags.error(A->Loc, Why);
+    return Ctx.getError();
+  }
+  return V;
+}
+
+/// Whether \p Arg is of the kind the parameter \p P takes, a type or a
+/// value.
+bool Sema::checkArgKind(SourceLoc Loc, const GenericParam &P, Type *Arg,
+                        bool Diagnose) {
+  if (Arg->isValue() == P.isValue())
+    return true;
+  if (Diagnose)
+    Diags.error(Loc, P.isValue() ? "'" + P.Name + "' is a value parameter: " +
+                                       quote(Arg) + " is a type"
+                                 : "'" + P.Name + "' is a type parameter: " +
+                                       quote(Arg) + " is a value");
+  return false;
+}
+
+/// Whether the constant expression \p E mentions a value parameter of the
+/// generic around: it then has a value in each instance only.
+bool Sema::mentionsValueParam(const Expr *E) const {
+  switch (E->getKind()) {
+  case Expr::EK_Name: {
+    llvm::StringRef Name = cast<NameExpr>(E)->Name;
+    auto It = TypeScope.find(Name);
+    return It != TypeScope.end() && It->second->isValueParam() &&
+           !lookupVar(Name);
+  }
+  case Expr::EK_Paren:
+    return mentionsValueParam(cast<ParenExpr>(E)->Sub);
+  case Expr::EK_Unary:
+    return mentionsValueParam(cast<UnaryExpr>(E)->Sub);
+  case Expr::EK_Binary:
+    return mentionsValueParam(cast<BinaryExpr>(E)->LHS) ||
+           mentionsValueParam(cast<BinaryExpr>(E)->RHS);
+  case Expr::EK_Cast:
+    return mentionsValueParam(cast<CastExpr>(E)->Sub);
+  case Expr::EK_Ternary:
+    return mentionsValueParam(cast<TernaryExpr>(E)->Cond) ||
+           mentionsValueParam(cast<TernaryExpr>(E)->Then) ||
+           mentionsValueParam(cast<TernaryExpr>(E)->Else);
+  case Expr::EK_Call: {
+    for (const Expr *A : cast<CallExpr>(E)->Args)
+      if (mentionsValueParam(A))
+        return true;
+    return false;
+  }
+  default:
+    return false;
+  }
+}
+
+/// The checked `isize` expression \p E as a value on the parameters; null
+/// when it is more than literals, constants, parameters and arithmetic.
+Type *Sema::symbolicValue(const Expr *E) {
+  E = ignoreParens(E);
+  if (const auto *I = dyn_cast<IntLitExpr>(E))
+    return Ctx.getConstInt(static_cast<int64_t>(I->Value));
+  if (const auto *N = dyn_cast<NameExpr>(E)) {
+    if (N->ValueParam)
+      return N->ValueParam;
+    if (N->Const && N->Const->State == ConstDecl::Evaluated)
+      return Ctx.getConstInt(static_cast<int64_t>(N->Const->Value.Int));
+    return nullptr;
+  }
+  if (const auto *U = dyn_cast<UnaryExpr>(E)) {
+    Type *Sub =
+        U->Op == UnaryOp::Neg && !U->OpTarget ? symbolicValue(U->Sub) : nullptr;
+    return Sub ? Ctx.getConstExpr(ConstExprType::Neg, Sub, nullptr) : nullptr;
+  }
+  if (const auto *B = dyn_cast<BinaryExpr>(E)) {
+    ConstExprType::Op Op;
+    switch (B->Op) {
+    case BinaryOp::Add:
+      Op = ConstExprType::Add;
+      break;
+    case BinaryOp::Sub:
+      Op = ConstExprType::Sub;
+      break;
+    case BinaryOp::Mul:
+      Op = ConstExprType::Mul;
+      break;
+    case BinaryOp::Div:
+      Op = ConstExprType::Div;
+      break;
+    case BinaryOp::Rem:
+      Op = ConstExprType::Rem;
+      break;
+    default:
+      return nullptr;
+    }
+    Type *L = symbolicValue(B->LHS);
+    Type *R = L ? symbolicValue(B->RHS) : nullptr;
+    return R ? Ctx.getConstExpr(Op, L, R) : nullptr;
+  }
+  return nullptr;
+}
+
+/// The value of \p E, a constant expression of type `isize`: a number, or
+/// in a generic an expression on its value parameters. Null if it has
+/// none, an error being reported.
+Type *Sema::sizeValue(Expr *E) {
+  if (!mentionsValueParam(E)) {
+    auto N = evalConstISize(E);
+    return N ? Ctx.getConstInt(*N) : nullptr;
+  }
+  unsigned ErrorsBefore = Diags.getNumErrors();
+  bool SavedErrorType = SawErrorType;
+  SawErrorType = false;
+  // A call is not looked at: it could not be computed, and in a signature
+  // the functions are not all declared yet.
+  bool Simple = isSimpleConstExpr(E);
+  if (Simple) {
+    ++ConstExprDepth;
+    bool Ok = expectType(E, Ctx.getISize());
+    --ConstExprDepth;
+    Ok &= !SawErrorType && Diags.getNumErrors() == ErrorsBefore;
+    SawErrorType = true;
+    if (!Ok)
+      return nullptr;
+  }
+  SawErrorType = true;
+  Type *V = Simple ? symbolicValue(E) : nullptr;
+  if (!V) {
+    Diags.error(E->Loc, "in a value that depends on a generic parameter, "
+                        "more than literals, constants, parameters and "
+                        "'+ - * / %' is not supported yet");
+    return nullptr;
+  }
+  if (std::string Why = Ctx.findInvalidType(V); !Why.empty()) {
+    Diags.error(E->Loc, Why);
+    return nullptr;
+  }
+  SawErrorType = SavedErrorType;
+  return V;
 }
 
 /// Finds what the parameters of \p D stand for so that the pattern \p P,
@@ -2064,12 +2253,16 @@ bool Sema::unify(Type *P, Type *A, Deduction &D) {
     unsigned I = TP->getIndex();
     if (I >= D.Params.size() || D.Params[I] != TP)
       return true; // a parameter of the function around: a type as another
-    if (A->isVoid() || A->isError())
+    if (A->isVoid() || A->isError() || A->isValue() != TP->isValueParam())
       return false;
     if (!D.Bound[I])
       D.Bound[I] = A;
     return true;
   }
+  // A value: the same one, or an expression on parameters, which tells
+  // nothing about them and is compared once they are known.
+  if (P->isValue())
+    return P->isDependent() ? A->isValue() : P == A;
   if (!P->isDependent())
     return true;
   switch (P->getKind()) {
@@ -2085,7 +2278,7 @@ bool Sema::unify(Type *P, Type *A, Deduction &D) {
   case Type::TK_Array: {
     auto *PA = cast<ArrayType>(P);
     auto *AA = dyn_cast<ArrayType>(A);
-    return AA && AA->getSize() == PA->getSize() &&
+    return AA && unify(PA->getSizeValue(), AA->getSizeValue(), D) &&
            unify(PA->getElement(), AA->getElement(), D);
   }
   case Type::TK_HeapArray: {
@@ -2183,7 +2376,8 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
   D.Bound.assign(D.Params.size(), nullptr);
   size_t Own = F->Generics.size() - F->NumImplGenerics;
   if (!Explicit.empty()) {
-    if (Explicit.size() != Own) {
+    // The first ones may be written and the others deduced.
+    if (Explicit.size() > Own) {
       if (Diagnose) {
         Diags.error(E->Loc, "'" + Name + "' takes " + Twine(Own) +
                                 " type argument" + (Own == 1 ? "" : "s") +
@@ -2192,8 +2386,12 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
       }
       return Fail();
     }
-    for (size_t I = 0; I != Own; ++I)
+    for (size_t I = 0; I != Explicit.size(); ++I) {
+      if (!checkArgKind(E->Loc, F->Generics[F->NumImplGenerics + I],
+                        Explicit[I], Diagnose))
+        return Fail();
       D.Bound[F->NumImplGenerics + I] = Explicit[I];
+    }
   }
   if (QualTy && F->NumImplGenerics && !unify(F->ImplTy, QualTy, D)) {
     if (Diagnose) {
@@ -2254,13 +2452,31 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
                               : IsInt ? Ctx.getISize()
                                       : Ctx.getF64();
   }
+  // What a callable takes and returns says the parameters its constraint
+  // mentions: `where F: fn(&[N]f64) -> f64` and a lambda on `&[9]f64`.
+  for (size_t I = 0; I != D.Params.size(); ++I) {
+    FunctionType *Wanted = Env.callable(D.Params[I]);
+    Type *B = D.Bound[I];
+    if (!Wanted || !B)
+      continue;
+    FunctionType *Sig = dyn_cast<FunctionType>(B);
+    if (auto *S = dyn_cast<StructType>(B))
+      if (const LambdaExpr *L = S->getDecl()->ClosureOf)
+        Sig = L->Fn->Ty;
+    if (auto *TP = dyn_cast<TypeParamType>(B))
+      Sig = Env.callable(TP);
+    if (Sig)
+      unify(Wanted, Sig, D);
+  }
   for (size_t I = 0; I != D.Params.size(); ++I)
     if (!D.Bound[I]) {
       if (Diagnose) {
-        Diags.error(E->Loc, "cannot deduce the type parameter '" +
-                                D.Params[I]->getName() + "' of '" + F->Name +
-                                "'; write it, as in '" + Name +
-                                "::<...>(...)'");
+        Diags.error(E->Loc,
+                    Twine("cannot deduce the ") +
+                        (D.Params[I]->isValueParam() ? "value" : "type") +
+                        " parameter '" + D.Params[I]->getName() + "' of '" +
+                        F->Name + "'; write it, as in '" + Name +
+                        "::<...>(...)'");
         Diags.note(F->Generics[I].Loc, "declared here");
       }
       return Fail();
@@ -2349,7 +2565,7 @@ Type *Sema::resolveCall(CallExpr *E, llvm::StringRef Name,
   if (!TypeArgs.empty()) {
     bool Ok = true;
     for (const TypeRepr *R : TypeArgs) {
-      Explicit.push_back(resolveType(R));
+      Explicit.push_back(resolveGenericArg(R));
       Ok &= !Explicit.back()->isError();
     }
     // Type arguments belong to the function, not to the impl block: those
@@ -2482,7 +2698,7 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
       std::vector<Type *> Args;
       bool Ok = true;
       for (const TypeRepr *R : L->TypeArgs) {
-        Args.push_back(resolveType(R));
+        Args.push_back(resolveGenericArg(R));
         Ok &= !Args.back()->isError();
       }
       if (Args.size() != S->Generics.size()) {
@@ -2492,6 +2708,8 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
                                 Twine(Args.size()) + " given");
         Ok = false;
       }
+      for (size_t I = 0; Ok && I != Args.size(); ++I)
+        Ok = checkArgKind(L->TypeArgs[I]->Loc, S->Generics[I], Args[I], true);
       if (!Ok)
         return CheckFieldsOnly();
       Inst = Ctx.getStructInstance(S, std::move(Args));
@@ -2526,10 +2744,12 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
       }
       for (size_t I = 0; I != D.Params.size(); ++I)
         if (!D.Bound[I]) {
-          Diags.error(L->Loc, "cannot deduce the type parameter '" +
-                                  D.Params[I]->getName() + "' of struct '" +
-                                  L->Name + "'; write it, as in '" + L->Name +
-                                  "::<...> { ... }'");
+          Diags.error(L->Loc,
+                      Twine("cannot deduce the ") +
+                          (D.Params[I]->isValueParam() ? "value" : "type") +
+                          " parameter '" + D.Params[I]->getName() +
+                          "' of struct '" + L->Name + "'; write it, as in '" +
+                          L->Name + "::<...> { ... }'");
           return CheckFieldsOnly();
         }
       Inst = Ctx.getStructInstance(S, D.Bound);

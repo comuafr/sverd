@@ -93,8 +93,19 @@ class Cloner {
     }
     case hir::Expr::EK_Index: {
       const auto *I = cast<hir::IndexExpr>(E);
-      return Ctx.make<hir::IndexExpr>(expr(I->Base), expr(I->Index),
-                                      ty(E->Ty, Loc), Loc);
+      hir::Expr *Base = expr(I->Base), *Index = expr(I->Index);
+      // An index or a size that was a parameter: Sema could not tell,
+      // this instance can.
+      auto *AT = dyn_cast<ArrayType>(Base->Ty);
+      auto *Check = dyn_cast<hir::BoundsCheckExpr>(Index);
+      auto *Lit = dyn_cast<hir::IntLitExpr>(Check ? Check->Index : Index);
+      if (AT && Lit && AT->hasKnownSize() && Lit->Value >= AT->getSize() &&
+          Invalid.empty()) {
+        Invalid = "index " + std::to_string(static_cast<int64_t>(Lit->Value)) +
+                  " is out of bounds for '" + AT->str() + "'";
+        InvalidLoc = Index->Loc;
+      }
+      return Ctx.make<hir::IndexExpr>(Base, Index, ty(E->Ty, Loc), Loc);
     }
     case hir::Expr::EK_Element: {
       const auto *El = cast<hir::ElementExpr>(E);
@@ -110,6 +121,16 @@ class Cloner {
     case hir::Expr::EK_IntLit:
       return Ctx.make<hir::IntLitExpr>(cast<hir::IntLitExpr>(E)->Value,
                                        ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_ParamValue: {
+      // The number the parameter stands for; in the copy of a generic, or
+      // for a parameter given as another's, still itself.
+      auto *P = cast<hir::ParamValueExpr>(E)->Param;
+      Type *V = Ctx.substitute(P, Map);
+      if (auto *C = dyn_cast<ConstIntType>(V))
+        return Ctx.make<hir::IntLitExpr>(C->getValue(), E->Ty, Loc);
+      assert(isa<TypeParamType>(V) && "a value parameter without a value");
+      return Ctx.make<hir::ParamValueExpr>(cast<TypeParamType>(V), E->Ty, Loc);
+    }
     case hir::Expr::EK_FloatLit:
       return Ctx.make<hir::FloatLitExpr>(cast<hir::FloatLitExpr>(E)->Value,
                                          ty(E->Ty, Loc), Loc);
@@ -193,7 +214,17 @@ class Cloner {
                                         ty(E->Ty, Loc), Loc);
     case hir::Expr::EK_BoundsCheck: {
       const auto *B = cast<hir::BoundsCheckExpr>(E);
-      return Ctx.make<hir::BoundsCheckExpr>(expr(B->Index), B->Extent, Loc);
+      auto *N = Ctx.make<hir::BoundsCheckExpr>(expr(B->Index), B->Extent, Loc);
+      if (B->ExtentValue) {
+        // A size that is not a number yet, or never will be: the type of
+        // the array says why.
+        auto *C = dyn_cast<ConstIntType>(Ctx.substitute(B->ExtentValue, Map));
+        if (C && C->getValue() >= 0)
+          N->Extent = C->getValue();
+        else
+          N->ExtentValue = Ctx.substitute(B->ExtentValue, Map);
+      }
+      return N;
     }
     case hir::Expr::EK_Panic:
       return Ctx.make<hir::PanicExpr>(expr(cast<hir::PanicExpr>(E)->Message),
@@ -320,6 +351,10 @@ public:
     for (const hir::Local *P : From.Params)
       NewParams.push_back(Locals.at(P));
     hir::BlockStmt *Body = block(From.Body);
+    // A variable nothing initializes still has a type to validate.
+    for (const hir::Local *L : From.Locals)
+      if (!L->IsParam)
+        ty(L->Ty, From.Loc);
     To.Locals = std::move(NewLocals);
     To.Params = std::move(NewParams);
     To.Body = Body;
@@ -392,6 +427,11 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
     F->Symbol += 'E';
     F->Name = Ctx.intern(Name + ">");
     F->Ty = cast<FunctionType>(Ctx.substitute(G->Ty, Map));
+    // An argument that has no value was reported where it was made: the
+    // instance would only say it again.
+    for (Type *A : Args)
+      if (!Ctx.findInvalidType(A).empty())
+        return F;
     // `fn f<T>(x: T) { f::<[2]T>(...) }` needs an instance per level.
     if (Depth >= 64) {
       if (!Endless) {

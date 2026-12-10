@@ -1,0 +1,51 @@
+// Value parameters after monomorphisation (plan §3.9): in an instance the
+// parameter is a literal, the sizes are numbers, and the bounds checks are
+// against them.
+//
+// RUN: %sverdc --emit-hir -fchecks %s | %FileCheck %s
+
+struct Matrix<T, M: isize, N: isize> { data: [M * N]T }
+
+fn sum<N: isize>(a: &[N]f64) -> f64 {
+    let mut s: f64 = 0.0;
+    for i in 0..N { s += a[i]; }
+    return s;
+}
+fn cells<T, M: isize, N: isize>(m: &Matrix<T, M, N>) -> isize { return M * N; }
+fn grow<N: isize>(a: &[N]f64) -> [N + 1]f64 {
+    let mut r = [0.0; N + 1];
+    r[N] = sum(a);
+    return r;
+}
+fn value<N: isize>() -> isize { return N; }
+
+// CHECK-LABEL: external fn main() -> i32 {
+// CHECK: let m: Matrix<f64, 2, 3> = Matrix<f64, 2, 3> { data: [0f64; 6] };
+// CHECK: let n: isize = [[CELLS:_Sv.*5cells.*Idv2_v3_E]](&m);
+// CHECK: let g: [4]f64 = [[GROW:_Sv.*4grow.*Iv3_E]](&v);
+// CHECK: let k: isize = [[VALUE:_Sv.*5value.*Ivn2_E]]();
+fn main() -> i32 {
+    let m: Matrix<f64, 2, 3> = Matrix { data: [0.0; 6] };
+    let n: isize = cells(&m);
+    let v: [3]f64 = [1.0, 2.0, 3.0];
+    let g: [4]f64 = grow(&v);
+    let k: isize = value::<1 - 3>();
+    return 0;
+}
+
+// CHECK: internal fn [[CELLS]](m: &Matrix<f64, 2, 3>) -> isize {
+// CHECK-NEXT: return checked(2isize * 3isize);
+
+// CHECK: internal fn [[GROW]](a: &[3]f64) -> [4]f64 {
+// CHECK-NEXT: let mut r: [4]f64 = [0f64; 4];
+// CHECK-NEXT: r[bounds(3isize, 4)] = [[SUM:_Sv.*3sum.*Iv3_E]](copy a);
+
+// CHECK: internal fn [[VALUE]]() -> isize {
+// CHECK-NEXT: return -2isize;
+
+// CHECK: internal fn [[SUM]](a: &[3]f64) -> f64 {
+// CHECK: for i in 0isize..3isize
+// CHECK: (*copy a)[bounds(copy i, 3)]
+
+// Nothing generic is left.
+// CHECK-NOT: {{[^a-z]N[^a-z]}}

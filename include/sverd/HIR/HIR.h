@@ -80,6 +80,8 @@ public:
     EK_Split,
     EK_Extent,
     EK_EnumLit,
+    /// Only in a generic function: gone after monomorphisation.
+    EK_ParamValue,
   };
 
 private:
@@ -161,6 +163,16 @@ public:
   IntLitExpr(uint64_t Value, Type *Ty, SourceLoc Loc)
       : Expr(EK_IntLit, Ty, Loc), Value(Value) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_IntLit; }
+};
+
+/// The value of a value parameter of the generic function around, `N` of
+/// `fn f<N: isize>`: an integer literal in each instance (plan §3.9).
+class ParamValueExpr : public Expr {
+public:
+  TypeParamType *Param;
+  ParamValueExpr(TypeParamType *Param, Type *Ty, SourceLoc Loc)
+      : Expr(EK_ParamValue, Ty, Loc), Param(Param) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_ParamValue; }
 };
 
 class FloatLitExpr : public Expr {
@@ -351,6 +363,9 @@ class BoundsCheckExpr : public Expr {
 public:
   Expr *Index;
   uint64_t Extent;
+  /// In a generic function, the extent when it is the size of an array
+  /// that depends on a parameter; Extent is then set in each instance.
+  Type *ExtentValue = nullptr;
   BoundsCheckExpr(Expr *Index, uint64_t Extent, SourceLoc Loc)
       : Expr(EK_BoundsCheck, Index->Ty, Loc), Index(Index), Extent(Extent) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_BoundsCheck; }

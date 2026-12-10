@@ -844,6 +844,7 @@ class Elaborator {
     case Expr::EK_BoolLit:
     case Expr::EK_StringLit:
     case Expr::EK_EnumLit:
+    case Expr::EK_ParamValue:
       return;
     case Expr::EK_Copy:
       if (cast<CopyExpr>(E)->IsMove)
@@ -918,7 +919,8 @@ class Elaborator {
       return;
     case Expr::EK_ArrayRepeat:
       value(cast<ArrayRepeatExpr>(E)->Value);
-      if (E->Ty->isMoveOnly() && cast<ArrayType>(E->Ty)->getSize() != 1)
+      if (auto *AT = cast<ArrayType>(E->Ty);
+          E->Ty->isMoveOnly() && !(AT->hasKnownSize() && AT->getSize() == 1))
         error(E->Loc, "cannot repeat a value of the move-only type '" +
                           cast<ArrayType>(E->Ty)->getElement()->str() + "'");
       return;

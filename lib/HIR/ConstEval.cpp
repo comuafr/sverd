@@ -484,6 +484,8 @@ class Evaluator {
       Out = *P;
       return true;
     }
+    case Expr::EK_ParamValue:
+      llvm_unreachable("generic HIR in the interpreter");
     case Expr::EK_IntLit:
       Out = ConstValue::getInt(
           normalize(cast<IntLitExpr>(E)->Value, intInfo(E->Ty)));

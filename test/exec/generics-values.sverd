@@ -1,0 +1,177 @@
+// Value parameters (plan §3.9), compiled and run: `Matrix<T, M, N>` (M3,
+// criterion 1), sizes computed from parameters, deduction from arrays and
+// from the signature of a callable, a stencil whose kernel size is a
+// parameter. Under the address sanitizer too.
+//
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc -O0 -g -c %s -o %t.o && %clang -fsanitize=address %t.o %rt -o %t.asan
+// RUN: env ASAN_OPTIONS=detect_leaks=1 %t.asan | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const K: isize = 4;
+const fn twice(n: isize) -> isize { return 2 * n; }
+
+struct Matrix<T, M: isize, N: isize> { data: [M * N]T }
+
+impl<M: isize, N: isize> Matrix<f64, M, N> {
+    fn zero() -> Matrix<f64, M, N> { return Matrix { data: [0.0; M * N] }; }
+    fn at(m: &Matrix<f64, M, N>, i: isize, j: isize) -> f64 { return m.data[i + j * M]; }
+    fn set(m: &mut Matrix<f64, M, N>, i: isize, j: isize, v: f64) { m.data[i + j * M] = v; }
+    fn rows(m: &Matrix<f64, M, N>) -> isize { return M; }
+    fn cols(m: &Matrix<f64, M, N>) -> isize { return N; }
+}
+
+// The inner size is the same parameter on both sides: a product of
+// matrices that do not fit does not compile.
+fn mul<M: isize, K: isize, N: isize>(a: &Matrix<f64, M, K>, b: &Matrix<f64, K, N>) -> Matrix<f64, M, N> {
+    let mut c = Matrix::<f64, M, N>::zero();
+    for j in 0..N, k in 0..K, i in 0..M {
+        (&mut c).set(i, j, (&c).at(i, j) + a.at(i, k) * b.at(k, j));
+    }
+    return c;
+}
+
+struct Vec<N: isize> { d: [N]f64 }
+struct Grid<T, W: isize, H: isize> { cells: [H][W]T, tag: i32 }
+struct Buf { id: i32, data: Array<f64, 1> }
+fn drop(b: &mut Buf) { unsafe { printf("drop Buf %d\n", b.id); } }
+struct Holder<N: isize> { b: Buf, pad: [N]u8 }
+
+impl<N: isize> Vec<N> {
+    fn fill(x: f64) -> Vec<N> { return Vec { d: [x; N] }; }
+    fn dot(a: &Vec<N>, b: &Vec<N>) -> f64 {
+        let mut s: f64 = 0.0;
+        for i in 0..N { s += a.d[i] * b.d[i]; }
+        return s;
+    }
+    // The result has a size computed from the parameter.
+    fn push(a: &Vec<N>, x: f64) -> Vec<N + 1> {
+        let mut r = Vec::<N + 1>::fill(x);
+        for i in 0..N { r.d[i] = a.d[i]; }
+        return r;
+    }
+    fn size(a: &Vec<N>) -> isize { return N; }
+    fn cat<M: isize>(a: &Vec<N>, b: &Vec<M>) -> Vec<N + M> {
+        let mut r: Vec<N + M> = Vec { d: [0.0; N + M] };
+        for i in 0..N { r.d[i] = a.d[i]; }
+        for i in 0..M { r.d[N + i] = b.d[i]; }
+        return r;
+    }
+}
+impl<T, W: isize, H: isize> Grid<T, W, H> {
+    fn width(g: &Grid<T, W, H>) -> isize { return W; }
+    fn area(g: &Grid<T, W, H>) -> isize { return W * H; }
+    fn at(g: &Grid<T, W, H>, x: isize, y: isize) -> &T { return &g.cells[y][x]; }
+}
+
+fn sum<N: isize>(a: &[N]f64) -> f64 {
+    let mut s: f64 = 0.0;
+    for i in 0..N { s += a[i]; }
+    return s;
+}
+fn len<T, N: isize>(a: &[N]T) -> isize { return N; }
+fn first<N: isize>(a: &[N + 1]f64) -> f64 { return a[0]; }
+fn tail<N: isize>(a: &[N]f64) -> f64 { return a[N - 1]; }
+fn two<N: isize>(a: &[N]f64, b: &[N + N]f64) -> isize { return N; }
+// A function, a constant and a variable named as a parameter.
+fn N() -> isize { return 100; }
+fn value<N: isize>() -> isize { return N; }
+fn local<N: isize>() -> isize { let N: isize = 7; return N; }
+fn konst<K: isize>() -> isize { return K; }
+fn chain<N: isize>() -> isize {
+    return value::<N + 1>() + value::<N * 2>() + value::<(N - 1) / 2>() + value::<-N>();
+}
+fn pad<N: isize>(id: i32) -> Holder<N> {
+    return Holder { b: Buf { id: id, data: Array::<f64, 1>::new(N) }, pad: [0u8; N] };
+}
+// The function that is not generic comes first (plan §3.7).
+fn over<N: isize>(a: &[N]f64) -> i32 { return 1; }
+fn over(a: &[3]f64) -> i32 { return 2; }
+
+// A kernel of K x K values: the size is written at the call, the type of
+// the callable follows from it.
+fn stencil<K: isize, F>(src: View<f64, 2>, dst: View<mut f64, 2>, k: &F)
+    where F: fn(&[K * K]f64) -> f64
+{
+    let r: isize = K / 2;
+    for j in r..(src.extent(1) - r), i in r..(src.extent(0) - r) {
+        let mut win: [K * K]f64 = [0.0; K * K];
+        for dj in 0..K, di in 0..K { win[dj * K + di] = src[i + di - r, j + dj - r]; }
+        dst[i, j] = k(&win);
+    }
+}
+fn mean<N: isize>(p: &[N]f64) -> f64 { return sum(p) / (N as f64); }
+// The signature of the callable tells `N`.
+fn apply<F, N: isize>(f: &F, a: &[N]f64) -> f64 where F: fn(&[N]f64) -> f64 { return f(a); }
+fn make<F, N: isize>(f: &F) -> [N]f64 where F: fn(&mut [N]f64) {
+    let mut a: [N]f64 = [0.0; N];
+    f(&mut a);
+    return a;
+}
+
+fn main() -> i32 {
+    let mut a = Matrix::<f64, 2, 3>::zero();
+    let mut b = Matrix::<f64, 3, 2>::zero();
+    for j in 0..3, i in 0..2 { (&mut a).set(i, j, (i + 2 * j) as f64); }
+    for j in 0..2, i in 0..3 { (&mut b).set(i, j, (i * j + 1) as f64); }
+    let c = mul(&a, &b);
+    // CHECK: 2 2 6 9 16 22
+    unsafe {
+        printf("%ld %ld %g %g %g %g\n", (&c).rows(), (&c).cols(), (&c).at(0, 0), (&c).at(1, 0),
+               (&c).at(0, 1), (&c).at(1, 1));
+    }
+
+    let v3: [3]f64 = [1.0, 2.0, 3.0];
+    let v4: [K]f64 = [0.5; K];
+    let v6: [6]f64 = [0.0; 6];
+    let w: [2]i32 = [1, 2];
+    // CHECK: 6 2 4 42 1 3 0.5 3 2 1
+    unsafe {
+        printf("%g %ld %ld %ld %g %g %g %ld %d %d\n", sum(&v3), len(&w), len(&v4), value::<21 * 2>(),
+               first::<2>(&v3), tail(&v3), tail(&v4), two(&v3, &v6), over(&v3), over(&v4));
+    }
+    // CHECK: 5 7 9 100 13
+    unsafe { printf("%ld %ld %ld %ld %ld\n", value::<5>(), local::<5>(), konst::<9>(), N(), chain::<5>()); }
+
+    let x = Vec::<3>::fill(2.0);
+    let y: Vec<3> = Vec { d: [1.0, 2.0, 3.0] };
+    let z = Vec { d: [1.0; twice(K)] };
+    let p = (&x).push(5.0);
+    let q = Vec::cat(&p, &z);
+    // CHECK: 12 3 8 4 12 5 1
+    unsafe {
+        printf("%g %ld %ld %ld %ld %g %g\n", Vec::dot(&x, &y), (&y).size(), (&z).size(), (&p).size(),
+               (&q).size(), q.d[3], q.d[11]);
+    }
+    let g: Grid<i32, 4, 2> = Grid { cells: [[1, 2, 3, 4], [5, 6, 7, 8]], tag: 0 };
+    // CHECK: 4 8 7
+    unsafe { printf("%ld %ld %d\n", (&g).width(), (&g).area(), *(&g).at(2, 1)); }
+
+    // Two sizes of kernel side by side.
+    let mut img = Array::<f64, 2>::new(9, 8);
+    let mut out = Array::<f64, 2>::new(9, 8);
+    for j in 0..8, i in 0..9 { img[i, j] = (i * i + j) as f64; }
+    let blur3 = [](p: &[9]f64) -> f64 { return mean(p); };
+    let blur5 = [](p: &[25]f64) -> f64 { return mean(p); };
+    stencil::<3>(img, out, &blur3);
+    // CHECK: 6.66667 41.6667
+    unsafe { printf("%g %g\n", out[2, 2], out[6, 5]); }
+    stencil::<5>(img, out, &blur5);
+    // CHECK: 8 43
+    unsafe { printf("%g %g\n", out[2, 2], out[6, 5]); }
+    let fill = [](a: &mut [3]f64) { a[0] = 1.5; a[2] = 2.0; };
+    let got = make(&fill);
+    let m3 = [](p: &[3]f64) -> f64 { return mean(p); };
+    // CHECK: 1.5 0 2 1.16667
+    unsafe { printf("%g %g %g %g\n", got[0], got[1], got[2], apply(&m3, &got)); }
+
+    // An instance owns what its fields own.
+    let h = pad::<16>(1);
+    let h2: Holder<0> = pad::<0>(2);
+    // CHECK: end 16
+    // CHECK-NEXT: drop Buf 2
+    // CHECK-NEXT: drop Buf 1
+    unsafe { printf("end %ld\n", h.b.data.len()); }
+    return 0;
+}

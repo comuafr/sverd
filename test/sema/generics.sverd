@@ -75,11 +75,11 @@ fn structs(a: i32) {
 
 // ---- Not there yet.
 
-struct Mat<T, N: isize> { d: T } // expected-error {{the value parameter 'N' is not supported yet}}
+struct Mat<T, N: u8> { d: T } // expected-error {{a value parameter that is not an 'isize' is not supported yet}}
 struct Num<T> where T: Numeric { d: T } // expected-error {{a 'where' clause on a struct is not supported yet}}
 fn numeric<T>(x: T) -> T where T: Numeric { return x + x; } // expected-error {{a concept as a constraint is not supported yet; only 'fn(...)' is}}
 fn sized<T>(x: T) -> i32 where sizeof(T) > 4 { return 0; } // expected-error {{a constant predicate in a 'where' clause is not supported yet}}
-fn value<N: isize>() -> isize { return N; } // expected-error {{the value parameter 'N' is not supported yet}}
+fn value<N: bool>() -> isize { return 0; } // expected-error {{a value parameter that is not an 'isize' is not supported yet}}
 fn lambda<T>(x: T) { let f = [](y: f64) -> f64 { return y; }; } // expected-error {{a lambda in a generic function is not supported yet}}
 const fn constant<T>(x: T) -> T { return x; } // expected-error {{a generic const fn is not supported yet}}
 fn operator+<T>(a: Box<T>, b: Box<T>) -> Box<T> { return a; } // expected-error {{a generic operator is not supported yet}}

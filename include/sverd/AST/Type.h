@@ -10,6 +10,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Casting.h"
+#include <cassert>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -33,6 +34,10 @@ public:
     TK_Function,
     /// Abstract type parameter of a generic (plan §3.9).
     TK_TypeParam,
+    /// A value in the place of a generic argument or of an array size: an
+    /// integer, or an expression on value parameters (plan §3.9).
+    TK_ConstInt,
+    TK_ConstExpr,
     /// Type of an expression that failed to check; silences follow-up errors.
     TK_Error,
   };
@@ -56,6 +61,9 @@ public:
   bool isReference() const { return K == TK_Reference; }
   bool isPointer() const { return K == TK_Pointer; }
   bool isEnum() const { return K == TK_Enum; }
+  /// Not a type but a compile-time value, where the arguments of a generic
+  /// mix both: `Matrix<f64, 3, N + 1>`. Its type is `isize`.
+  bool isValue() const;
   /// Structs and arrays: values that live in memory rather than in a register.
   bool isAggregate() const {
     return K == TK_Struct || K == TK_Array || isDescriptor();
@@ -69,8 +77,8 @@ public:
   /// is, as long as no constraint says its values can be copied.
   bool isMoveOnly() const;
 
-  /// Whether the type mentions a type parameter: it belongs to the body or
-  /// to the signature of a generic.
+  /// Whether the type mentions a generic parameter, of type or of value:
+  /// it belongs to the body or to the signature of a generic.
   bool isDependent() const;
 
   /// Whether a value of this type holds a reference or a view, and so
@@ -147,13 +155,18 @@ public:
 /// Stack array `[N]T`.
 class ArrayType : public Type {
   Type *Element;
-  uint64_t Size;
+  Type *Size;
 
 public:
-  ArrayType(Type *Element, uint64_t Size)
+  ArrayType(Type *Element, Type *Size)
       : Type(TK_Array), Element(Element), Size(Size) {}
   Type *getElement() const { return Element; }
-  uint64_t getSize() const { return Size; }
+  /// The size as a value: an integer, or in a generic an expression on
+  /// value parameters, `[M * N]T`.
+  Type *getSizeValue() const { return Size; }
+  /// Whether the size is a number, which it is outside generics.
+  bool hasKnownSize() const;
+  uint64_t getSize() const;
   static bool classof(const Type *T) { return T->getKind() == TK_Array; }
 };
 
@@ -255,20 +268,66 @@ public:
   static bool classof(const Type *T) { return T->getKind() == TK_Function; }
 };
 
-/// A type parameter of a generic function or struct. Each declaration has
-/// its own: two parameters named `T` are different types.
+/// A parameter of a generic function or struct: a type `T`, or a value
+/// `N: isize`. Each declaration has its own: two parameters named `T` are
+/// different types.
 class TypeParamType : public Type {
   llvm::StringRef Name;
   unsigned Index;
+  bool Value;
 
 public:
-  TypeParamType(llvm::StringRef Name, unsigned Index)
-      : Type(TK_TypeParam), Name(Name), Index(Index) {}
+  TypeParamType(llvm::StringRef Name, unsigned Index, bool Value = false)
+      : Type(TK_TypeParam), Name(Name), Index(Index), Value(Value) {}
   llvm::StringRef getName() const { return Name; }
+  /// `N: isize`: stands for a value, not for a type.
+  bool isValueParam() const { return Value; }
   /// Position among the parameters of the declaration.
   unsigned getIndex() const { return Index; }
   static bool classof(const Type *T) { return T->getKind() == TK_TypeParam; }
 };
+
+/// An `isize` known at compile time, as a generic argument or as the size
+/// of an array.
+class ConstIntType : public Type {
+  int64_t Value;
+
+public:
+  explicit ConstIntType(int64_t Value) : Type(TK_ConstInt), Value(Value) {}
+  int64_t getValue() const { return Value; }
+  static bool classof(const Type *T) { return T->getKind() == TK_ConstInt; }
+};
+
+/// An `isize` expression on value parameters: `M * N`, `N + 1`. Uniqued by
+/// its shape: two expressions are the same value when they are written the
+/// same, once the constant parts are computed. Without a parameter left,
+/// it is an operation that has no value, such as a division by zero.
+class ConstExprType : public Type {
+public:
+  enum Op { Add, Sub, Mul, Div, Rem, Neg };
+
+private:
+  Op O;
+  Type *LHS, *RHS;
+
+public:
+  ConstExprType(Op O, Type *LHS, Type *RHS)
+      : Type(TK_ConstExpr), O(O), LHS(LHS), RHS(RHS) {}
+  Op getOp() const { return O; }
+  /// The operand of `Neg` is the left one.
+  Type *getLHS() const { return LHS; }
+  Type *getRHS() const { return RHS; }
+  static bool classof(const Type *T) { return T->getKind() == TK_ConstExpr; }
+};
+
+inline bool ArrayType::hasKnownSize() const {
+  return Size->getKind() == TK_ConstInt &&
+         static_cast<const ConstIntType *>(Size)->getValue() >= 0;
+}
+inline uint64_t ArrayType::getSize() const {
+  assert(hasKnownSize() && "the size of the array depends on a parameter");
+  return static_cast<const ConstIntType *>(Size)->getValue();
+}
 
 class ErrorType : public Type {
 public:

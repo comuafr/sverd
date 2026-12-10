@@ -19,8 +19,8 @@ fn h() {
 // CHECK: errors.sverd:[[@LINE-1]]:5: error: 'parallel' is not supported yet
 }
 
-fn k(x: Matrix<f64, 3>) { }
-// CHECK: errors.sverd:[[@LINE-1]]:21: error: a value as a generic argument is not supported yet
+fn k(x: Matrix<f64, 2.5>) { }
+// CHECK: errors.sverd:[[@LINE-1]]:21: error: a generic argument is a type or an integer
 
 struct V { x: f64 }
 fn operator&&(a: V, b: V) -> bool { return true; }

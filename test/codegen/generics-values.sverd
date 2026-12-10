@@ -1,0 +1,41 @@
+// Value parameters (plan §3.9) in the generated code.
+//
+// RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --check-prefix=OPT
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O0 -g %s -o /dev/null
+
+// Value parameters: the size of the kernel is a number in each instance,
+// so the window is a stack array of fixed size and `-O2` inlines the
+// kernel and unrolls over it.
+fn stencil<K: isize, F>(src: View<f64, 1>, dst: View<mut f64, 1>, k: &F)
+    where F: fn(&[K]f64) -> f64
+{
+    for i in 0..(src.len() - K + 1) {
+        let mut win: [K]f64 = [0.0; K];
+        for d in 0..K { win[d] = src[i + d]; }
+        dst[i] = k(&win);
+    }
+}
+fn total<N: isize>(p: &[N]f64) -> f64 {
+    let mut s: f64 = 0.0;
+    for n in 0..N { s += p[n]; }
+    return s;
+}
+
+// CHECK-LABEL: define void @{{.*}}smooth
+// CHECK: call void @{{.*}}7stencil{{.*}}Iv3_L{{[0-9]+}}_E(
+// CHECK: call void @{{.*}}7stencil{{.*}}Iv5_L{{[0-9]+}}_E(
+// OPT-LABEL: define void @{{.*}}smooth
+// OPT-NOT: call {{.*}}@_Sv
+// OPT: ret void
+pub fn smooth(src: View<f64, 1>, dst: View<mut f64, 1>) {
+    let k3 = [](p: &[3]f64) -> f64 { return total(p) / 3.0; };
+    let k5 = [](p: &[5]f64) -> f64 { return total(p) / 5.0; };
+    stencil(src, dst, &k3);
+    stencil(src, dst, &k5);
+}
+
+// The window of an instance is an array of its size.
+// CHECK-LABEL: define internal void @{{.*}}7stencil{{.*}}Iv3_L{{[0-9]+}}_E(
+// CHECK: alloca [3 x double]
+// CHECK-LABEL: define internal double @{{.*}}5total{{.*}}Iv5_E(

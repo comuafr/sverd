@@ -1,0 +1,90 @@
+// Value parameters (plan §3.9): `N: isize`, a constant in each instance,
+// used as a value and in the size of an array.
+// RUN: %sverdc --verify %s
+
+struct Matrix<T, M: isize, N: isize> { data: [M * N]T } // expected-note {{declared here}}
+struct Vec<N: isize> { d: [N]f64 }
+const K: isize = 4;
+const fn twice(n: isize) -> isize { return 2 * n; }
+
+// ---- A type where a value goes, and the reverse.
+
+fn a1(m: Matrix<f64, i32, 3>) { } // expected-error {{'M' is a value parameter: 'i32' is a type}}
+fn a2(m: Matrix<3, 2, 3>) { } // expected-error {{'T' is a type parameter: '3' is a value}}
+fn a3(m: Matrix<f64, 2>) { } // expected-error {{'Matrix' takes 3 type arguments, 2 given}}
+fn a4<N: isize>(x: N) { } // expected-error {{'N' is a value parameter, not a type}}
+fn a5<T>(x: [T]f64) { } // expected-error {{'T' is a type parameter, not a value}}
+fn a6(v: Vec<f64>) { } // expected-error {{'N' is a value parameter: 'f64' is a type}}
+
+// ---- In the body, the parameter is an `isize` that cannot be assigned.
+
+fn b1<N: isize>() -> isize { N = 3; return N; } // expected-error {{cannot assign to an expression that is not a place}}
+fn b2<N: isize>() -> f64 { return N; } // expected-error {{expected 'f64', found 'isize'}}
+fn b3<N: isize>() -> isize { let p: &isize = &N; return *p; } // expected-error {{cannot take the address of a temporary value}}
+
+// ---- Two sizes are the same when they are written the same.
+
+fn c1<N: isize>(a: [N]f64) -> [N + 1]f64 { return a; } // expected-error {{expected '[N + 1]f64', found '[N]f64'}}
+fn c2<N: isize>(a: &[N]f64) -> [3]f64 { return *a; } // expected-error {{expected '[3]f64', found '[N]f64'}}
+fn c3<M: isize, N: isize>(a: [M * N]f64) -> [N * M]f64 { return a; } // expected-error {{expected '[N * M]f64', found '[M * N]f64'}}
+fn c4<N: isize>(a: [N]f64) -> [N]f64 { return [1.0, 2.0]; } // expected-error {{expected '[N]f64', found '[2]f64'}}
+// The constant parts are computed: fine.
+fn c5<N: isize>(a: [N + 2 * 3]f64) -> [N + 6]f64 { return a; }
+fn c6<N: isize>(a: [(N + K) * 2]f64) -> [(N + 4) * (1 + 1)]f64 { return a; }
+fn c7<M: isize, N: isize>(m: &Matrix<f64, M, N>) -> [M * N]f64 { return m.data; }
+
+// ---- What a value that depends on a parameter can be made of.
+
+fn d1<N: isize>(a: [N / 0]f64) { } // expected-error {{'N / 0' has no value: it divides by zero}}
+fn d2<N: isize>(a: [twice(N)]f64) { } // expected-error {{in a value that depends on a generic parameter, more than literals, constants, parameters and '+ - * / %' is not supported yet}}
+fn d3<N: isize>() -> isize { return [0.0; twice(N)].len(); } // expected-error {{in a value that depends on a generic parameter, more than literals, constants, parameters and '+ - * / %' is not supported yet}}
+fn d4<N: isize>(v: View<f64, N>) { } // expected-error {{a rank that depends on a generic parameter is not supported yet}}
+fn d5<N: isize>(a: [N]f64) -> f64 { return a[-1]; } // expected-error {{index -1 is out of bounds for '[N]f64'}}
+fn d6<N: isize>(a: &[N]f64) where N: fn(f64) -> f64 { } // expected-error {{'N' is not a type parameter of 'd6'}}
+fn d7<N: isize, N: isize>() { } // expected-error {{duplicate generic parameter 'N'}}
+fn d8<N: isize>() where N > 0 { } // expected-error {{a constant predicate in a 'where' clause is not supported yet}}
+
+// ---- Deduction and written arguments.
+
+fn len<T, N: isize>(a: &[N]T) -> isize { return N; }
+fn same<N: isize>(a: &[N]f64, b: &[N]f64) { }
+fn noarg<N: isize>() -> isize { return N; } // expected-note {{declared here}}
+fn sum<N: isize>(a: &[N + 1]f64) -> isize { return N; } // expected-note {{declared here}}
+fn each<K: isize, F>(f: &F) -> isize where F: fn(&[K]f64) -> f64 { return K; } // expected-note {{the constraint is here}}
+fn ret<N: isize>() -> Vec<N - 1> { panic("no value"); }
+
+fn calls() {
+    let v: [3]f64 = [1.0, 2.0, 3.0];
+    let w: [2]f64 = [1.0, 2.0];
+    let n: isize = len(&v) + len::<f64, 3>(&v) + len::<f64>(&w);
+    same(&v, &w); // expected-error {{expected '&[3]f64', found '&[2]f64'}}
+    noarg(); // expected-error {{cannot deduce the value parameter 'N' of 'noarg'; write it, as in 'noarg::<...>(...)'}}
+    noarg::<f64>(); // expected-error {{'N' is a value parameter: 'f64' is a type}}
+    len::<3, f64>(&v); // expected-error {{'T' is a type parameter: '3' is a value}}
+    len::<f64, 2>(&v); // expected-error {{expected '&[2]f64', found '&[3]f64'}}
+    // `N + 1` tells nothing about `N`: it is written.
+    sum(&v); // expected-error {{cannot deduce the value parameter 'N' of 'sum'; write it, as in 'sum::<...>(...)'}}
+    let m: isize = sum::<2>(&v) + noarg::<twice(K) + 1>() + noarg::<K>() + noarg::<(K)>();
+    // The signature of the callable tells the parameter of its constraint.
+    let mean = [](p: &[3]f64) -> f64 { return p[0]; };
+    let k: isize = each(&mean) + each::<3>(&mean);
+    each::<5>(&mean); // expected-error {{'closure fn(&[3]f64) -> f64' does not satisfy 'F: fn(&[5]f64) -> f64', which 'each' requires}} expected-note@-2 {{the lambda is a 'fn(&[3]f64) -> f64'}}
+    ret::<0>(); // expected-error {{in '[-1]f64', the size of the array is negative}}
+}
+
+// ---- Structs.
+
+fn structs() {
+    let a: Vec<3> = Vec { d: [0.0; 3] };
+    let b = Vec { d: [0.0; 5] };
+    let c: Vec<5> = b;
+    let d: Vec<K> = Vec { d: [0.0; 5] }; // expected-error {{expected '[4]f64', found '[5]f64'}}
+    let e: Vec<3> = c; // expected-error {{expected 'Vec<3>', found 'Vec<5>'}}
+    let f = Vec::<(1 / 0)> { d: [0.0; 9] }; // expected-error {{constant evaluation failed: division by zero}}
+    let g = Vec::<-1> { d: [0.0; 1] }; // expected-error {{in '[-1]f64', the size of the array is negative}}
+    let h: Matrix<f64, 2, 3> = Matrix { data: [0.0; 6] };
+    let i: Matrix<f64, 2, 3> = Matrix { data: [0.0; 5] }; // expected-error {{expected '[6]f64', found '[5]f64'}}
+    let j = Matrix::<i32, twice(2), K - 1> { data: [0; 12] };
+}
+
+fn main() -> i32 { return 0; }

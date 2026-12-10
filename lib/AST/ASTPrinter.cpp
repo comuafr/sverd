@@ -99,6 +99,9 @@ public:
       return;
     }
     switch (T->K) {
+    case TypeRepr::Value:
+      inlineExpr(T->Size);
+      return;
     case TypeRepr::Named:
       OS << T->Name;
       return;

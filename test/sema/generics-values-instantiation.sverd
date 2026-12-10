@@ -1,0 +1,46 @@
+// What only an instance of a generic with value parameters can tell (plan
+// §3.9): a size that comes out negative, a value that cannot be computed,
+// a constant index outside the array, instances without end.
+// RUN: %sverdc --verify %s
+
+struct Vec<N: isize> { d: [N]f64 }
+
+fn third<N: isize>(a: &[N]f64) -> f64 { // expected-note {{in the instantiation of 'third<2>'}}
+    return a[2]; // expected-error {{index 2 is out of bounds for '[2]f64'}}
+}
+
+// The index is the parameter.
+fn last<N: isize>(a: &[3]f64) -> f64 { // expected-note {{in the instantiation of 'last<3>'}}
+    return a[N]; // expected-error {{index 3 is out of bounds for '[3]f64'}}
+}
+
+fn shrink<N: isize>(a: &[N]f64) -> isize { // expected-note {{in the instantiation of 'shrink<2>'}}
+    let b = [0.0; N - 5]; // expected-error {{in '[-3]f64', the size of the array is negative}}
+    return 0;
+}
+
+fn split<N: isize>() -> isize { // expected-note {{in the instantiation of 'split<0>'}}
+    let v = Vec { d: [0.0; 10 / N] }; // expected-error {{'10 / 0' has no value: it divides by zero}}
+    return 0;
+}
+
+// The instance that would take the value is not made: one error.
+fn square<N: isize>() -> isize { // expected-note {{in the instantiation of 'square<3037000500>'}}
+    return area::<N * N>(); // expected-error {{'3037000500 * 3037000500' has no value: it does not fit in 'isize'}}
+}
+fn area<N: isize>() -> isize { let v = Vec { d: [0.0; N] }; return N; }
+
+// A test at run time does not stop the instances: there is no
+// specialisation to end the recursion with.
+fn count<N: isize>() -> isize { // expected-note {{declared here}}
+    if N == 0 { return 0; }
+    return 1 + count::<N - 1>(); // expected-error {{the instantiation of 'count' does not end: each instance needs another}}
+}
+
+fn main() -> i32 {
+    let w: [2]f64 = [1.0, 2.0];
+    let v: [3]f64 = [1.0, 2.0, 3.0];
+    let x: f64 = third(&w) + last::<2>(&v) + last::<3>(&v);
+    let n: isize = shrink(&w) + split::<0>() + square::<3037000500>() + count::<3>() + area::<4>();
+    return 0;
+}

@@ -185,6 +185,9 @@ class Verifier {
       if (!E->Ty->isInteger())
         fail(E->Loc, "integer literal of non-integer type");
       break;
+    case hir::Expr::EK_ParamValue:
+      fail(E->Loc, "value of a generic parameter left after monomorphisation");
+      break;
     case hir::Expr::EK_FloatLit:
       if (!E->Ty->isFloat())
         fail(E->Loc, "float literal of non-float type");
@@ -222,6 +225,8 @@ class Verifier {
       value(cast<BoundsCheckExpr>(E)->Index);
       if (E->Ty != cast<BoundsCheckExpr>(E)->Index->Ty)
         fail(E->Loc, "bounds check with a wrong type");
+      if (cast<BoundsCheckExpr>(E)->ExtentValue)
+        fail(E->Loc, "bounds check against the size of a generic array");
       break;
     case hir::Expr::EK_Math: {
       const auto *M = cast<MathExpr>(E);

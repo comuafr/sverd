@@ -372,3 +372,33 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **`-fcheck-alias`** ne vérifie dans une instance que les paramètres écrits comme références dans le générique (`x: &mut T`), pas un `x: T` instancié avec une référence.
 - La limite d'ordre de l'étape 1 (pas d'appel de `const fn` dans le type d'un champ ou d'un paramètre) n'est pas levée : elle demande que l'évaluation passe par la monomorphisation, ce qui vient avec les paramètres de valeur.
 - Les critères 1, 4, 5 et 6 de M3 attendent les étapes suivantes (`dot<T>` demande `Numeric`, `Matrix<T, M, N>` les paramètres de valeur).
+
+### Tour 22
+
+**Demandé** : « démarre l'étape 3, on reprend les changelog » (paramètres de valeur). L'échange précédent (la taille du noyau peut-elle être un paramètre générique ?) n'a pas d'entrée, à la demande de l'auteur.
+
+**Fait** :
+- **Paramètres de valeur** `N: isize` sur les fonctions, les structs et les `impl`. Dans un corps, `N` est un `isize` connu dans chaque instance ; dans un type, une taille de tableau : `[N]T`, `[M * N]T`.
+- **`Matrix<T, M, N>`** fonctionne (seconde moitié du critère 1 de M3) : `struct Matrix<T, M: isize, N: isize> { data: [M * N]T }`, `impl<M: isize, N: isize> Matrix<f64, M, N>`, et un produit `mul(a: &Matrix<f64, M, K>, b: &Matrix<f64, K, N>) -> Matrix<f64, M, N>` qui refuse à la compilation deux matrices incompatibles.
+- **Arguments de valeur** : `Matrix<f64, 2, 3>`, `Vec<K>`, `Vec<twice(K) + 1>` (constante et `const fn` dans un argument de valeur : moitié du critère 4 de M3), `value::<21 * 2>()`.
+- **Valeurs qui dépendent d'un paramètre** : `Vec<N + 1>`, `[N + M]f64`. Parties constantes calculées ; deux tailles sont le même type quand elles s'écrivent pareil.
+- **Déduction** : `[N]T` contre `[3]f64`, et à travers un struct générique. La signature d'un callable renseigne les paramètres de sa contrainte (`where F: fn(&[N]f64) -> f64` avec une lambda sur `&[9]f64`).
+- **Arguments écrits en partie** : `stencil::<3>(img, out, &blur)` donne `K`, le type du callable est déduit.
+- **Stencil à taille de noyau générique** : `fn stencil<K: isize, F>(...) where F: fn(&[K * K]f64) -> f64`, instancié en 3x3 et en 5x5 dans le même programme ; à `-O2` il ne reste aucun appel (`test/codegen/generics-values.sverd`, `test/exec/generics-values.sverd`).
+- **Erreurs que seule une instance révèle** : taille négative, valeur sans résultat (division par zéro, dépassement), indice constant ou paramètre hors du tableau. Au site d'appel quand la signature suffit, sinon dans le corps avec la note « in the instantiation of 'f<2>' ».
+- **Mise en œuvre** : les valeurs sont des `Type` (`ConstIntType`, `ConstExprType`), un paramètre de valeur est un `TypeParamType` marqué, donc substitution, unification, cache d'instances et mangling sont ceux des types. La taille d'un `ArrayType` est une valeur. Dans le HIR générique, `N` est un `ParamValueExpr`, remplacé par un littéral dans l'instance.
+- Tests : `test/sema/generics-values.sverd`, `test/sema/generics-values-instantiation.sverd`, `test/hir/generics-values.sverd`, `test/codegen/generics-values.sverd`, `test/exec/generics-values.sverd` (à `-O0`, `-O2` et sous ASan), compléments dans `test/parse/generics.sverd`. 79 tests passent, aussi avec le compilateur sous ASan.
+- Documentation : précisions de §3.9 sous le statut PROPOSITION, ligne M3 du `README.md`, architecture dans `CLAUDE.md`.
+- Commit local, non poussé.
+
+**Écarts** :
+- **Seul `isize`** est accepté comme type d'un paramètre de valeur ; les autres sont « not supported yet ». Le plan n'en cite pas d'autre.
+- **Pas d'algèbre sur les tailles** : `[M * N]T` et `[N * M]T` sont deux types. Choix pris seul, à confirmer : c'est la règle la plus simple à expliquer, et celle de C++.
+- **Pas d'appel de `const fn` sur un paramètre** dans un type (`[next_pow2(N)]T`) : « not supported yet ». Un appel sur des constantes passe (`Vec<twice(K)>`). La limite d'ordre de l'étape 1 (appel de `const fn` dans le type d'un champ ou d'un paramètre) reste donc en place, contrairement à ce que j'avais annoncé au tour 21.
+- **Rang générique refusé** : `View<T, R>` avec `R` paramètre est « not supported yet ». Le nombre d'indices d'un accès dépendrait de l'instance.
+- **Prédicats constants toujours refusés** (`where N > 0`) : ils sont à l'étape 4. Sans eux, une valeur invalide n'est vue qu'à l'instanciation, d'où une nouvelle famille d'exceptions à « une instanciation ne peut pas échouer dans le corps » (D5).
+- **Arguments écrits en partie** et **déduction par la signature du callable** : deux ajouts que le plan ne prévoit pas, pris seuls pour que le stencil s'écrive. Sans eux, `K` ne pouvait ni se déduire (`K * K` ne dit rien de `K`) ni s'écrire seul (le type d'une closure n'a pas de nom). À confirmer.
+- **Récursion sur une valeur impossible** : `count::<N - 1>()` ne s'arrête pas, faute de spécialisation (hors v1 d'après le plan). Elle est refusée après 64 niveaux.
+- **Un nom seul en argument** (`Vec<K>`) est résolu par Sema : type s'il en existe un de ce nom, sinon constante.
+- Le stencil reste limité à un type de pixel fixé (`f64`) : le rendre générique sur le pixel demande `Copy`, donc l'étape 4.
+- Le critère 1 de M3 n'est atteint qu'à moitié : `dot<T>` demande le concept `Numeric`.

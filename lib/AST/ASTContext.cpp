@@ -42,9 +42,57 @@ ReferenceType *ASTContext::getReference(Type *Pointee, bool Mut) {
 }
 
 ArrayType *ASTContext::getArray(Type *Element, uint64_t Size) {
+  return getArrayOfSize(Element, getConstInt(Size));
+}
+
+ArrayType *ASTContext::getArrayOfSize(Type *Element, Type *Size) {
+  assert(Size->isValue() && "the size of an array is a value");
   ArrayType *&T = Arrays[{Element, Size}];
   if (!T)
     T = make<ArrayType>(Element, Size);
+  return T;
+}
+
+ConstIntType *ASTContext::getConstInt(int64_t V) {
+  ConstIntType *&T = ConstInts[V];
+  if (!T)
+    T = make<ConstIntType>(V);
+  return T;
+}
+
+/// The result of \p Op in `isize`, as the interpreter computes it (plan
+/// §3.10); false when it has none.
+static bool foldConst(ConstExprType::Op Op, int64_t L, int64_t R,
+                      int64_t &Out) {
+  switch (Op) {
+  case ConstExprType::Add:
+    return !__builtin_add_overflow(L, R, &Out);
+  case ConstExprType::Sub:
+    return !__builtin_sub_overflow(L, R, &Out);
+  case ConstExprType::Mul:
+    return !__builtin_mul_overflow(L, R, &Out);
+  case ConstExprType::Div:
+  case ConstExprType::Rem:
+    if (R == 0 || (L == INT64_MIN && R == -1))
+      return false;
+    Out = Op == ConstExprType::Div ? L / R : L % R;
+    return true;
+  case ConstExprType::Neg:
+    return !__builtin_sub_overflow(int64_t(0), L, &Out);
+  }
+  return false;
+}
+
+Type *ASTContext::getConstExpr(ConstExprType::Op Op, Type *LHS, Type *RHS) {
+  auto *L = llvm::dyn_cast<ConstIntType>(LHS);
+  auto *R = RHS ? llvm::dyn_cast<ConstIntType>(RHS) : nullptr;
+  int64_t V;
+  if (L && (R || !RHS) &&
+      foldConst(Op, L->getValue(), R ? R->getValue() : 0, V))
+    return getConstInt(V);
+  ConstExprType *&T = ConstExprs[{Op, LHS, RHS}];
+  if (!T)
+    T = make<ConstExprType>(Op, LHS, RHS);
   return T;
 }
 
@@ -160,10 +208,16 @@ Type *ASTContext::substitute(Type *T, const TypeMap &Map) {
   case Type::TK_Builtin:
   case Type::TK_Enum:
   case Type::TK_Error:
+  case Type::TK_ConstInt:
     return T;
   case Type::TK_TypeParam: {
     auto It = Map.find(llvm::cast<TypeParamType>(T));
     return It == Map.end() ? T : It->second;
+  }
+  case Type::TK_ConstExpr: {
+    auto *X = llvm::cast<ConstExprType>(T);
+    return getConstExpr(X->getOp(), substitute(X->getLHS(), Map),
+                        X->getRHS() ? substitute(X->getRHS(), Map) : nullptr);
   }
   case Type::TK_Pointer: {
     auto *P = llvm::cast<PointerType>(T);
@@ -175,7 +229,8 @@ Type *ASTContext::substitute(Type *T, const TypeMap &Map) {
   }
   case Type::TK_Array: {
     auto *A = llvm::cast<ArrayType>(T);
-    return getArray(substitute(A->getElement(), Map), A->getSize());
+    return getArrayOfSize(substitute(A->getElement(), Map),
+                          substitute(A->getSizeValue(), Map));
   }
   case Type::TK_HeapArray: {
     auto *A = llvm::cast<HeapArrayType>(T);
@@ -220,13 +275,38 @@ static std::string findInvalid(const Type *T, std::set<const Type *> &Seen) {
   case Type::TK_Enum:
   case Type::TK_Error:
   case Type::TK_TypeParam:
+  case Type::TK_ConstInt:
     return "";
+  case Type::TK_ConstExpr: {
+    // With numbers for operands, it would be a number if it had a value.
+    const auto *X = llvm::cast<ConstExprType>(T);
+    const auto *R =
+        X->getRHS() ? llvm::dyn_cast<ConstIntType>(X->getRHS()) : nullptr;
+    bool ByZero =
+        R && R->getValue() == 0 &&
+        (X->getOp() == ConstExprType::Div || X->getOp() == ConstExprType::Rem);
+    if (ByZero ||
+        (llvm::isa<ConstIntType>(X->getLHS()) && (R || !X->getRHS()))) {
+      return "'" + T->str() + "' has no value: " +
+             (ByZero ? "it divides by zero" : "it does not fit in 'isize'");
+    }
+    std::string Why = findInvalid(X->getLHS(), Seen);
+    if (Why.empty() && X->getRHS())
+      Why = findInvalid(X->getRHS(), Seen);
+    return Why;
+  }
   case Type::TK_Pointer:
     return findInvalid(llvm::cast<PointerType>(T)->getPointee(), Seen);
   case Type::TK_Reference:
     return findInvalid(llvm::cast<ReferenceType>(T)->getPointee(), Seen);
-  case Type::TK_Array:
-    return findInvalid(llvm::cast<ArrayType>(T)->getElement(), Seen);
+  case Type::TK_Array: {
+    const auto *A = llvm::cast<ArrayType>(T);
+    if (const auto *N = llvm::dyn_cast<ConstIntType>(A->getSizeValue());
+        N && N->getValue() < 0)
+      return "in '" + T->str() + "', the size of the array is negative";
+    std::string Why = findInvalid(A->getSizeValue(), Seen);
+    return Why.empty() ? findInvalid(A->getElement(), Seen) : Why;
+  }
   case Type::TK_HeapArray:
   case Type::TK_View: {
     const Type *Elem = llvm::cast<DescriptorType>(T)->getElement();
@@ -244,6 +324,10 @@ static std::string findInvalid(const Type *T, std::set<const Type *> &Seen) {
     if (D->Endless)
       return "the instantiation of struct '" + D->GenericOf->Name.str() +
              "' does not end: each instance needs another";
+    for (const Type *A : D->TypeArgs)
+      if (A->isValue())
+        if (std::string Why = findInvalid(A, Seen); !Why.empty())
+          return Why;
     if (!D->GenericOf)
       return "";
     for (const FieldDecl *F : D->Fields) {

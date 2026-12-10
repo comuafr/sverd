@@ -75,6 +75,12 @@ class Sema {
   void enterGenerics(const std::vector<GenericParam> &Params);
   bool checkTypeValid(SourceLoc Loc, Type *T);
   Type *resolveInstance(const TypeRepr *T);
+  Type *resolveGenericArg(const TypeRepr *A);
+  bool checkArgKind(SourceLoc Loc, const GenericParam &P, Type *Arg,
+                    bool Diagnose);
+  bool mentionsValueParam(const Expr *E) const;
+  Type *symbolicValue(const Expr *E);
+  Type *sizeValue(Expr *E);
   bool unify(Type *P, Type *A, Deduction &D);
   bool isCallableAs(Type *T, FunctionType *Sig) const;
   bool deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F, Type *QualTy,

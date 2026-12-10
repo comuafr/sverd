@@ -124,6 +124,9 @@ public:
         OS << cast<hir::IntLitExpr>(E)->Value;
       OS << E->Ty->str();
       break;
+    case hir::Expr::EK_ParamValue:
+      OS << cast<hir::ParamValueExpr>(E)->Param->getName();
+      break;
     case hir::Expr::EK_FloatLit: {
       llvm::SmallString<32> Text;
       llvm::APFloat(cast<hir::FloatLitExpr>(E)->Value).toString(Text);
@@ -160,7 +163,10 @@ public:
     case hir::Expr::EK_BoundsCheck:
       OS << "bounds(";
       expr(cast<BoundsCheckExpr>(E)->Index);
-      OS << ", " << cast<BoundsCheckExpr>(E)->Extent << ')';
+      if (const Type *V = cast<BoundsCheckExpr>(E)->ExtentValue)
+        OS << ", " << V->str() << ')';
+      else
+        OS << ", " << cast<BoundsCheckExpr>(E)->Extent << ')';
       break;
     case hir::Expr::EK_Math: {
       const auto *M = cast<MathExpr>(E);

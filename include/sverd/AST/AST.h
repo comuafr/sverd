@@ -61,8 +61,20 @@ inline bool isLogical(BinaryOp Op) {
 
 struct TypeRepr {
   /// `Generic` is `Array<T, R>`, `View<T, R>` or `Split<T, R>`; `Instance`
-  /// is a generic struct with its arguments, `Pair<i32, f64>`.
-  enum Kind { Named, Array, Reference, Pointer, Generic, Instance, Function };
+  /// is a generic struct with its arguments, `Pair<i32, f64>`. `Value` is
+  /// not a type but a value among generic arguments, `Matrix<f64, 2 * N>`:
+  /// Size is its expression. An argument that is a lone name is `Named`,
+  /// whether it names a type or a value.
+  enum Kind {
+    Named,
+    Array,
+    Reference,
+    Pointer,
+    Generic,
+    Instance,
+    Function,
+    Value
+  };
   Kind K;
   SourceLoc Loc;
   llvm::StringRef Name;      // Named
@@ -171,6 +183,8 @@ public:
   FunctionDecl *Fn = nullptr;
   /// Set by Sema when the name is a constant.
   ConstDecl *Const = nullptr;
+  /// Set by Sema when the name is a value parameter of the generic around.
+  TypeParamType *ValueParam = nullptr;
   NameExpr(SourceLoc Loc, llvm::StringRef Name)
       : Expr(EK_Name, Loc), Name(Name) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Name; }
@@ -587,8 +601,9 @@ struct GenericParam {
   llvm::StringRef Name;
   /// The type of a value parameter; null for a type parameter.
   TypeRepr *ValueTy = nullptr;
-  /// Set by Sema.
+  /// Set by Sema: what stands for the parameter, a type or a value.
   TypeParamType *Ty = nullptr;
+  bool isValue() const { return ValueTy != nullptr; }
   /// Set by Sema: where the `where` clause constrains the parameter.
   SourceLoc ConstraintLoc;
 };

@@ -48,3 +48,15 @@ fn main() -> i32 {
     if a < b { }
     return 0;
 }
+
+// A value among the arguments: literals, names, `+ - * / %`, calls and
+// parentheses. A lone name is a type or a value, which Sema tells.
+// CHECK: (fn sized<N: isize> (a: Mat<f64, N + 1>, b: Mat<Mat<f64, 1>, twice(K) % 3>, c: Mat<T, 2 * (N - 1)>) -> Mat<f64, -N>
+fn sized<N: isize>(a: Mat<f64, N + 1>, b: Mat<Mat<f64, 1>, twice(K) % 3>, c: Mat<T, 2 * (N - 1)>) -> Mat<f64, -N> {
+    // CHECK: (name g<N * 2, f64>)
+    let x = g::<N * 2, f64>(a);
+    // CHECK: (struct-lit Mat<f64, (N)>
+    let y = Mat::<f64, (N)> { d: z };
+    // CHECK: (path Mat<f64, K>::zero)
+    return Mat::<f64, K>::zero();
+}

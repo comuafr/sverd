@@ -26,7 +26,9 @@ class ASTContext {
   ErrorType Error;
   std::map<std::pair<Type *, bool>, PointerType *> Pointers;
   std::map<std::pair<Type *, bool>, ReferenceType *> References;
-  std::map<std::pair<Type *, uint64_t>, ArrayType *> Arrays;
+  std::map<std::pair<Type *, Type *>, ArrayType *> Arrays;
+  std::map<int64_t, ConstIntType *> ConstInts;
+  std::map<std::tuple<int, Type *, Type *>, ConstExprType *> ConstExprs;
   std::map<std::pair<Type *, unsigned>, HeapArrayType *> HeapArrays;
   std::map<std::tuple<Type *, bool, unsigned, ViewLayout>, ViewType *> Views;
   std::map<std::tuple<std::vector<Type *>, Type *, bool>, FunctionType *>
@@ -78,6 +80,15 @@ public:
   /// `split_at` returns.
   StructType *getSplit(ViewType *Half);
   ArrayType *getArray(Type *Element, uint64_t Size);
+  /// The array whose size is the value \p Size, a number or an expression
+  /// on value parameters.
+  ArrayType *getArrayOfSize(Type *Element, Type *Size);
+  /// The value \p V, an `isize`.
+  ConstIntType *getConstInt(int64_t V);
+  /// The value of \p Op on the values \p LHS and \p RHS (null for `Neg`):
+  /// a number when both are and the operation has a result in `isize`,
+  /// else the expression itself.
+  Type *getConstExpr(ConstExprType::Op Op, Type *LHS, Type *RHS);
   FunctionType *getFunction(std::vector<Type *> Params, Type *Result,
                             bool Variadic);
 
@@ -105,8 +116,9 @@ public:
     return Map;
   }
   /// Why \p T cannot exist, when an instantiation made a type the language
-  /// has not: a view of references, a field that is a reference. Empty
-  /// when the type is fine. Meaningful once the move-only structs are
+  /// has not: a view of references, a field that is a reference, an array
+  /// of negative size, a value that cannot be computed. Empty when the
+  /// type is fine. Meaningful once the move-only structs are
   /// known.
   std::string findInvalidType(const Type *T);
 };

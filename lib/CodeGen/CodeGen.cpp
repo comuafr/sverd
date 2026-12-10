@@ -166,6 +166,8 @@ public:
       return ST;
     }
     case Type::TK_TypeParam:
+    case Type::TK_ConstInt:
+    case Type::TK_ConstExpr:
     case Type::TK_Error:
       break;
     }
@@ -1320,6 +1322,8 @@ class CodeGenFunction {
         isa<hir::BoundsCheckExpr>(E))
       setLocation(E->Loc);
     switch (E->getKind()) {
+    case hir::Expr::EK_ParamValue:
+      llvm_unreachable("generic HIR in CodeGen");
     case hir::Expr::EK_IntLit:
       return llvm::ConstantInt::get(CGM.convertType(E->Ty),
                                     cast<hir::IntLitExpr>(E)->Value,

@@ -668,28 +668,56 @@ std::vector<WherePredicate> Parser::parseWhere() {
   return Preds;
 }
 
-/// `<i32, View<f64, 1>>`: the type arguments of a generic struct or
-/// function.
+static unsigned getBinaryOp(TK Kind, BinaryOp &Op);
+/// Precedence of `+` and `-`.
+static const unsigned AdditivePrec = 9;
+
+/// `<i32, View<f64, 1>, 2 * N>`: the arguments of a generic struct or
+/// function, types and values. A value is written with literals, names,
+/// `+ - * / %` and parentheses: a comparison or a shift would end the list.
 std::vector<TypeRepr *> Parser::parseTypeArgs() {
   std::vector<TypeRepr *> Args;
   consume(); // <
   while (!at(TK::Greater) && !at(TK::Eof)) {
+    bool IsValue = false;
     switch (tok().Kind) {
     case TK::IntLiteral:
-    case TK::FloatLiteral:
     case TK::Minus:
+    case TK::LParen:
+      IsValue = true;
+      break;
+    case TK::Identifier: {
+      // A lone name is a type or a value: Sema tells.
+      BinaryOp Op;
+      unsigned Prec = getBinaryOp(peek().Kind, Op);
+      IsValue = Prec >= AdditivePrec || peek().is(TK::LParen);
+      break;
+    }
+    case TK::FloatLiteral:
     case TK::KwTrue:
     case TK::KwFalse:
-      unsupported("a value as a generic argument");
+      Diags.error(tok().Loc, "a generic argument is a type or an integer");
       parseUnary();
-      break;
+      if (!tryConsume(TK::Comma))
+        goto Done;
+      continue;
     default:
-      Args.push_back(parseType());
       break;
+    }
+    if (IsValue) {
+      auto *T = Ctx.make<TypeRepr>(TypeRepr::Value, tok().Loc);
+      bool Saved = NoStructLit;
+      NoStructLit = true;
+      T->Size = parseBinary(AdditivePrec);
+      NoStructLit = Saved;
+      Args.push_back(T);
+    } else {
+      Args.push_back(parseType());
     }
     if (!tryConsume(TK::Comma))
       break;
   }
+Done:
   closeAngle("after type arguments");
   return Args;
 }

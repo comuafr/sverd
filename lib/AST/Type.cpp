@@ -66,7 +66,15 @@ bool Type::isMoveOnly() const {
     return A->getElement()->isMoveOnly();
   if (const auto *S = dyn_cast<StructType>(this))
     return S->getDecl()->IsMoveOnly;
-  return K == TK_HeapArray || K == TK_TypeParam;
+  if (const auto *P = dyn_cast<TypeParamType>(this))
+    return !P->isValueParam();
+  return K == TK_HeapArray;
+}
+
+bool Type::isValue() const {
+  if (const auto *P = dyn_cast<TypeParamType>(this))
+    return P->isValueParam();
+  return K == TK_ConstInt || K == TK_ConstExpr;
 }
 
 bool Type::isDependent() const {
@@ -74,15 +82,22 @@ bool Type::isDependent() const {
   case TK_Builtin:
   case TK_Enum:
   case TK_Error:
+  case TK_ConstInt:
     return false;
   case TK_TypeParam:
     return true;
+  case TK_ConstExpr: {
+    const auto *X = cast<ConstExprType>(this);
+    return X->getLHS()->isDependent() ||
+           (X->getRHS() && X->getRHS()->isDependent());
+  }
   case TK_Pointer:
     return cast<PointerType>(this)->getPointee()->isDependent();
   case TK_Reference:
     return cast<ReferenceType>(this)->getPointee()->isDependent();
   case TK_Array:
-    return cast<ArrayType>(this)->getElement()->isDependent();
+    return cast<ArrayType>(this)->getElement()->isDependent() ||
+           cast<ArrayType>(this)->getSizeValue()->isDependent();
   case TK_HeapArray:
   case TK_View:
     return cast<DescriptorType>(this)->getElement()->isDependent();
@@ -103,8 +118,8 @@ bool Type::isDependent() const {
 }
 
 static bool findBorrow(const Type *T, bool MutOnly) {
-  if (isa<TypeParamType>(T))
-    return true;
+  if (const auto *P = dyn_cast<TypeParamType>(T))
+    return !P->isValueParam();
   if (const auto *R = dyn_cast<ReferenceType>(T))
     return !MutOnly || R->isMut() || findBorrow(R->getPointee(), MutOnly);
   if (const auto *V = dyn_cast<ViewType>(T))
@@ -138,7 +153,7 @@ std::string Type::str() const {
   }
   case TK_Array: {
     const auto *A = cast<ArrayType>(this);
-    return "[" + std::to_string(A->getSize()) + "]" + A->getElement()->str();
+    return "[" + A->getSizeValue()->str() + "]" + A->getElement()->str();
   }
   case TK_HeapArray: {
     const auto *A = cast<HeapArrayType>(this);
@@ -160,6 +175,29 @@ std::string Type::str() const {
       S += (I ? ", " : "<") + D->Generics[I].Name.str() +
            (I + 1 == D->Generics.size() ? ">" : "");
     return S;
+  }
+  case TK_ConstInt:
+    return std::to_string(cast<ConstIntType>(this)->getValue());
+  case TK_ConstExpr: {
+    const auto *X = cast<ConstExprType>(this);
+    auto Prec = [](const Type *T) {
+      const auto *E = dyn_cast<ConstExprType>(T);
+      if (!E)
+        return isa<ConstIntType>(T) && cast<ConstIntType>(T)->getValue() < 0
+                   ? 3
+                   : 4;
+      return E->getOp() == ConstExprType::Neg   ? 3
+             : E->getOp() >= ConstExprType::Mul ? 2
+                                                : 1;
+    };
+    auto Operand = [&](const Type *T, int Min) {
+      return Prec(T) < Min ? "(" + T->str() + ")" : T->str();
+    };
+    if (X->getOp() == ConstExprType::Neg)
+      return "-" + Operand(X->getLHS(), 4);
+    int P = Prec(X);
+    return Operand(X->getLHS(), P) + " " + "+-*/%"[X->getOp()] + " " +
+           Operand(X->getRHS(), P + 1);
   }
   case TK_Enum:
     return cast<EnumType>(this)->getDecl()->Name.str();

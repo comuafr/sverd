@@ -29,9 +29,32 @@ void sverd::mangleType(const Type *T, std::string &Out) {
     mangleType(cast<PointerType>(T)->getPointee(), Out);
     return;
   case Type::TK_Array:
-    Out += 'A' + std::to_string(cast<ArrayType>(T)->getSize()) + '_';
+    // `A3_`, or in the name of a generic `A` and the size as a value.
+    Out += 'A';
+    if (cast<ArrayType>(T)->hasKnownSize())
+      Out += std::to_string(cast<ArrayType>(T)->getSize()) + '_';
+    else
+      mangleType(cast<ArrayType>(T)->getSizeValue(), Out);
     mangleType(cast<ArrayType>(T)->getElement(), Out);
     return;
+  case Type::TK_ConstInt: {
+    // A value among generic arguments: `v3_`, `vn3_` for -3.
+    int64_t V = cast<ConstIntType>(T)->getValue();
+    Out += V < 0 ? "vn" + std::to_string(0 - static_cast<uint64_t>(V))
+                 : "v" + std::to_string(V);
+    Out += '_';
+    return;
+  }
+  case Type::TK_ConstExpr: {
+    const auto *X = cast<ConstExprType>(T);
+    static const char *const Codes[] = {"pl", "mi", "ml", "dv", "rm", "ng"};
+    Out += 'x';
+    Out += Codes[X->getOp()];
+    mangleType(X->getLHS(), Out);
+    if (X->getRHS())
+      mangleType(X->getRHS(), Out);
+    return;
+  }
   case Type::TK_HeapArray:
   case Type::TK_View: {
     // H: Array; V and W: View and View<mut>; X and Y: the same, Strided.
@@ -471,6 +494,8 @@ class Lowering {
       if (const ConstDecl *C = cast<NameExpr>(E)->Const)
         return Ctx.make<hir::MaterializeExpr>(
             lowerConst(C->Value, C->Ty, E->Loc), E->Loc);
+      if (cast<NameExpr>(E)->ValueParam)
+        return Ctx.make<hir::MaterializeExpr>(lowerValue(E), E->Loc);
       return varPlace(cast<NameExpr>(E)->Var, E->Loc);
     case Expr::EK_Deref:
       return Ctx.make<hir::DerefExpr>(lowerValue(cast<DerefExpr>(E)->Sub),
@@ -501,10 +526,16 @@ class Lowering {
       }
       hir::Expr *Base = lowerBasePlace(I->Base);
       hir::Expr *Index = lowerValue(I->Indices[0]);
-      // Sema has already checked constant indices.
-      if (Opts.Checks && !isa<hir::IntLitExpr>(Index))
-        Index = Ctx.make<hir::BoundsCheckExpr>(
-            Index, cast<ArrayType>(Base->Ty)->getSize(), Index->Loc);
+      // Sema has already checked constant indices, and so does each
+      // instance of a generic for an array whose size depends on it.
+      if (Opts.Checks && !isa<hir::IntLitExpr>(Index)) {
+        auto *AT = cast<ArrayType>(Base->Ty);
+        auto *Check = Ctx.make<hir::BoundsCheckExpr>(
+            Index, AT->hasKnownSize() ? AT->getSize() : 0, Index->Loc);
+        if (!AT->hasKnownSize())
+          Check->ExtentValue = AT->getSizeValue();
+        Index = Check;
+      }
       return Ctx.make<hir::IndexExpr>(Base, Index, E->Ty, E->Loc);
     }
     default:
@@ -545,6 +576,8 @@ class Lowering {
         return Ctx.make<hir::FnAddrExpr>(function(N->Fn), E->Ty, Loc);
       if (const auto *N = dyn_cast<NameExpr>(E); N && N->Const)
         return lowerConst(N->Const->Value, N->Const->Ty, Loc);
+      if (const auto *N = dyn_cast<NameExpr>(E); N && N->ValueParam)
+        return Ctx.make<hir::ParamValueExpr>(N->ValueParam, E->Ty, Loc);
       [[fallthrough]];
     case Expr::EK_Deref:
     case Expr::EK_Field:
