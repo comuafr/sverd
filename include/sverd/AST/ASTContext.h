@@ -13,6 +13,10 @@
 
 namespace sverd {
 
+class StructDecl;
+/// What each type parameter stands for.
+using TypeMap = std::map<const TypeParamType *, Type *>;
+
 /// Owns every AST node, HIR node and type of a compilation.
 class ASTContext {
   std::vector<std::pair<void *, void (*)(void *)>> Nodes;
@@ -28,6 +32,13 @@ class ASTContext {
   std::map<std::tuple<std::vector<Type *>, Type *, bool>, FunctionType *>
       Functions;
   std::map<ViewType *, StructType *> Splits;
+  std::map<std::pair<StructDecl *, std::vector<Type *>>, StructDecl *>
+      Instances;
+  std::vector<StructDecl *> InstanceList;
+  /// Instances whose generic had no field types yet when they were made.
+  std::vector<StructDecl *> Incomplete;
+  unsigned InstanceDepth = 0;
+  void completeInstance(StructDecl *D);
 
 public:
   ASTContext();
@@ -69,6 +80,35 @@ public:
   ArrayType *getArray(Type *Element, uint64_t Size);
   FunctionType *getFunction(std::vector<Type *> Params, Type *Result,
                             bool Variadic);
+
+  /// The instance of the generic struct \p Generic for \p Args, one type
+  /// per parameter: `Pair<i32, f64>` (plan §3.9). With the parameters
+  /// themselves as arguments, the generic itself.
+  StructDecl *getStructInstance(StructDecl *Generic, std::vector<Type *> Args);
+  /// Every instance made so far.
+  const std::vector<StructDecl *> &structInstances() const {
+    return InstanceList;
+  }
+  /// Gives their fields to the instances made before their generic had
+  /// its own.
+  void completeInstances();
+  /// \p T with each type parameter in \p Map replaced by its type.
+  Type *substitute(Type *T, const TypeMap &Map);
+  /// The map from the parameters of \p Params to \p Args.
+  template <class ParamList>
+  static TypeMap makeTypeMap(const ParamList &Params,
+                             const std::vector<Type *> &Args) {
+    TypeMap Map;
+    for (size_t I = 0; I != Params.size() && I != Args.size(); ++I)
+      if (Params[I].Ty && Args[I])
+        Map[Params[I].Ty] = Args[I];
+    return Map;
+  }
+  /// Why \p T cannot exist, when an instantiation made a type the language
+  /// has not: a view of references, a field that is a reference. Empty
+  /// when the type is fine. Meaningful once the move-only structs are
+  /// known.
+  std::string findInvalidType(const Type *T);
 };
 
 } // namespace sverd

@@ -1,0 +1,50 @@
+// Generic functions, structs and impl blocks, `where` clauses and type
+// arguments (plan §3.9, grammar in §4).
+//
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+// CHECK: (struct Pair<T, U>
+// CHECK-NEXT: (field first: T)
+// CHECK-NEXT: (field second: U))
+struct Pair<T, U> { first: T, second: U }
+
+// The parser takes value parameters and every kind of predicate; Sema
+// says which ones it has.
+// CHECK: (struct Wrap<T> where T: Numeric
+struct Wrap<T> where T: Numeric { v: T }
+// CHECK: (struct Mat<T, N: isize>
+struct Mat<T, N: isize> { d: T }
+
+// The parameters of the block belong to each of its functions.
+// CHECK: (fn <T, U>Pair<T, U>::new<V> (a: T, b: U, c: V) -> Pair<T, U>
+// CHECK: (struct-lit Pair
+impl<T, U> Pair<T, U> {
+    fn new<V>(a: T, b: U, c: V) -> Pair<T, U> { return Pair { first: a, second: b }; }
+}
+
+// CHECK: (fn apply<F, T> (f: &F, x: T) -> T where F: fn(T) -> T, T: Numeric, sizeof(T) > 4
+fn apply<F, T>(f: &F, x: T) -> T where F: fn(T) -> T, T: Numeric, sizeof(T) > 4 {
+    return f(x);
+}
+
+fn main() -> i32 {
+    // `>>` closes two lists of arguments.
+    // CHECK: (let p: Pair<Pair<i32, i32>, Wrap<Wrap<f64>>>
+    let p: Pair<Pair<i32, i32>, Wrap<Wrap<f64>>> = make();
+    // CHECK: (let w: Wrap<Wrap<i32>>
+    // CHECK-NEXT: (int 1))
+    let w: Wrap<Wrap<i32>>= 1;
+    // In an expression, type arguments come after `::` (the turbofish).
+    // CHECK: (path Pair<i32, f64>::new<u8>)
+    let q = Pair::<i32, f64>::new::<u8>(1, 2.0, 3u8);
+    // CHECK: (struct-lit Pair<i32, f64>
+    let r = Pair::<i32, f64> { first: 1, second: 2.0 };
+    // CHECK: (name id<View<f64, 1>>)
+    let s = id::<View<f64, 1>>(v);
+    // A bare `<` after a name stays a comparison.
+    // CHECK: (binary <
+    // CHECK-NEXT: (name a)
+    // CHECK-NEXT: (name b))
+    if a < b { }
+    return 0;
+}

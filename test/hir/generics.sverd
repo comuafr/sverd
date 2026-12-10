@@ -1,0 +1,69 @@
+// Monomorphisation (plan §3.9, §6.3): the HIR that reaches CodeGen has one
+// function per instance and no type parameter left.
+//
+// RUN: %sverdc --emit-hir %s | %FileCheck %s
+
+struct Pair<T, U> { first: T, second: U }
+
+impl<T, U> Pair<T, U> {
+    fn new(a: T, b: U) -> Pair<T, U> { return Pair { first: a, second: b }; }
+}
+
+fn id<T>(x: T) -> T { return x; }
+fn first<T, U>(p: &Pair<T, U>) -> &T { return &p.first; }
+fn apply<F>(f: &F, x: f64) -> f64 where F: fn(f64) -> f64 { return f(x); }
+fn nested<T>(x: T) -> T { return id(x); }
+fn unused<T>(x: T) -> T { return x; }
+fn square(x: f64) -> f64 { return x * x; }
+
+// Each call names its instance; the generic functions are gone.
+// CHECK-LABEL: external fn main() -> i32 {
+// CHECK: let a: i32 = [[ID_I32:_Sv.*2id.*IiE]](1i32);
+// CHECK: let b: f64 = [[ID_F64:_Sv.*2id.*IdE]](2.5f64);
+// CHECK: let c: i32 = [[ID_I32]](copy a);
+// CHECK: let p: Pair<i32, f64> = [[NEW:_Sv.*N4PairI.*3new.*IidE]](copy a, copy b);
+// CHECK: let r: &i32 = [[FIRST:_Sv.*5first.*IidE]](&p);
+// CHECK: let k: f64 = 3f64;
+// CHECK: let scale: closure fn(f64) -> f64 = closure fn(f64) -> f64 { k: copy k };
+// CHECK: let d: f64 = [[APPLY_L:_Sv.*5apply.*IL0_E]](&scale, 1f64);
+// CHECK: let sq: fn(f64) -> f64 = fn [[SQUARE:_Sv.*6square.*]];
+// CHECK: let e: f64 = [[APPLY_F:_Sv.*5apply.*IFdEdE]](&sq, 2f64);
+// CHECK: let n: f64 = [[NESTED:_Sv.*6nested.*IdE]](copy b);
+fn main() -> i32 {
+    let a: i32 = id(1);
+    let b: f64 = id(2.5);
+    let c: i32 = id(a);
+    let p: Pair<i32, f64> = Pair::new(a, b);
+    let r: &i32 = first(&p);
+    let k: f64 = 3.0;
+    let scale = [k](x: f64) -> f64 { return k * x; };
+    let d: f64 = apply(&scale, 1.0);
+    let sq: fn(f64) -> f64 = square;
+    let e: f64 = apply(&sq, 2.0);
+    let n: f64 = nested(b);
+    return c;
+}
+
+// CHECK: internal fn [[ID_I32]](x: i32) -> i32 {
+// CHECK-NEXT: return copy x;
+// CHECK: internal fn [[ID_F64]](x: f64) -> f64 {
+
+// The fields are those of the instance of the struct.
+// CHECK: internal fn [[NEW]](a: i32, b: f64) -> Pair<i32, f64> {
+// CHECK-NEXT: return Pair<i32, f64> { first: copy a, second: copy b };
+// CHECK: internal fn [[FIRST]](p: &Pair<i32, f64>) -> &i32 {
+// CHECK-NEXT: return &(*copy p).first;
+
+// A call through `where F: fn(...)` is the direct call of the body of the
+// lambda for a closure, and a call through the pointer for a function.
+// CHECK: internal fn [[APPLY_L]](f: &closure fn(f64) -> f64, x: f64) -> f64 {
+// CHECK-NEXT: return {{_Sv.*lambda.*}}(&(*copy f), copy x);
+// CHECK: internal fn [[APPLY_F]](f: &fn(f64) -> f64, x: f64) -> f64 {
+// CHECK-NEXT: return (copy (*copy f))(copy x);
+
+// An instance asks for the instances its body calls.
+// CHECK: internal fn [[NESTED]](x: f64) -> f64 {
+// CHECK-NEXT: return [[ID_F64]](copy x);
+
+// A generic function nothing calls leaves nothing.
+// CHECK-NOT: unused

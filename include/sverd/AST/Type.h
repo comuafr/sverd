@@ -31,8 +31,7 @@ public:
     TK_Struct,
     TK_Enum,
     TK_Function,
-    /// Abstract type parameter of a generic. Unused before M3, but present
-    /// from M0 so the type checker is written around it (plan §6.4).
+    /// Abstract type parameter of a generic (plan §3.9).
     TK_TypeParam,
     /// Type of an expression that failed to check; silences follow-up errors.
     TK_Error,
@@ -66,12 +65,18 @@ public:
   bool isDescriptor() const { return K == TK_HeapArray || K == TK_View; }
 
   /// Whether values of this type are moved rather than copied: the type has
-  /// a destructor, or contains one that has (plan §3.5).
+  /// a destructor, or contains one that has (plan §3.5). A type parameter
+  /// is, as long as no constraint says its values can be copied.
   bool isMoveOnly() const;
+
+  /// Whether the type mentions a type parameter: it belongs to the body or
+  /// to the signature of a generic.
+  bool isDependent() const;
 
   /// Whether a value of this type holds a reference or a view, and so
   /// depends on memory it does not own (plan §3.4). Raw pointers do not
-  /// count: they are outside the guardrails.
+  /// count: they are outside the guardrails. A type parameter may stand for
+  /// such a type.
   bool hasBorrow() const;
   /// The same, for a reference or a view that allows writing.
   bool hasMutBorrow() const;
@@ -250,13 +255,18 @@ public:
   static bool classof(const Type *T) { return T->getKind() == TK_Function; }
 };
 
+/// A type parameter of a generic function or struct. Each declaration has
+/// its own: two parameters named `T` are different types.
 class TypeParamType : public Type {
   llvm::StringRef Name;
+  unsigned Index;
 
 public:
-  explicit TypeParamType(llvm::StringRef Name)
-      : Type(TK_TypeParam), Name(Name) {}
+  TypeParamType(llvm::StringRef Name, unsigned Index)
+      : Type(TK_TypeParam), Name(Name), Index(Index) {}
   llvm::StringRef getName() const { return Name; }
+  /// Position among the parameters of the declaration.
+  unsigned getIndex() const { return Index; }
   static bool classof(const Type *T) { return T->getKind() == TK_TypeParam; }
 };
 

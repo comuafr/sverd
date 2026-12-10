@@ -1,0 +1,54 @@
+// The body of a generic function is checked once, where it is defined
+// (plan §3.9): moves and the guardrails of plan §3.4 are, with a type
+// parameter taken as a type that is moved and that may hold references.
+// No instance is needed for these errors: nothing calls these functions.
+//
+// RUN: %sverdc --verify %s
+
+struct Pair<T, U> { first: T, second: U }
+
+fn dup<T>(a: T) -> Pair<T, T> {
+    return Pair { first: a, second: a }; // expected-error {{use of 'a' after it was moved}} expected-note {{moved here}}
+}
+
+fn twice<T>(a: T) -> T {
+    let b = a; // expected-note {{moved here}}
+    let c = a; // expected-error {{use of 'a' after it was moved}}
+    return b;
+}
+
+fn out_of_field<T>(p: Pair<T, T>) -> T {
+    return p.first; // expected-error {{cannot move a value of type 'T' out of a field}}
+}
+
+fn out_of_reference<T>(r: &T) -> T {
+    return *r; // expected-error {{cannot move a value of type 'T' out of a reference}}
+}
+
+fn to_local<T>(x: T) -> &T {
+    return &x; // expected-error {{cannot return a reference to the parameter 'x'}}
+}
+
+fn each<F>(f: F) -> f64 where F: fn(f64) -> f64 { return f(1.0) + f(2.0); }
+
+// Passing a callable gives it away; `&F` lends it.
+fn give_twice<F>(f: F) -> f64 where F: fn(f64) -> f64 {
+    return each(f) + each(f); // expected-error {{use of 'f' after it was moved}} expected-note {{moved here}}
+}
+
+// A type parameter may stand for a type that holds a reference, a mutable
+// one included: what a callable returns may point where the callable does.
+fn fold<F, T>(f: &F, init: T, n: isize) -> T where F: fn(T, isize) -> T {
+    if n == 0 { return init; }
+    return fold(f, f(init, n), n - 1); // expected-error {{arguments 1 and 2 may overlap: both refer to 'f' and one of them is mutable}} expected-note {{if they cannot overlap, make the call in an 'unsafe' block}}
+}
+fn from_argument<T>(r: &T) -> T { panic("no value"); }
+fn through<T>(x: T) -> T {
+    return from_argument(&x); // expected-error {{cannot return a value that refers to the parameter 'x'}}
+}
+
+// What is fine: a value moved once, a reference into a parameter, a
+// callable called several times.
+fn first<T, U>(p: &Pair<T, U>) -> &T { return &p.first; }
+fn swap_args<T, U>(a: T, b: U) -> Pair<U, T> { return Pair { first: b, second: a }; }
+fn lend<F>(f: &F) -> f64 where F: fn(f64) -> f64 { return f(1.0) + f(2.0); }

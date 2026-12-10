@@ -17,13 +17,14 @@ Les outils LLVM portent le suffixe `-23` sur cette machine. L'API de LLVM 23 dif
 
 ## Architecture
 
-Pipeline : `Lex` → `Parse` (AST) → `Sema` (annote l'AST : types, déclarations résolues) → `Lower` (AST vers HIR) → `HIR` (élaboration : moves et `drop` ; puis vérificateur) → `CodeGen` (HIR vers LLVM IR) → `Driver`. En-têtes dans `include/sverd/<Lib>/`, sources dans `lib/<Lib>/`.
+Pipeline : `Lex` → `Parse` (AST) → `Sema` (annote l'AST : types, déclarations résolues) → `Lower` (AST vers HIR, puis monomorphisation) → `HIR` (élaboration : moves et `drop` ; puis vérificateur) → `CodeGen` (HIR vers LLVM IR) → `Driver`. En-têtes dans `include/sverd/<Lib>/`, sources dans `lib/<Lib>/`.
 
 - Une construction du plan pas encore implémentée doit être refusée avec « is not supported yet », jamais acceptée en silence.
 - Tout nœud (AST, HIR, type) est alloué par `ASTContext::make` ; les types sont uniqués et se comparent par pointeur.
 - Les contrôles debug (bornes, overflow, division) sont des nœuds du HIR, actifs à `-O0` ou avec `-fchecks`. Un test `--emit-llvm -O0` qui ne porte pas sur eux passe `-fno-checks`.
 - `Array<T, R>` et `View<T, R>` sont des types du compilateur (`DescriptorType` : un pointeur suivi d'`isize`), pas des génériques ; les garde-fous statiques de §3.4 (racines des références et des vues, règles 1 à 3) sont dans l'élaboration du HIR (`lib/HIR/Elaborate.cpp`), avec les moves.
 - L'évaluation à la compilation (§3.10) est un interpréteur sur HIR (`lib/HIR/ConstEval.cpp`). `Sema` l'appelle pour chaque expression constante (`evalConst`), après avoir abaissé l'expression et, à la demande, les `const fn` qu'elle appelle (`ConstLowering`). Le lowering du module remplace ensuite chaque constante par sa valeur.
+- Génériques (§3.9) : `Sema` vérifie le corps d'un générique une fois, avec des `TypeParamType` (un par déclaration) dont les contraintes `where` sont dans `ConstraintEnv`, et note sur chaque appel les arguments de type. Une instance de struct générique est un `StructDecl` à part entière, créé par `ASTContext::getStructInstance`. Le HIR a deux états : générique à la sortie du lowering, concret après `monomorphize` (`lib/Lower/Monomorphize.cpp`), qui élabore d'abord une copie des génériques pour les erreurs à la définition, puis crée les instances. L'élaboration du module, le vérificateur, l'interpréteur et CodeGen ne voient que le concret.
 - Le runtime (`runtime/sverd_rt.c`, `libsverd_rt.a` à côté de `sverdc`) est lié à chaque exécutable.
 - Les erreurs de move et de garde-fous (§3.4) viennent de l'élaboration, qui ne tourne que si `Sema` n'a rien signalé : un test `--verify` ne mélange pas les deux familles d'erreurs.
 - Tests : `test/parse` (`--emit-ast`), `test/sema` (`--verify` avec commentaires `// expected-error {{...}}`), `test/hir` (`--emit-hir`), `test/codegen` (`--emit-llvm`), `test/exec` (compile et exécute). Toute fonctionnalité arrive avec ses tests.

@@ -1,0 +1,426 @@
+#include "sverd/Lower/Monomorphize.h"
+#include "sverd/Lower/ASTToHIR.h"
+#include <functional>
+#include <set>
+
+using namespace sverd;
+using llvm::cast;
+using llvm::dyn_cast;
+using llvm::isa;
+
+namespace {
+
+/// Gives the instance of a generic function for type arguments.
+using Resolver = std::function<hir::Function *(
+    hir::Function *, const std::vector<Type *> &, SourceLoc)>;
+
+/// Copies the body of a function, each type parameter replaced by the type
+/// it stands for.
+class Cloner {
+  ASTContext &Ctx;
+  const TypeMap &Map;
+  const hir::Module &M;
+  /// Null to leave the calls of generic functions as they are.
+  const Resolver &Resolve;
+  std::map<const hir::Local *, hir::Local *> Locals;
+  std::set<const Type *> Validated;
+
+  /// A type the substitution made is one the language has (a view of
+  /// references is not): the first that is not is kept for the caller.
+  Type *ty(Type *T, SourceLoc Loc) {
+    Type *R = Ctx.substitute(T, Map);
+    if (R != T && Invalid.empty() && Validated.insert(R).second) {
+      Invalid = Ctx.findInvalidType(R);
+      InvalidLoc = Loc;
+    }
+    return R;
+  }
+
+  std::vector<hir::Expr *> exprs(const std::vector<hir::Expr *> &List) {
+    std::vector<hir::Expr *> Out;
+    for (const hir::Expr *E : List)
+      Out.push_back(E ? expr(E) : nullptr);
+    return Out;
+  }
+
+  hir::Expr *opt(const hir::Expr *E) { return E ? expr(E) : nullptr; }
+
+  /// A call through a `where F: fn(...)` constraint, once the type of the
+  /// callee is known (plan §3.8).
+  hir::Expr *callValue(const hir::CallValueExpr *C) {
+    hir::Expr *Callee = expr(C->Callee);
+    std::vector<hir::Expr *> Args = exprs(C->Args);
+    Type *Ty = ty(C->Ty, C->Loc);
+    if (auto *S = dyn_cast<StructType>(Callee->Ty)) {
+      // A closure: the direct call of the body of its lambda, which takes
+      // the closure by reference when there are captures.
+      const LambdaExpr *L = S->getDecl()->ClosureOf;
+      assert(L && "the constraint was checked at the call");
+      if (!L->Captures.empty())
+        Args.insert(Args.begin(),
+                    Ctx.make<hir::AddrOfExpr>(
+                        Callee, /*Mut=*/false,
+                        Ctx.getReference(Callee->Ty, false), C->Loc));
+      auto *Call = Ctx.make<hir::CallExpr>(M.ClosureFns.at(S->getDecl()),
+                                           std::move(Args), Ty, C->Loc);
+      Call->InUnsafe = C->InUnsafe;
+      return Call;
+    }
+    if (isa<FunctionType>(Callee->Ty)) {
+      auto *Call = Ctx.make<hir::CallIndirectExpr>(
+          Ctx.make<hir::CopyExpr>(Callee, C->Loc), std::move(Args), Ty, C->Loc);
+      Call->InUnsafe = C->InUnsafe;
+      return Call;
+    }
+    auto *Call =
+        Ctx.make<hir::CallValueExpr>(Callee, std::move(Args), Ty, C->Loc);
+    Call->InUnsafe = C->InUnsafe;
+    return Call;
+  }
+
+  hir::Expr *expr(const hir::Expr *E) {
+    SourceLoc Loc = E->Loc;
+    switch (E->getKind()) {
+    case hir::Expr::EK_Local:
+      return Ctx.make<hir::LocalExpr>(Locals.at(cast<hir::LocalExpr>(E)->L),
+                                      Loc);
+    case hir::Expr::EK_Field: {
+      // The same field, in the instance the struct has become.
+      const auto *F = cast<hir::FieldExpr>(E);
+      hir::Expr *Base = expr(F->Base);
+      const StructDecl *D = cast<StructType>(Base->Ty)->getDecl();
+      return Ctx.make<hir::FieldExpr>(Base, D->Fields[F->Field->Index], Loc);
+    }
+    case hir::Expr::EK_Index: {
+      const auto *I = cast<hir::IndexExpr>(E);
+      return Ctx.make<hir::IndexExpr>(expr(I->Base), expr(I->Index),
+                                      ty(E->Ty, Loc), Loc);
+    }
+    case hir::Expr::EK_Element: {
+      const auto *El = cast<hir::ElementExpr>(E);
+      return Ctx.make<hir::ElementExpr>(expr(El->Base), exprs(El->Indices),
+                                        El->Checked, ty(E->Ty, Loc), Loc);
+    }
+    case hir::Expr::EK_Deref:
+      return Ctx.make<hir::DerefExpr>(expr(cast<hir::DerefExpr>(E)->Ref),
+                                      ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_Materialize:
+      return Ctx.make<hir::MaterializeExpr>(
+          expr(cast<hir::MaterializeExpr>(E)->Value), Loc);
+    case hir::Expr::EK_IntLit:
+      return Ctx.make<hir::IntLitExpr>(cast<hir::IntLitExpr>(E)->Value,
+                                       ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_FloatLit:
+      return Ctx.make<hir::FloatLitExpr>(cast<hir::FloatLitExpr>(E)->Value,
+                                         ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_BoolLit:
+      return Ctx.make<hir::BoolLitExpr>(cast<hir::BoolLitExpr>(E)->Value,
+                                        ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_StringLit:
+      return Ctx.make<hir::StringLitExpr>(cast<hir::StringLitExpr>(E)->Value,
+                                          ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_Copy:
+      // Whether it moves follows from the type it now has.
+      return Ctx.make<hir::CopyExpr>(expr(cast<hir::CopyExpr>(E)->Place), Loc);
+    case hir::Expr::EK_AddrOf: {
+      const auto *A = cast<hir::AddrOfExpr>(E);
+      return Ctx.make<hir::AddrOfExpr>(expr(A->Place), A->Mut, ty(E->Ty, Loc),
+                                       Loc);
+    }
+    case hir::Expr::EK_Unary: {
+      const auto *U = cast<hir::UnaryExpr>(E);
+      auto *N = Ctx.make<hir::UnaryExpr>(U->Op, expr(U->Sub), Loc);
+      N->Checked = U->Checked;
+      return N;
+    }
+    case hir::Expr::EK_Binary: {
+      const auto *B = cast<hir::BinaryExpr>(E);
+      auto *N = Ctx.make<hir::BinaryExpr>(B->Op, expr(B->LHS), expr(B->RHS),
+                                          ty(E->Ty, Loc), Loc);
+      N->Checked = B->Checked;
+      return N;
+    }
+    case hir::Expr::EK_Cast:
+      return Ctx.make<hir::CastExpr>(expr(cast<hir::CastExpr>(E)->Sub),
+                                     ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_Coerce:
+      return Ctx.make<hir::CoerceExpr>(expr(cast<hir::CoerceExpr>(E)->Sub),
+                                       ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_Call: {
+      const auto *C = cast<hir::CallExpr>(E);
+      std::vector<Type *> TypeArgs;
+      for (Type *A : C->TypeArgs)
+        TypeArgs.push_back(ty(A, Loc));
+      hir::Function *Callee = C->Callee;
+      if (Resolve && !TypeArgs.empty()) {
+        Callee = Resolve(Callee, TypeArgs, Loc);
+        TypeArgs.clear();
+      }
+      auto *N =
+          Ctx.make<hir::CallExpr>(Callee, exprs(C->Args), ty(E->Ty, Loc), Loc);
+      N->InUnsafe = C->InUnsafe;
+      N->TypeArgs = std::move(TypeArgs);
+      return N;
+    }
+    case hir::Expr::EK_CallIndirect: {
+      const auto *C = cast<hir::CallIndirectExpr>(E);
+      auto *N = Ctx.make<hir::CallIndirectExpr>(expr(C->Callee), exprs(C->Args),
+                                                ty(E->Ty, Loc), Loc);
+      N->InUnsafe = C->InUnsafe;
+      return N;
+    }
+    case hir::Expr::EK_CallValue:
+      return callValue(cast<hir::CallValueExpr>(E));
+    case hir::Expr::EK_FnAddr:
+      return Ctx.make<hir::FnAddrExpr>(cast<hir::FnAddrExpr>(E)->Fn,
+                                       ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_Select: {
+      const auto *S = cast<hir::SelectExpr>(E);
+      return Ctx.make<hir::SelectExpr>(expr(S->Cond), expr(S->Then),
+                                       expr(S->Else), Loc);
+    }
+    case hir::Expr::EK_ArrayLit:
+      return Ctx.make<hir::ArrayLitExpr>(
+          exprs(cast<hir::ArrayLitExpr>(E)->Elements), ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_ArrayRepeat:
+      return Ctx.make<hir::ArrayRepeatExpr>(
+          expr(cast<hir::ArrayRepeatExpr>(E)->Value), ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_StructLit:
+      return Ctx.make<hir::StructLitExpr>(
+          exprs(cast<hir::StructLitExpr>(E)->Fields), ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_EnumLit:
+      return Ctx.make<hir::EnumLitExpr>(cast<hir::EnumLitExpr>(E)->Variant,
+                                        ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_BoundsCheck: {
+      const auto *B = cast<hir::BoundsCheckExpr>(E);
+      return Ctx.make<hir::BoundsCheckExpr>(expr(B->Index), B->Extent, Loc);
+    }
+    case hir::Expr::EK_Panic:
+      return Ctx.make<hir::PanicExpr>(expr(cast<hir::PanicExpr>(E)->Message),
+                                      ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_Math: {
+      const auto *Mx = cast<hir::MathExpr>(E);
+      return Ctx.make<hir::MathExpr>(Mx->Fn, exprs(Mx->Args), ty(E->Ty, Loc),
+                                     Loc);
+    }
+    case hir::Expr::EK_ArrayNew:
+      return Ctx.make<hir::ArrayNewExpr>(
+          exprs(cast<hir::ArrayNewExpr>(E)->Extents), ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_ViewOf:
+      return Ctx.make<hir::ViewOfExpr>(expr(cast<hir::ViewOfExpr>(E)->Array),
+                                       ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_Subview: {
+      const auto *S = cast<hir::SubviewExpr>(E);
+      std::vector<hir::SubviewExpr::Dim> Dims;
+      for (const auto &D : S->Dims)
+        Dims.push_back({D.IsRange, opt(D.Lo), opt(D.Hi), D.Loc});
+      return Ctx.make<hir::SubviewExpr>(expr(S->Base), std::move(Dims),
+                                        S->Checked, ty(E->Ty, Loc), Loc);
+    }
+    case hir::Expr::EK_Split: {
+      const auto *S = cast<hir::SplitExpr>(E);
+      return Ctx.make<hir::SplitExpr>(expr(S->Base), expr(S->At), S->Checked,
+                                      ty(E->Ty, Loc), Loc);
+    }
+    case hir::Expr::EK_Extent: {
+      const auto *X = cast<hir::ExtentExpr>(E);
+      return Ctx.make<hir::ExtentExpr>(expr(X->Base), opt(X->Dim),
+                                       ty(E->Ty, Loc), Loc);
+    }
+    }
+    llvm_unreachable("unknown HIR expression");
+  }
+
+  hir::BlockStmt *block(const hir::BlockStmt *B) {
+    if (!B)
+      return nullptr;
+    std::vector<hir::Stmt *> Stmts;
+    for (const hir::Stmt *S : B->Stmts)
+      Stmts.push_back(stmt(S));
+    return Ctx.make<hir::BlockStmt>(std::move(Stmts), B->Loc);
+  }
+
+  hir::Stmt *stmt(const hir::Stmt *S) {
+    SourceLoc Loc = S->Loc;
+    switch (S->getKind()) {
+    case hir::Stmt::SK_Block:
+      return block(cast<hir::BlockStmt>(S));
+    case hir::Stmt::SK_Let: {
+      const auto *L = cast<hir::LetStmt>(S);
+      return Ctx.make<hir::LetStmt>(Locals.at(L->L), opt(L->Init), Loc);
+    }
+    case hir::Stmt::SK_Assign: {
+      const auto *A = cast<hir::AssignStmt>(S);
+      auto *N = Ctx.make<hir::AssignStmt>(expr(A->Place), expr(A->Value),
+                                          A->HasOp, A->Op, Loc);
+      N->Checked = A->Checked;
+      N->DropOld = A->DropOld;
+      return N;
+    }
+    case hir::Stmt::SK_Expr:
+      return Ctx.make<hir::ExprStmt>(expr(cast<hir::ExprStmt>(S)->E), Loc);
+    case hir::Stmt::SK_If: {
+      const auto *I = cast<hir::IfStmt>(S);
+      return Ctx.make<hir::IfStmt>(expr(I->Cond), block(I->Then),
+                                   block(I->Else), Loc);
+    }
+    case hir::Stmt::SK_While: {
+      const auto *W = cast<hir::WhileStmt>(S);
+      return Ctx.make<hir::WhileStmt>(expr(W->Cond), block(W->Body), Loc);
+    }
+    case hir::Stmt::SK_For: {
+      const auto *F = cast<hir::ForStmt>(S);
+      auto *N = Ctx.make<hir::ForStmt>(Locals.at(F->Var), expr(F->Lo),
+                                       expr(F->Hi), expr(F->Step), F->Inclusive,
+                                       block(F->Body), Loc);
+      N->CheckStep = F->CheckStep;
+      return N;
+    }
+    case hir::Stmt::SK_Break:
+      return Ctx.make<hir::BreakStmt>(Loc);
+    case hir::Stmt::SK_Continue:
+      return Ctx.make<hir::ContinueStmt>(Loc);
+    case hir::Stmt::SK_Return:
+      return Ctx.make<hir::ReturnStmt>(opt(cast<hir::ReturnStmt>(S)->Value),
+                                       Loc);
+    case hir::Stmt::SK_Drop: {
+      const auto *D = cast<hir::DropStmt>(S);
+      return Ctx.make<hir::DropStmt>(Locals.at(D->L), D->IfLive, Loc);
+    }
+    case hir::Stmt::SK_AliasCheck: {
+      const auto *A = cast<hir::AliasCheckStmt>(S);
+      return Ctx.make<hir::AliasCheckStmt>(Locals.at(A->A), Locals.at(A->B),
+                                           Loc);
+    }
+    }
+    llvm_unreachable("unknown HIR statement");
+  }
+
+public:
+  /// Set when the substitution made a type the language has not.
+  std::string Invalid;
+  SourceLoc InvalidLoc;
+
+  Cloner(ASTContext &Ctx, const TypeMap &Map, const hir::Module &M,
+         const Resolver &Resolve)
+      : Ctx(Ctx), Map(Map), M(M), Resolve(Resolve) {}
+
+  /// Gives \p To the locals and the body of \p From, which may be \p To
+  /// itself.
+  void run(const hir::Function &From, hir::Function &To) {
+    std::vector<hir::Local *> NewLocals, NewParams;
+    for (const hir::Local *L : From.Locals) {
+      auto *N = Ctx.make<hir::Local>(*L);
+      // The type of a variable is the type of what initializes it, which
+      // is validated there, where the error is best reported.
+      N->Ty = L->IsParam ? ty(L->Ty, From.Loc) : Ctx.substitute(L->Ty, Map);
+      NewLocals.push_back(N);
+      Locals[L] = N;
+    }
+    for (const hir::Local *P : From.Params)
+      NewParams.push_back(Locals.at(P));
+    hir::BlockStmt *Body = block(From.Body);
+    To.Locals = std::move(NewLocals);
+    To.Params = std::move(NewParams);
+    To.Body = Body;
+  }
+};
+
+} // namespace
+
+bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
+                         DiagnosticEngine &Diags) {
+  std::vector<hir::Function *> Generics, Concrete;
+  for (hir::Function *F : M.Functions)
+    (F->isGeneric() ? Generics : Concrete).push_back(F);
+  if (Generics.empty())
+    return true;
+  unsigned Before = Diags.getNumErrors();
+  const TypeMap Identity;
+  const Resolver Keep;
+
+  // The definitions, once and for all: the elaboration of a copy tells
+  // what is wrong with the moves and with the references of a generic
+  // body, whatever its type parameters stand for.
+  {
+    hir::Module Scratch;
+    Scratch.Name = M.Name;
+    Scratch.Destructors = M.Destructors;
+    Scratch.ClosureFns = M.ClosureFns;
+    for (hir::Function *G : Generics) {
+      if (!G->Body)
+        continue;
+      auto *Copy = Ctx.make<hir::Function>(*G);
+      Cloner(Ctx, Identity, M, Keep).run(*G, *Copy);
+      Scratch.Functions.push_back(Copy);
+    }
+    if (!hir::elaborate(Scratch, Ctx, Diags))
+      return false;
+  }
+
+  // The instances, each made when a call first needs it.
+  struct Instance {
+    hir::Function *F, *Generic;
+    TypeMap Map;
+    unsigned Depth;
+  };
+  std::map<std::pair<hir::Function *, std::vector<Type *>>, hir::Function *>
+      Cache;
+  std::vector<Instance> Work;
+  unsigned Depth = 0;
+  bool Endless = false;
+  const Resolver Resolve = [&](hir::Function *G,
+                               const std::vector<Type *> &Args, SourceLoc Loc) {
+    hir::Function *&Slot = Cache[{G, Args}];
+    if (Slot)
+      return Slot;
+    auto *F = Ctx.make<hir::Function>(*G);
+    Slot = F;
+    F->TypeParams.clear();
+    F->Params.clear();
+    F->Locals.clear();
+    F->Body = nullptr;
+    F->Link = hir::Linkage::Internal;
+    TypeMap Map;
+    std::string Name = G->Name.str();
+    F->Symbol += 'I';
+    for (size_t I = 0; I != Args.size(); ++I) {
+      Map[G->TypeParams[I]] = Args[I];
+      Name += (I ? ", " : "<") + Args[I]->str();
+      mangleType(Args[I], F->Symbol);
+    }
+    F->Symbol += 'E';
+    F->Name = Ctx.intern(Name + ">");
+    F->Ty = cast<FunctionType>(Ctx.substitute(G->Ty, Map));
+    // `fn f<T>(x: T) { f::<[2]T>(...) }` needs an instance per level.
+    if (Depth >= 64) {
+      if (!Endless) {
+        Diags.error(Loc, "the instantiation of '" + G->Name +
+                             "' does not end: each instance needs another");
+        Diags.note(G->Loc, "declared here");
+      }
+      Endless = true;
+      return F;
+    }
+    Work.push_back({F, G, std::move(Map), Depth + 1});
+    return F;
+  };
+
+  for (hir::Function *F : Concrete)
+    if (F->Body)
+      Cloner(Ctx, Identity, M, Resolve).run(*F, *F);
+  for (size_t I = 0; I != Work.size(); ++I) {
+    Instance Inst = Work[I]; // Work grows meanwhile
+    Depth = Inst.Depth;
+    Cloner C(Ctx, Inst.Map, M, Resolve);
+    C.run(*Inst.Generic, *Inst.F);
+    Concrete.push_back(Inst.F);
+    if (!C.Invalid.empty()) {
+      Diags.error(C.InvalidLoc, C.Invalid);
+      Diags.note(Inst.Generic->Loc,
+                 "in the instantiation of '" + Inst.F->Name + "'");
+    }
+  }
+  M.Functions = std::move(Concrete);
+  return Diags.getNumErrors() == Before;
+}

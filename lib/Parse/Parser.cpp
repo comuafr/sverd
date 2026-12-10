@@ -263,11 +263,9 @@ void Parser::applyAttributes(FunctionDecl *F, const Attributes &Attrs,
 /// `impl Type { fn ... }`: a namespace attached to the type (plan §3.7).
 void Parser::parseImpl(TranslationUnit &TU) {
   consume(); // impl
-  if (at(TK::Less)) {
-    unsupported("a generic impl");
-    skipToItem();
-    return;
-  }
+  std::vector<GenericParam> Generics;
+  if (at(TK::Less))
+    Generics = parseGenerics();
   TypeRepr *Ty = parseType();
   if (at(TK::KwFor) || at(TK::KwWhere)) {
     unsupported("the impl of a concept");
@@ -298,6 +296,9 @@ void Parser::parseImpl(TranslationUnit &TU) {
       applyAttributes(F, Attrs, IsPub);
       F->ImplOf = Ty;
       F->IsConst = IsConst;
+      // The parameters of the block are those of each of its functions.
+      F->NumImplGenerics = Generics.size();
+      F->Generics.insert(F->Generics.begin(), Generics.begin(), Generics.end());
       TU.Functions.push_back(F);
     }
   }
@@ -422,11 +423,8 @@ FunctionDecl *Parser::parseFunction(bool IsProto) {
   } else {
     F = Ctx.make<FunctionDecl>(Name.Loc, Name.Text);
   }
-  if (at(TK::Less)) {
-    unsupported("a generic function");
-    skipToItem();
-    return nullptr;
-  }
+  if (at(TK::Less))
+    F->Generics = parseGenerics();
   if (!expect(TK::LParen, "after function name")) {
     skipToItem();
     return nullptr;
@@ -460,11 +458,8 @@ FunctionDecl *Parser::parseFunction(bool IsProto) {
     return nullptr;
   }
   F->RetRepr = tryConsume(TK::Arrow) ? parseType() : nullptr;
-  if (at(TK::KwWhere)) {
-    unsupported("a 'where' clause");
-    skipToItem();
-    return nullptr;
-  }
+  if (at(TK::KwWhere))
+    F->Where = parseWhere();
   if (IsProto) {
     expect(TK::Semi, "after extern declaration");
     F->Body = nullptr;
@@ -513,11 +508,10 @@ StructDecl *Parser::parseStruct() {
     return nullptr;
   }
   auto *S = Ctx.make<StructDecl>(Name.Loc, Name.Text);
-  if (at(TK::Less) || at(TK::KwWhere)) {
-    unsupported("a generic struct");
-    skipToItem();
-    return nullptr;
-  }
+  if (at(TK::Less))
+    S->Generics = parseGenerics();
+  if (at(TK::KwWhere))
+    S->Where = parseWhere();
   if (!expect(TK::LBrace, "after struct name")) {
     skipToItem();
     return nullptr;
@@ -599,8 +593,105 @@ TypeRepr *Parser::parseGenericArgs(llvm::StringRef Name, SourceLoc Loc) {
       T->NumArgs = 3;
     }
   }
-  expect(TK::Greater, "after type arguments");
+  closeAngle("after type arguments");
   return T;
+}
+
+/// Consumes the `>` that ends a list of generic arguments. In
+/// `Pair<Pair<i32>>` the lexer made one `>>` of the last two: it is split
+/// here (plan §4).
+bool Parser::closeAngle(const char *Context) {
+  TK Rest;
+  switch (tok().Kind) {
+  case TK::Greater:
+    consume();
+    return true;
+  case TK::Shr:
+    Rest = TK::Greater;
+    break;
+  case TK::GreaterEq:
+    Rest = TK::Eq;
+    break;
+  case TK::ShrEq:
+    Rest = TK::GreaterEq;
+    break;
+  default:
+    return expect(TK::Greater, Context);
+  }
+  Token &T = Tokens[Pos];
+  T.Kind = Rest;
+  T.Loc = SourceLoc(T.Loc.Offset + 1);
+  T.Text = T.Text.drop_front();
+  return true;
+}
+
+/// `<T, U, N: isize>` after the name of a function or a struct, or after
+/// `impl`.
+std::vector<GenericParam> Parser::parseGenerics() {
+  std::vector<GenericParam> Params;
+  consume(); // <
+  while (!at(TK::Greater) && !at(TK::Eof)) {
+    Token Name = tok();
+    if (!expect(TK::Identifier, "as the name of a generic parameter"))
+      break;
+    GenericParam P;
+    P.Loc = Name.Loc;
+    P.Name = Name.Text;
+    if (tryConsume(TK::Colon))
+      P.ValueTy = parseType();
+    Params.push_back(P);
+    if (!tryConsume(TK::Comma))
+      break;
+  }
+  closeAngle("after generic parameters");
+  if (Params.empty())
+    Diags.error(tok().Loc, "expected a generic parameter");
+  return Params;
+}
+
+/// `where F: fn(f64) -> f64, T: Numeric, N > 0`.
+std::vector<WherePredicate> Parser::parseWhere() {
+  std::vector<WherePredicate> Preds;
+  consume(); // where
+  do {
+    WherePredicate P;
+    P.Loc = tok().Loc;
+    if (at(TK::Identifier) && peek().is(TK::Colon)) {
+      P.Param = consume().Text;
+      consume(); // :
+      P.Bound = parseType();
+    } else {
+      P.Cond = parseCond();
+    }
+    Preds.push_back(P);
+  } while (tryConsume(TK::Comma));
+  return Preds;
+}
+
+/// `<i32, View<f64, 1>>`: the type arguments of a generic struct or
+/// function.
+std::vector<TypeRepr *> Parser::parseTypeArgs() {
+  std::vector<TypeRepr *> Args;
+  consume(); // <
+  while (!at(TK::Greater) && !at(TK::Eof)) {
+    switch (tok().Kind) {
+    case TK::IntLiteral:
+    case TK::FloatLiteral:
+    case TK::Minus:
+    case TK::KwTrue:
+    case TK::KwFalse:
+      unsupported("a value as a generic argument");
+      parseUnary();
+      break;
+    default:
+      Args.push_back(parseType());
+      break;
+    }
+    if (!tryConsume(TK::Comma))
+      break;
+  }
+  closeAngle("after type arguments");
+  return Args;
 }
 
 TypeRepr *Parser::parseType() {
@@ -612,8 +703,12 @@ TypeRepr *Parser::parseType() {
     if (at(TK::Less) &&
         (T->Name == "Array" || T->Name == "View" || T->Name == "Split"))
       return parseGenericArgs(T->Name, Loc);
-    if (at(TK::Less) || at(TK::ColonColon))
-      unsupported("a generic or qualified type");
+    if (at(TK::Less)) {
+      T->K = TypeRepr::Instance;
+      T->Args = parseTypeArgs();
+    }
+    if (at(TK::ColonColon))
+      unsupported("a qualified type");
     return T;
   }
   case TK::LBracket: {
@@ -1107,36 +1202,45 @@ Expr *Parser::parsePrimary() {
         P->QualRepr = Repr;
         return P;
       }
+      // `f::<i32>`, `Pair::<i32, f64> { ... }` or `Pair::<i32, f64>::new`
+      // (the turbofish, plan §4).
+      TypeRepr *Qual = nullptr;
       if (at(TK::Less)) {
-        unsupported("generic arguments");
-        return Ctx.make<NameExpr>(T.Loc, T.Text);
+        std::vector<TypeRepr *> Args = parseTypeArgs();
+        if (at(TK::LBrace) && !NoStructLit)
+          return parseStructLit(T, std::move(Args));
+        if (!at(TK::ColonColon)) {
+          auto *N = Ctx.make<NameExpr>(T.Loc, T.Text);
+          N->TypeArgs = std::move(Args);
+          if (N->TypeArgs.empty())
+            Diags.error(T.Loc, "expected a type argument");
+          return N;
+        }
+        consume();
+        Qual = Ctx.make<TypeRepr>(TypeRepr::Instance, T.Loc);
+        Qual->Name = T.Text;
+        Qual->Args = std::move(Args);
+        Member = tok();
       }
       if (!expect(TK::Identifier, "after '::'"))
         return Ctx.make<NameExpr>(T.Loc, T.Text);
+      auto *P = Ctx.make<PathExpr>(T.Loc, T.Text, Member.Text, Member.Loc);
+      P->QualRepr = Qual;
+      if (at(TK::ColonColon) && peek().is(TK::Less)) {
+        consume();
+        P->TypeArgs = parseTypeArgs();
+        if (P->TypeArgs.empty())
+          Diags.error(Member.Loc, "expected a type argument");
+      }
       if (at(TK::ColonColon)) {
         unsupported("a nested path");
         while (tryConsume(TK::ColonColon))
           tryConsume(TK::Identifier);
       }
-      return Ctx.make<PathExpr>(T.Loc, T.Text, Member.Text, Member.Loc);
+      return P;
     }
-    if (at(TK::LBrace) && !NoStructLit) {
-      consume();
-      std::vector<StructLitExpr::FieldInit> Fields;
-      while (!at(TK::RBrace) && !at(TK::Eof)) {
-        Token FName = tok();
-        if (!expect(TK::Identifier, "as field name") ||
-            !expect(TK::Colon, "after field name")) {
-          skipToStmtEnd();
-          break;
-        }
-        Fields.push_back({FName.Loc, FName.Text, parseExpr()});
-        if (!tryConsume(TK::Comma))
-          break;
-      }
-      expect(TK::RBrace, "to close the struct literal");
-      return Ctx.make<StructLitExpr>(T.Loc, T.Text, std::move(Fields));
-    }
+    if (at(TK::LBrace) && !NoStructLit)
+      return parseStructLit(T, {});
     return Ctx.make<NameExpr>(T.Loc, T.Text);
   }
   case TK::LParen: {
@@ -1175,6 +1279,28 @@ Expr *Parser::parsePrimary() {
                            (T.is(TK::Eof) ? "end of file" : T.Text) + "'");
     return Ctx.make<IntLitExpr>(T.Loc, 0, "");
   }
+}
+
+/// The fields of a struct literal, from its `{`.
+Expr *Parser::parseStructLit(const Token &Name,
+                             std::vector<TypeRepr *> TypeArgs) {
+  consume(); // {
+  std::vector<StructLitExpr::FieldInit> Fields;
+  while (!at(TK::RBrace) && !at(TK::Eof)) {
+    Token FName = tok();
+    if (!expect(TK::Identifier, "as field name") ||
+        !expect(TK::Colon, "after field name")) {
+      skipToStmtEnd();
+      break;
+    }
+    Fields.push_back({FName.Loc, FName.Text, parseExpr()});
+    if (!tryConsume(TK::Comma))
+      break;
+  }
+  expect(TK::RBrace, "to close the struct literal");
+  auto *L = Ctx.make<StructLitExpr>(Name.Loc, Name.Text, std::move(Fields));
+  L->TypeArgs = std::move(TypeArgs);
+  return L;
 }
 
 Expr *Parser::parseIntLiteral(const Token &T) {

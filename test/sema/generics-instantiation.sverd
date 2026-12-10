@@ -1,0 +1,21 @@
+// What only an instance can tell (plan §3.9): a chain of instances that
+// does not end, and a body that makes a type the language has not.
+// RUN: %sverdc --verify %s
+
+fn deeper<T>(x: T, n: isize) { // expected-note {{declared here}}
+    if n > 0 {
+        deeper::<[1]T>([x], n - 1); // expected-error {{the instantiation of 'deeper' does not end: each instance needs another}}
+    }
+}
+
+// The body makes a type the language has not: said with the instance.
+fn views<T>(n: isize) -> isize { // expected-note {{in the instantiation of 'views<Array<f64, 1>>'}}
+    let a = Array::<T, 1>::new(n); // expected-error {{in 'Array<Array<f64, 1>, 1>', elements of type 'Array<f64, 1>' are not supported yet}}
+    return a.len();
+}
+
+fn main() -> i32 {
+    deeper(1, 3);
+    let n: isize = views::<Array<f64, 1>>(2);
+    return 0;
+}

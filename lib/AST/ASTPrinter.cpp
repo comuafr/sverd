@@ -129,6 +129,10 @@ public:
         type(T->Inner);
       }
       return;
+    case TypeRepr::Instance:
+      OS << T->Name;
+      typeArgs(T->Args);
+      return;
     case TypeRepr::Generic:
       OS << T->Name << (T->Mut ? "<mut " : "<");
       type(T->Inner);
@@ -140,6 +144,39 @@ public:
         OS << ", " << T->Layout;
       OS << ">";
       return;
+    }
+  }
+
+  void typeArgs(const std::vector<TypeRepr *> &Args) {
+    for (size_t I = 0; I != Args.size(); ++I) {
+      OS << (I ? ", " : "<");
+      type(Args[I]);
+    }
+    if (!Args.empty())
+      OS << '>';
+  }
+
+  void generics(const std::vector<GenericParam> &Params) {
+    for (size_t I = 0; I != Params.size(); ++I) {
+      OS << (I ? ", " : "<") << Params[I].Name;
+      if (Params[I].ValueTy) {
+        OS << ": ";
+        type(Params[I].ValueTy);
+      }
+    }
+    if (!Params.empty())
+      OS << '>';
+  }
+
+  void where(const std::vector<WherePredicate> &Preds) {
+    for (size_t I = 0; I != Preds.size(); ++I) {
+      OS << (I ? ", " : " where ");
+      if (Preds[I].Bound) {
+        OS << Preds[I].Param << ": ";
+        type(Preds[I].Bound);
+      } else {
+        inlineExpr(Preds[I].Cond);
+      }
     }
   }
 
@@ -195,6 +232,7 @@ public:
       break;
     case Expr::EK_Name:
       OS << "name " << cast<NameExpr>(E)->Name;
+      typeArgs(cast<NameExpr>(E)->TypeArgs);
       break;
     case Expr::EK_Path:
       OS << "path ";
@@ -203,6 +241,7 @@ public:
       else
         OS << cast<PathExpr>(E)->Qualifier;
       OS << "::" << cast<PathExpr>(E)->Name;
+      typeArgs(cast<PathExpr>(E)->TypeArgs);
       break;
     case Expr::EK_Paren:
       OS << "paren";
@@ -303,6 +342,7 @@ public:
     }
     case Expr::EK_StructLit:
       OS << "struct-lit " << cast<StructLitExpr>(E)->Name;
+      typeArgs(cast<StructLitExpr>(E)->TypeArgs);
       for (const auto &F : cast<StructLitExpr>(E)->Fields) {
         line() << "(init " << F.Name;
         {
@@ -388,11 +428,17 @@ public:
   void function(const FunctionDecl *F) {
     OS << '(' << (F->IsPub ? "pub " : "") << (F->IsExternC ? "extern-c " : "")
        << (F->IsConst ? "const " : "") << "fn ";
+    // The parameters of an `impl<T>` block are with the type; those of
+    // the function itself follow its name.
+    auto Own = F->Generics.begin() + F->NumImplGenerics;
     if (F->ImplOf) {
+      generics({F->Generics.begin(), Own});
       type(F->ImplOf);
       OS << "::";
     }
-    OS << F->Name << " (";
+    OS << F->Name;
+    generics({Own, F->Generics.end()});
+    OS << " (";
     for (size_t I = 0; I != F->Params.size(); ++I) {
       OS << (I ? ", " : "");
       var(F->Params[I]);
@@ -401,6 +447,7 @@ public:
       OS << (F->Params.empty() ? "..." : ", ...");
     OS << ") -> ";
     type(F->RetRepr);
+    where(F->Where);
     if (F->Body) {
       Nest N(*this);
       stmt(F->Body);
@@ -420,6 +467,8 @@ public:
 
   void structDecl(const StructDecl *S) {
     OS << '(' << (S->IsPub ? "pub " : "") << "struct " << S->Name;
+    generics(S->Generics);
+    where(S->Where);
     for (const FieldDecl *F : S->Fields) {
       OS << "\n  (field " << F->Name << ": ";
       type(F->TyRepr);

@@ -12,13 +12,23 @@
 
 namespace sverd {
 
-/// What is known about the type parameters in scope: which concepts they
-/// satisfy, which constant predicates hold. Always empty before generics
-/// (M3); it exists now so that expression checking is written against it from
-/// the start (plan §6.4).
+/// What is known about the type parameters: the constraints their `where`
+/// clauses give (plan §6.4). The body of a generic is checked against it,
+/// and nothing else is assumed of a type parameter. For now a constraint
+/// says how a value of the type is called, `where F: fn(A) -> R` (plan
+/// §3.8); concepts and constant predicates come next.
 class ConstraintEnv {
+  std::map<const TypeParamType *, FunctionType *> Callables;
+
 public:
-  bool empty() const { return true; }
+  /// The signature a value of type \p T is called with, or null.
+  FunctionType *callable(const TypeParamType *T) const {
+    auto It = Callables.find(T);
+    return It == Callables.end() ? nullptr : It->second;
+  }
+  void setCallable(const TypeParamType *T, FunctionType *Sig) {
+    Callables[T] = Sig;
+  }
 };
 
 class Sema {
@@ -35,7 +45,45 @@ class Sema {
   /// The same functions by name alone, for `x.f(y)` and for operators.
   std::map<llvm::StringRef, std::vector<FunctionDecl *>> Methods;
   std::vector<std::map<llvm::StringRef, VarDecl *>> Scopes;
-  [[maybe_unused]] ConstraintEnv Env;
+
+  // Generics (plan §3.9).
+  /// The type parameters in scope, by name, and what the `where` clauses
+  /// say of every type parameter of the unit: each declaration has its
+  /// own, so one environment serves all.
+  std::map<llvm::StringRef, TypeParamType *> TypeScope;
+  ConstraintEnv Env;
+  /// Functions of `impl<T> S<...>` blocks, by generic struct and name.
+  std::map<std::pair<const StructDecl *, llvm::StringRef>,
+           std::vector<FunctionDecl *>>
+      GenericImplFunctions;
+  /// Types made by instantiation before the move-only structs are known;
+  /// validated once they are.
+  std::vector<std::pair<SourceLoc, Type *>> PendingTypes;
+  /// The parameters being deduced and what each stands for so far.
+  struct Deduction {
+    std::vector<TypeParamType *> Params;
+    std::vector<Type *> Bound;
+    TypeMap map() const {
+      TypeMap M;
+      for (size_t I = 0; I != Params.size(); ++I)
+        if (Bound[I])
+          M[Params[I]] = Bound[I];
+      return M;
+    }
+  };
+  void declareGenerics(std::vector<GenericParam> &Params, bool &Unsupported);
+  void enterGenerics(const std::vector<GenericParam> &Params);
+  bool checkTypeValid(SourceLoc Loc, Type *T);
+  Type *resolveInstance(const TypeRepr *T);
+  bool unify(Type *P, Type *A, Deduction &D);
+  bool isCallableAs(Type *T, FunctionType *Sig) const;
+  bool deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F, Type *QualTy,
+              llvm::ArrayRef<Type *> Explicit, Type *Hint, bool Diagnose,
+              std::vector<Type *> &Out);
+  Type *resolveCall(CallExpr *E, llvm::StringRef Name,
+                    llvm::ArrayRef<FunctionDecl *> Candidates, Type *QualTy,
+                    const std::vector<TypeRepr *> &TypeArgs, Type *Hint);
+  Type *checkStructLit(StructLitExpr *L, Type *Hint);
   /// The scopes of the functions enclosing the lambda being checked: its
   /// body does not see them (plan §3.8).
   std::vector<std::vector<std::map<llvm::StringRef, VarDecl *>>> Hidden;

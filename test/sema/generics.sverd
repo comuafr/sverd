@@ -1,0 +1,100 @@
+// Generic functions and structs (plan §3.9): what is checked where they are
+// defined, what is checked where they are used, and what is not there yet.
+//
+// RUN: %sverdc --verify %s
+
+struct Pair<T, U> { first: T, second: U } // expected-note {{declared here}}
+struct Box<T> { v: T }
+
+fn id<T>(x: T) -> T { return x; } // expected-note {{declared here}}
+fn two<T>(a: T, b: T) -> T { return a; }
+fn none<T>() -> i32 { return 0; } // expected-note {{declared here}} expected-note {{declared here}}
+fn length<T>(x: View<T, 1>) -> isize { return x.len(); } // expected-note {{in this call of 'length', a 'fn(View<T, 1>) -> isize'}}
+fn apply<F>(f: F, x: f64) -> f64 where F: fn(f64) -> f64 { return f(x); } // expected-note 4 {{the constraint is here}}
+fn make<T>(n: isize) -> Array<T, 1> { return Array::<T, 1>::new(n); }
+fn isq(x: i32) -> i32 { return x; }
+
+// ---- At the definition: a type parameter has the operations its
+// constraints give, and nothing else (M3 acceptance 2).
+
+fn add<T>(a: T, b: T) -> T { return a + b; } // expected-error {{operator '+' does not apply to 'T'}}
+fn field<T>(a: T) -> i32 { return a.x; } // expected-error {{type 'T' has no fields}}
+fn cast<T>(a: T) -> f64 { return a as f64; } // expected-error {{cannot cast 'T' to 'f64'}}
+fn other<T, U>(a: T) -> U { return a; } // expected-error {{expected 'U', found 'T'}}
+fn call<F>(f: F) -> f64 { return f(1.0); } // expected-error {{a value of type 'F' cannot be called}} expected-note {{a type parameter is callable with a constraint such as 'where F: fn(...) -> ...'}}
+fn wrong<F>(f: F) -> f64 where F: fn(f64) -> f64 { return f(1); } // expected-error {{expected 'f64', found 'isize'}}
+fn result<F>(f: F) -> i32 where F: fn(f64) -> f64 { return f(1.0); } // expected-error {{expected 'i32', found 'f64'}}
+
+// A call in a generic body is resolved there: the constraint of the caller
+// must give what the callee requires.
+fn forward<F>(f: F) -> f64 where F: fn(f64) -> f64 { return apply(f, 1.0); }
+fn forward_none<F>(f: F) -> f64 { return apply(f, 1.0); } // expected-error {{'F' does not satisfy 'F: fn(f64) -> f64', which 'apply' requires}}
+
+// ---- At the call: deduction and constraints (M3 acceptance 3).
+
+fn calls(a: i32, arr: &Array<f64, 1>) {
+    let b: i32 = id(1.5); // expected-error {{expected 'i32', found 'f64'}}
+    let c = two(1, 2.0); // expected-error {{expected 'isize', found 'f64'}}
+    let d = two(a, 2.0); // expected-error {{expected 'i32', found 'f64'}}
+    let e = none(); // expected-error {{cannot deduce the type parameter 'T' of 'none'; write it, as in 'none::<...>(...)'}}
+    let f = none::<i32, i32>(); // expected-error {{'none' takes 1 type argument, 2 given}}
+    let g = none::<Missing>(); // expected-error {{unknown type 'Missing'}}
+    let h = id::<f64>(a); // expected-error {{expected 'f64', found 'i32'}}
+    let i = id(1, 2); // expected-error {{function 'id' expects 1 argument, 2 given}}
+    let j = length(a); // expected-error {{expected 'View<T, 1>', found 'i32'}}
+    let k = isq::<i32>(1); // expected-error {{'isq' is not a generic function: it takes no type arguments}}
+    let l = a::<i32>; // expected-error {{'a' takes no type arguments}}
+    let m = id; // expected-error {{using the generic function 'id' as a value is not supported yet}}
+    let n = apply(isq, 1.0); // expected-error {{'fn(i32) -> i32' does not satisfy 'F: fn(f64) -> f64', which 'apply' requires}}
+    let o = apply([](x: i32) -> i32 { return x; }, 1.0); // expected-error {{'closure fn(i32) -> i32' does not satisfy 'F: fn(f64) -> f64', which 'apply' requires}} expected-note {{the lambda is a 'fn(i32) -> i32'}}
+    let p = apply(3, 1.0); // expected-error {{'isize' does not satisfy 'F: fn(f64) -> f64', which 'apply' requires}}
+    // A type the instantiation would make and the language has not.
+    let q = make::<Array<f64, 1>>(3); // expected-error {{in 'Array<Array<f64, 1>, 1>', elements of type 'Array<f64, 1>' are not supported yet}}
+}
+
+// ---- Generic structs.
+
+struct Loop<T> { a: Loop<T> } // expected-error {{struct 'Loop' contains itself}}
+struct Deep<T> { p: *Deep<[2]T> } // expected-error {{the instantiation of struct 'Deep' does not end: each instance needs another}}
+struct Twice<T, T> { a: T } // expected-error {{duplicate generic parameter 'T'}}
+struct Named<i32> { a: i32 } // expected-error {{'i32' is a builtin type}}
+
+fn structs(a: i32) {
+    let p: Pair<i32> = Pair { first: 1, second: 2 }; // expected-error {{'Pair' takes 2 type arguments, 1 given}}
+    let q: Pair = Pair { first: 1, second: 2 }; // expected-error {{'Pair' needs type arguments: 'Pair<T, U>'}}
+    let r: Box<&i32> = Box { v: &a }; // expected-error 2 {{in 'Box<&i32>', the field 'v' would have the reference type '&i32'}}
+    let s = Box { v: &a }; // expected-error {{in 'Box<&i32>', the field 'v' would have the reference type '&i32'}}
+    let t = Box::<i32, i32> { v: 1 }; // expected-error {{'Box' takes 1 type argument, 2 given}}
+    let u: i32<f64> = 1; // expected-error {{'i32' is not a generic struct: it takes no type arguments}}
+    let v: Box<void> = Box { v: 1 }; // expected-error {{'void' is only allowed as a return type}}
+    let w: Box<i32> = Box { v: 1.5 }; // expected-error {{expected 'i32', found 'f64'}}
+    let x: Box<f64> = Box::<i32> { v: 1 }; // expected-error {{expected 'Box<f64>', found 'Box<i32>'}}
+    let y = Box { w: 1 }; // expected-error {{cannot deduce the type parameter 'T' of struct 'Box'; write it, as in 'Box::<...> { ... }'}}
+    let z = Pair::<i32, f64>::make(1); // expected-error {{no function 'make' in an impl of 'Pair'}}
+}
+
+// ---- Not there yet.
+
+struct Mat<T, N: isize> { d: T } // expected-error {{the value parameter 'N' is not supported yet}}
+struct Num<T> where T: Numeric { d: T } // expected-error {{a 'where' clause on a struct is not supported yet}}
+fn numeric<T>(x: T) -> T where T: Numeric { return x + x; } // expected-error {{a concept as a constraint is not supported yet; only 'fn(...)' is}}
+fn sized<T>(x: T) -> i32 where sizeof(T) > 4 { return 0; } // expected-error {{a constant predicate in a 'where' clause is not supported yet}}
+fn value<N: isize>() -> isize { return N; } // expected-error {{the value parameter 'N' is not supported yet}}
+fn lambda<T>(x: T) { let f = [](y: f64) -> f64 { return y; }; } // expected-error {{a lambda in a generic function is not supported yet}}
+const fn constant<T>(x: T) -> T { return x; } // expected-error {{a generic const fn is not supported yet}}
+fn operator+<T>(a: Box<T>, b: Box<T>) -> Box<T> { return a; } // expected-error {{a generic operator is not supported yet}}
+fn drop<T>(b: &mut Box<T>) { } // expected-error {{a generic destructor is not supported yet}}
+fn drop(b: &mut Box<i32>) { } // expected-error {{a destructor for 'Box<i32>', an instance of a generic struct, is not supported yet}}
+impl<T> i32 { fn zero() -> i32 { return 0; } } // expected-error {{a generic impl of 'i32', which is not a generic struct, is not supported yet}}
+
+// ---- Never.
+
+extern "C" fn exported<T>(x: T) { } // expected-error {{an extern "C" function cannot be generic}}
+fn unknown<T>(x: T) where U: fn(f64) -> f64 { } // expected-error {{'U' is not a type parameter of 'unknown'}}
+fn again<F>(f: F) where F: fn(f64) -> f64, F: fn(i32) -> i32 { } // expected-error {{'F' already has a 'fn' constraint}}
+fn same<T>(x: T) { } // expected-note {{previous declaration is here}}
+fn same<U>(y: U) { } // expected-error {{redefinition of function 'same'}}
+fn plain() where 1 > 0 { } // expected-error {{a constant predicate in a 'where' clause is not supported yet}}
+
+// A call of a function that could not be declared says nothing more.
+fn uses_unsupported() -> isize { return value::<i32>() + numeric(1); }

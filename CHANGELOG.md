@@ -341,3 +341,34 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Choix pris seuls, écrits dans §3.10 sous le statut PROPOSITION : `const` seulement au niveau du module et avec type obligatoire (pas de `const` local ni dans un `impl`) ; les limites de 20 millions de pas et 256 appels ; l'appel d'une `const fn` hors contexte constant reste un appel au run time.
 - Le critère 4 de M3 (« `const fn` utilisé dans `where` et dans un paramètre de valeur ») n'est pas atteignable à cette étape : il attend les génériques.
 - Le fuzzing a trouvé un crash du compilateur en cours de route (une constante en échec réutilisée dans une autre expression constante atteignait le lowering). Corrigé, et couvert par `test/sema/const-eval.sverd`.
+
+### Tour 21
+
+**Demandé** : « oui, pousse et démarre l'étape 2 » (pousser le commit de l'étape 1, puis paramètres de type et monomorphisation).
+
+**Fait** :
+- Commit `12dc4bb` poussé sur `origin/main`.
+- **Fonctions génériques** : `fn id<T>(x: T) -> T`. Arguments déduits des arguments d'appel, ou écrits (`id::<u8>(7)`).
+- **Structs génériques** : `struct Pair<T, U> { ... }`, type `Pair<i32, f64>`, littéral `Pair { ... }` (arguments pris du type attendu ou des champs) ou `Pair::<i32, f64> { ... }`. `Pair<Pair<i32, i32>, Box<Box<f64>>>` : le parser scinde `>>`.
+- **`impl<T, U> Pair<T, U>`**, avec des paramètres propres à une fonction en plus (`fn with<V>(...)`). `Pair::<i32, f64>::new(a, b)` et `Pair::new(a, b)`.
+- **`where F: fn(f64) -> f64`** : satisfaite par un pointeur de fonction, une closure ou un paramètre contraint de même. L'`integrate<F>` de §5.2 reçoit une lambda **à capture** ; l'instance appelle directement le corps de la lambda et `-O2` l'inline (`test/codegen/generics.sverd`). Le critère d'acceptation de M2 est donc atteint avec capture.
+- **Vérification à la définition** (critère 2 de M3) : dans un corps générique, `a + b`, `a.x`, `a as f64` ou `f(x)` sans contrainte sont des erreurs, sans qu'aucun appel n'instancie la fonction. Les moves et les garde-fous de §3.4 aussi : `Monomorphize` élabore d'abord une copie de chaque générique.
+- **Contrainte non satisfaite à l'appel** (critère 3 de M3) : « 'fn(i32) -> i32' does not satisfy 'F: fn(f64) -> f64', which 'apply' requires », avec une note sur la clause `where` et, pour une lambda, sa signature.
+- **Monomorphisation sur le HIR** (`lib/Lower/Monomorphize.cpp`) : le HIR a deux états, générique et concret. Les instances sont créées à la demande, mises en cache par `(générique, arguments)`, et les fonctions génériques quittent le module. Élaboration, vérificateur, interpréteur et CodeGen ne voient que le concret.
+- **Instances de struct** : un `StructDecl` par liste d'arguments (`ASTContext::getStructInstance`), donc rien à changer dans CodeGen ni dans l'élaboration. Une instance qui possède un `Array` est détruite une fois, au bon endroit (test d'exécution sous ASan).
+- **`ConstraintEnv`** (§6.4) n'est plus une coquille vide : il porte les contraintes `fn(...)` des paramètres de type.
+- Tests : `test/parse/generics.sverd`, `test/sema/generics.sverd`, `test/sema/generics-moves.sverd`, `test/sema/generics-instantiation.sverd`, `test/hir/generics.sverd`, `test/codegen/generics.sverd`, `test/exec/generics.sverd` (à `-O0`, `-O2` et sous ASan). 74 tests passent, aussi avec le compilateur sous ASan.
+- Documentation : précisions de §3.9 et de §3.8 sous le statut PROPOSITION, lignes M2 et M3 du `README.md`, architecture dans `CLAUDE.md`.
+- Commit local, non poussé.
+
+**Écarts** :
+- **Un `T` sans contrainte se déplace.** Faute de concept `Copy` (étape 4), un `T` lu deux fois est une erreur à la définition, comme un `T` sorti d'un champ. `fn swap(p: Pair<T, U>) -> Pair<U, T>` ne s'écrit donc pas encore. C'est la lecture stricte de « le corps n'utilise que ce que garantissent les contraintes ».
+- **Un `T` sans contrainte peut contenir une référence**, donc les garde-fous de §3.4 sont prudents dans un corps générique : `fold(f, f(init, n), n - 1)` est refusé (« arguments 1 and 2 may overlap »), alors que la même ligne avec `f64` passerait. Choix pris seul, à confirmer : l'alternative est de supposer qu'un `T` ne contient pas de référence et de signaler l'erreur à l'instanciation, ce qui contredit « une instanciation ne peut pas échouer dans le corps » (D5).
+- **Une exception à cette règle existe quand même** : un type que la substitution fabrique et que le langage n'a pas (`Array<Array<f64, 1>, 1>`) et une suite d'instances sans fin ne se voient qu'à l'instanciation. L'erreur porte alors une note « in the instantiation of ».
+- **Le littéral suit le type attendu du résultat** : `let x: i32 = id(1);` lie `T = i32`. Le plan dit seulement « déduction depuis les arguments d'appel » ; sans cette règle, la ligne serait une erreur (`isize` contre `i32`). Choix pris seul, à confirmer.
+- **Deux candidats génériques viables sont ambigus**, même quand l'un est visiblement plus précis (`show<T>(x: T)` et `show<T>(x: Box<T>)`). Le plan n'ordonne les candidats que par leurs contraintes de concept (étape 5) et exclut la spécialisation.
+- **Pas d'emprunt implicite du receveur** : `fn get(b: &Box<T>)` s'appelle `(&bx).get()`, comme pour une fonction non générique (§3.7 : `x.f(y)` est strictement `f(x, y)`).
+- **Refusés avec « not supported yet »**, hors du périmètre de l'étape : paramètres de valeur (étape 3), concepts et prédicats constants dans `where`, `where` sur un struct (étape 4) ; et, par choix de découpage : lambda dans une fonction générique, `const fn` générique, opérateur générique, destructeur d'un struct générique, fonction générique utilisée comme valeur.
+- **`-fcheck-alias`** ne vérifie dans une instance que les paramètres écrits comme références dans le générique (`x: &mut T`), pas un `x: T` instancié avec une référence.
+- La limite d'ordre de l'étape 1 (pas d'appel de `const fn` dans le type d'un champ ou d'un paramètre) n'est pas levée : elle demande que l'évaluation passe par la monomorphisation, ce qui vient avec les paramètres de valeur.
+- Les critères 1, 4, 5 et 6 de M3 attendent les étapes suivantes (`dot<T>` demande `Numeric`, `Matrix<T, M, N>` les paramètres de valeur).

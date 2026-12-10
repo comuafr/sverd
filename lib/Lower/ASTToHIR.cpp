@@ -12,7 +12,7 @@ using llvm::isa;
 // Mangling
 //===----------------------------------------------------------------------===//
 
-static void mangleType(const Type *T, std::string &Out) {
+void sverd::mangleType(const Type *T, std::string &Out) {
   switch (T->getKind()) {
   case Type::TK_Builtin: {
     // One letter per builtin, in the order of BuiltinType::BuiltinKind.
@@ -48,8 +48,19 @@ static void mangleType(const Type *T, std::string &Out) {
       mangleType(Half, Out);
       return;
     }
-    llvm::StringRef Name = cast<StructType>(T)->getDecl()->Name;
+    const StructDecl *D = cast<StructType>(T)->getDecl();
+    if (D->ClosureOf) {
+      Out += 'L' + std::to_string(D->ClosureId) + '_';
+      return;
+    }
+    llvm::StringRef Name = D->origin()->Name;
     Out += std::to_string(Name.size()) + Name.str();
+    if (!D->TypeArgs.empty()) {
+      Out += 'I';
+      for (const Type *A : D->TypeArgs)
+        mangleType(A, Out);
+      Out += 'E';
+    }
     return;
   }
   case Type::TK_Enum: {
@@ -68,6 +79,9 @@ static void mangleType(const Type *T, std::string &Out) {
     return;
   }
   case Type::TK_TypeParam:
+    // In the name of a generic, which its instances complete.
+    Out += 'T' + std::to_string(cast<TypeParamType>(T)->getIndex()) + '_';
+    return;
   case Type::TK_Error:
     Out += '?';
     return;
@@ -304,16 +318,23 @@ class Lowering {
     return coerce(lowerValue(A), ParamTy);
   }
 
+  /// \p TypeArgs: for a generic target, what its type parameters stand
+  /// for; the call has the signature they give.
   hir::Expr *lowerCallTo(const FunctionDecl *Target,
-                         llvm::ArrayRef<const Expr *> Args, SourceLoc Loc) {
+                         llvm::ArrayRef<const Expr *> Args, SourceLoc Loc,
+                         const std::vector<Type *> &TypeArgs = {}) {
+    TypeMap Map = ASTContext::makeTypeMap(Target->Generics, TypeArgs);
     std::vector<hir::Expr *> Lowered;
     for (size_t I = 0; I != Args.size(); ++I)
-      Lowered.push_back(I < Target->Params.size()
-                            ? lowerArg(Args[I], Target->Params[I]->Ty)
-                            : lowerValue(Args[I]));
-    auto *Call = Ctx.make<hir::CallExpr>(function(Target), std::move(Lowered),
-                                         Target->Ty->getResult(), Loc);
+      Lowered.push_back(
+          I < Target->Params.size()
+              ? lowerArg(Args[I], Ctx.substitute(Target->Params[I]->Ty, Map))
+              : lowerValue(Args[I]));
+    auto *Call = Ctx.make<hir::CallExpr>(
+        function(Target), std::move(Lowered),
+        Ctx.substitute(Target->Ty->getResult(), Map), Loc);
     Call->InUnsafe = UnsafeDepth != 0;
+    Call->TypeArgs = TypeArgs;
     return Call;
   }
 
@@ -573,6 +594,17 @@ class Lowering {
         return lowerDescriptorCall(C);
       if (C->Closure)
         return lowerClosureCall(C);
+      if (const FunctionType *FT = C->CallableSig) {
+        // Through a `where F: fn(...)` constraint: the callee stays in
+        // place, as a closure does.
+        std::vector<hir::Expr *> Args;
+        for (size_t I = 0; I != C->Args.size(); ++I)
+          Args.push_back(lowerArg(C->Args[I], FT->getParams()[I]));
+        auto *Call = Ctx.make<hir::CallValueExpr>(lowerBasePlace(C->Callee),
+                                                  std::move(Args), E->Ty, Loc);
+        Call->InUnsafe = UnsafeDepth != 0;
+        return Call;
+      }
       if (C->IsIndirect) {
         hir::Expr *Callee = lowerValue(C->Callee);
         const auto *FT = cast<FunctionType>(Callee->Ty);
@@ -595,7 +627,7 @@ class Lowering {
                          C->Callee->Loc);
       return lowerCallTo(
           C->Target, std::vector<const Expr *>(C->Args.begin(), C->Args.end()),
-          Loc);
+          Loc, C->TypeArgs);
     }
     case Expr::EK_ArrayLit: {
       Type *Elem = cast<ArrayType>(E->Ty)->getElement();
@@ -833,6 +865,8 @@ public:
       F->IsExternC = FD->IsExternC;
       F->Inline = FD->Inline;
       F->IsCold = FD->IsCold;
+      for (const GenericParam &P : FD->Generics)
+        F->TypeParams.push_back(P.Ty);
       bool IsMain = FD->Name == "main" && !FD->IsExternC && !FD->ImplOf;
       if (!FD->ExportName.empty())
         F->Symbol = FD->ExportName.str();
@@ -878,6 +912,7 @@ public:
       F->Link = hir::Linkage::Internal;
       Functions[FD] = F;
       M.Functions.push_back(F);
+      M.ClosureFns[L->Closure] = F;
     }
     std::vector<const FunctionDecl *> Bodies(TU.Functions.begin(),
                                              TU.Functions.end());

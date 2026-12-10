@@ -115,6 +115,8 @@ static LitClass literalClass(const Expr *E) {
 Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
   switch (T->K) {
   case TypeRepr::Named: {
+    if (auto It = TypeScope.find(T->Name); It != TypeScope.end())
+      return It->second;
     if (Type *B = Ctx.lookupBuiltin(T->Name)) {
       if (B->isVoid() && !AllowVoid) {
         Diags.error(T->Loc, "'void' is only allowed as a return type");
@@ -123,8 +125,15 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
       return B;
     }
     auto It = Structs.find(T->Name);
-    if (It != Structs.end())
-      return It->second->Ty;
+    if (It != Structs.end()) {
+      StructDecl *S = It->second;
+      if (!S->isGeneric())
+        return S->Ty;
+      if (!S->Unsupported)
+        Diags.error(T->Loc,
+                    "'" + T->Name + "' needs type arguments: " + quote(S->Ty));
+      return Ctx.getError();
+    }
     auto EnumIt = Enums.find(T->Name);
     if (EnumIt != Enums.end())
       return EnumIt->second->Ty;
@@ -161,6 +170,8 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
   }
   case TypeRepr::Generic:
     return resolveGeneric(T);
+  case TypeRepr::Instance:
+    return resolveInstance(T);
   case TypeRepr::Function: {
     std::vector<Type *> Params;
     bool Ok = true;
@@ -181,7 +192,8 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
 bool Sema::checkElementType(SourceLoc Loc, Type *Elem) {
   if (Elem->isReference())
     Diags.error(Loc, "references cannot be the elements of an array or a view");
-  else if (Elem->isDescriptor() || Elem->isMoveOnly())
+  // What a type parameter stands for is checked at the instantiation.
+  else if (Elem->isDescriptor() || (Elem->isMoveOnly() && !Elem->isDependent()))
     Diags.error(Loc,
                 "elements of type " + quote(Elem) + " are not supported yet");
   else
@@ -291,18 +303,39 @@ void Sema::declareStructs(TranslationUnit &TU) {
       continue;
     }
     S->Ty = Ctx.make<StructType>(S);
+    if (!S->isGeneric()) {
+      if (!S->Where.empty())
+        Diags.error(S->Where[0].Loc,
+                    "a 'where' clause needs generic parameters");
+      continue;
+    }
+    declareGenerics(S->Generics, S->Unsupported);
+    // The generic is its own instance for its own parameters.
+    for (const GenericParam &P : S->Generics)
+      S->TypeArgs.push_back(P.Ty);
+    if (!S->Where.empty()) {
+      Diags.error(S->Where[0].Loc,
+                  "a 'where' clause on a struct is not supported yet");
+      S->Unsupported = true;
+    }
   }
   for (StructDecl *S : TU.Structs) {
     std::set<llvm::StringRef> Seen;
+    enterGenerics(S->Generics);
     for (FieldDecl *F : S->Fields) {
-      F->Ty = resolveType(F->TyRepr);
+      F->Ty = S->Unsupported ? Ctx.getError() : resolveType(F->TyRepr);
       if (!Seen.insert(F->Name).second)
         Diags.error(F->Loc, "duplicate field '" + F->Name + "'");
       // Plan §3.4, guard 4.
       if (F->Ty->isReference())
         Diags.error(F->Loc, "a field cannot have a reference type");
     }
+    TypeScope.clear();
   }
+  // The instances met on the way waited for the fields of their generic.
+  for (StructDecl *S : TU.Structs)
+    S->FieldsResolved = true;
+  Ctx.completeInstances();
 
   // A struct cannot contain itself by value.
   enum State { Unvisited, InProgress, Done };
@@ -396,6 +429,12 @@ void Sema::declareDestructor(FunctionDecl *F) {
                           "'fn drop(x: &mut T)' for a struct T");
     return;
   }
+  if (ST->getDecl()->GenericOf) {
+    Diags.error(F->Loc, "a destructor for " + quote(ST) +
+                            ", an instance of a generic struct, is not "
+                            "supported yet");
+    return;
+  }
   F->IsDestructor = true;
   if (!ST->getDecl()->Drop)
     ST->getDecl()->Drop = F; // a second one is reported as a redefinition
@@ -405,9 +444,12 @@ void Sema::computeMoveOnly(TranslationUnit &TU) {
   for (StructDecl *S : TU.Structs)
     S->IsMoveOnly = S->Drop != nullptr;
   // A struct is move-only as soon as one of its fields is.
+  std::vector<StructDecl *> All = TU.Structs;
+  All.insert(All.end(), Ctx.structInstances().begin(),
+             Ctx.structInstances().end());
   for (bool Changed = true; Changed;) {
     Changed = false;
-    for (StructDecl *S : TU.Structs) {
+    for (StructDecl *S : All) {
       if (S->IsMoveOnly)
         continue;
       for (FieldDecl *F : S->Fields)
@@ -421,19 +463,79 @@ void Sema::computeMoveOnly(TranslationUnit &TU) {
 
 void Sema::declareFunctions(TranslationUnit &TU) {
   for (FunctionDecl *F : TU.Functions) {
+    declareGenerics(F->Generics, F->Unsupported);
+    enterGenerics(F->Generics);
+    if (F->isGeneric()) {
+      const char *What = F->IsExternC ? "an extern \"C\" function"
+                         : F->Name == "main" && !F->ImplOf ? "'main'"
+                                                           : nullptr;
+      const char *Later = F->IsOperator       ? "a generic operator"
+                          : F->Name == "drop" ? "a generic destructor"
+                          : F->IsConst        ? "a generic const fn"
+                                              : nullptr;
+      if (What)
+        Diags.error(F->Loc, Twine(What) + " cannot be generic");
+      else if (Later)
+        Diags.error(F->Loc, Twine(Later) + " is not supported yet");
+      if (!F->ExportName.empty())
+        Diags.error(F->Loc, "a generic function has no symbol to name: "
+                            "'export_name' does not apply");
+      F->Unsupported |= What || Later;
+    }
+    for (WherePredicate &W : F->Where) {
+      if (W.Cond) {
+        Diags.error(W.Loc, "a constant predicate in a 'where' clause is not "
+                           "supported yet");
+        F->Unsupported = true;
+        continue;
+      }
+      GenericParam *GP = nullptr;
+      for (GenericParam &P : F->Generics)
+        if (P.Name == W.Param)
+          GP = &P;
+      if (!GP) {
+        Diags.error(W.Loc, "'" + W.Param + "' is not a type parameter of '" +
+                               F->Name + "'");
+        continue;
+      }
+      if (W.Bound->K != TypeRepr::Function) {
+        Diags.error(W.Bound->Loc, "a concept as a constraint is not supported "
+                                  "yet; only 'fn(...)' is");
+        F->Unsupported = true;
+        continue;
+      }
+      if (F->Unsupported)
+        continue;
+      Type *Bound = resolveType(W.Bound);
+      if (Bound->isError())
+        continue;
+      if (Env.callable(GP->Ty)) {
+        Diags.error(W.Loc, "'" + W.Param + "' already has a 'fn' constraint");
+        continue;
+      }
+      Env.setCallable(GP->Ty, cast<FunctionType>(Bound));
+      GP->ConstraintLoc = W.Loc;
+    }
     if (F->ImplOf) {
-      F->ImplTy = resolveType(F->ImplOf);
-      if (!F->ImplTy->isError() && !isa<BuiltinType>(F->ImplTy) &&
-          !isa<StructType>(F->ImplTy) && !isa<EnumType>(F->ImplTy)) {
+      F->ImplTy = F->Unsupported ? Ctx.getError() : resolveType(F->ImplOf);
+      auto *ST = dyn_cast<StructType>(F->ImplTy);
+      if (!F->ImplTy->isError() && !isa<BuiltinType>(F->ImplTy) && !ST &&
+          !isa<EnumType>(F->ImplTy)) {
         Diags.error(F->ImplOf->Loc,
                     "an impl of " + quote(F->ImplTy) + " is not supported yet");
+        F->ImplTy = Ctx.getError();
+      } else if (F->NumImplGenerics && !F->ImplTy->isError() &&
+                 !(ST && ST->getDecl()->origin()->isGeneric())) {
+        Diags.error(F->ImplOf->Loc, "a generic impl of " + quote(F->ImplTy) +
+                                        ", which is not a generic struct, is "
+                                        "not supported yet");
         F->ImplTy = Ctx.getError();
       }
     }
     std::vector<Type *> Params;
     std::set<llvm::StringRef> Seen;
     for (VarDecl *P : F->Params) {
-      P->Ty = resolveType(P->TyRepr);
+      P->Ty = F->Unsupported ? Ctx.getError() : resolveType(P->TyRepr);
       Params.push_back(P->Ty);
       if (!Seen.insert(P->Name).second)
         Diags.error(P->Loc, "duplicate parameter '" + P->Name + "'");
@@ -456,8 +558,10 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                                   "value, is not supported yet");
       }
     }
-    Type *Ret = F->RetRepr ? resolveType(F->RetRepr, /*AllowVoid=*/true)
-                           : Ctx.getVoid();
+    Type *Ret = F->Unsupported ? Ctx.getError()
+                : F->RetRepr   ? resolveType(F->RetRepr, /*AllowVoid=*/true)
+                               : Ctx.getVoid();
+    TypeScope.clear();
     if (F->IsExternC && Ret->isAggregate())
       Diags.error(F->Loc, "returning " + quote(Ret) +
                               " by value from C is not supported yet");
@@ -466,16 +570,34 @@ void Sema::declareFunctions(TranslationUnit &TU) {
     if (F->Name == "main" && !F->IsExternC && !F->ImplOf &&
         (!F->Params.empty() || Ret != Ctx.getBuiltin(BuiltinType::I32)))
       Diags.error(F->Loc, "'main' must be declared as 'fn main() -> i32'");
-    if (F->IsOperator)
+    if (F->IsOperator && !F->Unsupported)
       checkOperatorDecl(F);
-    if (F->Name == "drop")
+    if (F->Name == "drop" && !F->Unsupported)
       declareDestructor(F);
 
+    auto *ImplStruct = dyn_cast_or_null<StructType>(F->ImplTy);
     std::vector<FunctionDecl *> &Set =
-        F->ImplOf ? ImplFunctions[{F->ImplTy, F->Name}] : Functions[F->Name];
+        F->NumImplGenerics && ImplStruct
+            ? GenericImplFunctions[{ImplStruct->getDecl()->origin(), F->Name}]
+        : F->ImplOf ? ImplFunctions[{F->ImplTy, F->Name}]
+                    : Functions[F->Name];
     for (FunctionDecl *Other : Set) {
       bool BothC = F->IsExternC && Other->IsExternC;
-      bool Identical = F->Ty->getParams() == Other->Ty->getParams();
+      // Two generics are the same when they are up to the names of their
+      // parameters.
+      bool Identical = !F->Unsupported && !Other->Unsupported &&
+                       F->Generics.size() == Other->Generics.size();
+      if (Identical) {
+        std::vector<Type *> Mine, Theirs;
+        for (const GenericParam &P : F->Generics)
+          Mine.push_back(P.Ty);
+        TypeMap Map = ASTContext::makeTypeMap(Other->Generics, Mine);
+        for (Type *P : Other->Ty->getParams())
+          Theirs.push_back(Ctx.substitute(P, Map));
+        Identical = llvm::ArrayRef<Type *>(Theirs) == F->Ty->getParams() &&
+                    (!F->ImplTy || !Other->ImplTy ||
+                     Ctx.substitute(Other->ImplTy, Map) == F->ImplTy);
+      }
       if (BothC && F->Ty == Other->Ty && !F->Body && !Other->Body)
         continue; // repeated identical declaration
       if (Identical || F->IsExternC || Other->IsExternC ||
@@ -551,7 +673,15 @@ static bool alwaysReturns(const Stmt *S) {
 void Sema::checkFunction(FunctionDecl *F) {
   if (!F->Body || F->BodyState != FunctionDecl::Unchecked)
     return;
+  if (F->Unsupported) {
+    // Its signature has no types to check the body against.
+    F->BodyState = FunctionDecl::Checked;
+    F->BodyHasErrors = true;
+    return;
+  }
   F->BodyState = FunctionDecl::Checking;
+  auto SavedTypeScope = std::move(TypeScope);
+  enterGenerics(F->Generics);
   unsigned ErrorsBefore = Diags.getNumErrors();
   bool SavedErrorType = SawErrorType;
   SawErrorType = false;
@@ -578,6 +708,7 @@ void Sema::checkFunction(FunctionDecl *F) {
     Diags.error(F->Loc, "function '" + F->Name +
                             "' does not return a value on all paths");
   CurFn = nullptr;
+  TypeScope = std::move(SavedTypeScope);
   // An error in the signature was reported with the declaration.
   F->BodyHasErrors = Diags.getNumErrors() != ErrorsBefore || SawErrorType ||
                      F->Ty->getResult()->isError();
@@ -597,6 +728,8 @@ bool Sema::check(TranslationUnit &TU) {
   MoveOnlyKnown = true;
   for (auto [Loc, Elem] : PendingElements)
     checkElementType(Loc, Elem);
+  for (auto [Loc, T] : PendingTypes)
+    checkTypeValid(Loc, T);
   DeclsDone = true;
   for (ConstDecl *C : TU.Consts) {
     if (lookupNamedType(C->Name))
@@ -624,17 +757,20 @@ struct Sema::FreshContext {
   Sema &S;
   std::vector<std::map<llvm::StringRef, VarDecl *>> Scopes;
   std::vector<std::vector<std::map<llvm::StringRef, VarDecl *>>> Hidden;
+  std::map<llvm::StringRef, TypeParamType *> TypeScope;
   FunctionDecl *CurFn;
   unsigned LoopDepth, UnsafeDepth, ConstExprDepth;
   bool ConstTypeReported, SawErrorType;
 
   explicit FreshContext(Sema &S)
       : S(S), Scopes(std::move(S.Scopes)), Hidden(std::move(S.Hidden)),
-        CurFn(S.CurFn), LoopDepth(S.LoopDepth), UnsafeDepth(S.UnsafeDepth),
+        TypeScope(std::move(S.TypeScope)), CurFn(S.CurFn),
+        LoopDepth(S.LoopDepth), UnsafeDepth(S.UnsafeDepth),
         ConstExprDepth(S.ConstExprDepth),
         ConstTypeReported(S.ConstTypeReported), SawErrorType(S.SawErrorType) {
     S.Scopes.clear();
     S.Hidden.clear();
+    S.TypeScope.clear();
     S.CurFn = nullptr;
     S.LoopDepth = S.UnsafeDepth = S.ConstExprDepth = 0;
     S.ConstTypeReported = false;
@@ -642,6 +778,7 @@ struct Sema::FreshContext {
   ~FreshContext() {
     S.Scopes = std::move(Scopes);
     S.Hidden = std::move(Hidden);
+    S.TypeScope = std::move(TypeScope);
     S.CurFn = CurFn;
     S.LoopDepth = LoopDepth;
     S.UnsafeDepth = UnsafeDepth;
@@ -1059,6 +1196,11 @@ Type *Sema::checkLambda(LambdaExpr *L) {
                 Twine("a lambda is not supported yet in ") + constContext());
     return Ctx.getError();
   }
+  if (!TypeScope.empty()) {
+    // Its closure type and its body would be generic too.
+    Diags.error(L->Loc, "a lambda in a generic function is not supported yet");
+    return Ctx.getError();
+  }
   FunctionDecl *F = L->Fn;
   auto *D = Ctx.make<StructDecl>(L->Loc, "closure");
   D->ClosureOf = L;
@@ -1123,6 +1265,7 @@ Type *Sema::checkLambda(LambdaExpr *L) {
   CurFn = SavedFn;
   LoopDepth = SavedLoops;
   UnsafeDepth = SavedUnsafe;
+  D->ClosureId = Unit->Lambdas.size();
   Unit->Lambdas.push_back(F);
   return D->Ty;
 }
@@ -1440,6 +1583,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     return Ctx.getPointer(Ctx.getU8(), /*Mut=*/false);
   case Expr::EK_Name: {
     auto *N = cast<NameExpr>(E);
+    if (!N->TypeArgs.empty() && (lookupVar(N->Name) || Consts.count(N->Name))) {
+      Diags.error(E->Loc, "'" + N->Name + "' takes no type arguments");
+      return Ctx.getError();
+    }
     if (VarDecl *V = lookupVar(N->Name)) {
       if (ConstExprDepth) {
         Diags.error(E->Loc, "'" + N->Name +
@@ -1641,36 +1788,8 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     }
     return Ctx.getArray(Elem, *N);
   }
-  case Expr::EK_StructLit: {
-    auto *L = cast<StructLitExpr>(E);
-    auto It = Structs.find(L->Name);
-    if (It == Structs.end()) {
-      Diags.error(E->Loc, "unknown struct '" + L->Name + "'");
-      for (auto &F : L->Fields)
-        check(F.Value, nullptr);
-      return Ctx.getError();
-    }
-    L->Struct = It->second;
-    std::set<llvm::StringRef> Seen;
-    for (auto &F : L->Fields) {
-      FieldDecl *FD = L->Struct->findField(F.Name);
-      if (!FD) {
-        Diags.error(F.Loc,
-                    "no field '" + F.Name + "' in struct '" + L->Name + "'");
-        check(F.Value, nullptr);
-      } else if (!Seen.insert(F.Name).second) {
-        Diags.error(F.Loc, "field '" + F.Name + "' is initialized twice");
-        check(F.Value, nullptr);
-      } else {
-        expectType(F.Value, FD->Ty);
-      }
-    }
-    for (FieldDecl *FD : L->Struct->Fields)
-      if (!Seen.count(FD->Name))
-        Diags.error(E->Loc, "missing field '" + FD->Name +
-                                "' in initializer of '" + L->Name + "'");
-    return L->Struct->Ty;
-  }
+  case Expr::EK_StructLit:
+    return checkStructLit(cast<StructLitExpr>(E), Hint);
   }
   return Ctx.getError();
 }
@@ -1855,6 +1974,590 @@ Type *Sema::checkCast(CastExpr *E) {
   }
   Diags.error(E->Loc, "cannot cast " + quote(From) + " to " + quote(To));
   return Ctx.getError();
+}
+
+//===----------------------------------------------------------------------===//
+// Generics (plan §3.9)
+//===----------------------------------------------------------------------===//
+
+/// Gives each parameter of a generic its type.
+void Sema::declareGenerics(std::vector<GenericParam> &Params,
+                           bool &Unsupported) {
+  std::set<llvm::StringRef> Seen;
+  unsigned Index = 0;
+  for (GenericParam &P : Params) {
+    if (!Seen.insert(P.Name).second)
+      Diags.error(P.Loc, "duplicate generic parameter '" + P.Name + "'");
+    else if (Ctx.lookupBuiltin(P.Name))
+      Diags.error(P.Loc, "'" + P.Name + "' is a builtin type");
+    if (P.ValueTy) {
+      Diags.error(P.Loc,
+                  "the value parameter '" + P.Name + "' is not supported yet");
+      Unsupported = true;
+    }
+    P.Ty = Ctx.make<TypeParamType>(P.Name, Index++);
+  }
+}
+
+void Sema::enterGenerics(const std::vector<GenericParam> &Params) {
+  TypeScope.clear();
+  for (const GenericParam &P : Params)
+    TypeScope[P.Name] = P.Ty;
+}
+
+/// Reports a type an instantiation made and the language has not, such as
+/// a view of references.
+bool Sema::checkTypeValid(SourceLoc Loc, Type *T) {
+  if (!MoveOnlyKnown) {
+    PendingTypes.push_back({Loc, T});
+    return true;
+  }
+  std::string Why = Ctx.findInvalidType(T);
+  if (Why.empty())
+    return true;
+  Diags.error(Loc, Why);
+  return false;
+}
+
+/// `Pair<i32, f64>`: an instance of a generic struct.
+Type *Sema::resolveInstance(const TypeRepr *T) {
+  std::vector<Type *> Args;
+  bool Ok = true;
+  for (const TypeRepr *A : T->Args) {
+    Args.push_back(resolveType(A));
+    Ok &= !Args.back()->isError();
+  }
+  auto It = Structs.find(T->Name);
+  if (It == Structs.end() || TypeScope.count(T->Name) ||
+      !It->second->isGeneric()) {
+    if (TypeScope.count(T->Name) || lookupNamedType(T->Name))
+      Diags.error(T->Loc, "'" + T->Name +
+                              "' is not a generic struct: it takes no type "
+                              "arguments");
+    else
+      Diags.error(T->Loc, "unknown type '" + T->Name + "'");
+    return Ctx.getError();
+  }
+  StructDecl *G = It->second;
+  if (G->Unsupported)
+    return Ctx.getError();
+  if (Args.size() != G->Generics.size()) {
+    Diags.error(T->Loc, "'" + T->Name + "' takes " + Twine(G->Generics.size()) +
+                            " type argument" +
+                            (G->Generics.size() == 1 ? "" : "s") + ", " +
+                            Twine(T->Args.size()) + " given");
+    Diags.note(G->Loc, "declared here");
+    return Ctx.getError();
+  }
+  if (!Ok)
+    return Ctx.getError();
+  StructDecl *D = Ctx.getStructInstance(G, std::move(Args));
+  return checkTypeValid(T->Loc, D->Ty) ? D->Ty : Ctx.getError();
+}
+
+/// Finds what the parameters of \p D stand for so that the pattern \p P,
+/// the type of a parameter, takes a value of type \p A. False when the
+/// two have different shapes. Two bindings that disagree are left to the
+/// check of the argument against the type they give.
+bool Sema::unify(Type *P, Type *A, Deduction &D) {
+  if (auto *TP = dyn_cast<TypeParamType>(P)) {
+    unsigned I = TP->getIndex();
+    if (I >= D.Params.size() || D.Params[I] != TP)
+      return true; // a parameter of the function around: a type as another
+    if (A->isVoid() || A->isError())
+      return false;
+    if (!D.Bound[I])
+      D.Bound[I] = A;
+    return true;
+  }
+  if (!P->isDependent())
+    return true;
+  switch (P->getKind()) {
+  case Type::TK_Reference: {
+    auto *AR = dyn_cast<ReferenceType>(A);
+    return AR &&
+           unify(cast<ReferenceType>(P)->getPointee(), AR->getPointee(), D);
+  }
+  case Type::TK_Pointer: {
+    auto *AP = dyn_cast<PointerType>(A);
+    return AP && unify(cast<PointerType>(P)->getPointee(), AP->getPointee(), D);
+  }
+  case Type::TK_Array: {
+    auto *PA = cast<ArrayType>(P);
+    auto *AA = dyn_cast<ArrayType>(A);
+    return AA && AA->getSize() == PA->getSize() &&
+           unify(PA->getElement(), AA->getElement(), D);
+  }
+  case Type::TK_HeapArray: {
+    auto *PA = cast<HeapArrayType>(P);
+    auto *AA = dyn_cast<HeapArrayType>(A);
+    return AA && AA->getRank() == PA->getRank() &&
+           unify(PA->getElement(), AA->getElement(), D);
+  }
+  case Type::TK_View: {
+    // A view, or an array passed for it (plan §3.6). A type parameter
+    // never stands for `mut U` (plan §3.2): it is the element type.
+    auto *PV = cast<ViewType>(P);
+    auto *AD =
+        dyn_cast<DescriptorType>(isa<ViewType>(A) ? A : stripReferences(A));
+    return AD && AD->getRank() == PV->getRank() &&
+           unify(PV->getElement(), AD->getElement(), D);
+  }
+  case Type::TK_Function: {
+    auto *PF = cast<FunctionType>(P);
+    auto *AF = dyn_cast<FunctionType>(A);
+    // A lambda without captures is as good as a function.
+    if (auto *AS = dyn_cast<StructType>(A))
+      if (const LambdaExpr *L = AS->getDecl()->ClosureOf;
+          L && L->Captures.empty())
+        AF = L->Fn->Ty;
+    if (!AF || AF->getParams().size() != PF->getParams().size() ||
+        AF->isVariadic() != PF->isVariadic())
+      return false;
+    for (size_t I = 0; I != PF->getParams().size(); ++I)
+      if (!unify(PF->getParams()[I], AF->getParams()[I], D))
+        return false;
+    if (AF->getResult()->isVoid())
+      return !PF->getResult()->isDependent();
+    return unify(PF->getResult(), AF->getResult(), D);
+  }
+  case Type::TK_Struct: {
+    const StructDecl *PD = cast<StructType>(P)->getDecl();
+    auto *AS = dyn_cast<StructType>(A);
+    if (!AS)
+      return false;
+    const StructDecl *AD = AS->getDecl();
+    if (PD->SplitOf)
+      return AD->SplitOf && unify(PD->SplitOf, AD->SplitOf, D);
+    if (AD->origin() != PD->origin() ||
+        AD->TypeArgs.size() != PD->TypeArgs.size())
+      return false;
+    for (size_t I = 0; I != PD->TypeArgs.size(); ++I)
+      if (!unify(PD->TypeArgs[I], AD->TypeArgs[I], D))
+        return false;
+    return true;
+  }
+  default:
+    return false;
+  }
+}
+
+/// Whether a value of type \p T is called with the signature \p Sig, as
+/// `where F: fn(...)` asks: a function of that type, a closure with that
+/// signature, or a type parameter constrained the same way (plan §3.8).
+bool Sema::isCallableAs(Type *T, FunctionType *Sig) const {
+  if (T == Sig)
+    return true;
+  if (auto *S = dyn_cast<StructType>(T))
+    if (const LambdaExpr *L = S->getDecl()->ClosureOf)
+      return L->Fn->Ty == Sig;
+  if (auto *TP = dyn_cast<TypeParamType>(T))
+    return Env.callable(TP) == Sig;
+  return false;
+}
+
+/// Finds the type arguments of a call of the generic \p F with the
+/// arguments of \p E: those written (\p Explicit), those the qualifying
+/// type \p QualTy gives to the parameters of an `impl<T>` block, the others
+/// deduced from the arguments. Then checks the constraints and the
+/// arguments against the signature they give. The expected type \p Hint
+/// only tells the type of a literal argument, as it does everywhere. With
+/// \p Diagnose, checks the arguments itself and reports what fails;
+/// without, they are checked already, except the literals, which are left
+/// alone.
+bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
+                  Type *QualTy, llvm::ArrayRef<Type *> Explicit, Type *Hint,
+                  bool Diagnose, std::vector<Type *> &Out) {
+  auto Fail = [&] {
+    if (Diagnose)
+      for (Expr *A : E->Args)
+        if (!A->Ty)
+          check(A, nullptr);
+    return false;
+  };
+  if (F->Unsupported)
+    return Fail(); // reported with the declaration
+  Deduction D;
+  for (const GenericParam &P : F->Generics)
+    D.Params.push_back(P.Ty);
+  D.Bound.assign(D.Params.size(), nullptr);
+  size_t Own = F->Generics.size() - F->NumImplGenerics;
+  if (!Explicit.empty()) {
+    if (Explicit.size() != Own) {
+      if (Diagnose) {
+        Diags.error(E->Loc, "'" + Name + "' takes " + Twine(Own) +
+                                " type argument" + (Own == 1 ? "" : "s") +
+                                ", " + Twine(Explicit.size()) + " given");
+        Diags.note(F->Loc, "declared here");
+      }
+      return Fail();
+    }
+    for (size_t I = 0; I != Own; ++I)
+      D.Bound[F->NumImplGenerics + I] = Explicit[I];
+  }
+  if (QualTy && F->NumImplGenerics && !unify(F->ImplTy, QualTy, D)) {
+    if (Diagnose) {
+      Diags.error(E->Loc, "'" + Name + "' belongs to the impl of " +
+                              quote(F->ImplTy) + ", which " + quote(QualTy) +
+                              " is not");
+      Diags.note(F->Loc, "declared here");
+    }
+    return Fail();
+  }
+  size_t N = F->Params.size();
+  if (E->Args.size() != N) {
+    if (Diagnose) {
+      Diags.error(E->Loc, "function '" + F->Name + "' expects " + Twine(N) +
+                              (N == 1 ? " argument, " : " arguments, ") +
+                              Twine(E->Args.size()) + " given");
+      Diags.note(F->Loc, "declared here");
+    }
+    return Fail();
+  }
+
+  // What the arguments say; a literal follows the others.
+  std::vector<LitClass> Classes;
+  for (size_t I = 0; I != N; ++I) {
+    Expr *A = E->Args[I];
+    Type *P = F->Params[I]->Ty;
+    Classes.push_back(literalClass(A));
+    if (Classes.back() != LitClass::None)
+      continue;
+    if (Diagnose && !A->Ty)
+      check(A, P->isDependent() ? nullptr : P);
+    if (A->Ty->isError())
+      return Fail();
+    if (!unify(P, A->Ty, D)) {
+      if (Diagnose) {
+        mismatch(A, Ctx.substitute(P, D.map()), A->Ty);
+        Diags.note(F->Loc,
+                   "in this call of '" + F->Name + "', a " + quote(F->Ty));
+      }
+      return Fail();
+    }
+  }
+  // A literal for a parameter still free: the type the context expects of
+  // the result says, as in `let x: i32 = id(1);`, else the default one.
+  Deduction FromHint = D;
+  FromHint.Bound.assign(D.Params.size(), nullptr);
+  if (Hint && !Hint->isError())
+    unify(F->Ty->getResult(), Hint, FromHint);
+  for (size_t I = 0; I != N; ++I) {
+    auto *TP = dyn_cast<TypeParamType>(F->Params[I]->Ty);
+    if (Classes[I] == LitClass::None || !TP ||
+        TP->getIndex() >= D.Params.size() || D.Params[TP->getIndex()] != TP ||
+        D.Bound[TP->getIndex()])
+      continue;
+    bool IsInt = Classes[I] == LitClass::Int;
+    Type *H = FromHint.Bound[TP->getIndex()];
+    D.Bound[TP->getIndex()] = H && (IsInt ? H->isInteger() : H->isFloat()) ? H
+                              : IsInt ? Ctx.getISize()
+                                      : Ctx.getF64();
+  }
+  for (size_t I = 0; I != D.Params.size(); ++I)
+    if (!D.Bound[I]) {
+      if (Diagnose) {
+        Diags.error(E->Loc, "cannot deduce the type parameter '" +
+                                D.Params[I]->getName() + "' of '" + F->Name +
+                                "'; write it, as in '" + Name +
+                                "::<...>(...)'");
+        Diags.note(F->Generics[I].Loc, "declared here");
+      }
+      return Fail();
+    }
+  TypeMap Map = D.map();
+
+  // The constraints (plan §3.9): checked here, at the call.
+  for (size_t I = 0; I != D.Params.size(); ++I) {
+    FunctionType *Wanted = Env.callable(D.Params[I]);
+    if (!Wanted)
+      continue;
+    auto *Sig = cast<FunctionType>(Ctx.substitute(Wanted, Map));
+    if (isCallableAs(D.Bound[I], Sig))
+      continue;
+    if (Diagnose) {
+      Diags.error(E->Loc, quote(D.Bound[I]) + " does not satisfy '" +
+                              D.Params[I]->getName() + ": " + Sig->str() +
+                              "', which '" + F->Name + "' requires");
+      Diags.note(F->Generics[I].ConstraintLoc, "the constraint is here");
+      if (auto *S = dyn_cast<StructType>(D.Bound[I]))
+        if (const LambdaExpr *L = S->getDecl()->ClosureOf)
+          Diags.note(L->Loc, "the lambda is a " + quote(L->Fn->Ty));
+    }
+    return Fail();
+  }
+
+  // The arguments against the signature the type arguments give.
+  bool Ok = true;
+  for (size_t I = 0; I != N; ++I) {
+    Expr *A = E->Args[I];
+    Type *P = Ctx.substitute(F->Params[I]->Ty, Map);
+    if (Classes[I] != LitClass::None) {
+      if (Diagnose)
+        Ok &= expectArg(A, P);
+      else
+        Ok &= Classes[I] == LitClass::Int ? P->isInteger() : P->isFloat();
+      continue;
+    }
+    bool NeedsMut = false;
+    if (isCoercible(A->Ty, P) || canViewArg(A, P, NeedsMut))
+      continue;
+    Ok = false;
+    if (!Diagnose)
+      continue;
+    if (NeedsMut)
+      Diags.error(A->Loc, "passing this " + quote(stripReferences(A->Ty)) +
+                              " as a " + quote(P) + " needs a mutable array");
+    else
+      mismatch(A, P, A->Ty);
+  }
+  if (!Ok)
+    return Fail();
+
+  // A type the instantiation would make and the language has not; one the
+  // signature has whatever the arguments was reported with it.
+  std::vector<Type *> Made = D.Bound;
+  if (Ctx.findInvalidType(F->Ty).empty())
+    Made.push_back(Ctx.substitute(F->Ty, Map));
+  for (Type *T : Made)
+    if (std::string Why = Ctx.findInvalidType(T); !Why.empty()) {
+      if (Diagnose)
+        Diags.error(E->Loc, Why);
+      return false;
+    }
+  Out = D.Bound;
+  return true;
+}
+
+/// Chooses among \p Candidates the function that \p E calls and checks the
+/// arguments (plan §3.7): a function that is not generic first, else the
+/// generic ones whose type arguments can be found and whose constraints
+/// hold.
+Type *Sema::resolveCall(CallExpr *E, llvm::StringRef Name,
+                        llvm::ArrayRef<FunctionDecl *> Candidates, Type *QualTy,
+                        const std::vector<TypeRepr *> &TypeArgs, Type *Hint) {
+  auto CheckArgsOnly = [&] {
+    for (Expr *A : E->Args)
+      if (!A->Ty || literalClass(A) != LitClass::None)
+        check(A, nullptr);
+    return Ctx.getError();
+  };
+  std::vector<FunctionDecl *> Plain, Generic;
+  for (FunctionDecl *F : Candidates)
+    (F->isGeneric() ? Generic : Plain).push_back(F);
+  std::vector<Type *> Explicit;
+  if (!TypeArgs.empty()) {
+    bool Ok = true;
+    for (const TypeRepr *R : TypeArgs) {
+      Explicit.push_back(resolveType(R));
+      Ok &= !Explicit.back()->isError();
+    }
+    // Type arguments belong to the function, not to the impl block: those
+    // are with the type, `Pair::<i32>::new`.
+    std::vector<FunctionDecl *> Taking;
+    for (FunctionDecl *F : Generic)
+      if (F->Generics.size() > F->NumImplGenerics)
+        Taking.push_back(F);
+    if (Taking.empty()) {
+      Diags.error(E->Loc, "'" + Name +
+                              "' is not a generic function: it takes no type "
+                              "arguments");
+      return CheckArgsOnly();
+    }
+    if (!Ok)
+      return CheckArgsOnly();
+    Plain.clear();
+    Generic = Taking;
+  }
+
+  FunctionDecl *Target = nullptr;
+  std::vector<Type *> Bound;
+  if (Generic.empty()) {
+    if (Plain.size() == 1) {
+      Target = Plain[0];
+      checkArgs(E, Target);
+    } else {
+      Target = resolveOverload(E->Loc, Name, Plain, E->Args,
+                               /*AutoRef=*/false, /*Diagnose=*/true);
+      if (!Target)
+        return Ctx.getError();
+    }
+  } else if (Generic.size() == 1 && Plain.empty()) {
+    Target = Generic[0];
+    if (!deduce(E, Name, Target, QualTy, Explicit, Hint, /*Diagnose=*/true,
+                Bound))
+      return Ctx.getError();
+  } else {
+    if (!Plain.empty()) {
+      unsigned Before = Diags.getNumErrors();
+      Target = resolveOverload(E->Loc, Name, Plain, E->Args,
+                               /*AutoRef=*/false, /*Diagnose=*/false);
+      if (Diags.getNumErrors() != Before)
+        return Ctx.getError(); // ambiguous
+    }
+    if (!Target) {
+      bool AnyError = false;
+      for (Expr *A : E->Args)
+        if (literalClass(A) == LitClass::None) {
+          if (!A->Ty)
+            check(A, nullptr);
+          AnyError |= A->Ty->isError();
+        }
+      if (AnyError)
+        return CheckArgsOnly();
+      std::vector<FunctionDecl *> Viable;
+      for (FunctionDecl *F : Generic) {
+        std::vector<Type *> B;
+        if (deduce(E, Name, F, QualTy, Explicit, Hint, /*Diagnose=*/false, B)) {
+          Viable.push_back(F);
+          Bound = std::move(B);
+        }
+      }
+      if (Viable.size() != 1) {
+        CheckArgsOnly();
+        std::string Types;
+        for (size_t I = 0; I != E->Args.size(); ++I)
+          Types += (I ? ", " : "") + E->Args[I]->Ty->str();
+        Diags.error(
+            E->Loc,
+            Twine(Viable.empty() ? "no overload of '" : "ambiguous call to '") +
+                Name + (Viable.empty() ? "' accepts" : "' with") +
+                " arguments (" + Types + ")");
+        for (FunctionDecl *F :
+             Viable.empty() ? Candidates : llvm::ArrayRef(Viable))
+          Diags.note(F->Loc, "candidate: " + F->Ty->str());
+        return Ctx.getError();
+      }
+      Target = Viable[0];
+      TypeMap Map = ASTContext::makeTypeMap(Target->Generics, Bound);
+      for (size_t I = 0; I != E->Args.size(); ++I)
+        if (literalClass(E->Args[I]) != LitClass::None)
+          check(E->Args[I], Ctx.substitute(Target->Params[I]->Ty, Map));
+    }
+  }
+
+  E->Target = Target;
+  E->TypeArgs = Bound;
+  requireConstCallee(E->Loc, Target);
+  if (Target->IsDestructor)
+    Diags.error(E->Loc, "a destructor cannot be called directly; use "
+                        "'std::drop(x)' to destroy a value early");
+  if (Target->IsExternC && !Target->Body)
+    requireUnsafe(E->Loc, "calling the extern function '" + Name + "'");
+  if (Bound.empty())
+    return Target->Ty->getResult();
+  return Ctx.substitute(Target->Ty->getResult(),
+                        ASTContext::makeTypeMap(Target->Generics, Bound));
+}
+
+/// `S { a: x, b: y }`. For a generic struct, the type arguments are those
+/// written, `S::<i32> { ... }`, else those of the expected type, else
+/// deduced from the fields.
+Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
+  auto CheckFieldsOnly = [&] {
+    for (auto &F : L->Fields)
+      if (!F.Value->Ty || literalClass(F.Value) != LitClass::None)
+        check(F.Value, nullptr);
+    return Ctx.getError();
+  };
+  auto It = Structs.find(L->Name);
+  if (It == Structs.end() || TypeScope.count(L->Name)) {
+    Diags.error(L->Loc, "unknown struct '" + L->Name + "'");
+    return CheckFieldsOnly();
+  }
+  StructDecl *S = It->second;
+  if (!S->isGeneric() && !L->TypeArgs.empty()) {
+    Diags.error(L->Loc, "'" + L->Name +
+                            "' is not a generic struct: it takes no type "
+                            "arguments");
+    return CheckFieldsOnly();
+  }
+  if (S->isGeneric()) {
+    if (S->Unsupported)
+      return CheckFieldsOnly();
+    auto *HintStruct = dyn_cast_or_null<StructType>(Hint);
+    StructDecl *Inst = nullptr;
+    bool FromHint = false;
+    if (!L->TypeArgs.empty()) {
+      std::vector<Type *> Args;
+      bool Ok = true;
+      for (const TypeRepr *R : L->TypeArgs) {
+        Args.push_back(resolveType(R));
+        Ok &= !Args.back()->isError();
+      }
+      if (Args.size() != S->Generics.size()) {
+        Diags.error(L->Loc, "'" + L->Name + "' takes " +
+                                Twine(S->Generics.size()) + " type argument" +
+                                (S->Generics.size() == 1 ? "" : "s") + ", " +
+                                Twine(Args.size()) + " given");
+        Ok = false;
+      }
+      if (!Ok)
+        return CheckFieldsOnly();
+      Inst = Ctx.getStructInstance(S, std::move(Args));
+    } else if (HintStruct && HintStruct->getDecl()->origin() == S) {
+      // Validated where the type was written.
+      Inst = HintStruct->getDecl();
+      FromHint = true;
+    } else {
+      Deduction D;
+      for (const GenericParam &P : S->Generics)
+        D.Params.push_back(P.Ty);
+      D.Bound.assign(D.Params.size(), nullptr);
+      bool AnyError = false;
+      for (auto &F : L->Fields) {
+        FieldDecl *FD = S->findField(F.Name);
+        if (!FD || FD->Ty->isError() || literalClass(F.Value) != LitClass::None)
+          continue;
+        Type *T = check(F.Value, FD->Ty->isDependent() ? nullptr : FD->Ty);
+        AnyError |= T->isError();
+        if (!T->isError())
+          unify(FD->Ty, T, D);
+      }
+      if (AnyError)
+        return CheckFieldsOnly();
+      for (auto &F : L->Fields) {
+        FieldDecl *FD = S->findField(F.Name);
+        auto *TP = dyn_cast_or_null<TypeParamType>(FD ? FD->Ty : nullptr);
+        LitClass C = literalClass(F.Value);
+        if (TP && C != LitClass::None && !D.Bound[TP->getIndex()])
+          D.Bound[TP->getIndex()] =
+              C == LitClass::Int ? Ctx.getISize() : Ctx.getF64();
+      }
+      for (size_t I = 0; I != D.Params.size(); ++I)
+        if (!D.Bound[I]) {
+          Diags.error(L->Loc, "cannot deduce the type parameter '" +
+                                  D.Params[I]->getName() + "' of struct '" +
+                                  L->Name + "'; write it, as in '" + L->Name +
+                                  "::<...> { ... }'");
+          return CheckFieldsOnly();
+        }
+      Inst = Ctx.getStructInstance(S, D.Bound);
+    }
+    if (!FromHint && !checkTypeValid(L->Loc, Inst->Ty))
+      return CheckFieldsOnly();
+    S = Inst;
+  }
+  L->Struct = S;
+  std::set<llvm::StringRef> Seen;
+  for (auto &F : L->Fields) {
+    FieldDecl *FD = S->findField(F.Name);
+    if (!FD) {
+      Diags.error(F.Loc,
+                  "no field '" + F.Name + "' in struct '" + L->Name + "'");
+      check(F.Value, nullptr);
+    } else if (!Seen.insert(F.Name).second) {
+      Diags.error(F.Loc, "field '" + F.Name + "' is initialized twice");
+      check(F.Value, nullptr);
+    } else {
+      expectType(F.Value, FD->Ty);
+    }
+  }
+  for (FieldDecl *FD : S->Fields)
+    if (!Seen.count(FD->Name))
+      Diags.error(L->Loc, "missing field '" + FD->Name +
+                              "' in initializer of '" + L->Name + "'");
+  return S->Ty;
 }
 
 //===----------------------------------------------------------------------===//
@@ -2111,6 +2814,11 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
   }
   if (F->Ty->isError())
     return Ctx.getError();
+  if (F->isGeneric()) {
+    Diags.error(Loc, "using the generic function '" + Name +
+                         "' as a value is not supported yet");
+    return Ctx.getError();
+  }
   if (F->IsVariadic) {
     Diags.error(Loc, "using the variadic function '" + Name +
                          "' as a value is not supported yet");
@@ -2135,15 +2843,25 @@ Type *Sema::checkIndirectCall(CallExpr *E, Type *CalleeTy) {
   if (auto *S = dyn_cast<StructType>(CalleeTy))
     if ((Closure = S->getDecl()->ClosureOf))
       FT = Closure->Fn->Ty;
+  // A type parameter is called as its constraint says (plan §3.8), also
+  // through references: `f: &F` is how a callable is lent.
+  auto *TP = dyn_cast<TypeParamType>(stripReferences(CalleeTy));
+  if (TP)
+    FT = Env.callable(TP);
   if (!FT) {
     if (!CalleeTy->isError())
       Diags.error(E->Loc,
                   "a value of type " + quote(CalleeTy) + " cannot be called");
+    if (TP)
+      Diags.note(E->Loc, "a type parameter is callable with a constraint "
+                         "such as 'where " +
+                             TP->getName() + ": fn(...) -> ...'");
     for (Expr *A : E->Args)
       check(A, nullptr);
     return Ctx.getError();
   }
-  E->IsIndirect = !Closure;
+  E->IsIndirect = !Closure && !TP;
+  E->CallableSig = TP ? FT : nullptr;
   E->Closure = Closure;
   size_t NumParams = FT->getParams().size();
   if (E->Args.size() != NumParams) {
@@ -2268,6 +2986,10 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
 
   std::vector<FunctionDecl *> Candidates;
   llvm::StringRef Name;
+  // The type that qualifies the callee with its arguments, `S::<i32>::f`,
+  // and the type arguments of the function, `f::<i32>`.
+  Type *QualTy = nullptr;
+  const std::vector<TypeRepr *> *TypeArgs = nullptr;
   // `(x.f)(y)` calls the field `f`, a function value; `x.f(y)` is always
   // `f(x, y)`.
   if (isa<ParenExpr>(E->Callee) && isa<FieldExpr>(Callee) && !E->IsMethodCall)
@@ -2302,10 +3024,14 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     if (!E->IsMethodCall)
       E->Args.insert(E->Args.begin(), Field->Base);
     E->IsMethodCall = true;
-  } else if (auto *Path = dyn_cast<PathExpr>(Callee); Path && Path->QualRepr) {
+  } else if (auto *Path = dyn_cast<PathExpr>(Callee);
+             Path && Path->QualRepr && Path->QualRepr->K == TypeRepr::Generic) {
     return checkArrayNew(E, Path);
   } else if (auto *Path = dyn_cast<PathExpr>(Callee)) {
-    Type *T = lookupNamedType(Path->Qualifier);
+    Type *T = Path->QualRepr ? resolveType(Path->QualRepr)
+                             : lookupNamedType(Path->Qualifier);
+    if (T && T->isError())
+      return CheckArgsOnly();
     if (!T && Path->Qualifier == "std" && Path->Name == "drop") {
       // `std::drop(x)` consumes a value to destroy it early (plan §3.5).
       E->Builtin = BuiltinFn::Drop;
@@ -2326,16 +3052,30 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       return CheckArgsOnly();
     }
     Name = Ctx.intern((Path->Qualifier + "::" + Path->Name).str());
-    auto It = ImplFunctions.find({T, Path->Name});
-    if (It == ImplFunctions.end()) {
+    if (auto It = ImplFunctions.find({T, Path->Name});
+        It != ImplFunctions.end())
+      Candidates = It->second;
+    // The functions of `impl<T> S<...>` blocks. With `S::<i32>::f`, the
+    // type gives the parameters of the block; with `S::f`, the arguments
+    // of the call do.
+    if (auto *ST = dyn_cast<StructType>(T))
+      if (auto It =
+              GenericImplFunctions.find({ST->getDecl()->origin(), Path->Name});
+          It != GenericImplFunctions.end())
+        Candidates.insert(Candidates.end(), It->second.begin(),
+                          It->second.end());
+    if (Candidates.empty()) {
       Diags.error(Path->NameLoc, "no function '" + Path->Name +
                                      "' in an impl of '" + Path->Qualifier +
                                      "'");
       return CheckArgsOnly();
     }
-    Candidates = It->second;
+    if (Path->QualRepr)
+      QualTy = T;
+    TypeArgs = &Path->TypeArgs;
   } else if (auto *N = dyn_cast<NameExpr>(Callee)) {
     Name = N->Name;
+    TypeArgs = &N->TypeArgs;
     if (lookupVar(Name))
       return checkIndirectCall(E, check(Callee, nullptr));
     auto It = Functions.find(Name);
@@ -2379,22 +3119,7 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     return checkIndirectCall(E, check(E->Callee, nullptr));
   }
 
-  FunctionDecl *Target;
-  if (Candidates.size() == 1) {
-    Target = Candidates[0];
-    checkArgs(E, Target);
-  } else {
-    Target = resolveOverload(E->Loc, Name, Candidates, E->Args,
-                             /*AutoRef=*/false, /*Diagnose=*/true);
-    if (!Target)
-      return Ctx.getError();
-  }
-  E->Target = Target;
-  requireConstCallee(E->Loc, Target);
-  if (Target->IsDestructor)
-    Diags.error(E->Loc, "a destructor cannot be called directly; use "
-                        "'std::drop(x)' to destroy a value early");
-  if (Target->IsExternC && !Target->Body)
-    requireUnsafe(E->Loc, "calling the extern function '" + Name + "'");
-  return Target->Ty->getResult();
+  static const std::vector<TypeRepr *> None;
+  return resolveCall(E, Name, Candidates, QualTy, TypeArgs ? *TypeArgs : None,
+                     Hint);
 }

@@ -4,6 +4,7 @@
 #include "sverd/HIR/HIR.h"
 #include "sverd/Lex/Lexer.h"
 #include "sverd/Lower/ASTToHIR.h"
+#include "sverd/Lower/Monomorphize.h"
 #include "sverd/Parse/Parser.h"
 #include "sverd/Sema/Sema.h"
 #include "llvm/ADT/StringExtras.h"
@@ -401,7 +402,8 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
   hir::Module HIR;
   if (!Diags.hasErrors()) {
     HIR = lowerToHIR(TU, Ctx, O.Lower);
-    hir::elaborate(HIR, Ctx, Diags);
+    if (monomorphize(HIR, Ctx, Diags))
+      hir::elaborate(HIR, Ctx, Diags);
   }
   if (O.Verify)
     return verifyDiagnostics(SM, Diags);

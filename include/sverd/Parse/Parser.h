@@ -65,6 +65,11 @@ class Parser {
   TypeRepr *parseType();
   std::vector<Expr *> parseIndexList();
   TypeRepr *parseGenericArgs(llvm::StringRef Name, SourceLoc Loc);
+  bool closeAngle(const char *Context);
+  std::vector<GenericParam> parseGenerics();
+  std::vector<WherePredicate> parseWhere();
+  std::vector<TypeRepr *> parseTypeArgs();
+  Expr *parseStructLit(const Token &Name, std::vector<TypeRepr *> TypeArgs);
 
   BlockStmt *parseBlock();
   Stmt *parseStmt();

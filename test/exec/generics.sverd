@@ -1,0 +1,128 @@
+// Generic functions and structs (plan §3.9), compiled and run: deduction,
+// explicit type arguments, impl blocks, callables, recursion, instances
+// that own memory. Under the address sanitizer too: an instance destroys
+// what it owns.
+//
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc -O0 -c %s -o %t.o && %clang -fsanitize=address %t.o %rt -o %t.asan
+// RUN: env ASAN_OPTIONS=detect_leaks=1 %t.asan | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Pair<T, U> { first: T, second: U }
+struct Box<T> { v: T }
+struct Node<T> { value: T, next: *Node<T> }
+struct Buf { id: i32, data: Array<f64, 1> }
+fn drop(b: &mut Buf) { unsafe { printf("drop Buf %d\n", b.id); } }
+
+impl<T, U> Pair<T, U> {
+    fn new(a: T, b: U) -> Pair<T, U> { return Pair { first: a, second: b }; }
+    fn flip(a: T, b: U) -> Pair<U, T> { return Pair { first: b, second: a }; }
+    fn first_of(p: &Pair<T, U>) -> &T { return &p.first; }
+    // A parameter of its own, besides those of the block.
+    fn with<V>(a: T, extra: V) -> Pair<V, T> {
+        return Pair { first: extra, second: a };
+    }
+}
+
+impl<T> Box<T> {
+    fn new(v: T) -> Box<T> { return Box { v: v }; }
+    fn into(b: Box<T>) -> T { return unwrap(b); }
+}
+// Only one field: moving the struct apart is moving it whole.
+fn unwrap<T>(b: Box<T>) -> T { return id(b).take(); }
+fn take<T>(b: Box<T>) -> T { let r: &T = &b.v; return never::<T>(); }
+fn never<T>() -> T { panic("not called"); }
+
+fn id<T>(x: T) -> T { return x; }
+fn second<T, U>(p: &Pair<T, U>) -> &U { return &p.second; }
+fn count<T>(n: isize, x: &T) -> isize {
+    if n == 0 { return 0; }
+    return 1 + count(n - 1, x);
+}
+fn cells<T>(v: View<T, 2>) -> isize { return v.extent(0) * v.extent(1); }
+fn set_all<T>(v: View<mut T, 1>, x: &T) -> isize { return v.len(); }
+fn size2<T>(a: &[2]T) -> isize { return 2; }
+fn consume<T>(x: T) -> isize { return 1; }
+
+fn each<F>(f: &F, n: isize) -> f64 where F: fn(f64) -> f64 {
+    let mut s: f64 = 0.0;
+    for i in 0..n { s += f(i as f64); }
+    return s;
+}
+fn both<F>(f: F, n: isize) -> f64 where F: fn(f64) -> f64 {
+    return each(&f, n) + each(&f, n + 1);
+}
+fn fold<F, T>(f: &F, init: T, n: isize) -> T where F: fn(T, isize) -> T {
+    let mut acc = init;
+    for i in 1..=n { acc = f(acc, i); }
+    return acc;
+}
+fn square(x: f64) -> f64 { return x * x; }
+fn null_node() -> *Node<i32> { unsafe { return 0usize as *Node<i32>; } }
+
+fn main() -> i32 {
+    // Deduction; a literal follows the type the context expects.
+    let a: i32 = id(41);
+    let b: f64 = id(1.5);
+    let c: u8 = id::<u8>(7);
+    // CHECK: 41 1.5 7
+    unsafe { printf("%d %g %d\n", a, b, c as i32); }
+
+    // Structs: arguments written, expected, or deduced from the fields.
+    let p: Pair<i32, f64> = Pair::<i32, f64>::new(a, b);
+    let q = Pair::flip(p.first, p.second);
+    let r = Pair { first: 7u8, second: true };
+    let s: Pair<i64, f32> = Pair { first: 1, second: 2.5 };
+    let nested: Pair<Pair<i32, i32>, Box<Box<f64>>> =
+        Pair { first: Pair { first: 1, second: 2 }, second: Box { v: Box { v: 2.5 } } };
+    let w = Pair::<f64, i32>::with::<i64>(2.5, 9);
+    let node: Node<i32> = Node { value: 3, next: null_node() };
+    // CHECK: 1.5 41 1.5 41 7 1 1 2.5
+    unsafe {
+        printf("%g %d %g %d %d %d %ld %g\n", q.first, q.second, *Pair::first_of(&q),
+               *second(&q), r.first as i32, r.second as i32, s.first, s.second as f64);
+    }
+    // CHECK: 2 2.5 9 2.5 3
+    unsafe {
+        printf("%d %g %ld %g %d\n", nested.first.second, nested.second.v.v, w.first,
+               w.second, node.value);
+    }
+
+    // Callables: a closure with a capture, a function, a lambda without
+    // captures; lent by `&F`, they are called more than once.
+    let acc: f64 = 10.0;
+    // CHECK: 79 19 7
+    unsafe {
+        printf("%g %g %g\n", both([&acc](x: f64) -> f64 { return x + *acc; }, 3),
+               both(square, 3), both([](x: f64) -> f64 { return 1.0; }, 3));
+    }
+    // The signature of the constraint mentions another type parameter.
+    let sum = [](s: isize, i: isize) -> isize { return s + i; };
+    let prod = [](s: f64, i: isize) -> f64 { return s * (i as f64); };
+    // CHECK: 15 120
+    unsafe { printf("%ld %g\n", fold(&sum, 0, 5), fold(&prod, 1.0, 5)); }
+
+    // Arrays and views; an array is passed for a view parameter.
+    let mut m = Array::<f64, 2>::new(3, 4);
+    let mut v = Array::<i32, 1>::new(6);
+    let zero: i32 = 0;
+    let two: [2]f64 = [1.5, 2.5];
+    // CHECK: 12 6 2 5
+    unsafe {
+        printf("%ld %ld %ld %ld\n", cells(m), set_all(v, &zero), size2(&two),
+               count(5, &nested));
+    }
+
+    // An instance owns what its fields own: destroyed where it ends, once.
+    let owned = Box::new(Buf { id: 1, data: Array::<f64, 1>::new(2) });
+    let kept = Box { v: Buf { id: 2, data: Array::<f64, 1>::new(2) } };
+    // CHECK: drop Buf 1
+    // CHECK-NEXT: consumed 1
+    unsafe { printf("consumed %ld\n", consume(id(owned))); }
+    // CHECK-NEXT: end
+    // CHECK-NEXT: drop Buf 2
+    unsafe { printf("end\n"); }
+    return 0;
+}

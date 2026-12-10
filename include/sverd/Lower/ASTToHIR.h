@@ -52,6 +52,9 @@ public:
 /// of the impl block if any (after `N`), the name (an operator is `O` and a
 /// two-letter code), then the parameter types.
 std::string mangle(llvm::StringRef Module, const FunctionDecl *F);
+/// Appends to \p Out the code of \p T in a linker name. An instance of a
+/// generic struct is its name, then `I`, its arguments and `E`.
+void mangleType(const Type *T, std::string &Out);
 
 } // namespace sverd
 

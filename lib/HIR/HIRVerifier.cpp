@@ -260,9 +260,14 @@ class Verifier {
     case hir::Expr::EK_Coerce:
       value(cast<CoerceExpr>(E)->Sub);
       break;
+    case hir::Expr::EK_CallValue:
+      fail(E->Loc, "call through a type parameter in concrete HIR");
+      break;
     case hir::Expr::EK_Call: {
       const auto *CE = cast<hir::CallExpr>(E);
       const FunctionType *FT = CE->Callee->Ty;
+      if (!CE->TypeArgs.empty() || CE->Callee->isGeneric())
+        fail(E->Loc, "call of a generic function in concrete HIR");
       if (CE->Args.size() < FT->getParams().size() ||
           (CE->Args.size() > FT->getParams().size() && !FT->isVariadic()))
         fail(E->Loc, "call with a wrong number of arguments");

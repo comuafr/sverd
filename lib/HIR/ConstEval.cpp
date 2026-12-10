@@ -611,6 +611,7 @@ class Evaluator {
     case Expr::EK_StringLit:
     case Expr::EK_AddrOf:
     case Expr::EK_CallIndirect:
+    case Expr::EK_CallValue:
     case Expr::EK_FnAddr:
     case Expr::EK_ArrayNew:
     case Expr::EK_ViewOf:

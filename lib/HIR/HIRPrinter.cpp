@@ -196,8 +196,19 @@ public:
       OS << ')';
       break;
     case hir::Expr::EK_Call:
-      OS << cast<hir::CallExpr>(E)->Callee->Symbol << '(';
+      OS << cast<hir::CallExpr>(E)->Callee->Symbol;
+      for (size_t I = 0; I != cast<hir::CallExpr>(E)->TypeArgs.size(); ++I)
+        OS << (I ? ", " : "::<") << cast<hir::CallExpr>(E)->TypeArgs[I]->str()
+           << (I + 1 == cast<hir::CallExpr>(E)->TypeArgs.size() ? ">" : "");
+      OS << '(';
       list(cast<hir::CallExpr>(E)->Args);
+      OS << ')';
+      break;
+    case hir::Expr::EK_CallValue:
+      OS << "call-value(";
+      expr(cast<CallValueExpr>(E)->Callee);
+      OS << ")(";
+      list(cast<CallValueExpr>(E)->Args);
       OS << ')';
       break;
     case hir::Expr::EK_CallIndirect:

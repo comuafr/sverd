@@ -4,6 +4,7 @@
 using namespace sverd;
 using llvm::cast;
 using llvm::dyn_cast;
+using llvm::isa;
 
 const char *BuiltinType::getName() const {
   static const char *const Names[] = {"i8",  "i16", "i32",  "i64", "isize",
@@ -65,10 +66,45 @@ bool Type::isMoveOnly() const {
     return A->getElement()->isMoveOnly();
   if (const auto *S = dyn_cast<StructType>(this))
     return S->getDecl()->IsMoveOnly;
-  return K == TK_HeapArray;
+  return K == TK_HeapArray || K == TK_TypeParam;
+}
+
+bool Type::isDependent() const {
+  switch (K) {
+  case TK_Builtin:
+  case TK_Enum:
+  case TK_Error:
+    return false;
+  case TK_TypeParam:
+    return true;
+  case TK_Pointer:
+    return cast<PointerType>(this)->getPointee()->isDependent();
+  case TK_Reference:
+    return cast<ReferenceType>(this)->getPointee()->isDependent();
+  case TK_Array:
+    return cast<ArrayType>(this)->getElement()->isDependent();
+  case TK_HeapArray:
+  case TK_View:
+    return cast<DescriptorType>(this)->getElement()->isDependent();
+  case TK_Struct:
+    for (const Type *A : cast<StructType>(this)->getDecl()->TypeArgs)
+      if (A->isDependent())
+        return true;
+    return false;
+  case TK_Function: {
+    const auto *F = cast<FunctionType>(this);
+    for (const Type *P : F->getParams())
+      if (P->isDependent())
+        return true;
+    return F->getResult()->isDependent();
+  }
+  }
+  return false;
 }
 
 static bool findBorrow(const Type *T, bool MutOnly) {
+  if (isa<TypeParamType>(T))
+    return true;
   if (const auto *R = dyn_cast<ReferenceType>(T))
     return !MutOnly || R->isMut() || findBorrow(R->getPointee(), MutOnly);
   if (const auto *V = dyn_cast<ViewType>(T))
@@ -115,8 +151,16 @@ std::string Type::str() const {
            V->getElement()->str() + ", " + std::to_string(V->getRank()) +
            (V->isStrided() ? ", Strided>" : ">");
   }
-  case TK_Struct:
-    return cast<StructType>(this)->getDecl()->Name.str();
+  case TK_Struct: {
+    // An instance has its arguments in its name; the generic itself is
+    // shown with its parameters.
+    const StructDecl *D = cast<StructType>(this)->getDecl();
+    std::string S = D->Name.str();
+    for (size_t I = 0; I != D->Generics.size(); ++I)
+      S += (I ? ", " : "<") + D->Generics[I].Name.str() +
+           (I + 1 == D->Generics.size() ? ">" : "");
+    return S;
+  }
   case TK_Enum:
     return cast<EnumType>(this)->getDecl()->Name.str();
   case TK_Function: {

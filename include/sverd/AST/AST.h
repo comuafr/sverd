@@ -60,7 +60,9 @@ inline bool isLogical(BinaryOp Op) {
 //===----------------------------------------------------------------------===//
 
 struct TypeRepr {
-  enum Kind { Named, Array, Reference, Pointer, Generic, Function };
+  /// `Generic` is `Array<T, R>`, `View<T, R>` or `Split<T, R>`; `Instance`
+  /// is a generic struct with its arguments, `Pair<i32, f64>`.
+  enum Kind { Named, Array, Reference, Pointer, Generic, Instance, Function };
   Kind K;
   SourceLoc Loc;
   llvm::StringRef Name;      // Named
@@ -74,6 +76,8 @@ struct TypeRepr {
   unsigned NumArgs = 0;
   // Function: `fn(A, B) -> C`; Inner is the result, null for none.
   std::vector<TypeRepr *> Params;
+  // Instance: Name is the struct, these are its arguments.
+  std::vector<TypeRepr *> Args;
 
   TypeRepr(Kind K, SourceLoc Loc) : K(K), Loc(Loc) {}
 };
@@ -159,6 +163,8 @@ public:
 class NameExpr : public Expr {
 public:
   llvm::StringRef Name;
+  /// `f::<i32>`: the type arguments, when written.
+  std::vector<TypeRepr *> TypeArgs;
   /// Set by Sema when the name is a variable.
   VarDecl *Var = nullptr;
   /// Set by Sema when the name is a function used as a value.
@@ -179,6 +185,8 @@ public:
   TypeRepr *QualRepr = nullptr;
   llvm::StringRef Name;
   SourceLoc NameLoc;
+  /// `Type::f::<i32>`: the type arguments of the function, when written.
+  std::vector<TypeRepr *> TypeArgs;
   /// Set by Sema when the path names an enum variant.
   EnumDecl *Enum = nullptr;
   /// Set by Sema when the path is a function used as a value.
@@ -292,6 +300,13 @@ public:
   std::vector<Expr *> Args;
   /// Set by Sema: the overload chosen.
   FunctionDecl *Target = nullptr;
+  /// Set by Sema when Target is generic: the type each of its parameters
+  /// stands for in this call, written or deduced (plan §3.9).
+  std::vector<Type *> TypeArgs;
+  /// Set by Sema: the callee is a value whose type is a type parameter,
+  /// called with this signature, as its `where F: fn(...)` constraint
+  /// allows.
+  FunctionType *CallableSig = nullptr;
   /// Set by Sema: `panic(msg)`, `assert(cond)` or `std::drop(x)`; Target is
   /// then null.
   BuiltinFn Builtin = BuiltinFn::None;
@@ -399,8 +414,10 @@ public:
     Expr *Value;
   };
   llvm::StringRef Name;
+  /// `Pair::<i32, f64> { ... }`: the type arguments, when written.
+  std::vector<TypeRepr *> TypeArgs;
   std::vector<FieldInit> Fields;
-  /// Set by Sema.
+  /// Set by Sema; for a generic struct, the instance.
   StructDecl *Struct = nullptr;
   StructLitExpr(SourceLoc Loc, llvm::StringRef Name,
                 std::vector<FieldInit> Fields)
@@ -564,6 +581,27 @@ public:
 
 enum class InlineKind { Default, Always, Never };
 
+/// A parameter of a generic: `T`, or `N: isize` for a value (plan §3.9).
+struct GenericParam {
+  SourceLoc Loc;
+  llvm::StringRef Name;
+  /// The type of a value parameter; null for a type parameter.
+  TypeRepr *ValueTy = nullptr;
+  /// Set by Sema.
+  TypeParamType *Ty = nullptr;
+  /// Set by Sema: where the `where` clause constrains the parameter.
+  SourceLoc ConstraintLoc;
+};
+
+/// One predicate of a `where` clause: `Param: Bound`, the bound being a
+/// function type or a concept, or else a constant condition.
+struct WherePredicate {
+  SourceLoc Loc;
+  llvm::StringRef Param;
+  TypeRepr *Bound = nullptr;
+  Expr *Cond = nullptr;
+};
+
 class FunctionDecl {
 public:
   SourceLoc Loc;
@@ -592,6 +630,15 @@ public:
   LambdaExpr *Lambda = nullptr;
   /// `const fn`: can be evaluated at compile time (plan §3.10).
   bool IsConst = false;
+  /// `fn f<T, U>(...)`. For a function of `impl<T> ...`, the parameters of
+  /// the impl block come first; NumImplGenerics counts them.
+  std::vector<GenericParam> Generics;
+  unsigned NumImplGenerics = 0;
+  std::vector<WherePredicate> Where;
+  bool isGeneric() const { return !Generics.empty(); }
+  /// Set by Sema: the signature uses what generics do not have yet; the
+  /// function is neither checked nor callable.
+  bool Unsupported = false;
   /// Set by Sema: where the check of the body stands, and whether it
   /// reported errors. A body is evaluated at compile time only once
   /// checked without errors.
@@ -631,8 +678,31 @@ public:
   /// For `Split<T, R>`, which the compiler defines: the type of its two
   /// fields `left` and `right`, views that share no element (plan §3.4).
   ViewType *SplitOf = nullptr;
-  /// For the type of a closure, which the compiler defines: its lambda.
+  /// For the type of a closure, which the compiler defines: its lambda,
+  /// and the rank of the lambda in the unit, which tells closure types
+  /// apart in linker names.
   LambdaExpr *ClosureOf = nullptr;
+  unsigned ClosureId = 0;
+  /// `struct Pair<T, U>`: the generic itself, whose TypeArgs are then its
+  /// own parameters.
+  std::vector<GenericParam> Generics;
+  std::vector<WherePredicate> Where;
+  bool isGeneric() const { return !Generics.empty(); }
+  /// For an instance such as `Pair<i32, f64>`, which the ASTContext makes:
+  /// the generic and the arguments. The fields have the types of those of
+  /// the generic, after substitution.
+  StructDecl *GenericOf = nullptr;
+  std::vector<Type *> TypeArgs;
+  /// The generic an instance comes from, or the struct itself.
+  const StructDecl *origin() const { return GenericOf ? GenericOf : this; }
+  /// The types of the fields are known. An instance made before those of
+  /// its generic are gets its fields then.
+  bool FieldsResolved = false;
+  /// The instance needs instances without end, as `struct A<T> { a:
+  /// *A<[2]T> }` does.
+  bool Endless = false;
+  /// Set by Sema: the declaration uses what generics do not have yet.
+  bool Unsupported = false;
 
   StructDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
   FieldDecl *findField(llvm::StringRef FieldName) const {

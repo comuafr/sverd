@@ -1,0 +1,56 @@
+// The `integrate` of plan §5.2: generic over its callable, so the body of
+// the lambda is called directly in the instance and `-O2` inlines it, with
+// its capture. A struct instance is laid out as the struct written by hand.
+//
+// RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --check-prefix=OPT
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O0 -g %s -o /dev/null
+
+struct Pair<T, U> { first: T, second: U }
+
+fn integrate<F>(f: F, a: f64, b: f64, n: isize) -> f64
+    where F: fn(f64) -> f64
+{
+    let h: f64 = (b - a) / (n as f64);
+    let mut s: f64 = 0.0;
+    for i in 0..n {
+        s += f(a + ((i as f64) + 0.5) * h) * h;
+    }
+    return s;
+}
+
+// One instance per closure type, each with a direct call.
+// CHECK-LABEL: define double @{{.*}}with_capture
+// CHECK: call {{.*}}double @{{.*}}9integrate{{.*}}IL0_E(
+
+// OPT-LABEL: define double @{{.*}}with_capture
+// OPT-NOT: call {{.*}}@_Sv
+// OPT: ret double
+pub fn with_capture(k: f64, n: isize) -> f64 {
+    return integrate([k](x: f64) -> f64 { return k * x * x; }, 0.0, 1.0, n);
+}
+
+// Two lambdas of the same signature are two types, hence two instances.
+// CHECK-LABEL: define double @{{.*}}two_lambdas
+// CHECK: call {{.*}}double @{{.*}}9integrate{{.*}}IL1_E(
+// CHECK: call {{.*}}double @{{.*}}9integrate{{.*}}IL2_E(
+// OPT-LABEL: define double @{{.*}}two_lambdas
+// OPT-NOT: call {{.*}}@_Sv
+// OPT: ret double
+pub fn two_lambdas(n: isize) -> f64 {
+    return integrate([](x: f64) -> f64 { return x; }, 0.0, 1.0, n) +
+           integrate([](x: f64) -> f64 { return 2.0 * x; }, 0.0, 1.0, n);
+}
+
+// CHECK-LABEL: define double @{{.*}}second
+// CHECK: getelementptr inbounds{{.*}} %"struct.Pair<i32, f64>", ptr %{{.*}}, i32 0, i32 1
+// OPT-LABEL: define double @{{.*}}second
+// OPT: ret double
+pub fn second(p: &Pair<i32, f64>) -> f64 { return p.second; }
+
+// In the instance, the call of the callable is the call of the body of the
+// lambda, not a call through a pointer.
+// CHECK-LABEL: define internal double @{{.*}}9integrate{{.*}}IL0_E(
+// CHECK: call {{.*}}double @{{.*}}lambda{{.*}}L0(ptr
+// CHECK-LABEL: define internal double @{{.*}}9integrate{{.*}}IL1_E(
+// CHECK: call {{.*}}double @{{.*}}lambda{{.*}}L1(double

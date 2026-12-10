@@ -49,6 +49,7 @@ add_library(sverd STATIC
   lib/HIR/Elaborate.cpp
   lib/HIR/ConstEval.cpp
   lib/Lower/ASTToHIR.cpp
+  lib/Lower/Monomorphize.cpp
   lib/CodeGen/CodeGen.cpp
   lib/Driver/Driver.cpp
 )

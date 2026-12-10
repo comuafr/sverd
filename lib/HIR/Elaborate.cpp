@@ -602,6 +602,13 @@ class Elaborator {
       for (Expr *A : cast<CallIndirectExpr>(E)->Args)
         valueRoots(A, Out);
       return;
+    case Expr::EK_CallValue:
+      // The callee may be a closure: the result may also point wherever
+      // its captures do.
+      contentRoots(cast<CallValueExpr>(E)->Callee, Out);
+      for (Expr *A : cast<CallValueExpr>(E)->Args)
+        valueRoots(A, Out);
+      return;
     case Expr::EK_Select:
       valueRoots(cast<SelectExpr>(E)->Then, Out);
       valueRoots(cast<SelectExpr>(E)->Else, Out);
@@ -880,6 +887,15 @@ class Elaborator {
     case Expr::EK_CallIndirect: {
       auto *C = cast<CallIndirectExpr>(E);
       value(C->Callee);
+      checkArgs(C->Args, nullptr, C->InUnsafe);
+      values(C->Args);
+      return;
+    }
+    case Expr::EK_CallValue: {
+      // The callee is used in place, as a closure is: calling does not
+      // consume it.
+      auto *C = cast<CallValueExpr>(E);
+      place(C->Callee);
       checkArgs(C->Args, nullptr, C->InUnsafe);
       values(C->Args);
       return;

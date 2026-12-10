@@ -1387,6 +1387,8 @@ class CodeGenFunction {
       return emitCall(cast<hir::CallExpr>(E), nullptr);
     case hir::Expr::EK_CallIndirect:
       return emitIndirectCall(cast<hir::CallIndirectExpr>(E), nullptr);
+    case hir::Expr::EK_CallValue:
+      llvm_unreachable("generic HIR reached CodeGen");
     case hir::Expr::EK_FnAddr:
       return CGM.getFunction(cast<hir::FnAddrExpr>(E)->Fn).Fn;
     case hir::Expr::EK_Select: {

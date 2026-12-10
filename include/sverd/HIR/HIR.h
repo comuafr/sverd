@@ -3,9 +3,13 @@
 // The HIR sits between Sema and CodeGen (plan §6.3). It is typed, desugared
 // and structured: loops and array accesses keep their shape, places and
 // copies are explicit, calls are resolved. Analyses, constant evaluation,
-// monomorphisation and elaboration will all work on it.
+// monomorphisation and elaboration all work on it.
 //
-// M0 has the concrete state only (no type parameters, no witness slots).
+// It has two states. A generic function has type parameters in its types,
+// calls that carry type arguments, and calls through a `where F: fn(...)`
+// constraint. Monomorphisation (sverd/Lower/Monomorphize.h) makes the
+// concrete state, the only one elaboration for CodeGen, the interpreter and
+// CodeGen see.
 //
 //===----------------------------------------------------------------------===//
 #ifndef SVERD_HIR_HIR_H
@@ -61,6 +65,7 @@ public:
     EK_Coerce,
     EK_Call,
     EK_CallIndirect,
+    EK_CallValue,
     EK_FnAddr,
     EK_Select,
     EK_ArrayLit,
@@ -252,6 +257,10 @@ public:
   /// Written in an `unsafe` block: the arguments are not checked against
   /// each other for aliasing (plan §3.4).
   bool InUnsafe = false;
+  /// When the callee is generic: what each of its type parameters stands
+  /// for. Monomorphisation replaces the callee by its instance and
+  /// empties this.
+  std::vector<Type *> TypeArgs;
   CallExpr(Function *Callee, std::vector<Expr *> Args, Type *Ty, SourceLoc Loc)
       : Expr(EK_Call, Ty, Loc), Callee(Callee), Args(std::move(Args)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Call; }
@@ -267,6 +276,20 @@ public:
                    SourceLoc Loc)
       : Expr(EK_CallIndirect, Ty, Loc), Callee(Callee), Args(std::move(Args)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_CallIndirect; }
+};
+
+/// Call of the value at the place `Callee`, whose type is a type parameter
+/// with a `where F: fn(...)` constraint (plan §3.8). Generic state only:
+/// monomorphisation makes it the direct call of a closure, or a call
+/// through a function pointer.
+class CallValueExpr : public Expr {
+public:
+  Expr *Callee;
+  std::vector<Expr *> Args;
+  bool InUnsafe = false; // as in CallExpr
+  CallValueExpr(Expr *Callee, std::vector<Expr *> Args, Type *Ty, SourceLoc Loc)
+      : Expr(EK_CallValue, Ty, Loc), Callee(Callee), Args(std::move(Args)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_CallValue; }
 };
 
 /// A function used as a value: a pointer to it.
@@ -593,6 +616,9 @@ public:
   /// The body of a lambda whose captures are all references: its first
   /// parameter, the closure, holds no value a result could point into.
   bool EnvOnlyBorrows = false;
+  /// The type parameters of a generic function; empty for a concrete one.
+  std::vector<TypeParamType *> TypeParams;
+  bool isGeneric() const { return !TypeParams.empty(); }
   SourceLoc Loc;
 };
 
@@ -601,6 +627,8 @@ struct Module {
   std::vector<Function *> Functions;
   /// The destructor of each struct that has one.
   std::map<const StructDecl *, Function *> Destructors;
+  /// The body of the lambda of each closure type.
+  std::map<const StructDecl *, Function *> ClosureFns;
 };
 
 /// Checks moves and inserts destructions (plan §3.5, §6.3): reports the use
