@@ -1,0 +1,41 @@
+// RUN: %sverdc --verify %s
+
+// `clone` and the predefined concept `Clone` (plan §3.5): the language
+// gives `clone` to the types whose values are copied and to `Array`;
+// another type has it by a function of the program.
+
+struct Buf { data: Array<f64, 1> }
+struct Own { data: Array<f64, 1> }
+fn clone(b: &Own) -> Own { return Own { data: clone(&b.data) }; } // expected-note {{candidate: fn(&Own) -> Own}} expected-note {{declared here}}
+struct P { x: f64 }
+struct W { x: f64 }
+
+concept Clone<T> { } // expected-error {{'Clone' is a builtin concept}}
+impl Clone<P> for P { fn clone(p: &P) -> P { return P { x: p.x + 1.0 }; } }
+impl Clone<W> for W { fn clone(p: W) -> W { return p; } } // expected-error {{'clone' does not have the signature 'Clone' requires}} expected-note {{required: 'clone(&W) -> W'}}
+
+fn dup<T>(x: &T) -> T where T: Clone { return clone(x); } // expected-note 2 {{the constraint is here}}
+fn bad<T>(x: &T) -> T { return clone(x); } // expected-error {{expected '&Own', found '&T'}} expected-error {{expected 'T', found 'Own'}}
+fn bad2<T>(x: T) -> T where T: Clone { return clone(x); } // expected-error {{no overload of 'clone' accepts arguments (T)}} expected-note {{candidate: fn(&T) -> T}}
+const fn k() -> isize { let n = 1; return clone(&n); } // expected-error {{a value of type '&isize' is not supported in a const fn}}
+
+fn main() -> i32 {
+  let a = Array::<f64, 1>::new(4);
+  let b = Buf { data: Array::<f64, 1>::new(4) };
+  let o = Own { data: Array::<f64, 1>::new(4) };
+  let n = 3;
+  let a2 = clone(&a);
+  let n2: isize = clone(&n);
+  let o2 = clone(&o);
+  let a3 = dup(&a);
+  let o3 = dup(&o);
+  let p = P { x: 1.0 };
+  let p3 = dup(&p);
+  let c = clone(&b); // expected-error {{expected '&Own', found '&Buf'}}
+  let d = dup(&b); // expected-error {{'Buf' does not satisfy 'T: Clone', which 'dup' requires}} expected-note {{there is no 'clone(&Buf) -> Buf'}}
+  let e = clone(a); // expected-error {{expected '&Own', found 'Array<f64, 1>'}}
+  let r = &n;
+  let f = dup(&r); // expected-error {{'&isize' does not satisfy 'T: Clone', which 'dup' requires}} expected-note {{a type that holds a reference or a view satisfies no concept}}
+  let g = clone(&a, 1); // expected-error {{function 'clone' expects 1 argument, 2 given}}
+  return 0;
+}

@@ -936,6 +936,10 @@ class Elaborator {
     case Expr::EK_ArrayNew:
       values(cast<ArrayNewExpr>(E)->Extents);
       return;
+    case Expr::EK_ArrayClone:
+      // Reads the array; the new one owns its elements.
+      place(cast<ArrayCloneExpr>(E)->Array);
+      return;
     case Expr::EK_ViewOf:
       place(cast<ViewOfExpr>(E)->Array);
       return;

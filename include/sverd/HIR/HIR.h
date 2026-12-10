@@ -75,6 +75,7 @@ public:
     EK_Panic,
     EK_Math,
     EK_ArrayNew,
+    EK_ArrayClone,
     EK_ViewOf,
     EK_Subview,
     EK_Split,
@@ -399,6 +400,16 @@ public:
   ArrayNewExpr(std::vector<Expr *> Extents, Type *Ty, SourceLoc Loc)
       : Expr(EK_ArrayNew, Ty, Loc), Extents(std::move(Extents)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_ArrayNew; }
+};
+
+/// A new array with the extents and the elements of the one at the place
+/// `Array`: `clone(&a)` (plan §3.5).
+class ArrayCloneExpr : public Expr {
+public:
+  Expr *Array;
+  ArrayCloneExpr(Expr *Array, SourceLoc Loc)
+      : Expr(EK_ArrayClone, Array->Ty, Loc), Array(Array) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_ArrayClone; }
 };
 
 /// The view of all the elements of the array at the place `Array`: what

@@ -33,3 +33,8 @@ concept NoArg<T> requires Copy { fn f(x: T); }
 concept Assoc<T> { type Scalar; let x = 1; }
 // CHECK: errors.sverd:[[@LINE-1]]:20: error: an associated type is not supported yet
 // CHECK: errors.sverd:[[@LINE-2]]:33: error: expected 'fn' in a concept
+
+impl<T> Zero<Pair<T>> for Pair<T> { }
+// CHECK: errors.sverd:[[@LINE-1]]:23: error: a generic impl of a concept is not supported yet
+impl Zero<bool> for bool where bool: Copy { }
+// CHECK: errors.sverd:[[@LINE-1]]:26: error: a 'where' clause on an impl is not supported yet

@@ -21,6 +21,9 @@ class FunctionDecl;
 /// `f64`.
 struct Witness {
   const FunctionDecl *Fn = nullptr;
+  /// When Fn is null: an operator of the language, or what `clone` is for
+  /// a type whose values are copied and for an `Array` (plan §3.5).
+  enum Kind { Operator, Copy, ArrayClone } K = Operator;
 };
 /// What each type parameter stands for.
 using TypeMap = std::map<const TypeParamType *, Type *>;

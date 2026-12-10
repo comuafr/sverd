@@ -60,6 +60,11 @@ public:
       OS << ']';
       break;
     }
+    case hir::Expr::EK_ArrayClone:
+      OS << "array-clone(";
+      expr(cast<ArrayCloneExpr>(E)->Array);
+      OS << ')';
+      break;
     case hir::Expr::EK_ArrayNew:
       OS << E->Ty->str() << "::new(";
       list(cast<ArrayNewExpr>(E)->Extents);

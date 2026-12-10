@@ -33,9 +33,9 @@ _Noreturn void sverd_panic_bounds(int64_t index, int64_t extent,
 /* Elements of an `Array<T, R>` (plan §3.6): `rank` extents, `elem_size`
  * bytes each, aligned on 64 bytes and zeroed. A negative extent, a size that
  * does not fit or a failed allocation is a panic. Never returns null. */
-void *sverd_array_alloc(const int64_t *extents, int64_t rank,
-                        int64_t elem_size, const char *file, int64_t line,
-                        int64_t col) {
+static void *array_alloc(const int64_t *extents, int64_t rank,
+                         int64_t elem_size, const char *file, int64_t line,
+                         int64_t col, int64_t *used) {
   int64_t bytes = elem_size;
   for (int64_t d = 0; d < rank; ++d) {
     if (extents[d] < 0) {
@@ -58,7 +58,31 @@ void *sverd_array_alloc(const int64_t *extents, int64_t rank,
   void *p = aligned_alloc(64, (size_t)rounded);
   if (!p)
     sverd_panic("out of memory while allocating an array", file, line, col);
-  memset(p, 0, (size_t)rounded);
+  *used = bytes;
+  memset((char *)p + bytes, 0, (size_t)(rounded - bytes));
+  return p;
+}
+
+/* `extents` is only read and its address is not kept: CodeGen declares it
+ * `readonly captures(none)`. */
+void *sverd_array_alloc(const int64_t *extents, int64_t rank,
+                        int64_t elem_size, const char *file, int64_t line,
+                        int64_t col) {
+  int64_t bytes;
+  void *p = array_alloc(extents, rank, elem_size, file, line, col, &bytes);
+  memset(p, 0, (size_t)bytes);
+  return p;
+}
+
+/* Elements of the copy of an array (`clone`, plan §3.5): those at `src`,
+ * which has these extents. `extents` and `src` are only read and their
+ * addresses are not kept, as CodeGen declares. */
+void *sverd_array_clone(const int64_t *extents, int64_t rank,
+                        int64_t elem_size, const void *src, const char *file,
+                        int64_t line, int64_t col) {
+  int64_t bytes;
+  void *p = array_alloc(extents, rank, elem_size, file, line, col, &bytes);
+  memcpy(p, src, (size_t)bytes);
   return p;
 }
 

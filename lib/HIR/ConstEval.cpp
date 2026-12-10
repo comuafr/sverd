@@ -620,6 +620,7 @@ class Evaluator {
     case Expr::EK_CallValue:
     case Expr::EK_FnAddr:
     case Expr::EK_ArrayNew:
+    case Expr::EK_ArrayClone:
     case Expr::EK_ViewOf:
     case Expr::EK_Subview:
     case Expr::EK_Split:

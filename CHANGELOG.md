@@ -452,3 +452,27 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - « not supported yet » : concept à plusieurs paramètres, exigence générique, type associé, satisfaction par un type construit sur un paramètre (`Pair<U>`), `where` sur un struct (inchangé).
 - `x.f()` sur une exigence qui prend `&T` ne passe pas : l'appel par méthode ne prend pas de référence implicite, comme pour les fonctions ordinaires.
 - Le message pour un opérateur sur un `T` sans contrainte, en présence d'un opérateur générique refusé, était devenu muet : corrigé en cours de route (`test/sema/generics.sverd`).
+
+### Tour 25
+
+**Demandé** : relire la MR ouverte par un autre agent sur l'issue #1, y pousser les commentaires sans rien fusionner, attendre la fusion ; puis « c'est mergé, passe à la suite » (étape 4 de M3, morceau 3).
+
+**Fait** :
+- **Revue de la MR #2** (`readonly captures(none)` sur les extents de `sverd_array_alloc`) postée en commentaire : contrat vérifié dans le runtime, fusion sur `main` construite et testée (89/89), test vérifié en échec sans le correctif, effet sur l'IR mesuré sur quatre cas. Trois remarques non bloquantes. Rien fusionné par moi.
+- Après la fusion par l'auteur : `main` mis à jour. La remarque 1 de la revue est reprise ici (le contrat est écrit dans le commentaire du runtime et dans `CLAUDE.md`).
+- **`impl Concept<X> for X { ... }`** (D27, l'adaptateur) : donne à un type les fonctions qui lui manquent. Signature exacte d'une exigence, bloc partiel permis, le reste cherché structurellement ; l'`impl` passe avant, y compris avant l'opérateur du langage. Ses fonctions ne s'appellent qu'à travers le concept. Vaut pour un struct, un scalaire (`impl Zero<f64> for f64`), un tableau.
+- **Cohérence** (D24) : un seul `impl` par couple (concept, type) ; le second est une erreur avec une note sur le premier.
+- **`clone` et le concept prédéfini `Clone`** : `clone(&x)` copie un `Array` (nouvelle fonction `sverd_array_clone` du runtime) ou une valeur qui se copie ; un struct qui possède fournit son `fn clone(s: &S) -> S`. `where T: Clone` et `requires Clone<T>` fonctionnent ; les témoins sont la fonction du programme, la copie, ou le clone de tableau.
+- Tests : `test/sema/concepts-impl.sverd`, `test/exec/concepts-impl.sverd`, `test/sema/clone.sverd`, `test/exec/clone.sverd`, compléments dans `test/parse/concepts.sverd` et `test/parse/errors.sverd`. 93 tests passent, aussi avec le compilateur sous ASan ; fuzzing sous ASan sur `impl` et `clone` : 6400 exécutions, aucun crash.
+- Documentation : §3.5 (précisions sur `Clone`), §3.9 (`impl`, cohérence), `README.md`, `CLAUDE.md`.
+- Commit local, non poussé.
+
+**Écarts** :
+- **Types associés non faits** (`type Scalar;` dans un concept, `T::Scalar`) : toujours « not supported yet ». Ils demandent un nouveau genre de type, résolu à l'instance, et ne peuvent pas être satisfaits structurellement ; je les ai laissés pour un tour à part plutôt que de les bâcler. Le morceau 3 n'est donc pas complet.
+- **Règle de l'orphelin sans objet pour l'instant** : un seul module par programme tant que `import` n'existe pas (M5). Le critère 6 de M3 ne peut pas être démontré avant ; sa seconde moitié (ambiguïté entre deux candidats) relève de l'étape 5.
+- **`impl` générique d'un concept** (`impl<T> Zero<Pair<T>> for Pair<T>`) et `where` sur un `impl` : « not supported yet ».
+- **Fonctions d'un `impl` de concept invisibles hors du concept** : choix pris seul. `Q::zero()` ne trouve pas le `zero` de `impl Zero<Q> for Q`. L'inverse (les rendre appelables) ferait dépendre la résolution ordinaire des `impl`.
+- **`Clone` n'est dérivé pour aucun struct qui possède** : un struct avec un champ `Array` doit écrire son `clone`. Choix pris seul, par prudence (un struct à destructeur peut posséder autre chose que ses champs).
+- **Forme d'appel** : `clone(&x)` seulement ; ni `x.clone()` (l'appel par méthode ne prend pas de référence implicite), ni `clone` d'une vue.
+- Sans `clone` pour le type, le message est générique (« no 'clone' for these arguments ») ; s'il existe un `clone` pour un autre type, c'est l'erreur de type ordinaire (« expected '&Own', found '&Buf' »).
+- `sverd_array_alloc` a été réorganisé dans le runtime (partie commune avec `sverd_array_clone`) : même comportement, la mémoire reste mise à zéro.

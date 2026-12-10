@@ -97,6 +97,11 @@ class Verifier {
         fail(E->Loc, "element access with a wrong rank or element type");
       break;
     }
+    case hir::Expr::EK_ArrayClone:
+      place(cast<ArrayCloneExpr>(E)->Array);
+      if (!isa<HeapArrayType>(E->Ty))
+        fail(E->Loc, "clone of what is not an array");
+      break;
     case hir::Expr::EK_ArrayNew: {
       const auto *N = cast<ArrayNewExpr>(E);
       const auto *A = dyn_cast<HeapArrayType>(E->Ty);

@@ -1,0 +1,52 @@
+// RUN: %sverdc --verify %s
+
+// `impl Concept<X> for X` (plan §3.9): the functions a type lacks to
+// satisfy a concept. One impl per couple; each function has the exact
+// signature of a requirement and is called through the concept only.
+
+concept Zero<T> { fn zero() -> T; } // expected-note 3 {{there is no 'zero() -> P' in an impl of 'P'}} expected-note {{there is no 'zero() -> i32' in an impl of 'i32'}}
+concept Numeric<T> requires Copy<T>, Zero<T> { // expected-note {{'Numeric' requires 'Copy', and a value of type 'Buf' is moved}}
+  fn operator+(a: T, b: T) -> T; // expected-note {{required: 'operator+(P, P) -> P'}}
+}
+struct Q { x: f64 }
+struct P { x: f64 }
+struct Buf { p: *u8 }
+fn drop(b: &mut Buf) { }
+fn operator+(a: &Q, b: &Q) -> Q { return Q { x: a.x + b.x }; }
+
+impl Zero<Q> for Q { fn zero() -> Q { return Q { x: 0.0 }; } } // expected-note {{previous impl is here}}
+// The adaptor: the operator of `Q` takes references, the concept values.
+impl Numeric<Q> for Q { fn operator+(a: Q, b: Q) -> Q { return &a + &b; } }
+impl Zero<f64> for f64 { fn zero() -> f64 { return 0.0; } }
+impl Zero<[2]f64> for [2]f64 { fn zero() -> [2]f64 { return [0.0, 0.0]; } }
+
+impl Zero<Q> for Q { } // expected-error {{'Zero' already has an impl for 'Q'}}
+impl Nope<Q> for Q { } // expected-error {{unknown concept 'Nope'}}
+impl Zero<P> for Q { } // expected-error {{the impl of a concept for 'Q' is 'impl Zero<Q> for Q'}}
+impl Zero for P { } // expected-error {{the impl of a concept for 'P' is 'impl Zero<P> for P'}}
+impl [3]f64 for Q { } // expected-error {{expected a concept, as in 'impl Concept<X> for X'}}
+impl Zero<P> for P { fn one() -> P { return P { x: 1.0 }; } } // expected-error {{'one' is not a requirement of 'Zero'}} expected-error {{with this impl, 'P' still does not satisfy 'Zero'}}
+impl Numeric<P> for P { fn operator+(a: &P, b: &P) -> P { return P { x: 1.0 }; } } // expected-error {{'operator+' does not have the signature 'Numeric' requires}} expected-error {{with this impl, 'P' still does not satisfy 'Numeric'}}
+impl Zero<Buf> for Buf {
+  fn zero() -> Buf { return Buf { p: "a" }; } // expected-note {{previous declaration is here}}
+  fn zero() -> Buf { return Buf { p: "a" }; } // expected-error {{redefinition of function 'zero'}}
+}
+impl Numeric<Buf> for Buf { fn operator+(a: Buf, b: Buf) -> Buf { return a; } } // expected-error {{with this impl, 'Buf' still does not satisfy 'Numeric'}}
+impl Zero<&Q> for &Q { } // expected-error {{a type that holds a reference or a view satisfies no concept}}
+impl Zero<i32> for i32 { fn zero<U>() -> i32 { return 0; } } // expected-error {{a generic function in the impl of a concept is not supported yet}} expected-error {{with this impl, 'i32' still does not satisfy 'Zero'}}
+
+fn origin<T>() -> T where T: Zero { return T::zero(); }
+fn twice<T>(a: T) -> T where T: Numeric { return a + a; } // expected-note {{the constraint is here}}
+
+fn main() -> i32 {
+  origin::<Q>();
+  origin::<f64>();
+  origin::<[2]f64>();
+  twice(Q { x: 1.0 });
+  twice(1.5);
+  // Called through the concept only.
+  let q = Q::zero(); // expected-error {{no function 'zero' in an impl of 'Q'}}
+  let r = zero(); // expected-error {{use of undeclared function 'zero'}}
+  twice(P { x: 1.0 }); // expected-error {{'P' does not satisfy 'T: Numeric', which 'twice' requires}}
+  return 0;
+}

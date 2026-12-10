@@ -434,7 +434,7 @@ public:
     // The parameters of an `impl<T>` block are with the type; those of
     // the function itself follow its name.
     auto Own = F->Generics.begin() + F->NumImplGenerics;
-    if (F->ImplOf) {
+    if (F->ImplOf && !F->ConceptImpl) {
       generics({F->Generics.begin(), Own});
       type(F->ImplOf);
       OS << "::";
@@ -467,6 +467,20 @@ public:
     }
     OS << '\n';
     for (const FunctionDecl *F : C->Requirements) {
+      OS << "  ";
+      function(F);
+    }
+    OS << ")\n";
+  }
+
+  void conceptImpl(const ConceptImplDecl *I) {
+    OS << "(impl ";
+    type(I->ConceptRepr);
+    OS << " for ";
+    type(I->ForRepr);
+    OS << '\n';
+    Nest N(*this);
+    for (const FunctionDecl *F : I->Functions) {
       OS << "  ";
       function(F);
     }
@@ -513,6 +527,9 @@ void sverd::printAST(const TranslationUnit &TU, raw_ostream &OS) {
     P.conceptDecl(C);
   for (const ConstDecl *C : TU.Consts)
     P.constDecl(C);
+  for (const ConceptImplDecl *I : TU.ConceptImpls)
+    P.conceptImpl(I);
   for (const FunctionDecl *F : TU.Functions)
-    P.function(F);
+    if (!F->ConceptImpl)
+      P.function(F);
 }

@@ -22,6 +22,18 @@ pub concept Numeric<T> requires Copy<T>, Zero<T> {
 // CHECK-NEXT: )
 concept Empty<T> { }
 
+// `impl Concept<X> for X`: what the type lacks to satisfy the concept.
+// CHECK: (impl Zero<f64> for f64
+// CHECK-NEXT:   (fn zero () -> f64
+// CHECK-NEXT:     (block
+// CHECK-NEXT:       (return
+// CHECK-NEXT:         (float 0))))
+// CHECK-NEXT: )
+// CHECK: (impl Empty<[2]f64> for [2]f64
+// CHECK-NEXT: )
+impl Zero<f64> for f64 { fn zero() -> f64 { return 0.0; } }
+impl Empty<[2]f64> for [2]f64 { }
+
 // CHECK: (fn dot<T, N: isize> (a: &[N]T, b: &[N]T) -> T where T: Numeric
 fn dot<T, N: isize>(a: &[N]T, b: &[N]T) -> T where T: Numeric {
   return T::zero();

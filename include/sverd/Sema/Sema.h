@@ -104,6 +104,15 @@ class Sema {
   void declareGenerics(std::vector<GenericParam> &Params, bool &Unsupported);
   // Concepts (plan §3.9).
   void declareConcepts(TranslationUnit &TU);
+  void declareConceptImpls(TranslationUnit &TU);
+  /// `Clone`, the predefined concept of `fn clone(x: &T) -> T` (plan
+  /// §3.5).
+  ConceptDecl *CloneConcept = nullptr;
+  Type *checkBuiltinClone(CallExpr *E);
+  /// `impl Concept<X> for X`, one per couple in the program (plan §3.9,
+  /// coherence).
+  std::map<std::pair<const ConceptDecl *, const Type *>, ConceptImplDecl *>
+      ConceptImpls;
   void conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
                       bool &Copy) const;
   void bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc);

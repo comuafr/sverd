@@ -20,6 +20,7 @@ class BlockStmt;
 class FunctionDecl;
 class StructDecl;
 class ConceptDecl;
+class ConceptImplDecl;
 namespace hir {
 class Function;
 }
@@ -280,6 +281,7 @@ enum class BuiltinFn {
   Assert,
   Drop,
   Math,
+  Clone, // clone(&x), when the program has no `clone` for the type
   // The operations of `Array` and `View` (plan §3.6).
   ArrayNew, // Array::<T, R>::new(n0, ...)
   Len,      // x.len()
@@ -667,6 +669,8 @@ public:
   const ConceptDecl *SlotConcept = nullptr;
   unsigned SlotIndex = 0;
   TypeParamType *SlotSelf = nullptr;
+  /// The `impl Concept<X> for X` block the function is in, if any.
+  ConceptImplDecl *ConceptImpl = nullptr;
   /// Set by Sema: the conditions of the `where` clause are checked.
   bool PredicatesDone = false;
   /// Set by Sema: the signature uses what generics do not have yet; the
@@ -847,9 +851,32 @@ public:
   ConceptDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
 };
 
+/// `impl Concept<X> for X { fn ... }`: the functions that make the type X
+/// satisfy the concept when it does not have them of its own (plan §3.9).
+/// They are called through the concept only.
+class ConceptImplDecl {
+public:
+  SourceLoc Loc;
+  /// `Concept<X>`, as written: an `Instance`, or what stands there.
+  TypeRepr *ConceptRepr;
+  TypeRepr *ForRepr;
+  std::vector<FunctionDecl *> Functions;
+  /// Set by Sema; null when the impl has an error.
+  ConceptDecl *Concept = nullptr;
+  Type *ForTy = nullptr;
+  /// Set by Sema: for each requirement of the concept, the function of
+  /// the block that gives it, or null.
+  std::vector<FunctionDecl *> Given;
+
+  ConceptImplDecl(SourceLoc Loc, TypeRepr *ConceptRepr, TypeRepr *ForRepr)
+      : Loc(Loc), ConceptRepr(ConceptRepr), ForRepr(ForRepr) {}
+};
+
 struct TranslationUnit {
   llvm::StringRef ModuleName;
   std::vector<ConceptDecl *> Concepts;
+  /// Their functions are in Functions too.
+  std::vector<ConceptImplDecl *> ConceptImpls;
   /// Set by Sema: the requirements of concepts as each constrained type
   /// parameter sees them, functions without a body that monomorphisation
   /// replaces with those of the type.

@@ -132,6 +132,12 @@ static std::string operatorCode(llvm::StringRef Op) {
 std::string sverd::mangle(llvm::StringRef Module, const FunctionDecl *F) {
   std::string Out = "_Sv";
   Out += std::to_string(Module.size()) + Module.str();
+  // A function of `impl Concept<X> for X` is one of the concept and of
+  // the type.
+  if (F->ConceptImpl && F->ConceptImpl->Concept) {
+    llvm::StringRef C = F->ConceptImpl->Concept->Name;
+    Out += 'C' + std::to_string(C.size()) + C.str();
+  }
   if (F->ImplTy) {
     Out += 'N';
     mangleType(F->ImplTy, Out);
@@ -630,6 +636,13 @@ class Lowering {
                                                      E->Ty, Loc);
         Call->InUnsafe = UnsafeDepth != 0;
         return Call;
+      }
+      if (C->Builtin == BuiltinFn::Clone) {
+        hir::Expr *Place =
+            Ctx.make<hir::DerefExpr>(lowerValue(C->Args[0]), E->Ty, Loc);
+        if (isa<HeapArrayType>(E->Ty))
+          return Ctx.make<hir::ArrayCloneExpr>(Place, Loc);
+        return Ctx.make<hir::CopyExpr>(Place, Loc);
       }
       if (C->Builtin == BuiltinFn::Math) {
         std::vector<hir::Expr *> Args;

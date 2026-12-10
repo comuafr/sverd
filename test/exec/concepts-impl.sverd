@@ -1,0 +1,69 @@
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=HIR
+
+// `impl Concept<X> for X` (plan §3.9): a type gets what it lacks to
+// satisfy a concept, and has the rest of its own.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn sqrt(x: f64) -> f64; }
+
+concept Zero<T> { fn zero() -> T; }
+concept Numeric<T> requires Copy<T>, Zero<T> {
+  fn operator+(a: T, b: T) -> T;
+  fn operator*(a: T, b: T) -> T;
+}
+concept Real<T> requires Numeric<T> { fn root(x: T) -> T; }
+
+struct Q { x: f64 }
+fn operator+(a: &Q, b: &Q) -> Q { return Q { x: a.x + b.x }; }
+fn operator*(a: Q, b: Q) -> Q { return Q { x: a.x * b.x }; }
+
+impl Zero<f64> for f64 { fn zero() -> f64 { return 0.0; } }
+impl Zero<Q> for Q { fn zero() -> Q { return Q { x: 0.0 }; } }
+// An adaptor for `+`; `*` is the operator `Q` has.
+impl Numeric<Q> for Q {
+  fn operator+(a: Q, b: Q) -> Q { return &a + &b; }
+}
+// A function of C behind a requirement.
+impl Real<f64> for f64 { fn root(x: f64) -> f64 { unsafe { return sqrt(x); } } }
+// A type that is neither a struct nor a scalar.
+impl Zero<[2]f64> for [2]f64 { fn zero() -> [2]f64 { return [0.0, 0.0]; } }
+impl Numeric<[2]f64> for [2]f64 {
+  fn operator+(a: [2]f64, b: [2]f64) -> [2]f64 { return [a[0] + b[0], a[1] + b[1]]; }
+  fn operator*(a: [2]f64, b: [2]f64) -> [2]f64 { return [a[0] * b[0], a[1] * b[1]]; }
+}
+// The impl wins over what the language gives: here `+` on `i32` saturates.
+concept Add<T> requires Copy<T> { fn operator+(a: T, b: T) -> T; }
+impl Add<i32> for i32 {
+  fn operator+(a: i32, b: i32) -> i32 {
+    if a > 2147483647 - b { return 2147483647; }
+    return a + b;
+  }
+}
+
+fn dot<T, N: isize>(a: &[N]T, b: &[N]T) -> T where T: Numeric {
+  let mut acc = T::zero();
+  for i in 0..N { acc += a[i] * b[i]; }
+  return acc;
+}
+fn norm<T, N: isize>(a: &[N]T) -> T where T: Real { return root(dot(a, a)); }
+fn twice<T>(a: T) -> T where T: Add { return a + a; }
+
+// HIR-LABEL: fn _Sv13concepts_impl3dot{{.*}}I1Qv2_E(
+// HIR: let mut acc: Q = _Sv13concepts_implC4ZeroN1Q4zerov();
+// HIR: acc = _Sv13concepts_implC7NumericN1QOpl1Q1Q(copy acc, _Sv13concepts_implOml1Q1Q(
+
+fn main() -> i32 {
+  let x = [3.0, 4.0];
+  let q = [Q { x: 1.0 }, Q { x: 2.0 }];
+  let v = [[1.0, 2.0], [3.0, 4.0]];
+  let d = dot(&v, &v);
+  let big: i32 = 2000000000;
+  unsafe {
+    // CHECK: 25 5 5 10 20
+    printf("%g %g %g %g %g\n", dot(&x, &x), norm(&x), dot(&q, &q).x, d[0], d[1]);
+    // CHECK: 2147483647 4
+    printf("%d %d\n", twice(big), twice::<i32>(2));
+  }
+  return 0;
+}

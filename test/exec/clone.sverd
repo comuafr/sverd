@@ -1,0 +1,73 @@
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=HIR
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s --check-prefix=IR
+
+// `clone` and the concept `Clone` (plan §3.5): a deep copy, explicit. The
+// language gives it to `Array` and to what is copied; a struct that owns
+// has its own.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Signal { samples: Array<f64, 1>, rate: isize }
+fn clone(s: &Signal) -> Signal {
+  return Signal { samples: clone(&s.samples), rate: s.rate };
+}
+struct P { x: f64 }
+struct Pair<T> { a: T, b: T }
+
+fn dup<T>(x: &T) -> Pair<T> where T: Clone {
+  return Pair { a: clone(x), b: clone(x) };
+}
+
+// A concept that requires `Clone`.
+concept Stack<T> requires Clone<T> { fn top(s: &T) -> f64; }
+fn top(s: &Signal) -> f64 { return s.samples[0]; }
+fn bump(s: &mut Signal) { s.samples[0] = s.samples[0] + 1.0; }
+fn saved<T>(s: &T) -> T where T: Stack { return clone(s); }
+
+// HIR-LABEL: fn _Sv5clone3dup{{.*}}I6SignalE(
+// HIR: a: _Sv5clone5cloneR6Signal(copy x)
+// HIR-LABEL: fn _Sv5clone3dup{{.*}}IH2_dE(
+// HIR: a: array-clone((*copy x))
+// HIR-LABEL: fn _Sv5clone3dup{{.*}}I1PE(
+// HIR: a: copy (*copy x)
+
+// IR: declare noalias nonnull align 64 ptr @sverd_array_clone(ptr readonly captures(none), i64, i64, ptr readonly captures(none), ptr, i64, i64)
+
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(2, 3);
+  a[1, 2] = 5.0;
+  let mut b = clone(&a);
+  b[1, 2] = 7.0;
+  // CHECK: 5 7 2 3
+  unsafe { printf("%g %g %d %d\n", a[1, 2], b[1, 2], b.extent(0) as i32, b.extent(1) as i32); }
+  // The old elements go once the new ones are there.
+  a = clone(&a);
+  a = clone(&b);
+  a[0, 0] = 1.0;
+  // CHECK: 7 1 0
+  unsafe { printf("%g %g %g\n", a[1, 2], a[0, 0], b[0, 0]); }
+
+  let p = P { x: 2.0 };
+  let n = 3;
+  // CHECK: 2 3
+  unsafe { printf("%g %d\n", clone(&p).x, clone(&n) as i32); }
+
+  let mut s = Signal { samples: Array::<f64, 1>::new(4), rate: 48000 };
+  let mut two = dup(&s);
+  bump(&mut two.a);
+  bump(&mut two.a);
+  bump(&mut two.b);
+  let before = saved(&s);
+  bump(&mut s);
+  let arrays = dup(&a);
+  // CHECK: 2 1 0 1 48000 7 2
+  unsafe { printf("%g %g %g %g %d %g %g\n", top(&two.a), top(&two.b), top(&before), top(&s), two.b.rate as i32, arrays.b[1, 2], dup(&p).b.x); }
+  // An empty array.
+  let none = Array::<f64, 1>::new(0);
+  let empty = clone(&none);
+  // CHECK: 0
+  unsafe { printf("%d\n", empty.len() as i32); }
+  return 0;
+}

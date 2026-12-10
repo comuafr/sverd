@@ -613,8 +613,10 @@ void Sema::declareFunctions(TranslationUnit &TU) {
     if (F->ImplOf) {
       F->ImplTy = F->Unsupported ? Ctx.getError() : resolveType(F->ImplOf);
       auto *ST = dyn_cast<StructType>(F->ImplTy);
-      if (!F->ImplTy->isError() && !isa<BuiltinType>(F->ImplTy) && !ST &&
-          !isa<EnumType>(F->ImplTy)) {
+      if (F->ConceptImpl) {
+        // Any type can be given what a concept requires.
+      } else if (!F->ImplTy->isError() && !isa<BuiltinType>(F->ImplTy) && !ST &&
+                 !isa<EnumType>(F->ImplTy)) {
         Diags.error(F->ImplOf->Loc,
                     "an impl of " + quote(F->ImplTy) + " is not supported yet");
         F->ImplTy = Ctx.getError();
@@ -664,6 +666,11 @@ void Sema::declareFunctions(TranslationUnit &TU) {
     if (F->Name == "main" && !F->IsExternC && !F->ImplOf &&
         (!F->Params.empty() || Ret != Ctx.getBuiltin(BuiltinType::I32)))
       Diags.error(F->Loc, "'main' must be declared as 'fn main() -> i32'");
+    // A function of `impl Concept<X> for X` is called through the concept
+    // only: it is no candidate of a call, and its signature is that of a
+    // requirement (declareConceptImpls).
+    if (F->ConceptImpl)
+      continue;
     if (F->IsOperator && !F->Unsupported)
       checkOperatorDecl(F);
     if (F->Name == "drop" && !F->Unsupported)
@@ -822,6 +829,7 @@ bool Sema::check(TranslationUnit &TU) {
   declareFunctions(TU);
   computeMoveOnly(TU);
   MoveOnlyKnown = true;
+  declareConceptImpls(TU);
   for (auto [Loc, Elem] : PendingElements)
     checkElementType(Loc, Elem);
   for (auto [Loc, T] : PendingTypes)
@@ -2241,11 +2249,34 @@ Type *Sema::checkCast(CastExpr *E) {
 //===----------------------------------------------------------------------===//
 
 void Sema::declareConcepts(TranslationUnit &TU) {
+  // `concept Clone<T> { fn clone(x: &T) -> T; }` is part of the language:
+  // a type whose values are copied and an `Array` satisfy it with no
+  // function of the program (plan §3.5).
+  {
+    auto *C = Ctx.make<ConceptDecl>(SourceLoc(), "Clone");
+    GenericParam T;
+    T.Name = "T";
+    C->Generics.push_back(T);
+    bool Unsupported = false;
+    declareGenerics(C->Generics, Unsupported);
+    Type *Self = C->Generics[0].Ty;
+    auto *F = Ctx.make<FunctionDecl>(SourceLoc(), "clone");
+    auto *X = Ctx.make<VarDecl>(SourceLoc(), "x", nullptr, nullptr);
+    X->IsParam = true;
+    X->Ty = Ctx.getReference(Self, /*Mut=*/false);
+    F->Params.push_back(X);
+    F->Body = nullptr;
+    F->Ty = Ctx.getFunction({X->Ty}, Self, false);
+    C->Requirements.push_back(F);
+    CloneConcept = C;
+    Concepts.emplace(C->Name, C);
+  }
   for (ConceptDecl *C : TU.Concepts) {
     C->Unsupported = true; // until it is declared
-    if (Ctx.lookupBuiltin(C->Name) || C->Name == "Copy") {
-      Diags.error(C->Loc, "'" + C->Name + "' is a builtin " +
-                              (C->Name == "Copy" ? "concept" : "type"));
+    if (Ctx.lookupBuiltin(C->Name) || C->Name == "Copy" || C->Name == "Clone") {
+      Diags.error(C->Loc,
+                  "'" + C->Name + "' is a builtin " +
+                      (Ctx.lookupBuiltin(C->Name) ? "type" : "concept"));
       continue;
     }
     if (lookupNamedType(C->Name)) {
@@ -2360,6 +2391,112 @@ void Sema::declareConcepts(TranslationUnit &TU) {
     Visit(Visit, C);
 }
 
+/// `impl Concept<X> for X { ... }` (plan §3.9): each function of the block
+/// gives one requirement of the concept, with its exact signature; the type
+/// has the others of its own. One impl per couple.
+void Sema::declareConceptImpls(TranslationUnit &TU) {
+  for (ConceptImplDecl *I : TU.ConceptImpls) {
+    TypeRepr *CR = I->ConceptRepr;
+    auto It = Concepts.find(CR->Name);
+    bool IsConcept =
+        (CR->K == TypeRepr::Instance || CR->K == TypeRepr::Named) &&
+        It != Concepts.end();
+    I->ForTy = resolveType(I->ForRepr);
+    if (!IsConcept) {
+      if (CR->K == TypeRepr::Instance || CR->K == TypeRepr::Named)
+        Diags.error(CR->Loc, "unknown concept '" + CR->Name + "'");
+      else
+        Diags.error(CR->Loc, "expected a concept, as in 'impl Concept<X> for "
+                             "X'");
+      continue;
+    }
+    ConceptDecl *C = It->second;
+    if (C->Unsupported || I->ForTy->isError())
+      continue;
+    Type *Arg = CR->Args.size() == 1 ? resolveType(CR->Args[0]) : nullptr;
+    if (Arg && Arg->isError())
+      continue;
+    if (Arg != I->ForTy) {
+      Diags.error(CR->Loc, "the impl of a concept for " + quote(I->ForTy) +
+                               " is 'impl " + C->Name + "<" + I->ForTy->str() +
+                               "> for " + I->ForTy->str() + "'");
+      continue;
+    }
+    if (I->ForTy->hasBorrow()) {
+      Diags.error(I->ForRepr->Loc, "a type that holds a reference or a view "
+                                   "satisfies no concept");
+      continue;
+    }
+    auto [Prev, Inserted] =
+        ConceptImpls.emplace(std::make_pair(C, I->ForTy), I);
+    if (!Inserted) {
+      Diags.error(I->Loc, "'" + C->Name + "' already has an impl for " +
+                              quote(I->ForTy));
+      Diags.note(Prev->second->Loc, "previous impl is here");
+      continue;
+    }
+    I->Concept = C;
+    I->Given.assign(C->Requirements.size(), nullptr);
+    TypeMap Map;
+    Map[C->Generics[0].Ty] = I->ForTy;
+    for (FunctionDecl *F : I->Functions) {
+      if (F->Unsupported || F->Ty->getResult()->isError() ||
+          llvm::any_of(F->Ty->getParams(),
+                       [](Type *T) { return T->isError(); }))
+        continue;
+      if (F->isGeneric()) {
+        Diags.error(F->Loc, "a generic function in the impl of a concept is "
+                            "not supported yet");
+        continue;
+      }
+      bool Named = false, Matched = false;
+      for (size_t R = 0; R != C->Requirements.size(); ++R) {
+        const FunctionDecl *Req = C->Requirements[R];
+        if (Req->Name != F->Name)
+          continue;
+        Named = true;
+        if (Ctx.substitute(Req->Ty, Map) != F->Ty)
+          continue;
+        Matched = true;
+        if (I->Given[R]) {
+          Diags.error(F->Loc, "redefinition of function '" + F->Name + "'");
+          Diags.note(I->Given[R]->Loc, "previous declaration is here");
+        } else {
+          I->Given[R] = F;
+        }
+      }
+      if (Matched)
+        continue;
+      if (!Named) {
+        Diags.error(F->Loc, "'" + F->Name + "' is not a requirement of '" +
+                                C->Name + "'");
+        continue;
+      }
+      Diags.error(F->Loc, "'" + F->Name + "' does not have the signature '" +
+                              C->Name + "' requires");
+      for (const FunctionDecl *Req : C->Requirements)
+        if (Req->Name == F->Name)
+          Diags.note(Req->Loc.isValid() ? Req->Loc : F->Loc,
+                     "required: '" + Req->Name.str() +
+                         Ctx.substitute(Req->Ty, Map)->str().substr(2) + "'");
+    }
+  }
+  // An impl gives what the type lacks: with it, the type satisfies the
+  // concept.
+  for (ConceptImplDecl *I : TU.ConceptImpls) {
+    if (!I->Concept)
+      continue;
+    std::string Why;
+    SourceLoc WhyLoc = I->Loc;
+    if (satisfies(I->ForTy, I->Concept, Why, WhyLoc))
+      continue;
+    Diags.error(I->Loc, "with this impl, " + quote(I->ForTy) +
+                            " still does not satisfy '" + I->Concept->Name +
+                            "'");
+    Diags.note(WhyLoc, Why);
+  }
+}
+
 /// \p C and every concept it requires, each once, and whether one of them
 /// requires `Copy`.
 void Sema::conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
@@ -2397,7 +2534,10 @@ void Sema::bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc) {
     Map[D->Generics[0].Ty] = Self;
     for (size_t I = 0; I != D->Requirements.size(); ++I) {
       const FunctionDecl *R = D->Requirements[I];
-      auto *S = Ctx.make<FunctionDecl>(R->Loc, R->Name);
+      // What `Clone` requires is declared nowhere: the constraint stands
+      // for it in a diagnostic.
+      auto *S =
+          Ctx.make<FunctionDecl>(R->Loc.isValid() ? R->Loc : Loc, R->Name);
       S->IsOperator = R->IsOperator;
       for (const VarDecl *P : R->Params) {
         auto *V = Ctx.make<VarDecl>(P->Loc, P->Name, P->TyRepr, nullptr);
@@ -2470,7 +2610,9 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
   }
   auto Fail = [&](std::string Reason, SourceLoc Loc) {
     Why = std::move(Reason);
-    WhyLoc = Loc;
+    // `Clone` is declared nowhere: the note stays where the type is used.
+    if (Loc.isValid())
+      WhyLoc = Loc;
     Unsatisfied[{C, X}] = {Why, WhyLoc};
     return false;
   };
@@ -2493,7 +2635,14 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
   TypeMap Map;
   Map[C->Generics[0].Ty] = X;
   std::vector<Witness> Found;
+  auto Explicit = ConceptImpls.find({C, X});
   for (const FunctionDecl *R : C->Requirements) {
+    // What `impl Concept<X> for X` gives comes first.
+    if (Explicit != ConceptImpls.end())
+      if (FunctionDecl *Given = Explicit->second->Given[Found.size()]) {
+        Found.push_back({Given});
+        continue;
+      }
     auto *Sig = cast<FunctionType>(Ctx.substitute(R->Ty, Map));
     llvm::ArrayRef<Type *> Params = Sig->getParams();
     // An operator the language gives to the type.
@@ -2536,6 +2685,14 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
       if (!F->isGeneric() && !F->Unsupported && !F->IsExternC &&
           !F->IsDestructor && F->Ty == Sig && !Fn)
         Fn = F;
+    // `clone` of a type that has none of its own.
+    if (!Fn && C == CloneConcept &&
+        (isa<HeapArrayType>(X) || !X->isMoveOnly())) {
+      Witness W;
+      W.K = isa<HeapArrayType>(X) ? Witness::ArrayClone : Witness::Copy;
+      Found.push_back(W);
+      continue;
+    }
     if (!Fn)
       return Fail("there is no '" + R->Name.str() + Sig->str().substr(2) + "'" +
                       (isAssociated(R) ? " in an impl of " + quote(X) : ""),
@@ -3775,6 +3932,37 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
                      V ? V->getLayout() : ViewLayout::ColMajor);
 }
 
+/// `clone(&x)` when neither the program nor a concept in scope has a
+/// `clone` for the type: a copy of a value that is copied, a new `Array`
+/// with the same elements (plan §3.5). Null when the call is not that.
+Type *Sema::checkBuiltinClone(CallExpr *E) {
+  Type *ArgTy = check(E->Args[0], nullptr);
+  if (ArgTy->isError())
+    return ArgTy;
+  auto *R = dyn_cast<ReferenceType>(ArgTy);
+  if (!R)
+    return nullptr;
+  Type *X = R->getPointee();
+  if (!isa<HeapArrayType>(X) && (X->isMoveOnly() || X->isError()))
+    return nullptr;
+  auto Takes = [&](const FunctionDecl *F) {
+    return F->Ty && F->Ty->getParams().size() == 1 &&
+           stripReferences(F->Ty->getParams()[0]) == X;
+  };
+  if (auto It = Functions.find("clone"); It != Functions.end())
+    if (llvm::any_of(It->second, Takes))
+      return nullptr;
+  if (llvm::any_of(slotsNamed("clone", nullptr, false), Takes))
+    return nullptr;
+  if (inConst() && isa<HeapArrayType>(X)) {
+    Diags.error(E->Loc, Twine("the clone of an array is not supported in ") +
+                            constContext());
+    return Ctx.getError();
+  }
+  E->Builtin = BuiltinFn::Clone;
+  return X;
+}
+
 Type *Sema::checkCall(CallExpr *E, Type *Hint) {
   Expr *Callee = ignoreParens(E->Callee);
   auto CheckArgsOnly = [&] {
@@ -3892,6 +4080,9 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     TypeArgs = &N->TypeArgs;
     if (lookupVar(Name))
       return checkIndirectCall(E, check(Callee, nullptr));
+    if (Name == "clone" && E->Args.size() == 1 && N->TypeArgs.empty())
+      if (Type *T = checkBuiltinClone(E))
+        return T;
     auto It = Functions.find(Name);
     // A function that a concept of a type parameter in scope requires.
     std::vector<FunctionDecl *> Required = slotsNamed(Name, nullptr, false);
@@ -3930,6 +4121,10 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
                                 "' belongs to an impl block; call it as "
                                 "'Type::" +
                                 Name + "(...)' or 'x." + Name + "(...)'");
+      else if (Name == "clone")
+        Diags.error(N->Loc, "no 'clone' for these arguments: 'clone(&x)' "
+                            "copies a value that is copied or an 'Array'; "
+                            "another type needs its 'fn clone(x: &T) -> T'");
       else
         Diags.error(N->Loc, "use of undeclared function '" + Name + "'");
       return CheckArgsOnly();

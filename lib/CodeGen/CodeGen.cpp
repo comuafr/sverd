@@ -774,6 +774,41 @@ class CodeGenFunction {
     storeDesc(Data, Dest, A, 0);
   }
 
+  /// `clone(&a)`: the extents of `a`, and a copy of its elements.
+  void emitArrayClone(const hir::ArrayCloneExpr *E, Address Dest) {
+    const auto *A = cast<HeapArrayType>(E->Ty);
+    Address Src = emitPlace(E->Array);
+    llvm::Value *SrcData = loadDesc(Src, A, 0, "data");
+    for (unsigned I = 0; I != A->getRank(); ++I)
+      storeDesc(loadDesc(Src, A, 1 + I, "extent"), Dest, A, 1 + I);
+    llvm::Type *I64 = B.getInt64Ty();
+    llvm::Type *Ptr = B.getPtrTy();
+    llvm::FunctionCallee Clone = CGM.Mod->getOrInsertFunction(
+        "sverd_array_clone",
+        llvm::FunctionType::get(Ptr, {Ptr, I64, I64, Ptr, Ptr, I64, I64},
+                                false));
+    if (auto *Fn = dyn_cast<llvm::Function>(Clone.getCallee())) {
+      Fn->setReturnDoesNotAlias();
+      Fn->addRetAttr(llvm::Attribute::NonNull);
+      Fn->addRetAttr(llvm::Attribute::getWithAlignment(CGM.C, llvm::Align(64)));
+      Fn->addFnAttr(llvm::Attribute::NoUnwind);
+      // The runtime only reads the extents and the elements.
+      for (unsigned P : {0u, 3u}) {
+        Fn->addParamAttr(P, llvm::Attribute::ReadOnly);
+        Fn->addParamAttr(P, llvm::Attribute::getWithCaptureInfo(
+                                CGM.C, llvm::CaptureInfo::none()));
+      }
+    }
+    LineCol LC = CGM.SM.getLineCol(E->Loc);
+    llvm::Value *Data = B.CreateCall(
+        Clone,
+        {descField(Dest, A, 1).Ptr, B.getInt64(A->getRank()),
+         B.getInt64(CGM.sizeOf(A->getElement())), SrcData, CGM.getFileName(B),
+         B.getInt64(LC.Line), B.getInt64(LC.Col)},
+        "data");
+    storeDesc(Data, Dest, A, 0);
+  }
+
   /// Stride of dimension \p Dim, in elements: stored in a view, except the
   /// first of a `ColMajor` one which is 1; in an array, the product of the
   /// extents before it.
@@ -1443,6 +1478,9 @@ class CodeGenFunction {
       return;
     case hir::Expr::EK_ArrayNew:
       emitArrayNew(cast<hir::ArrayNewExpr>(E), Dest);
+      return;
+    case hir::Expr::EK_ArrayClone:
+      emitArrayClone(cast<hir::ArrayCloneExpr>(E), Dest);
       return;
     case hir::Expr::EK_ViewOf:
       emitViewOf(cast<hir::ViewOfExpr>(E), Dest);

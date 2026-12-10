@@ -64,6 +64,13 @@ class Cloner {
       N->InUnsafe = C->InUnsafe;
       return N;
     }
+    if (W.K != Witness::Operator) {
+      // `clone` of a type that has none of its own: a copy, or a new array.
+      hir::Expr *Place = Ctx.make<hir::DerefExpr>(Args[0], Ty, C->Loc);
+      if (W.K == Witness::ArrayClone)
+        return Ctx.make<hir::ArrayCloneExpr>(Place, C->Loc);
+      return Ctx.make<hir::CopyExpr>(Place, C->Loc);
+    }
     llvm::StringRef Op = Slot->Name.drop_front(strlen("operator"));
     if (Args.size() == 1) {
       UnaryOp U = Op == "-"   ? UnaryOp::Neg
@@ -273,6 +280,9 @@ class Cloner {
       return Ctx.make<hir::MathExpr>(Mx->Fn, exprs(Mx->Args), ty(E->Ty, Loc),
                                      Loc);
     }
+    case hir::Expr::EK_ArrayClone:
+      return Ctx.make<hir::ArrayCloneExpr>(
+          expr(cast<hir::ArrayCloneExpr>(E)->Array), Loc);
     case hir::Expr::EK_ArrayNew:
       return Ctx.make<hir::ArrayNewExpr>(
           exprs(cast<hir::ArrayNewExpr>(E)->Extents), ty(E->Ty, Loc), Loc);
