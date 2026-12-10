@@ -68,4 +68,14 @@ pub fn scale_column(a: &mut Array<f64, 2>, j: isize, k: f64) { scale(a[.., j], k
 // OPT-LABEL: define void @_Sv5views12scale_columnMH2_dzd(
 // OPT: fmul contract <4 x double>
 
-// CHECK: declare noalias nonnull align 64 ptr @sverd_array_alloc(ptr, i64, i64, ptr, i64, i64)
+// The extents of an array created with constant sizes stay constant: the
+// runtime only reads them, so they are not reloaded after the allocation.
+pub fn constant_extents() -> isize {
+    let a = Array::<f64, 2>::new(512, 3);
+    return a.extent(0) * a.extent(1);
+}
+// OPT-LABEL: define {{.*}}i64 @_Sv5views16constant_extentsv()
+// OPT: call void @sverd_array_free
+// OPT-NEXT: ret i64 1536
+
+// CHECK: declare noalias nonnull align 64 ptr @sverd_array_alloc(ptr readonly captures(none), i64, i64, ptr, i64, i64)

@@ -758,6 +758,11 @@ class CodeGenFunction {
       Fn->addRetAttr(llvm::Attribute::NonNull);
       Fn->addRetAttr(llvm::Attribute::getWithAlignment(CGM.C, llvm::Align(64)));
       Fn->addFnAttr(llvm::Attribute::NoUnwind);
+      // The runtime only reads the extents: without this, LLVM reloads them
+      // after the call and loses the sizes known at compile time.
+      Fn->addParamAttr(0, llvm::Attribute::ReadOnly);
+      Fn->addParamAttr(0, llvm::Attribute::getWithCaptureInfo(
+                              CGM.C, llvm::CaptureInfo::none()));
     }
     LineCol LC = CGM.SM.getLineCol(E->Loc);
     llvm::Value *Data = B.CreateCall(
