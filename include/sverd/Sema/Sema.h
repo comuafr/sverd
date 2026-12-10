@@ -5,7 +5,9 @@
 #include "sverd/AST/AST.h"
 #include "sverd/AST/ASTContext.h"
 #include "sverd/Basic/Diagnostics.h"
+#include "sverd/Lower/ASTToHIR.h"
 #include <map>
+#include <memory>
 #include <optional>
 
 namespace sverd {
@@ -42,6 +44,35 @@ class Sema {
   unsigned LoopDepth = 0;
   /// Number of enclosing `unsafe` blocks.
   unsigned UnsafeDepth = 0;
+
+  // Compile-time evaluation (plan §3.10).
+  std::map<llvm::StringRef, ConstDecl *> Consts;
+  /// Every struct, function and constant is declared: bodies can be
+  /// checked, so constant expressions can call `const fn`.
+  bool DeclsDone = false;
+  /// Number of constant expressions being checked.
+  unsigned ConstExprDepth = 0;
+  /// One error per statement about a type outside the set of a `const fn`.
+  bool ConstTypeReported = false;
+  /// An expression got the error type since this was last cleared. It can
+  /// happen without a new diagnostic, when the cause was reported before:
+  /// what contains it must not be evaluated.
+  bool SawErrorType = false;
+  std::unique_ptr<ConstLowering> ConstLower;
+  /// What checking has to set aside to check something else, a function or
+  /// a constant, from the start.
+  struct FreshContext;
+
+  void declareConsts(TranslationUnit &TU);
+  bool inConst() const { return ConstExprDepth || (CurFn && CurFn->IsConst); }
+  const char *constContext() const {
+    return ConstExprDepth ? "a constant expression" : "a const fn";
+  }
+  bool isConstType(const Type *T) const;
+  void requireConstCallee(SourceLoc Loc, const FunctionDecl *Target);
+  bool constValue(ConstDecl *C, SourceLoc Use);
+  std::optional<ConstValue> evalConst(Expr *E, Type *Ty);
+  std::optional<int64_t> evalConstISize(Expr *E);
 
   enum class PlaceKind { NotPlace, Immutable, Mutable };
 
@@ -111,13 +142,17 @@ class Sema {
   bool requireMutablePlace(const Expr *E, bool IsAssignment);
 
 public:
-  Sema(ASTContext &Ctx, DiagnosticEngine &Diags) : Ctx(Ctx), Diags(Diags) {}
+  Sema(ASTContext &Ctx, DiagnosticEngine &Diags);
 
   /// Checks the whole unit. Returns false if errors were reported.
   bool check(TranslationUnit &TU);
 
-  /// Value of an integer constant expression (literals and arithmetic on
-  /// them), if \p E is one. The full constant evaluator comes in M3.
+  ~Sema();
+
+  /// Value of \p E if it is an integer written with literals, constants
+  /// already evaluated and arithmetic on them. A quick look at an
+  /// expression that need not be constant, to report early what is certain
+  /// to fail; constant expressions go through the interpreter.
   static std::optional<int64_t> evalConstInt(const Expr *E);
 };
 

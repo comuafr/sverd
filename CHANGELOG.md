@@ -314,3 +314,30 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - « on garde les lambdas » ne confirme pas un par un les choix de détail de §3.8 (capture par référence déréférencée avec `*`, capture par copie non modifiable, pas d'héritage de `unsafe`, pas d'inférence du retour) : ils restent sous le statut PROPOSITION.
 - M3 n'est pas commencé : le tour demandait d'annoncer la suite, pas de la lancer.
+
+## 2026-12-10
+
+### Tour 20
+
+**Demandé** : « oui, démarre M3 par l'étape 1 » (`const fn` et interpréteur sur HIR).
+
+**Fait** :
+- **`const X: T = expr;`** au niveau du module, `pub` ou non. Les constantes se déclarent dans n'importe quel ordre ; un cycle est une erreur. Un usage est remplacé par la valeur (vérifié dans le HIR).
+- **`const fn`**, libre ou dans un `impl`, opérateurs compris. Sema y refuse : l'appel d'une fonction non `const`, un bloc `unsafe`, une lambda, et toute valeur hors de l'ensemble (référence, pointeur, vue, `Array`, type fonction, struct move-only).
+- **Interpréteur sur HIR** (`lib/HIR/ConstEval.cpp`) : entiers de toutes largeurs, flottants `f32` et `f64`, bools, enums, structs, tableaux fixes, `if`, `while`, `for` (pas, borne incluse, multi-indice), `break`, `continue`, appels et récursion, conversions `as`, `panic`, `assert`, et `sqrt`, `floor`, `ceil`, `fma`, `abs`, `min`, `max`.
+- **Contextes constants** : initialiseur d'un `const`, taille d'un tableau (`[N]T`, `[v; N]`), rang d'un `Array` ou d'une `View`. `let a: [fact(3) + 2]i32` compile.
+- **Erreurs à la compilation**, avec la pile des appels en notes : overflow signé, division par zéro, décalage, indice et conversion hors bornes, pas de boucle nul, `panic`, `assert`, plus de 20 millions de pas, plus de 256 appels imbriqués.
+- **Lowering à la demande** : Sema abaisse l'expression constante, puis les `const fn` qu'elle appelle, chacune après vérification de son corps (`ConstLowering`).
+- Tests : `test/parse/const.sverd`, `test/parse/const-errors.sverd`, `test/sema/const.sverd`, `test/sema/const-eval.sverd`, `test/hir/const.sverd`, `test/exec/const-eval.sverd`. Ce dernier compare chaque constante au même appel fait au run time, à `-O0` et `-O2` : interpréteur et code généré donnent les mêmes valeurs. 67 tests passent, aussi avec le compilateur sous ASan ; fuzzing sous ASan : 4680 exécutions, aucun crash.
+- Test différentiel hors dépôt : 800 `const fn` tirées au hasard (entiers de toutes largeurs, flottants, conversions, boucles), évaluées par l'interpréteur puis par le code généré à `-O0` et `-O2`. 781 donnent la même valeur des deux côtés, 19 sont refusées à la compilation (overflow, conversion hors bornes), aucune ne diverge.
+- Documentation : précisions de §3.10 sous le statut PROPOSITION, ligne M3 du `README.md`, architecture dans `CLAUDE.md`.
+- `--emit-ast` affiche les expressions de taille (`[twice(N) + 1]f64`) au lieu de `<expr>`.
+- Commit local, non poussé.
+
+**Écarts** :
+- **Limite d'ordre** : dans le type d'un champ ou d'un paramètre, une expression constante ne peut pas appeler de `const fn`, ni utiliser une constante calculée par un appel. `struct Grid { cells: [N * 2]f64 }` passe ; `[next_pow2(100)]f64` y est refusé avec « not supported yet ». Dans un corps de fonction, tout passe. Raison : un corps ne se vérifie qu'une fois toutes les déclarations connues. À lever avec l'instanciation des génériques.
+- **Références refusées dans une `const fn`** (« not supported yet ») : l'interpréteur manipule des valeurs, pas de la mémoire. Conséquence : un opérateur `const` prend ses opérandes par valeur. Le plan ne cite pas les références dans l'ensemble des `const fn`.
+- **`sin`, `cos`, `tan`, `exp`, `log`, `pow`, `hypot` refusées dans une `const fn`** : leur résultat dépendrait de la libm de la machine qui compile. Choix pris seul, à confirmer.
+- Choix pris seuls, écrits dans §3.10 sous le statut PROPOSITION : `const` seulement au niveau du module et avec type obligatoire (pas de `const` local ni dans un `impl`) ; les limites de 20 millions de pas et 256 appels ; l'appel d'une `const fn` hors contexte constant reste un appel au run time.
+- Le critère 4 de M3 (« `const fn` utilisé dans `where` et dans un paramètre de valeur ») n'est pas atteignable à cette étape : il attend les génériques.
+- Le fuzzing a trouvé un crash du compilateur en cours de route (une constante en échec réutilisée dans une autre expression constante atteignait le lowering). Corrigé, et couvert par `test/sema/const-eval.sverd`.

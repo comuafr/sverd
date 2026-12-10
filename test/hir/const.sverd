@@ -1,0 +1,33 @@
+// A constant is replaced by its value, and a size by a number (plan §3.10):
+// no code computes them at run time.
+//
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+struct V { x: f64, y: [2]i32 }
+enum Color { Red, Green }
+
+const fn fact(n: isize) -> isize {
+    if n <= 1 { return 1; }
+    return n * fact(n - 1);
+}
+
+const N: isize = fact(5);
+const P: V = V { x: 0.5, y: [3, 4] };
+const C: Color = Color::Green;
+const OK: bool = N > 100;
+
+// A `const fn` is a function like any other at run time.
+// CHECK: internal fn {{.*}}fact{{.*}}(n: isize) -> isize {
+
+// CHECK-LABEL: fn {{.*}}1f
+// CHECK-NEXT: let a: [3]f64 = [1.5f64; 3];
+// CHECK-NEXT: let c: Color = Color::Green;
+// CHECK-NEXT: if true {
+// CHECK-NEXT: return (120isize + (copy temp(V { x: 0.5f64, y: [3i32, 4i32] }).y[1isize] as isize));
+// CHECK: return {{.*}}fact{{.*}}(copy n);
+pub fn f(n: isize) -> isize {
+    let a: [N / 40]f64 = [1.5; N / 40];
+    let c = C;
+    if OK { return N + P.y[1] as isize; }
+    return fact(n);
+}

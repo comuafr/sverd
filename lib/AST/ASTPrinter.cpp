@@ -144,11 +144,34 @@ public:
   }
 
   /// Array sizes are almost always literals: print those on one line.
+  /// A constant expression inside a type, on one line.
   void inlineExpr(const Expr *E) {
-    if (const auto *I = llvm::dyn_cast<IntLitExpr>(E))
+    if (const auto *I = llvm::dyn_cast<IntLitExpr>(E)) {
       OS << I->Value << I->Suffix;
-    else
+    } else if (const auto *N = llvm::dyn_cast<NameExpr>(E)) {
+      OS << N->Name;
+    } else if (const auto *P = llvm::dyn_cast<ParenExpr>(E)) {
+      OS << '(';
+      inlineExpr(P->Sub);
+      OS << ')';
+    } else if (const auto *U = llvm::dyn_cast<UnaryExpr>(E)) {
+      OS << getSpelling(U->Op);
+      inlineExpr(U->Sub);
+    } else if (const auto *B = llvm::dyn_cast<BinaryExpr>(E)) {
+      inlineExpr(B->LHS);
+      OS << ' ' << getSpelling(B->Op) << ' ';
+      inlineExpr(B->RHS);
+    } else if (const auto *C = llvm::dyn_cast<CallExpr>(E)) {
+      inlineExpr(C->Callee);
+      OS << '(';
+      for (size_t I = 0; I != C->Args.size(); ++I) {
+        OS << (I ? ", " : "");
+        inlineExpr(C->Args[I]);
+      }
+      OS << ')';
+    } else {
       OS << "<expr>";
+    }
   }
 
   void expr(const Expr *E) {
@@ -364,7 +387,7 @@ public:
 
   void function(const FunctionDecl *F) {
     OS << '(' << (F->IsPub ? "pub " : "") << (F->IsExternC ? "extern-c " : "")
-       << "fn ";
+       << (F->IsConst ? "const " : "") << "fn ";
     if (F->ImplOf) {
       type(F->ImplOf);
       OS << "::";
@@ -381,6 +404,16 @@ public:
     if (F->Body) {
       Nest N(*this);
       stmt(F->Body);
+    }
+    OS << ")\n";
+  }
+
+  void constDecl(const ConstDecl *C) {
+    OS << '(' << (C->IsPub ? "pub " : "") << "const " << C->Name << ": ";
+    type(C->TyRepr);
+    {
+      Nest N(*this);
+      expr(C->Init);
     }
     OS << ")\n";
   }
@@ -409,6 +442,8 @@ void sverd::printAST(const TranslationUnit &TU, raw_ostream &OS) {
   }
   for (const StructDecl *S : TU.Structs)
     P.structDecl(S);
+  for (const ConstDecl *C : TU.Consts)
+    P.constDecl(C);
   for (const FunctionDecl *F : TU.Functions)
     P.function(F);
 }

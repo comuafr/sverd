@@ -1,0 +1,166 @@
+// Compile-time evaluation (plan §3.10): constants, `const fn`, and the
+// interpreter against the generated code. Each constant is compared with
+// the same call made at run time.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+}
+
+struct V { x: f64, y: f64 }
+struct Stats { min: i32, max: i32, hist: [4]u8 }
+enum Color { Red, Green, Blue }
+
+const fn operator+(a: V, b: V) -> V { return V { x: a.x + b.x, y: a.y + b.y }; }
+
+impl V {
+    const fn unit() -> V { return V { x: 1.0, y: 0.0 }; }
+    const fn norm2(v: V) -> f64 { return v.x * v.x + v.y * v.y; }
+}
+
+const fn fact(n: isize) -> isize {
+    if n <= 1 { return 1; }
+    return n * fact(n - 1);
+}
+
+const fn gcd(a: u64, b: u64) -> u64 {
+    let mut x = a;
+    let mut y = b;
+    while y != 0 {
+        let t = x % y;
+        x = y;
+        y = t;
+    }
+    return x;
+}
+
+// Loops with a step, an inclusive bound, `break` and `continue`.
+const fn loops(n: isize) -> isize {
+    let mut s: isize = 0;
+    for i in 0..=n step 3 { s += i; }
+    for i in n..0 step -2 {
+        if i % 4 == 0 { continue; }
+        if i < 3 { break; }
+        s += 100 * i;
+    }
+    for i in 0..3, j in 0..2 { s += i * j; }
+    return s;
+}
+
+// Unsigned arithmetic wraps; shifts, masks and conversions.
+const fn hash(seed: u32) -> u32 {
+    let mut h: u32 = seed;
+    for i in 0..16 {
+        h = (h ^ (i as u32)) * 16777619u32;
+        h = (h << 5) | (h >> 27);
+    }
+    return h;
+}
+
+const fn narrow(x: i64) -> i32 {
+    let a = x as i8;
+    let b = x as u16;
+    let c = (x as f32) as i64;
+    return (a as i32) + (b as i32) + (c as i32) + ((x > 0) as i32) + (Color::Blue as i32);
+}
+
+const fn single(x: f32) -> f32 {
+    let third: f32 = 1.0 / 3.0;
+    return fma(x, third, 0.1) + sqrt(x) - floor(x * third) + abs(-x) / 0.7;
+}
+
+const fn double(x: f64) -> f64 {
+    let y = x > 2.0 ? sqrt(x) : ceil(x);
+    return min(y, 10.0) + max(-y, -3.5) / 3.0 + (7 as f64) * 0.1;
+}
+
+const fn stats(xs: [6]i32) -> Stats {
+    let mut s = Stats { min: xs[0], max: xs[0], hist: [0; 4] };
+    for i in 0..6 {
+        if xs[i] < s.min { s.min = xs[i]; }
+        s.max = max(s.max, xs[i]);
+        s.hist[(xs[i] & 3) as isize] += 1;
+    }
+    return s;
+}
+
+const fn squares() -> [8]i32 {
+    let mut t: [8]i32 = [0; 8];
+    for i in 0..8 { t[i] = (i * i) as i32; }
+    return t;
+}
+
+const fn pick(c: Color) -> isize {
+    if c == Color::Green { return 2; }
+    return c != Color::Red && true ? 3 : 1;
+}
+
+const N: isize = 4;
+const AREA: isize = N * (N + 2);
+const F6: isize = fact(6);
+const G: u64 = gcd(1071, 462);
+const L: isize = loops(17);
+const H: u32 = hash(2166136261u32);
+const W: i32 = narrow(-123456789);
+const S1: f32 = single(7.25);
+const D1: f64 = double(5.0);
+const D2: f64 = double(1.25);
+const ST: Stats = stats([5, -2, 9, 4, 4, 7]);
+const SQ: [8]i32 = squares();
+const U: V = V::unit() + V { x: 0.5, y: 2.0 };
+const NU: f64 = V::norm2(U);
+const P: isize = pick(Color::Green) * 100 + pick(Color::Blue) * 10 + pick(Color::Red);
+const BIG: u64 = 18446744073709551615u64;
+const YES: bool = N % 2 == 0 && !(F6 < 0);
+
+// Constants in types: sizes, ranks, and the arguments of a `const fn`.
+struct Grid { cells: [AREA]f64 }
+
+fn sum(a: &[N * 2]i32) -> i32 {
+    let mut s: i32 = 0;
+    for i in 0..(N * 2) { s += a[i]; }
+    return s;
+}
+
+fn check(ok: bool, what: *u8) {
+    if !ok { unsafe { printf("MISMATCH %s\n", what); } }
+}
+
+fn main() -> i32 {
+    // CHECK: 4 24 720 21
+    unsafe { printf("%ld %ld %ld %lu\n", N, AREA, F6, G); }
+    // CHECK-NEXT: -2 9 2 2 1 1
+    unsafe { printf("%d %d %d %d %d %d\n", ST.min, ST.max, ST.hist[0] as i32, ST.hist[1] as i32, ST.hist[2] as i32, ST.hist[3] as i32); }
+    // CHECK-NEXT: 49 1.5 2 6.25 231
+    unsafe { printf("%d %g %g %g %ld\n", SQ[7], U.x, U.y, NU, P); }
+    // CHECK-NEXT: 18446744073709551615 1
+    unsafe { printf("%lu %d\n", BIG, YES as i32); }
+
+    // The interpreter and the generated code agree.
+    check(F6 == fact(6), "fact");
+    check(G == gcd(1071, 462), "gcd");
+    check(L == loops(17), "loops");
+    check(H == hash(2166136261u32), "hash");
+    check(W == narrow(-123456789), "narrow");
+    check(S1 == single(7.25), "single");
+    check(D1 == double(5.0), "double 5");
+    check(D2 == double(1.25), "double 1.25");
+    let st = stats([5, -2, 9, 4, 4, 7]);
+    check(ST.min == st.min && ST.max == st.max, "stats");
+    for i in 0..4 { check(ST.hist[i] == st.hist[i], "hist"); }
+    let sq = squares();
+    for i in 0..8 { check(SQ[i] == sq[i], "squares"); }
+
+    // Sizes computed at compile time.
+    let g = Grid { cells: [0.25; AREA] };
+    let a: [fact(3) + 2]i32 = [3; N * 2];
+    let b: [SQ[3] as isize]u8 = [1; 9];
+    let m = Array::<f64, (N / 2)>::new(3, AREA);
+    // CHECK-NEXT: 6 24 9 72
+    unsafe { printf("%g %d %ld %ld\n", g.cells[AREA - 1] * 24.0, sum(&a), b[8] as isize + 8, m.len()); }
+    // CHECK-NEXT: done
+    unsafe { printf("done\n"); }
+    return 0;
+}

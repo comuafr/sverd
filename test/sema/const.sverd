@@ -1,0 +1,100 @@
+// Constants and `const fn` (plan §3.10): what they may contain and where
+// constant expressions are required.
+//
+// RUN: %sverdc --verify %s
+
+extern "C" {
+    fn puts(s: *u8) -> i32; // expected-note {{declared here}}
+}
+
+struct V { x: f64 }
+struct Owner { a: Array<f64, 1> }
+enum Color { Red, Green }
+
+fn plain(x: isize) -> isize { return x; } // expected-note 2 {{declared here}} expected-note {{previous definition is here}}
+const fn twice(x: isize) -> isize { return 2 * x; }
+
+// A const fn calls const fns only, without `unsafe`, on values that exist
+// at compile time.
+const fn calls(x: isize) -> isize {
+    return plain(x); // expected-error {{cannot call 'plain' in a const fn: it is not a 'const fn'}}
+}
+const fn by_ref(x: &isize) -> isize { // expected-error {{a parameter of type '&isize' is not supported in a const fn}}
+    return *x; // expected-error {{a value of type '&isize' is not supported in a const fn}}
+}
+const fn returns_view(n: isize) -> View<f64, 1> { // expected-error {{a result of type 'View<f64, 1>' is not supported in a const fn}}
+    panic("no");
+}
+const fn owner(o: Owner) -> isize { return 1; } // expected-error {{a parameter of type 'Owner' is not supported in a const fn}}
+const fn uses_unsafe(x: isize) -> isize {
+    unsafe { // expected-error {{an 'unsafe' block is not allowed in a const fn}}
+        puts("a"); // expected-error {{a value of type '*u8' is not supported in a const fn}} expected-error {{cannot call 'puts' in a const fn: it is not a 'const fn'}}
+    }
+    return x;
+}
+const fn libm(x: f64) -> f64 {
+    return sin(x) + sqrt(x); // expected-error {{'sin' is not supported yet in a const fn}}
+}
+const fn lambda(x: isize) -> isize {
+    let f = [x](y: isize) -> isize { return x + y; }; // expected-error {{a lambda is not supported yet in a const fn}}
+    return x;
+}
+const fn heap(n: isize) -> isize {
+    let a = Array::<f64, 1>::new(n); // expected-error {{a value of type 'Array<f64, 1>' is not supported in a const fn}}
+    return n;
+}
+const fn pointer(f: fn(isize) -> isize) -> isize { // expected-error {{a parameter of type 'fn(isize) -> isize' is not supported in a const fn}}
+    return 0;
+}
+const fn drops(v: V) { std::drop(v); } // expected-error {{'std::drop' is not supported in a const fn}}
+
+// What a const fn may do.
+const fn fine(n: isize, c: Color) -> V {
+    assert(n >= 0);
+    if c == Color::Green { panic("green"); }
+    let mut v = V { x: 0.0 };
+    for i in 0..n { v.x += sqrt(i as f64); }
+    return v;
+}
+
+// Constants.
+const N: isize = 4; // expected-note {{previous definition is here}} expected-note 2 {{declared here}}
+const N: isize = 5; // expected-error {{redefinition of constant 'N'}}
+const V: isize = 3; // expected-error {{'V' is already the name of a type}}
+const plain: isize = 3; // expected-error {{'plain' is already defined as a function}}
+const TEXT: *u8 = "abc"; // expected-error {{a constant of type '*u8' is not supported}}
+const WRONG: i32 = 1.5; // expected-error {{expected 'i32', found 'f64'}}
+const RUNTIME: isize = plain(1); // expected-error {{cannot call 'plain' in a constant expression: it is not a 'const fn'}}
+const CYCLE1: isize = CYCLE2 + 1;
+const CYCLE2: isize = CYCLE1 + 1; // expected-error {{the value of constant 'CYCLE1' depends on itself}}
+const UNKNOWN: isize = nothing; // expected-error {{use of undeclared identifier 'nothing'}}
+const ARR: [3]i32 = [1, 2, 3]; // expected-note {{declared here}}
+const BYCALL: isize = twice(3); // expected-note {{declared here}}
+
+// In the type of a field or of a parameter, no call yet.
+struct Early {
+    a: [N * 2]f64,
+    b: [BYCALL]f64, // expected-error {{using constant 'BYCALL' in the type of a field or of a parameter is not supported yet: its value is not made of literals, constants and operators only}}
+}
+fn param(a: [twice(2)]f64) {} // expected-error {{in the type of a field or of a parameter, a constant expression that is not made of literals, constants and operators only is not supported yet}}
+
+// A size depends on the function it is in.
+const fn selfsize(n: isize) -> isize { // expected-note {{declared here}}
+    let a: [selfsize(1)]i32 = [0; 1]; // expected-error {{this constant expression calls 'selfsize', whose body is still being checked: the body depends on it}}
+    return n;
+}
+
+fn uses(n: isize) {
+    let a: [n]f64 = [0.0; 3]; // expected-error {{'n' is a variable: its value is not known at compile time}}
+    let b = [0.0; n]; // expected-error {{'n' is a variable: its value is not known at compile time}}
+    let c: [0 - 2]f64 = [0.0; 3]; // expected-error {{array size must be a non-negative integer constant}}
+    let d: [2.0]f64 = [0.0; 2]; // expected-error {{expected 'isize', found 'f64'}}
+    let e: [twice(N) - 2]i32 = [0; 6];
+    let f: [BYCALL]u8 = [0; twice(3)];
+    let g: View<f64, (N + 4)> = e; // expected-error {{the rank must be an integer constant between 1 and 7}}
+    N = 5; // expected-error {{cannot assign to 'N', a constant}}
+    ARR[0] = 4; // expected-error {{cannot assign to 'ARR', a constant}}
+    let r = &mut N; // expected-error {{cannot take a mutable reference to 'N', a constant}}
+    let N: f64 = 1.5; // a local hides the constant
+    let h: f64 = N;
+}

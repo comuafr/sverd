@@ -33,6 +33,14 @@ static Type *stripReferences(Type *T) {
 
 std::optional<int64_t> Sema::evalConstInt(const Expr *E) {
   E = ignoreParens(E);
+  if (const auto *N = dyn_cast<NameExpr>(E)) {
+    const ConstDecl *C = N->Const;
+    if (!C || C->State != ConstDecl::Evaluated || !C->Ty->isInteger() ||
+        (!C->Ty->isSignedInteger() &&
+         C->Value.Int > static_cast<uint64_t>(INT64_MAX)))
+      return std::nullopt;
+    return static_cast<int64_t>(C->Value.Int);
+  }
   if (const auto *I = dyn_cast<IntLitExpr>(E)) {
     if (I->Value > static_cast<uint64_t>(INT64_MAX))
       return std::nullopt;
@@ -131,8 +139,10 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
   }
   case TypeRepr::Array: {
     Type *Elem = resolveType(T->Inner);
-    auto N = evalConstInt(T->Size);
-    if (!N || *N < 0) {
+    auto N = evalConstISize(T->Size);
+    if (!N)
+      return Ctx.getError();
+    if (*N < 0) {
       Diags.error(T->Size->Loc,
                   "array size must be a non-negative integer constant");
       return Ctx.getError();
@@ -209,8 +219,10 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
       PendingElements.push_back({T->Inner->Loc, Elem});
   }
   // Fortran allows 15 dimensions; 7 was its limit for long and is plenty.
-  auto Rank = evalConstInt(T->Size);
-  if (!Rank || *Rank < 1 || *Rank > 7) {
+  auto Rank = evalConstISize(T->Size);
+  if (!Rank) {
+    Ok = false;
+  } else if (*Rank < 1 || *Rank > 7) {
     Diags.error(T->Size->Loc, "the rank must be an integer constant between "
                               "1 and 7");
     Ok = false;
@@ -537,11 +549,25 @@ static bool alwaysReturns(const Stmt *S) {
 }
 
 void Sema::checkFunction(FunctionDecl *F) {
-  if (!F->Body)
+  if (!F->Body || F->BodyState != FunctionDecl::Unchecked)
     return;
+  F->BodyState = FunctionDecl::Checking;
+  unsigned ErrorsBefore = Diags.getNumErrors();
+  bool SavedErrorType = SawErrorType;
+  SawErrorType = false;
   CurFn = F;
   LoopDepth = 0;
   UnsafeDepth = 0;
+  if (F->IsConst) {
+    for (VarDecl *P : F->Params)
+      if (!P->Ty->isError() && !isConstType(P->Ty))
+        Diags.error(P->Loc, "a parameter of type " + quote(P->Ty) +
+                                " is not supported in a const fn");
+    Type *Ret = F->Ty->getResult();
+    if (!Ret->isError() && !Ret->isVoid() && !isConstType(Ret))
+      Diags.error(F->Loc, "a result of type " + quote(Ret) +
+                              " is not supported in a const fn");
+  }
   Scopes.emplace_back();
   for (VarDecl *P : F->Params)
     Scopes.back().emplace(P->Name, P);
@@ -552,10 +578,18 @@ void Sema::checkFunction(FunctionDecl *F) {
     Diags.error(F->Loc, "function '" + F->Name +
                             "' does not return a value on all paths");
   CurFn = nullptr;
+  // An error in the signature was reported with the declaration.
+  F->BodyHasErrors = Diags.getNumErrors() != ErrorsBefore || SawErrorType ||
+                     F->Ty->getResult()->isError();
+  SawErrorType |= SavedErrorType;
+  for (Type *P : F->Ty->getParams())
+    F->BodyHasErrors |= P->isError();
+  F->BodyState = FunctionDecl::Checked;
 }
 
 bool Sema::check(TranslationUnit &TU) {
   Unit = &TU;
+  declareConsts(TU);
   declareEnums(TU);
   declareStructs(TU);
   declareFunctions(TU);
@@ -563,9 +597,236 @@ bool Sema::check(TranslationUnit &TU) {
   MoveOnlyKnown = true;
   for (auto [Loc, Elem] : PendingElements)
     checkElementType(Loc, Elem);
+  DeclsDone = true;
+  for (ConstDecl *C : TU.Consts) {
+    if (lookupNamedType(C->Name))
+      Diags.error(C->Loc, "'" + C->Name + "' is already the name of a type");
+    else if (auto It = Functions.find(C->Name); It != Functions.end()) {
+      Diags.error(C->Loc, "'" + C->Name + "' is already defined as a function");
+      Diags.note(It->second[0]->Loc, "previous definition is here");
+    }
+    constValue(C, C->Loc);
+  }
   for (FunctionDecl *F : TU.Functions)
     checkFunction(F);
   return !Diags.hasErrors();
+}
+
+//===----------------------------------------------------------------------===//
+// Compile-time evaluation (plan §3.10)
+//===----------------------------------------------------------------------===//
+
+Sema::Sema(ASTContext &Ctx, DiagnosticEngine &Diags)
+    : Ctx(Ctx), Diags(Diags), ConstLower(new ConstLowering(Ctx)) {}
+Sema::~Sema() = default;
+
+struct Sema::FreshContext {
+  Sema &S;
+  std::vector<std::map<llvm::StringRef, VarDecl *>> Scopes;
+  std::vector<std::vector<std::map<llvm::StringRef, VarDecl *>>> Hidden;
+  FunctionDecl *CurFn;
+  unsigned LoopDepth, UnsafeDepth, ConstExprDepth;
+  bool ConstTypeReported, SawErrorType;
+
+  explicit FreshContext(Sema &S)
+      : S(S), Scopes(std::move(S.Scopes)), Hidden(std::move(S.Hidden)),
+        CurFn(S.CurFn), LoopDepth(S.LoopDepth), UnsafeDepth(S.UnsafeDepth),
+        ConstExprDepth(S.ConstExprDepth),
+        ConstTypeReported(S.ConstTypeReported), SawErrorType(S.SawErrorType) {
+    S.Scopes.clear();
+    S.Hidden.clear();
+    S.CurFn = nullptr;
+    S.LoopDepth = S.UnsafeDepth = S.ConstExprDepth = 0;
+    S.ConstTypeReported = false;
+  }
+  ~FreshContext() {
+    S.Scopes = std::move(Scopes);
+    S.Hidden = std::move(Hidden);
+    S.CurFn = CurFn;
+    S.LoopDepth = LoopDepth;
+    S.UnsafeDepth = UnsafeDepth;
+    S.ConstExprDepth = ConstExprDepth;
+    S.ConstTypeReported = ConstTypeReported;
+    S.SawErrorType = SawErrorType;
+  }
+};
+
+void Sema::declareConsts(TranslationUnit &TU) {
+  for (ConstDecl *C : TU.Consts) {
+    auto [It, Inserted] = Consts.emplace(C->Name, C);
+    if (!Inserted) {
+      Diags.error(C->Loc, "redefinition of constant '" + C->Name + "'");
+      Diags.note(It->second->Loc, "previous definition is here");
+      C->State = ConstDecl::Failed;
+      C->Ty = Ctx.getError();
+    }
+  }
+}
+
+/// The types whose values exist at compile time: integers, floats, bools,
+/// enums, and the arrays and structs made of them (plan §3.10).
+bool Sema::isConstType(const Type *T) const {
+  if (const auto *B = dyn_cast<BuiltinType>(T))
+    return !B->isVoid();
+  if (T->isEnum())
+    return true;
+  if (const auto *A = dyn_cast<ArrayType>(T))
+    return isConstType(A->getElement());
+  if (const auto *S = dyn_cast<StructType>(T)) {
+    if (T->isMoveOnly())
+      return false;
+    for (const FieldDecl *F : S->getDecl()->Fields)
+      if (!F->Ty || !isConstType(F->Ty))
+        return false;
+    return true;
+  }
+  return false;
+}
+
+void Sema::requireConstCallee(SourceLoc Loc, const FunctionDecl *Target) {
+  if (!inConst() || Target->IsConst)
+    return;
+  Diags.error(Loc, "cannot call '" + Target->Name + "' in " + constContext() +
+                       ": it is not a 'const fn'");
+  Diags.note(Target->Loc, "declared here");
+}
+
+/// Whether \p E is made of literals, names and operators only: what can be
+/// evaluated before the structs and the functions are declared.
+static bool isSimpleConstExpr(const Expr *E) {
+  switch (E->getKind()) {
+  case Expr::EK_IntLit:
+  case Expr::EK_FloatLit:
+  case Expr::EK_BoolLit:
+  case Expr::EK_Name:
+  case Expr::EK_Path:
+    return true;
+  case Expr::EK_Paren:
+    return isSimpleConstExpr(cast<ParenExpr>(E)->Sub);
+  case Expr::EK_Unary:
+    return isSimpleConstExpr(cast<UnaryExpr>(E)->Sub);
+  case Expr::EK_Binary:
+    return isSimpleConstExpr(cast<BinaryExpr>(E)->LHS) &&
+           isSimpleConstExpr(cast<BinaryExpr>(E)->RHS);
+  case Expr::EK_Ternary:
+    return isSimpleConstExpr(cast<TernaryExpr>(E)->Cond) &&
+           isSimpleConstExpr(cast<TernaryExpr>(E)->Then) &&
+           isSimpleConstExpr(cast<TernaryExpr>(E)->Else);
+  case Expr::EK_Cast:
+    return isSimpleConstExpr(cast<CastExpr>(E)->Sub);
+  default:
+    return false;
+  }
+}
+
+/// Makes sure \p C has its type and its value; false if it cannot, an
+/// error being reported, here or before. \p Use is where it is needed.
+bool Sema::constValue(ConstDecl *C, SourceLoc Use) {
+  switch (C->State) {
+  case ConstDecl::Evaluated:
+    return true;
+  case ConstDecl::Failed:
+    return false;
+  case ConstDecl::Evaluating:
+    Diags.error(Use,
+                "the value of constant '" + C->Name + "' depends on itself");
+    return false;
+  case ConstDecl::Unevaluated:
+    break;
+  }
+  if (!DeclsDone && !isSimpleConstExpr(C->Init)) {
+    Diags.error(Use, "using constant '" + C->Name +
+                         "' in the type of a field or of a parameter is not "
+                         "supported yet: its value is not made of literals, "
+                         "constants and operators only");
+    Diags.note(C->Loc, "declared here");
+    return false;
+  }
+  // The initializer sees the constants and the functions, not the locals
+  // of the function that happens to need it first.
+  FreshContext Fresh(*this);
+  C->State = ConstDecl::Evaluating;
+  C->Ty = resolveType(C->TyRepr);
+  if (!C->Ty->isError() && !isConstType(C->Ty)) {
+    Diags.error(C->TyRepr->Loc,
+                "a constant of type " + quote(C->Ty) + " is not supported");
+    C->Ty = Ctx.getError();
+  }
+  std::optional<ConstValue> V;
+  if (!C->Ty->isError())
+    V = evalConst(C->Init, C->Ty);
+  if (V)
+    C->Value = std::move(*V);
+  C->State = V ? ConstDecl::Evaluated : ConstDecl::Failed;
+  return V.has_value();
+}
+
+/// The value of the constant expression \p E, of type \p Ty; nullopt if
+/// it has none, an error being reported, here or before.
+std::optional<ConstValue> Sema::evalConst(Expr *E, Type *Ty) {
+  if (!DeclsDone && !isSimpleConstExpr(E)) {
+    Diags.error(E->Loc, "in the type of a field or of a parameter, a "
+                        "constant expression that is not made of literals, "
+                        "constants and operators only is not supported yet");
+    SawErrorType = true;
+    return std::nullopt;
+  }
+  unsigned ErrorsBefore = Diags.getNumErrors();
+  bool SavedReported = ConstTypeReported, SavedErrorType = SawErrorType;
+  ConstTypeReported = SawErrorType = false;
+  ++ConstExprDepth;
+  bool Ok = expectType(E, Ty);
+  --ConstExprDepth;
+  Ok &= !SawErrorType && Diags.getNumErrors() == ErrorsBefore;
+  ConstTypeReported = SavedReported;
+  // Until a value comes out, whatever needs it is in error too.
+  SawErrorType = true;
+  if (!Ok)
+    return std::nullopt;
+
+  hir::Function *F = ConstLower->expression(E);
+  while (const FunctionDecl *Pending = ConstLower->nextPending()) {
+    auto *FD = const_cast<FunctionDecl *>(Pending);
+    if (FD->BodyState == FunctionDecl::Unchecked) {
+      FreshContext Fresh(*this);
+      checkFunction(FD);
+    }
+    if (FD->BodyState == FunctionDecl::Checking)
+      ConstLower->defer(FD);
+    else if (!FD->BodyHasErrors)
+      ConstLower->lowerBody(FD);
+  }
+  const hir::Function *Blocked = nullptr;
+  std::optional<ConstValue> V = hir::evaluate(*F, Diags, Blocked);
+  if (Blocked) {
+    // With errors in its body, enough is said already.
+    const FunctionDecl *FD = ConstLower->declOf(Blocked);
+    if (FD->BodyState == FunctionDecl::Checking) {
+      Diags.error(E->Loc, "this constant expression calls '" + FD->Name +
+                              "', whose body is still being checked: the "
+                              "body depends on it");
+      Diags.note(FD->Loc, "declared here");
+    }
+    return std::nullopt;
+  }
+  if (V)
+    SawErrorType = SavedErrorType;
+  return V;
+}
+
+/// The value of \p E, a constant expression of type `isize`: the size of
+/// an array, a rank.
+std::optional<int64_t> Sema::evalConstISize(Expr *E) {
+  // The usual case, without the interpreter.
+  if (auto *I = dyn_cast<IntLitExpr>(ignoreParens(E));
+      I && I->Suffix.empty() && I->Value <= static_cast<uint64_t>(INT64_MAX)) {
+    I->Ty = E->Ty = Ctx.getISize();
+    return static_cast<int64_t>(I->Value);
+  }
+  auto V = evalConst(E, Ctx.getISize());
+  if (!V)
+    return std::nullopt;
+  return static_cast<int64_t>(V->Int);
 }
 
 //===----------------------------------------------------------------------===//
@@ -580,9 +841,12 @@ void Sema::checkBlock(BlockStmt *B) {
 }
 
 void Sema::checkStmt(Stmt *S) {
+  ConstTypeReported = false;
   switch (S->getKind()) {
   case Stmt::SK_Block: {
     bool IsUnsafe = cast<BlockStmt>(S)->IsUnsafe;
+    if (IsUnsafe && inConst())
+      Diags.error(S->Loc, "an 'unsafe' block is not allowed in a const fn");
     UnsafeDepth += IsUnsafe;
     checkBlock(cast<BlockStmt>(S));
     UnsafeDepth -= IsUnsafe;
@@ -790,6 +1054,11 @@ Type *Sema::checkLambda(LambdaExpr *L) {
   // An expression can be checked twice.
   if (L->Closure)
     return L->Closure->Ty;
+  if (inConst()) {
+    Diags.error(L->Loc,
+                Twine("a lambda is not supported yet in ") + constContext());
+    return Ctx.getError();
+  }
   FunctionDecl *F = L->Fn;
   auto *D = Ctx.make<StructDecl>(L->Loc, "closure");
   D->ClosureOf = L;
@@ -860,6 +1129,14 @@ Type *Sema::checkLambda(LambdaExpr *L) {
 
 Type *Sema::check(Expr *E, Type *Hint) {
   E->Ty = checkImpl(E, Hint);
+  SawErrorType |= E->Ty->isError();
+  if (inConst() && !ConstTypeReported && !E->Ty->isError() &&
+      !E->Ty->isVoid() && !isConstType(E->Ty)) {
+    // Once per statement: what contains this expression fails as well.
+    ConstTypeReported = true;
+    Diags.error(E->Loc, "a value of type " + quote(E->Ty) +
+                            " is not supported in " + constContext());
+  }
   return E->Ty;
 }
 
@@ -996,6 +1273,12 @@ bool Sema::requireMutablePlace(const Expr *E, bool IsAssignment) {
   case PlaceKind::Mutable:
     return true;
   case PlaceKind::NotPlace:
+    if (const NameExpr *Root = rootName(E); Root && Root->Const) {
+      Diags.error(E->Loc, Twine("cannot ") + Verb + " to '" + Root->Name +
+                              "', a constant");
+      Diags.note(Root->Const->Loc, "declared here");
+      return false;
+    }
     Diags.error(E->Loc, Twine("cannot ") + Verb +
                             " to an expression that is not a place");
     return false;
@@ -1104,8 +1387,10 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
   }
   Target =
       resolveOverload(Loc, Name, Candidates, Args, /*AutoRef=*/true, Diagnose);
-  if (Target)
+  if (Target) {
+    requireConstCallee(Loc, Target);
     return Target->Ty->getResult();
+  }
   return Diagnose ? Ctx.getError() : nullptr;
 }
 
@@ -1156,8 +1441,20 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
   case Expr::EK_Name: {
     auto *N = cast<NameExpr>(E);
     if (VarDecl *V = lookupVar(N->Name)) {
+      if (ConstExprDepth) {
+        Diags.error(E->Loc, "'" + N->Name +
+                                "' is a variable: its value is not known at "
+                                "compile time");
+        return Ctx.getError();
+      }
       N->Var = V;
       return V->Ty;
+    }
+    if (auto It = Consts.find(N->Name); It != Consts.end()) {
+      if (!constValue(It->second, E->Loc))
+        return Ctx.getError();
+      N->Const = It->second;
+      return It->second->Ty;
     }
     if (auto It = Functions.find(N->Name); It != Functions.end())
       return checkFunctionValue(E->Loc, N->Name, It->second, Hint, N->Fn);
@@ -1328,9 +1625,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     auto *A = cast<ArrayRepeatExpr>(E);
     auto *HintArr = dyn_cast_or_null<ArrayType>(Hint);
     Type *Elem = check(A->Value, HintArr ? HintArr->getElement() : nullptr);
-    check(A->Count, Ctx.getISize());
-    auto N = evalConstInt(A->Count);
-    if (!N || *N < 0) {
+    auto N = evalConstISize(A->Count);
+    if (!N)
+      return Ctx.getError();
+    if (*N < 0) {
       Diags.error(A->Count->Loc,
                   "array size must be a non-negative integer constant");
       return Ctx.getError();
@@ -1735,6 +2033,13 @@ Type *Sema::checkMath(CallExpr *E, MathFn Fn, Type *Hint) {
   E->Builtin = BuiltinFn::Math;
   E->Math = Fn;
   llvm::StringRef Name = getMathFnName(Fn);
+  // Only the functions IEEE 754 rounds exactly: the others would give at
+  // compile time the result of the libm of the compiler.
+  if (inConst() && Fn != MathFn::Sqrt && Fn != MathFn::Floor &&
+      Fn != MathFn::Ceil && Fn != MathFn::Fma && Fn != MathFn::Abs &&
+      Fn != MathFn::Min && Fn != MathFn::Max)
+    Diags.error(E->Loc,
+                "'" + Name + "' is not supported yet in " + constContext());
   if (E->Args.size() != getMathFnArity(Fn)) {
     Diags.error(E->Loc, "'" + Name + "' expects " + Twine(getMathFnArity(Fn)) +
                             " argument" + (getMathFnArity(Fn) == 1 ? "" : "s") +
@@ -2004,6 +2309,9 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     if (!T && Path->Qualifier == "std" && Path->Name == "drop") {
       // `std::drop(x)` consumes a value to destroy it early (plan §3.5).
       E->Builtin = BuiltinFn::Drop;
+      if (inConst())
+        Diags.error(E->Loc,
+                    Twine("'std::drop' is not supported in ") + constContext());
       if (E->Args.size() != 1) {
         Diags.error(E->Loc, "'std::drop' expects 1 argument, " +
                                 Twine(E->Args.size()) + " given");
@@ -2046,6 +2354,10 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
         Diags.error(E->Loc, "'" + Name + "' expects 1 argument, " +
                                 Twine(E->Args.size()) + " given");
         CheckArgsOnly();
+      } else if (auto *Msg = dyn_cast<StringLitExpr>(ignoreParens(E->Args[0]));
+                 IsPanic && Msg && inConst()) {
+        // The one place where a `const fn` has a string.
+        E->Args[0]->Ty = Msg->Ty = Ctx.getPointer(Ctx.getU8(), false);
       } else {
         expectType(E->Args[0], IsPanic ? Ctx.getPointer(Ctx.getU8(), false)
                                        : Ctx.getBool());
@@ -2078,6 +2390,7 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       return Ctx.getError();
   }
   E->Target = Target;
+  requireConstCallee(E->Loc, Target);
   if (Target->IsDestructor)
     Diags.error(E->Loc, "a destructor cannot be called directly; use "
                         "'std::drop(x)' to destroy a value early");

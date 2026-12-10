@@ -56,9 +56,9 @@ void Parser::skipToItem() {
       ++Depth;
     else if (at(TK::RBrace) && Depth != 0)
       --Depth;
-    else if (Depth == 0 &&
-             (at(TK::KwFn) || at(TK::KwStruct) || at(TK::KwPub) ||
-              at(TK::KwExtern) || at(TK::KwEnum) || at(TK::KwImpl)))
+    else if (Depth == 0 && (at(TK::KwFn) || at(TK::KwStruct) || at(TK::KwPub) ||
+                            at(TK::KwExtern) || at(TK::KwEnum) ||
+                            at(TK::KwImpl) || at(TK::KwConst)))
       return;
     consume();
   }
@@ -173,6 +173,10 @@ void Parser::parseItem(TranslationUnit &TU) {
       skipToItem();
       return;
     }
+    if (at(TK::KwConst) && peek().is(TK::KwFn)) {
+      Diags.error(tok().Loc, "an extern \"C\" function cannot be 'const'");
+      consume();
+    }
     if (at(TK::KwFn)) {
       FunctionDecl *F = parseFunction(/*IsProto=*/false);
       if (F)
@@ -215,7 +219,23 @@ void Parser::parseItem(TranslationUnit &TU) {
                   "'pub' and attributes do not apply to an impl block");
     parseImpl(TU);
     return;
-  case TK::KwConst:
+  case TK::KwConst: {
+    if (peek().is(TK::KwFn)) {
+      consume();
+      FunctionDecl *F = parseFunction(/*IsProto=*/false);
+      if (F)
+        F->IsConst = true;
+      Finish(F);
+      return;
+    }
+    if (Attrs.Any)
+      Diags.error(Attrs.Loc, "attributes on a constant are not supported yet");
+    if (ConstDecl *C = parseConst()) {
+      C->IsPub = IsPub;
+      TU.Consts.push_back(C);
+    }
+    return;
+  }
   case TK::KwConcept:
   case TK::KwImport:
     unsupported(llvm::Twine("'") + getTokenSpelling(tok().Kind) + "'");
@@ -261,9 +281,14 @@ void Parser::parseImpl(TranslationUnit &TU) {
   while (!at(TK::RBrace) && !at(TK::Eof)) {
     Attributes Attrs = parseAttributes();
     bool IsPub = tryConsume(TK::KwPub);
+    bool IsConst = at(TK::KwConst) && peek().is(TK::KwFn);
+    if (IsConst)
+      consume();
     if (!at(TK::KwFn)) {
       if (at(TK::KwType))
         unsupported("an associated type");
+      else if (at(TK::KwConst))
+        unsupported("a constant in an impl block");
       else
         Diags.error(tok().Loc, "expected 'fn' in impl block");
       skipToStmtEnd();
@@ -272,6 +297,7 @@ void Parser::parseImpl(TranslationUnit &TU) {
     if (FunctionDecl *F = parseFunction(/*IsProto=*/false)) {
       applyAttributes(F, Attrs, IsPub);
       F->ImplOf = Ty;
+      F->IsConst = IsConst;
       TU.Functions.push_back(F);
     }
   }
@@ -450,6 +476,33 @@ FunctionDecl *Parser::parseFunction(bool IsProto) {
     return nullptr;
   }
   return F;
+}
+
+/// `const NAME: type = expr;`
+ConstDecl *Parser::parseConst() {
+  consume(); // const
+  Token Name = tok();
+  if (!expect(TK::Identifier, "as constant name")) {
+    consume();
+    skipToItem();
+    return nullptr;
+  }
+  if (!at(TK::Colon)) {
+    Diags.error(tok().Loc, "a constant needs a type: 'const " + Name.Text +
+                               ": type = value;'");
+    skipToStmtEnd();
+    return nullptr;
+  }
+  consume();
+  TypeRepr *Ty = parseType();
+  if (!expect(TK::Eq, "after the type of the constant")) {
+    skipToStmtEnd();
+    return nullptr;
+  }
+  Expr *Init = parseExpr();
+  if (!expect(TK::Semi, "after constant declaration"))
+    skipToStmtEnd();
+  return Ctx.make<ConstDecl>(Name.Loc, Name.Text, Ty, Init);
 }
 
 StructDecl *Parser::parseStruct() {
@@ -656,6 +709,10 @@ Stmt *Parser::parseStmt() {
     return parseBlock();
   case TK::KwLet:
     return parseLet();
+  case TK::KwConst:
+    unsupported("a constant declared in a function");
+    skipToStmtEnd();
+    return nullptr;
   case TK::KwIf:
     return parseIf();
   case TK::KwFor:

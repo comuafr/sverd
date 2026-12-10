@@ -47,6 +47,7 @@ add_library(sverd STATIC
   lib/HIR/HIRPrinter.cpp
   lib/HIR/HIRVerifier.cpp
   lib/HIR/Elaborate.cpp
+  lib/HIR/ConstEval.cpp
   lib/Lower/ASTToHIR.cpp
   lib/CodeGen/CodeGen.cpp
   lib/Driver/Driver.cpp

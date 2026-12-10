@@ -1,0 +1,24 @@
+// Constants and `const fn` (plan §3.10).
+//
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+struct P { x: f64 }
+
+pub const N: isize = 4 * 2;
+// CHECK: (pub const N: isize
+// CHECK-NEXT: (binary *
+const ORIGIN: P = P { x: 0.0 };
+// CHECK: (const ORIGIN: P
+// CHECK-NEXT: (struct-lit P
+
+pub const fn twice(x: isize) -> isize { return 2 * x; }
+// CHECK: (pub const fn twice (x: isize) -> isize
+
+impl P {
+    const fn zero() -> P { return ORIGIN; }
+// CHECK: (const fn P::zero () -> P
+}
+
+// A size is a constant expression.
+fn f(a: [twice(N) + 1]f64, b: [(N)]u8) -> f64 { return a[N]; }
+// CHECK: (fn f (a: [twice(N) + 1]f64, b: [(N)]u8) -> f64

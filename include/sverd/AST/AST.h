@@ -23,6 +23,7 @@ class EnumDecl;
 class FieldDecl;
 class VarDecl;
 class LambdaExpr;
+class ConstDecl;
 
 enum class UnaryOp { Neg, Not, BitNot };
 enum class BinaryOp {
@@ -162,6 +163,8 @@ public:
   VarDecl *Var = nullptr;
   /// Set by Sema when the name is a function used as a value.
   FunctionDecl *Fn = nullptr;
+  /// Set by Sema when the name is a constant.
+  ConstDecl *Const = nullptr;
   NameExpr(SourceLoc Loc, llvm::StringRef Name)
       : Expr(EK_Name, Loc), Name(Name) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Name; }
@@ -587,6 +590,14 @@ public:
   FunctionType *Ty = nullptr;
   /// The lambda this is the body of, if any.
   LambdaExpr *Lambda = nullptr;
+  /// `const fn`: can be evaluated at compile time (plan §3.10).
+  bool IsConst = false;
+  /// Set by Sema: where the check of the body stands, and whether it
+  /// reported errors. A body is evaluated at compile time only once
+  /// checked without errors.
+  enum BodyStateKind { Unchecked, Checking, Checked };
+  BodyStateKind BodyState = Unchecked;
+  bool BodyHasErrors = false;
 
   FunctionDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
 };
@@ -655,9 +666,58 @@ public:
   }
 };
 
+/// A value computed at compile time (plan §3.10). An integer, a bool or an
+/// enum variant is in `Int`, sign- or zero-extended to 64 bits as its type
+/// says; a float is in `Float`; an array or a struct is in `Elems`.
+struct ConstValue {
+  enum Kind { Void, Integer, Floating, Aggregate };
+  Kind K = Void;
+  uint64_t Int = 0;
+  double Float = 0;
+  std::vector<ConstValue> Elems;
+
+  static ConstValue getInt(uint64_t V) {
+    ConstValue R;
+    R.K = Integer;
+    R.Int = V;
+    return R;
+  }
+  static ConstValue getFloat(double V) {
+    ConstValue R;
+    R.K = Floating;
+    R.Float = V;
+    return R;
+  }
+  static ConstValue getAggregate(std::vector<ConstValue> Elems) {
+    ConstValue R;
+    R.K = Aggregate;
+    R.Elems = std::move(Elems);
+    return R;
+  }
+};
+
+/// `const X: T = expr;`: a constant computed at compile time (plan §3.10).
+class ConstDecl {
+public:
+  SourceLoc Loc;
+  llvm::StringRef Name;
+  TypeRepr *TyRepr;
+  Expr *Init;
+  bool IsPub = false;
+  /// Set by Sema, when the constant is first needed.
+  Type *Ty = nullptr;
+  enum StateKind { Unevaluated, Evaluating, Evaluated, Failed };
+  StateKind State = Unevaluated;
+  ConstValue Value;
+
+  ConstDecl(SourceLoc Loc, llvm::StringRef Name, TypeRepr *TyRepr, Expr *Init)
+      : Loc(Loc), Name(Name), TyRepr(TyRepr), Init(Init) {}
+};
+
 /// One source file.
 struct TranslationUnit {
   llvm::StringRef ModuleName;
+  std::vector<ConstDecl *> Consts;
   std::vector<StructDecl *> Structs;
   std::vector<EnumDecl *> Enums;
   std::vector<FunctionDecl *> Functions;

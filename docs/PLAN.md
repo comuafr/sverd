@@ -351,6 +351,14 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
 - Les prédicats `where` et les paramètres de valeur sont des **expressions constantes**, calculées par le même interpréteur.
 - Mise en œuvre : un **interpréteur sur HIR** (§6.3, M3), donc un seul évaluateur et une seule sémantique partagés avec le reste du compilateur. Évolution possible : compiler la `const fn` avec LLVM ORC JIT et l'exécuter.
 - Alternative (b) : un mini-langage déclaratif distinct pour les contraintes. Écartée (§13, point 2).
+- **Précisions (PROPOSITION, mises en œuvre en M3)** :
+  - **Contextes constants** : l'initialiseur d'un `const`, la taille d'un tableau (`[N]T`, `[v; N]`) et le rang d'un `Array` ou d'une `View`. Eux seuls forcent l'évaluation. Ailleurs, l'appel d'une `const fn` est un appel ordinaire, exécuté au run time.
+  - **`const`** : au niveau du module seulement, avec un type obligatoire. Les constantes se déclarent dans n'importe quel ordre ; une dépendance circulaire est une erreur. Une variable locale de même nom masque la constante. Une constante n'a pas d'adresse : son usage est remplacé par sa valeur.
+  - **Ce qui est une erreur à la compilation** : tout ce qui est indéfini ou un panic au run time, quelles que soient les options de contrôle. Overflow d'un entier signé, division par zéro, décalage hors bornes, indice hors bornes, conversion flottant vers entier hors bornes, pas de boucle nul, `panic` et `assert` qui échoue. L'arithmétique non signée boucle et la division flottante par zéro donne un infini, comme au run time.
+  - **Limites de l'interpréteur** : 20 millions de pas et 256 appels imbriqués. Les dépasser est une erreur qui évoque une boucle ou une récursion sans fin.
+  - **Hors de l'ensemble pour l'instant** (« not supported yet ») : les références (donc les paramètres `&T`), les lambdas et les valeurs de type fonction. Pointeurs, vues, `Array` et chaînes en sont exclus par nature ; `panic` garde son message littéral.
+  - **`math`** : seules `sqrt`, `floor`, `ceil`, `fma`, `abs`, `min` et `max` sont évaluées, parce que IEEE 754 fixe leur résultat. `sin`, `exp`, `pow` et les autres donneraient le résultat de la libm du compilateur, pas celui de la cible : refusées dans une `const fn` pour l'instant.
+  - **Limite d'ordre** : dans le type d'un champ ou d'un paramètre, une expression constante se limite aux littéraux, aux opérateurs et aux constantes définies de même ; un appel de `const fn` y est refusé (« not supported yet »). Le corps d'une fonction ne peut être vérifié qu'une fois toutes les déclarations connues. À lever avec l'instanciation des génériques.
 
 ### 3.11 Flottants (D13)
 

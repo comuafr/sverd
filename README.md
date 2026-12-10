@@ -15,7 +15,8 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 | M0, noyau du compilateur | En place : lexer, parser, sémantique, HIR, génération LLVM, pilote, tests |
 | M1, mémoire, RAII, vues | Critères d'acceptation atteints : `unsafe` et pointeurs bruts, `panic`, `assert`, contrôles debug, enums simples, `impl`, UFCS, opérateurs, types move-only et `drop`, `Array` et `View`, sous-vues, `-fcheck-alias`, garde-fous statiques d'aliasing (§3.4), `split_at`, `math`, `-g`. Reste `clone` (concepts, M3) |
 | M2, types fonction et closures | Fait, hors générique : `fn(A, B) -> C`, fonctions comme valeurs, appel indirect, lambdas à capture explicite, closures appelées directement, lambda sans capture convertie en `fn`. Reste `where F: fn(...)`, qui attend M3 |
-| M3 et suivants | À faire |
+| M3, génériques, concepts, const-eval | En cours. Fait : `const X: T = expr;`, `const fn`, interpréteur sur HIR, tailles de tableau et rangs calculés à la compilation. Reste : paramètres de type et de valeur, concepts, `where`, surcharge par contraintes |
+| M3b et suivants | À faire |
 
 Ce que `sverdc` compile aujourd'hui : fonctions (surcharge comprise), structs, enums sans charge utile, tableaux `[N]T`, `Array<T, R>` et `View<T, R>` avec indexation N-dim, sous-vues `a[1..n, ..]` et `split_at`, références `&T` et `&mut T`, pointeurs bruts et `unsafe`, blocs `impl`, appels `x.f(y)`, opérateurs surchargés, destructeurs `drop` et types move-only, `if`, `while`, `for` (pas quelconque, forme multi-indice), `panic`, `assert`, fonctions de `math`, pointeurs de fonction `fn(A) -> B`, lambdas `[k, &acc](x: f64) -> f64 { ... }`, `extern "C"`. Pas encore : affectation de tableaux, génériques, enums à charge utile, `parallel for`, `reduce`, modules.
 

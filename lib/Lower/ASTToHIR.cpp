@@ -138,6 +138,7 @@ class Lowering {
   ASTContext &Ctx;
   LowerOptions Opts;
   std::map<const FunctionDecl *, hir::Function *> Functions;
+  std::map<const hir::Function *, const FunctionDecl *> Decls;
   std::map<const VarDecl *, hir::Local *> Locals;
   hir::Function *Cur = nullptr;
   /// Number of enclosing `unsafe` blocks.
@@ -145,6 +146,55 @@ class Lowering {
   /// In the body of a lambda, for the variable that stands for each
   /// capture: the environment parameter and the field.
   std::map<const VarDecl *, std::pair<hir::Local *, FieldDecl *>> Captured;
+  /// When lowering for constant evaluation (plan §3.10), functions are
+  /// declared as they are met; these are the ones whose body is still to
+  /// lower.
+  bool OnDemand = false;
+  std::vector<const FunctionDecl *> Pending;
+
+  hir::Function *function(const FunctionDecl *FD) {
+    auto It = Functions.find(FD);
+    if (It != Functions.end())
+      return It->second;
+    assert(OnDemand && "function was not declared");
+    auto *F = Ctx.make<hir::Function>();
+    F->Name = FD->Name;
+    F->Ty = FD->Ty;
+    F->Loc = FD->Loc;
+    Functions[FD] = F;
+    Decls[F] = FD;
+    Pending.push_back(FD);
+    return F;
+  }
+
+  /// The value of a constant, as the literal that makes it.
+  hir::Expr *lowerConst(const ConstValue &V, Type *Ty, SourceLoc Loc) {
+    switch (V.K) {
+    case ConstValue::Integer:
+      if (Ty->isBool())
+        return Ctx.make<hir::BoolLitExpr>(V.Int != 0, Ty, Loc);
+      if (Ty->isEnum())
+        return Ctx.make<hir::EnumLitExpr>(V.Int, Ty, Loc);
+      return Ctx.make<hir::IntLitExpr>(V.Int, Ty, Loc);
+    case ConstValue::Floating:
+      return Ctx.make<hir::FloatLitExpr>(V.Float, Ty, Loc);
+    case ConstValue::Aggregate: {
+      std::vector<hir::Expr *> Elems;
+      if (auto *A = dyn_cast<ArrayType>(Ty)) {
+        for (const ConstValue &E : V.Elems)
+          Elems.push_back(lowerConst(E, A->getElement(), Loc));
+        return Ctx.make<hir::ArrayLitExpr>(std::move(Elems), Ty, Loc);
+      }
+      const StructDecl *S = cast<StructType>(Ty)->getDecl();
+      for (size_t I = 0; I != V.Elems.size(); ++I)
+        Elems.push_back(lowerConst(V.Elems[I], S->Fields[I]->Ty, Loc));
+      return Ctx.make<hir::StructLitExpr>(std::move(Elems), Ty, Loc);
+    }
+    case ConstValue::Void:
+      break;
+    }
+    llvm_unreachable("a constant has a value");
+  }
 
   hir::Local *makeLocal(const VarDecl *V) {
     auto *L = Ctx.make<hir::Local>();
@@ -261,8 +311,8 @@ class Lowering {
       Lowered.push_back(I < Target->Params.size()
                             ? lowerArg(Args[I], Target->Params[I]->Ty)
                             : lowerValue(Args[I]));
-    auto *Call = Ctx.make<hir::CallExpr>(
-        Functions.at(Target), std::move(Lowered), Target->Ty->getResult(), Loc);
+    auto *Call = Ctx.make<hir::CallExpr>(function(Target), std::move(Lowered),
+                                         Target->Ty->getResult(), Loc);
     Call->InUnsafe = UnsafeDepth != 0;
     return Call;
   }
@@ -308,7 +358,7 @@ class Lowering {
                   MakePlace(), cast<ReferenceType>(P0)->isMut(), P0, LHS->Loc))
             : coerce(Ctx.make<hir::CopyExpr>(MakePlace(), LHS->Loc), P0);
     auto *Call = Ctx.make<hir::CallExpr>(
-        Functions.at(Op),
+        function(Op),
         std::vector<hir::Expr *>{First, lowerArg(A->RHS, Op->Params[1]->Ty)},
         Op->Ty->getResult(), Loc);
     Call->InUnsafe = UnsafeDepth != 0;
@@ -396,6 +446,10 @@ class Lowering {
     case Expr::EK_Paren:
       return lowerPlace(cast<ParenExpr>(E)->Sub);
     case Expr::EK_Name:
+      // A constant has no address: `N[i]` and `&N` see a temporary.
+      if (const ConstDecl *C = cast<NameExpr>(E)->Const)
+        return Ctx.make<hir::MaterializeExpr>(
+            lowerConst(C->Value, C->Ty, E->Loc), E->Loc);
       return varPlace(cast<NameExpr>(E)->Var, E->Loc);
     case Expr::EK_Deref:
       return Ctx.make<hir::DerefExpr>(lowerValue(cast<DerefExpr>(E)->Sub),
@@ -456,7 +510,7 @@ class Lowering {
       return lowerValue(cast<ParenExpr>(E)->Sub);
     case Expr::EK_Path:
       if (const FunctionDecl *Fn = cast<PathExpr>(E)->Fn)
-        return Ctx.make<hir::FnAddrExpr>(Functions.at(Fn), E->Ty, Loc);
+        return Ctx.make<hir::FnAddrExpr>(function(Fn), E->Ty, Loc);
       return Ctx.make<hir::EnumLitExpr>(cast<PathExpr>(E)->Variant, E->Ty, Loc);
     case Expr::EK_Index:
       if (cast<IndexExpr>(E)->isSubview())
@@ -467,7 +521,9 @@ class Lowering {
       [[fallthrough]];
     case Expr::EK_Name:
       if (const auto *N = dyn_cast<NameExpr>(E); N && N->Fn)
-        return Ctx.make<hir::FnAddrExpr>(Functions.at(N->Fn), E->Ty, Loc);
+        return Ctx.make<hir::FnAddrExpr>(function(N->Fn), E->Ty, Loc);
+      if (const auto *N = dyn_cast<NameExpr>(E); N && N->Const)
+        return lowerConst(N->Const->Value, N->Const->Ty, Loc);
       [[fallthrough]];
     case Expr::EK_Deref:
     case Expr::EK_Field:
@@ -717,6 +773,45 @@ class Lowering {
 public:
   Lowering(ASTContext &Ctx, const LowerOptions &Opts) : Ctx(Ctx), Opts(Opts) {}
 
+  // Lowering on demand, for constant evaluation.
+
+  void setOnDemand() { OnDemand = true; }
+
+  hir::Function *lowerConstExpr(const Expr *E) {
+    auto *F = Ctx.make<hir::Function>();
+    F->Name = "<constant>";
+    F->Ty = Ctx.getFunction({}, E->Ty, /*Variadic=*/false);
+    F->Loc = E->Loc;
+    Cur = F;
+    hir::Stmt *Ret = Ctx.make<hir::ReturnStmt>(lowerValue(E), E->Loc);
+    F->Body = Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Ret}, E->Loc);
+    Cur = nullptr;
+    return F;
+  }
+
+  const FunctionDecl *popPending() {
+    if (Pending.empty())
+      return nullptr;
+    const FunctionDecl *FD = Pending.back();
+    Pending.pop_back();
+    return FD;
+  }
+
+  void pushPending(const FunctionDecl *FD) { Pending.push_back(FD); }
+
+  void lowerBody(const FunctionDecl *FD) {
+    Cur = Functions.at(FD);
+    for (const VarDecl *P : FD->Params)
+      Cur->Params.push_back(makeLocal(P));
+    Cur->Body = lowerBlock(FD->Body);
+    Cur = nullptr;
+  }
+
+  const FunctionDecl *declOf(const hir::Function *F) const {
+    auto It = Decls.find(F);
+    return It == Decls.end() ? nullptr : It->second;
+  }
+
   hir::Module run(const TranslationUnit &TU) {
     hir::Module M;
     M.Name = TU.ModuleName;
@@ -809,6 +904,32 @@ public:
 };
 
 } // namespace
+
+struct ConstLowering::Impl {
+  Lowering L;
+  /// Functions met while their body was being checked: to lower later.
+  std::vector<const FunctionDecl *> Deferred;
+  Impl(ASTContext &Ctx, const LowerOptions &Opts) : L(Ctx, Opts) {
+    L.setOnDemand();
+  }
+};
+
+ConstLowering::ConstLowering(ASTContext &Ctx)
+    : I(std::make_unique<Impl>(Ctx, LowerOptions())) {}
+ConstLowering::~ConstLowering() = default;
+
+hir::Function *ConstLowering::expression(const Expr *E) {
+  for (const FunctionDecl *FD : I->Deferred)
+    I->L.pushPending(FD);
+  I->Deferred.clear();
+  return I->L.lowerConstExpr(E);
+}
+const FunctionDecl *ConstLowering::nextPending() { return I->L.popPending(); }
+void ConstLowering::lowerBody(const FunctionDecl *F) { I->L.lowerBody(F); }
+void ConstLowering::defer(const FunctionDecl *F) { I->Deferred.push_back(F); }
+const FunctionDecl *ConstLowering::declOf(const hir::Function *F) const {
+  return I->L.declOf(F);
+}
 
 hir::Module sverd::lowerToHIR(const TranslationUnit &TU, ASTContext &Ctx,
                               const LowerOptions &Options) {

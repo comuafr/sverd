@@ -1,0 +1,18 @@
+// RUN: %sverdc --verify %s
+
+const A = 3; // expected-error {{a constant needs a type: 'const A: type = value;'}}
+const : isize = 3; // expected-error {{expected 'identifier' as constant name}}
+const B: isize; // expected-error {{expected '=' after the type of the constant}}
+
+[[inline]] const C: isize = 1; // expected-error {{attributes on a constant are not supported yet}}
+
+extern "C" const fn g() -> i32 { return 0; } // expected-error {{an extern "C" function cannot be 'const'}}
+
+struct S { x: i32 }
+impl S {
+    const K: i32 = 1; // expected-error {{a constant in an impl block is not supported yet}}
+}
+
+fn f() {
+    const L: isize = 3; // expected-error {{a constant declared in a function is not supported yet}}
+}

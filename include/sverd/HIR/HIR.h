@@ -15,6 +15,7 @@
 #include "sverd/AST/ASTContext.h"
 #include "sverd/Basic/Diagnostics.h"
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -609,6 +610,15 @@ struct Module {
 /// point into and applies the guardrails of plan §3.4. Returns false if
 /// errors were reported.
 bool elaborate(Module &M, ASTContext &Ctx, DiagnosticEngine &Diags);
+
+/// Evaluates at compile time the body of \p F, a function without
+/// parameters, and gives the value it returns (plan §3.10). What would be
+/// undefined or a panic at run time is reported as an error, as are a
+/// computation that does not seem to end and a recursion too deep. If the
+/// evaluation meets a call to a function that has no body, it stops without
+/// a diagnostic and \p Blocked is that function.
+std::optional<ConstValue> evaluate(const Function &F, DiagnosticEngine &Diags,
+                                   const Function *&Blocked);
 
 /// Prints the module in a stable textual form (`sverdc --emit-hir`).
 void print(const Module &M, llvm::raw_ostream &OS);

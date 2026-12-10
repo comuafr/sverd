@@ -55,6 +55,7 @@ class Parser {
   void parseItem(TranslationUnit &TU);
   void parseExtern(TranslationUnit &TU, const Attributes &Attrs, bool IsPub);
   FunctionDecl *parseFunction(bool IsProto);
+  ConstDecl *parseConst();
   bool atLambda() const;
   Expr *parseLambda();
   StructDecl *parseStruct();

@@ -4,6 +4,7 @@
 
 #include "sverd/AST/ASTContext.h"
 #include "sverd/HIR/HIR.h"
+#include <memory>
 
 namespace sverd {
 
@@ -21,6 +22,31 @@ struct LowerOptions {
 
 hir::Module lowerToHIR(const TranslationUnit &TU, ASTContext &Ctx,
                        const LowerOptions &Options = LowerOptions());
+
+/// Lowers what the evaluation of constant expressions needs (plan §3.10),
+/// while Sema is still at work: an expression, then the `const fn` it calls,
+/// each once its body is checked.
+class ConstLowering {
+  struct Impl;
+  std::unique_ptr<Impl> I;
+
+public:
+  explicit ConstLowering(ASTContext &Ctx);
+  ~ConstLowering();
+
+  /// A function without parameters that returns the value of \p E, an
+  /// expression Sema checked without errors.
+  hir::Function *expression(const Expr *E);
+  /// A function that what was lowered calls and whose body is not lowered
+  /// yet; null when there is none left. The caller answers with lowerBody
+  /// if the body is checked and has no errors, with defer if it is being
+  /// checked, and with nothing if it has errors.
+  const FunctionDecl *nextPending();
+  void lowerBody(const FunctionDecl *F);
+  void defer(const FunctionDecl *F);
+  /// The declaration a function lowered here comes from.
+  const FunctionDecl *declOf(const hir::Function *F) const;
+};
 
 /// Linker name of a Sverd function (plan §6.6): `_Sv`, the module, the type
 /// of the impl block if any (after `N`), the name (an operator is `O` and a
