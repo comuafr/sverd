@@ -301,3 +301,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Aucun. Les commits locaux restent non poussés.
+
+### Tour 19
+
+**Demandé** : « on garde les lambdas, pousse et dis moi la suite ».
+
+**Fait** :
+- Lambdas conservées telles qu'implémentées (option 1 du tour 17) : ni fonctions locales nommées, ni suppression.
+- Poussé sur `origin/main` : le commit des lambdas (`574e7e6`), les entrées des tours 17 et 18, et celle-ci.
+- Suite annoncée : M3 (évaluation à la compilation, génériques, concepts).
+
+**Écarts** :
+- « on garde les lambdas » ne confirme pas un par un les choix de détail de §3.8 (capture par référence déréférencée avec `*`, capture par copie non modifiable, pas d'héritage de `unsafe`, pas d'inférence du retour) : ils restent sous le statut PROPOSITION.
+- M3 n'est pas commencé : le tour demandait d'annoncer la suite, pas de la lancer.
