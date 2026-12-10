@@ -271,6 +271,8 @@ class Verifier {
     case hir::Expr::EK_Call: {
       const auto *CE = cast<hir::CallExpr>(E);
       const FunctionType *FT = CE->Callee->Ty;
+      if (CE->Callee->SlotConcept)
+        fail(E->Loc, "call of a requirement of a concept in concrete HIR");
       if (!CE->TypeArgs.empty() || CE->Callee->isGeneric())
         fail(E->Loc, "call of a generic function in concrete HIR");
       if (CE->Args.size() < FT->getParams().size() ||

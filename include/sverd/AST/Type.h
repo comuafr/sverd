@@ -276,6 +276,7 @@ class TypeParamType : public Type {
   unsigned Index;
   bool Value;
   bool Copy = false;
+  bool Concept = false;
 
 public:
   TypeParamType(llvm::StringRef Name, unsigned Index, bool Value = false)
@@ -287,6 +288,10 @@ public:
   /// value of the type is (plan §3.5).
   bool isCopy() const { return Copy; }
   void setCopy() { Copy = true; }
+  /// Constrained by a declared concept (`where T: Numeric`): the types it
+  /// stands for hold no reference nor view (plan §3.9).
+  bool hasConcept() const { return Concept; }
+  void setHasConcept() { Concept = true; }
   /// Position among the parameters of the declaration.
   unsigned getIndex() const { return Index; }
   static bool classof(const Type *T) { return T->getKind() == TK_TypeParam; }

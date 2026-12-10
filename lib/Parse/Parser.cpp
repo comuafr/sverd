@@ -56,9 +56,10 @@ void Parser::skipToItem() {
       ++Depth;
     else if (at(TK::RBrace) && Depth != 0)
       --Depth;
-    else if (Depth == 0 && (at(TK::KwFn) || at(TK::KwStruct) || at(TK::KwPub) ||
-                            at(TK::KwExtern) || at(TK::KwEnum) ||
-                            at(TK::KwImpl) || at(TK::KwConst)))
+    else if (Depth == 0 &&
+             (at(TK::KwFn) || at(TK::KwStruct) || at(TK::KwPub) ||
+              at(TK::KwExtern) || at(TK::KwEnum) || at(TK::KwImpl) ||
+              at(TK::KwConst) || at(TK::KwConcept)))
       return;
     consume();
   }
@@ -237,6 +238,10 @@ void Parser::parseItem(TranslationUnit &TU) {
     return;
   }
   case TK::KwConcept:
+    if (Attrs.Any)
+      Diags.error(Attrs.Loc, "attributes do not apply to a concept");
+    parseConcept(TU, IsPub);
+    return;
   case TK::KwImport:
     unsupported(llvm::Twine("'") + getTokenSpelling(tok().Kind) + "'");
     consume();
@@ -258,6 +263,60 @@ void Parser::applyAttributes(FunctionDecl *F, const Attributes &Attrs,
   F->ExportName = Attrs.ExportName;
   if (Attrs.MayAlias)
     Diags.error(Attrs.Loc, "'may_alias' applies to a parameter");
+}
+
+/// `concept Name<T> requires Other<T> { fn f(x: T) -> T; }` (plan §3.9).
+void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
+  consume(); // concept
+  Token Name = tok();
+  if (!expect(TK::Identifier, "as the name of the concept")) {
+    skipToItem();
+    return;
+  }
+  auto *C = Ctx.make<ConceptDecl>(Name.Loc, Name.Text);
+  C->IsPub = IsPub;
+  if (at(TK::Less))
+    C->Generics = parseGenerics();
+  else
+    Diags.error(tok().Loc, "expected the type parameter of the concept, as "
+                           "in 'concept " +
+                               Name.Text + "<T>'");
+  if (tryConsume(TK::KwRequires)) {
+    do {
+      ConceptDecl::Required R;
+      R.Loc = tok().Loc;
+      if (!expect(TK::Identifier, "as the name of a required concept"))
+        break;
+      R.Name = Tokens[Pos - 1].Text;
+      if (at(TK::Less))
+        R.Args = parseTypeArgs();
+      else
+        Diags.error(tok().Loc, "expected the argument of the concept, as in '" +
+                                   R.Name + "<T>'");
+      C->Requires.push_back(R);
+    } while (tryConsume(TK::Comma));
+  }
+  if (!expect(TK::LBrace, "to open the concept")) {
+    skipToItem();
+    return;
+  }
+  while (!at(TK::RBrace) && !at(TK::Eof)) {
+    if (!at(TK::KwFn)) {
+      if (at(TK::KwType))
+        unsupported("an associated type");
+      else
+        Diags.error(tok().Loc, "expected 'fn' in a concept");
+      skipToStmtEnd();
+      continue;
+    }
+    if (FunctionDecl *F = parseFunction(/*IsProto=*/true)) {
+      if (F->IsVariadic)
+        Diags.error(F->Loc, "only extern declarations can be variadic");
+      C->Requirements.push_back(F);
+    }
+  }
+  expect(TK::RBrace, "to close the concept");
+  TU.Concepts.push_back(C);
 }
 
 /// `impl Type { fn ... }`: a namespace attached to the type (plan §3.7).
@@ -461,7 +520,7 @@ FunctionDecl *Parser::parseFunction(bool IsProto) {
   if (at(TK::KwWhere))
     F->Where = parseWhere();
   if (IsProto) {
-    expect(TK::Semi, "after extern declaration");
+    expect(TK::Semi, "after a declaration without a body");
     F->Body = nullptr;
   } else if (at(TK::LBrace)) {
     F->Body = parseBlock();

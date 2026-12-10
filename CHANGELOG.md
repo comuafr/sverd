@@ -427,3 +427,28 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **`Copy` porté par le paramètre de type lui-même**, pas par `ConstraintEnv` : `Type::isMoveOnly` doit le lire sans passer par Sema. Écart mineur à l'architecture de §6.4.
 - Si l'évaluation d'une condition échoue (division par zéro dans une `const fn`), l'erreur est signalée même quand l'appel aurait pu choisir une autre surcharge. Sans effet tant que la surcharge par contraintes (étape 5) n'existe pas.
 - Le fuzzing sous ASan a trouvé un crash du compilateur qui datait de l'étape 3 : un struct générique portant le nom d'un type prédéfini (`struct f64<T, N: isize>`) laissait ses paramètres sans type. Corrigé, et couvert par `test/sema/generics.sverd`. Second passage : 10800 exécutions, aucun crash.
+
+### Tour 24
+
+**Demandé** : « oui, pousse et démarre le morceau 2 » (étape 4 de M3, morceau 2 : concepts déclarés à conformité structurelle, pour que `dot<T>` s'écrive).
+
+**Fait** :
+- Commit du morceau 1 poussé sur `origin/main`.
+- **`concept`** : `concept Numeric<T> requires Copy<T>, Zero<T> { fn zero() -> T; fn operator+(a: T, b: T) -> T; }`. Un paramètre de type, des exigences sans corps (fonctions, opérateurs, fonctions du type appelées `T::nom`), `requires` pour `Copy` et pour d'autres concepts.
+- **`where T: Numeric`** : dans le corps, `a + b`, `f(x)` et `T::zero()` sont résolus à la définition sur les exigences. Une opération absente du concept est une erreur à la définition (critère 2 de M3) : « operator '*' does not apply to 'T': none of its concepts requires it ».
+- **Satisfaction structurelle à l'appel** : opérateur du langage, ou fonction de signature exactement égale. Sinon le message nomme la contrainte et ce qui manque (critère 3) : « 'Q' does not satisfy 'T: Numeric', which 'twice' requires », note « there is no 'operator+(Q, Q) -> Q' ».
+- **Témoins** à la monomorphisation : l'appel d'une exigence devient l'appel direct de la fonction du type, ou l'opérateur du langage avec ses contrôles debug (dépassement sur `i32` à `-O0`).
+- **`dot<T>`** fonctionne sur `f64`, `i32` et un struct `Complex` (critère 1 de M3, avec `Matrix<T, M, N>` déjà là) ; à `-O2` tout est inliné.
+- Tests : `test/parse/concepts.sverd`, `test/sema/concepts.sverd`, `test/sema/concepts-moves.sverd`, `test/hir/concepts.sverd`, `test/codegen/concepts.sverd`, `test/exec/concepts.sverd`, `test/exec/concepts-checks.sverd`, compléments dans `test/parse/errors.sverd`. 89 tests passent, aussi avec le compilateur sous ASan ; fuzzing sous ASan sur les programmes à concepts : 5600 exécutions, aucun crash.
+- Documentation : précisions de §3.9, §13 point 17, ligne M3 du `README.md`, architecture dans `CLAUDE.md`.
+- Commit local, non poussé.
+
+**Écarts** :
+- **Décision prise seul, à trancher par l'auteur** (§13, point 17) : un type qui contient une référence ou une vue ne satisfait aucun concept déclaré. Sans cela, les garde-fous de §3.4 refusaient `acc += a[i] * b[i]` et `return sum(&local)` dans un corps générique, puisqu'un `T` pouvait contenir un emprunt : `dot<T>` ne s'écrivait pas. Conséquence : un struct qui porte une vue ne peut pas satisfaire un concept.
+- **Pas de nœud HIR dédié** : j'avais prévu un `WitnessCallExpr`. L'appel d'une exigence est un `CallExpr` ordinaire vers une fonction sans corps (un *slot*), que la monomorphisation remplace. L'élaboration n'a rien eu à apprendre.
+- **Signature exacte, sans emprunt implicite** : `fn operator+(a: &Q, b: &Q) -> Q` ne satisfait pas `fn operator+(a: T, b: T) -> T`, alors que `q1 + q2` compile hors générique. À revoir avec `impl Concept<T> for T` (morceau 3), qui sert d'adaptateur.
+- **Ne comptent pas comme témoins** : les fonctions génériques, les fonctions `extern "C"` et les fonctions de `math` (`sqrt`, `abs`). Un concept `Real` avec `sqrt` ne s'écrit donc pas encore sans fonction d'enrobage.
+- **Fonction du type** (`T::zero()`) : cherchée dans les seuls `impl` du type, d'où `impl f64 { fn zero() -> f64 }` dans le programme. Il n'y a pas encore de bibliothèque standard pour le fournir.
+- « not supported yet » : concept à plusieurs paramètres, exigence générique, type associé, satisfaction par un type construit sur un paramètre (`Pair<U>`), `where` sur un struct (inchangé).
+- `x.f()` sur une exigence qui prend `&T` ne passe pas : l'appel par méthode ne prend pas de référence implicite, comme pour les fonctions ordinaires.
+- Le message pour un opérateur sur un `T` sans contrainte, en présence d'un opérateur générique refusé, était devenu muet : corrigé en cours de route (`test/sema/generics.sverd`).

@@ -153,24 +153,6 @@ std::string sverd::mangle(llvm::StringRef Module, const FunctionDecl *F) {
 
 namespace {
 
-/// Whether \p Op on integers of type \p T has an undefined case that the
-/// debug checks catch.
-bool isCheckedOp(BinaryOp Op, const Type *T) {
-  switch (Op) {
-  case BinaryOp::Add:
-  case BinaryOp::Sub:
-  case BinaryOp::Mul:
-    return T->isSignedInteger();
-  case BinaryOp::Div:
-  case BinaryOp::Rem:
-  case BinaryOp::Shl:
-  case BinaryOp::Shr:
-    return T->isInteger();
-  default:
-    return false;
-  }
-}
-
 class Lowering {
   ASTContext &Ctx;
   LowerOptions Opts;
@@ -880,6 +862,22 @@ public:
   hir::Module run(const TranslationUnit &TU) {
     hir::Module M;
     M.Name = TU.ModuleName;
+    M.Checks = Opts.Checks;
+    // What a concept requires of a type parameter: called in generic
+    // bodies, never emitted.
+    for (const FunctionDecl *FD : TU.Slots) {
+      auto *F = Ctx.make<hir::Function>();
+      F->Name = FD->Name;
+      F->Ty = FD->Ty;
+      F->Loc = FD->Loc;
+      F->Symbol = (FD->SlotConcept->Name + "<" + FD->SlotSelf->getName() +
+                   ">::" + FD->Name)
+                      .str();
+      F->SlotConcept = FD->SlotConcept;
+      F->SlotIndex = FD->SlotIndex;
+      F->SlotSelf = FD->SlotSelf;
+      Functions[FD] = F;
+    }
     for (const FunctionDecl *FD : TU.Functions) {
       // A C function may be declared several times; keep one.
       hir::Function *Existing = nullptr;
@@ -889,6 +887,7 @@ public:
             Existing = Fn;
       if (Existing) {
         Functions[FD] = Existing;
+        M.Decls[FD] = Existing;
         continue;
       }
       auto *F = Ctx.make<hir::Function>();
@@ -910,6 +909,7 @@ public:
       F->Link = FD->IsPub || IsMain || !FD->Body ? hir::Linkage::External
                                                  : hir::Linkage::Internal;
       Functions[FD] = F;
+      M.Decls[FD] = F;
       M.Functions.push_back(F);
       if (FD->IsDestructor) {
         const StructDecl *S =
@@ -997,6 +997,22 @@ void ConstLowering::lowerBody(const FunctionDecl *F) { I->L.lowerBody(F); }
 void ConstLowering::defer(const FunctionDecl *F) { I->Deferred.push_back(F); }
 const FunctionDecl *ConstLowering::declOf(const hir::Function *F) const {
   return I->L.declOf(F);
+}
+
+bool sverd::isCheckedOp(BinaryOp Op, const Type *T) {
+  switch (Op) {
+  case BinaryOp::Add:
+  case BinaryOp::Sub:
+  case BinaryOp::Mul:
+    return T->isSignedInteger();
+  case BinaryOp::Div:
+  case BinaryOp::Rem:
+  case BinaryOp::Shl:
+  case BinaryOp::Shr:
+    return T->isInteger();
+  default:
+    return false;
+  }
 }
 
 hir::Module sverd::lowerToHIR(const TranslationUnit &TU, ASTContext &Ctx,

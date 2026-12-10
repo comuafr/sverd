@@ -18,9 +18,38 @@ namespace sverd {
 /// says how a value of the type is called, `where F: fn(A) -> R` (plan
 /// §3.8); concepts and constant predicates come next.
 class ConstraintEnv {
+public:
+  /// `where T: Concept`, and where it is written.
+  struct Bound {
+    ConceptDecl *Concept;
+    SourceLoc Loc;
+  };
+
+private:
   std::map<const TypeParamType *, FunctionType *> Callables;
+  std::map<const TypeParamType *, std::vector<Bound>> Concepts;
+  std::map<const TypeParamType *, std::vector<FunctionDecl *>> Slots;
 
 public:
+  /// The concepts that constrain \p T, as written.
+  const std::vector<Bound> &concepts(const TypeParamType *T) const {
+    static const std::vector<Bound> None;
+    auto It = Concepts.find(T);
+    return It == Concepts.end() ? None : It->second;
+  }
+  void addConcept(const TypeParamType *T, ConceptDecl *C, SourceLoc Loc) {
+    Concepts[T].push_back({C, Loc});
+  }
+  /// The requirements of these concepts and of those they require, as
+  /// functions on \p T: what the body of the generic may call.
+  const std::vector<FunctionDecl *> &slots(const TypeParamType *T) const {
+    static const std::vector<FunctionDecl *> None;
+    auto It = Slots.find(T);
+    return It == Slots.end() ? None : It->second;
+  }
+  void addSlot(const TypeParamType *T, FunctionDecl *F) {
+    Slots[T].push_back(F);
+  }
   /// The signature a value of type \p T is called with, or null.
   FunctionType *callable(const TypeParamType *T) const {
     auto It = Callables.find(T);
@@ -37,6 +66,7 @@ class Sema {
 
   std::map<llvm::StringRef, StructDecl *> Structs;
   std::map<llvm::StringRef, EnumDecl *> Enums;
+  std::map<llvm::StringRef, ConceptDecl *> Concepts;
   /// Free functions, by name.
   std::map<llvm::StringRef, std::vector<FunctionDecl *>> Functions;
   /// Functions of `impl` blocks, by type and name: `Type::name`.
@@ -72,6 +102,19 @@ class Sema {
     }
   };
   void declareGenerics(std::vector<GenericParam> &Params, bool &Unsupported);
+  // Concepts (plan §3.9).
+  void declareConcepts(TranslationUnit &TU);
+  void conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
+                      bool &Copy) const;
+  void bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc);
+  std::vector<FunctionDecl *> slotsNamed(llvm::StringRef Name,
+                                         const TypeParamType *Of,
+                                         bool Associated) const;
+  bool satisfies(Type *X, ConceptDecl *C, std::string &Why, SourceLoc &WhyLoc);
+  /// Why a type does not satisfy a concept, once found.
+  std::map<std::pair<const ConceptDecl *, const Type *>,
+           std::pair<std::string, SourceLoc>>
+      Unsatisfied;
   void enterGenerics(const std::vector<GenericParam> &Params);
   bool checkTypeValid(SourceLoc Loc, Type *T);
   Type *resolveInstance(const TypeRepr *T);

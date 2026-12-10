@@ -396,7 +396,51 @@ Type *Sema::lookupNamedType(llvm::StringRef Name) const {
 /// operators for: anything but the scalars, whose operators are fixed.
 static bool isUserOperand(Type *T) {
   T = stripReferences(T);
-  return T->isAggregate() || T->isEnum();
+  // A type parameter has the operators its concepts require.
+  return T->isAggregate() || T->isEnum() || isa<TypeParamType>(T);
+}
+
+/// Whether the language itself gives \p Op to two operands of type \p T.
+static bool isBuiltinBinary(BinaryOp Op, const Type *T) {
+  switch (Op) {
+  case BinaryOp::Add:
+  case BinaryOp::Sub:
+  case BinaryOp::Mul:
+  case BinaryOp::Div:
+  case BinaryOp::Lt:
+  case BinaryOp::Le:
+  case BinaryOp::Gt:
+  case BinaryOp::Ge:
+    return T->isNumeric();
+  case BinaryOp::Rem:
+  case BinaryOp::Shl:
+  case BinaryOp::Shr:
+  case BinaryOp::BitAnd:
+  case BinaryOp::BitOr:
+  case BinaryOp::BitXor:
+    return T->isInteger();
+  case BinaryOp::Eq:
+  case BinaryOp::Ne:
+    return T->isNumeric() || T->isBool() || T->isPointer() || T->isEnum();
+  case BinaryOp::LogAnd:
+  case BinaryOp::LogOr:
+    return T->isBool();
+  }
+  return false;
+}
+static bool isBuiltinUnary(UnaryOp Op, const Type *T) {
+  return Op == UnaryOp::Neg   ? (T->isSignedInteger() || T->isFloat())
+         : Op == UnaryOp::Not ? T->isBool()
+                              : T->isInteger();
+}
+
+/// Whether a requirement of a concept is called as `T::name(...)`: none
+/// of its parameters mentions the parameter of the concept (plan §3.9).
+static bool isAssociated(const FunctionDecl *Requirement) {
+  for (const VarDecl *P : Requirement->Params)
+    if (P->Ty && P->Ty->isDependent())
+      return false;
+  return true;
 }
 
 void Sema::checkOperatorDecl(FunctionDecl *F) {
@@ -526,9 +570,31 @@ void Sema::declareFunctions(TranslationUnit &TU) {
         GP->CopyLoc = W.Loc;
         continue;
       }
+      if (W.Bound->K == TypeRepr::Named) {
+        auto It = Concepts.find(W.Bound->Name);
+        if (It == Concepts.end()) {
+          Diags.error(W.Bound->Loc, "unknown concept '" + W.Bound->Name + "'");
+          F->Unsupported = true;
+          continue;
+        }
+        if (It->second->Unsupported) {
+          F->Unsupported = true;
+          continue;
+        }
+        bool Again = false;
+        for (const ConstraintEnv::Bound &B : Env.concepts(GP->Ty))
+          Again |= B.Concept == It->second;
+        if (Again) {
+          Diags.error(W.Loc, "'" + W.Param + "' already has the '" +
+                                 W.Bound->Name + "' constraint");
+          continue;
+        }
+        bindConcept(*GP, It->second, W.Loc);
+        continue;
+      }
       if (W.Bound->K != TypeRepr::Function) {
-        Diags.error(W.Bound->Loc, "a concept as a constraint is not supported "
-                                  "yet; only 'Copy' and 'fn(...)' are");
+        Diags.error(W.Bound->Loc, "a constraint is a concept, 'Copy' or "
+                                  "'fn(...)'");
         F->Unsupported = true;
         continue;
       }
@@ -752,6 +818,7 @@ bool Sema::check(TranslationUnit &TU) {
   declareConsts(TU);
   declareEnums(TU);
   declareStructs(TU);
+  declareConcepts(TU);
   declareFunctions(TU);
   computeMoveOnly(TU);
   MoveOnlyKnown = true;
@@ -1651,38 +1718,7 @@ Type *Sema::checkBinaryOperands(SourceLoc Loc, BinaryOp Op, Type *LT,
                          quote(RT));
     return Ctx.getError();
   }
-  bool Ok;
-  switch (Op) {
-  case BinaryOp::Add:
-  case BinaryOp::Sub:
-  case BinaryOp::Mul:
-  case BinaryOp::Div:
-    Ok = LT->isNumeric();
-    break;
-  case BinaryOp::Rem:
-  case BinaryOp::Shl:
-  case BinaryOp::Shr:
-  case BinaryOp::BitAnd:
-  case BinaryOp::BitOr:
-  case BinaryOp::BitXor:
-    Ok = LT->isInteger();
-    break;
-  case BinaryOp::Lt:
-  case BinaryOp::Le:
-  case BinaryOp::Gt:
-  case BinaryOp::Ge:
-    Ok = LT->isNumeric();
-    break;
-  case BinaryOp::Eq:
-  case BinaryOp::Ne:
-    Ok = LT->isNumeric() || LT->isBool() || LT->isPointer() || LT->isEnum();
-    break;
-  case BinaryOp::LogAnd:
-  case BinaryOp::LogOr:
-    Ok = LT->isBool();
-    break;
-  }
-  if (!Ok) {
+  if (!isBuiltinBinary(Op, LT)) {
     Diags.error(Loc, Twine("operator '") + getSpelling(Op) +
                          "' does not apply to " + quote(LT));
     return Ctx.getError();
@@ -1709,6 +1745,20 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
                           bool Diagnose) {
   llvm::StringRef Name = Ctx.intern(("operator" + Op).str());
   std::vector<FunctionDecl *> Candidates = visibleFunctions(Name);
+  // A type parameter has the operators its concepts require, and no other.
+  if (slotsNamed(Name, nullptr, false).empty())
+    for (const Expr *A : Args)
+      if (auto *TP = A->Ty ? dyn_cast<TypeParamType>(stripReferences(A->Ty))
+                           : nullptr) {
+        if (!Diagnose)
+          return nullptr;
+        Diags.error(Loc, "operator '" + Op + "' does not apply to " +
+                             quote(TP) +
+                             (Env.concepts(TP).empty()
+                                  ? ""
+                                  : ": none of its concepts requires it"));
+        return Ctx.getError();
+      }
   if (Candidates.empty()) {
     if (!Diagnose)
       return nullptr;
@@ -2186,6 +2236,316 @@ Type *Sema::checkCast(CastExpr *E) {
 //===----------------------------------------------------------------------===//
 
 /// Gives each parameter of a generic its type.
+//===----------------------------------------------------------------------===//
+// Concepts (plan §3.9)
+//===----------------------------------------------------------------------===//
+
+void Sema::declareConcepts(TranslationUnit &TU) {
+  for (ConceptDecl *C : TU.Concepts) {
+    C->Unsupported = true; // until it is declared
+    if (Ctx.lookupBuiltin(C->Name) || C->Name == "Copy") {
+      Diags.error(C->Loc, "'" + C->Name + "' is a builtin " +
+                              (C->Name == "Copy" ? "concept" : "type"));
+      continue;
+    }
+    if (lookupNamedType(C->Name)) {
+      Diags.error(C->Loc, "'" + C->Name + "' is already the name of a type");
+      continue;
+    }
+    auto [It, Inserted] = Concepts.emplace(C->Name, C);
+    if (!Inserted) {
+      Diags.error(C->Loc, "redefinition of concept '" + C->Name + "'");
+      Diags.note(It->second->Loc, "previous definition is here");
+      continue;
+    }
+    if (C->Generics.empty())
+      continue; // the parser said so
+    if (C->Generics.size() != 1 || C->Generics[0].isValue()) {
+      Diags.error(C->Generics[0].Loc,
+                  "a concept that does not take exactly one type parameter "
+                  "is not supported yet");
+      continue;
+    }
+    bool Unsupported = false;
+    declareGenerics(C->Generics, Unsupported);
+    C->Unsupported = Unsupported;
+  }
+  for (ConceptDecl *C : TU.Concepts) {
+    if (C->Unsupported)
+      continue;
+    enterGenerics(C->Generics);
+    llvm::StringRef Self = C->Generics[0].Name;
+    for (ConceptDecl::Required &R : C->Requires) {
+      if (R.Args.size() != 1 || R.Args[0]->K != TypeRepr::Named ||
+          R.Args[0]->Name != Self) {
+        Diags.error(R.Loc, "a required concept applies to the parameter of "
+                           "the concept: '" +
+                               R.Name + "<" + Self + ">'");
+        C->Unsupported = true;
+      } else if (R.Name == "Copy") {
+        R.IsCopy = true;
+      } else if (auto It = Concepts.find(R.Name); It != Concepts.end()) {
+        R.Concept = It->second;
+      } else {
+        Diags.error(R.Loc, "unknown concept '" + R.Name + "'");
+        C->Unsupported = true;
+      }
+    }
+    for (size_t I = 0; I != C->Requirements.size(); ++I) {
+      FunctionDecl *F = C->Requirements[I];
+      if (F->isGeneric() || !F->Where.empty()) {
+        Diags.error(F->Loc, "a generic requirement is not supported yet");
+        C->Unsupported = true;
+        continue;
+      }
+      std::vector<Type *> Params;
+      bool Mentions = false, Ok = true;
+      for (VarDecl *P : F->Params) {
+        P->Ty = resolveType(P->TyRepr);
+        Params.push_back(P->Ty);
+        Mentions |= P->Ty->isDependent();
+        Ok &= !P->Ty->isError();
+      }
+      Type *Ret = F->RetRepr ? resolveType(F->RetRepr, /*AllowVoid=*/true)
+                             : Ctx.getVoid();
+      Mentions |= Ret->isDependent();
+      Ok &= !Ret->isError();
+      F->Ty = Ctx.getFunction(std::move(Params), Ret, false);
+      if (!Ok) {
+        C->Unsupported = true;
+        continue;
+      }
+      if (!Mentions) {
+        Diags.error(F->Loc, "the requirement '" + F->Name +
+                                "' says nothing of '" + Self +
+                                "': it does not mention it");
+        C->Unsupported = true;
+      }
+      if (F->IsOperator)
+        checkOperatorDecl(F);
+      for (size_t J = 0; J != I; ++J)
+        if (C->Requirements[J]->Name == F->Name &&
+            C->Requirements[J]->Ty == F->Ty) {
+          Diags.error(F->Loc, "the requirement '" + F->Name +
+                                  "' is already in the concept");
+          Diags.note(C->Requirements[J]->Loc, "previous one is here");
+        }
+    }
+    TypeScope.clear();
+  }
+  // A concept cannot require itself.
+  enum State { Unvisited, InProgress, Done };
+  std::map<ConceptDecl *, State> States;
+  auto Visit = [&](auto &&Self, ConceptDecl *C) -> void {
+    State &St = States[C];
+    if (St == Done)
+      return;
+    if (St == InProgress) {
+      Diags.error(C->Loc, "concept '" + C->Name + "' requires itself");
+      C->Unsupported = true;
+      return;
+    }
+    St = InProgress;
+    for (ConceptDecl::Required &R : C->Requires)
+      if (R.Concept) {
+        Self(Self, R.Concept);
+        if (R.Concept->Unsupported) {
+          C->Unsupported = true;
+          R.Concept = nullptr;
+        }
+      }
+    States[C] = Done;
+  };
+  for (ConceptDecl *C : TU.Concepts)
+    Visit(Visit, C);
+}
+
+/// \p C and every concept it requires, each once, and whether one of them
+/// requires `Copy`.
+void Sema::conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
+                          bool &Copy) const {
+  if (llvm::is_contained(Out, C))
+    return;
+  Out.push_back(C);
+  for (const ConceptDecl::Required &R : C->Requires) {
+    Copy |= R.IsCopy;
+    if (R.Concept)
+      conceptClosure(R.Concept, Out, Copy);
+  }
+}
+
+/// `where T: C`: the type parameter of \p GP gets, for each requirement of
+/// \p C and of the concepts it requires, a function on itself that the body
+/// of the generic can call, a slot (plan §3.9).
+void Sema::bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc) {
+  TypeParamType *Self = GP.Ty;
+  std::vector<ConceptDecl *> Before, All;
+  bool Copy = false, Ignored = false;
+  for (const ConstraintEnv::Bound &B : Env.concepts(Self))
+    conceptClosure(B.Concept, Before, Ignored);
+  Env.addConcept(Self, C, Loc);
+  Self->setHasConcept();
+  conceptClosure(C, All, Copy);
+  if (Copy && !Self->isCopy()) {
+    Self->setCopy();
+    GP.CopyLoc = Loc;
+  }
+  for (ConceptDecl *D : All) {
+    if (llvm::is_contained(Before, D))
+      continue;
+    TypeMap Map;
+    Map[D->Generics[0].Ty] = Self;
+    for (size_t I = 0; I != D->Requirements.size(); ++I) {
+      const FunctionDecl *R = D->Requirements[I];
+      auto *S = Ctx.make<FunctionDecl>(R->Loc, R->Name);
+      S->IsOperator = R->IsOperator;
+      for (const VarDecl *P : R->Params) {
+        auto *V = Ctx.make<VarDecl>(P->Loc, P->Name, P->TyRepr, nullptr);
+        V->IsParam = true;
+        V->Ty = Ctx.substitute(P->Ty, Map);
+        S->Params.push_back(V);
+      }
+      S->RetRepr = R->RetRepr;
+      S->Body = nullptr;
+      S->Ty = cast<FunctionType>(Ctx.substitute(R->Ty, Map));
+      S->SlotConcept = D;
+      S->SlotIndex = I;
+      S->SlotSelf = Self;
+      Unit->Slots.push_back(S);
+      Env.addSlot(Self, S);
+    }
+  }
+}
+
+/// The slots named \p Name of the type parameter \p Of, or of every type
+/// parameter in scope: those called as `T::name(...)`, or the others.
+std::vector<FunctionDecl *> Sema::slotsNamed(llvm::StringRef Name,
+                                             const TypeParamType *Of,
+                                             bool Associated) const {
+  std::vector<FunctionDecl *> Result;
+  for (const auto &[N, TP] : TypeScope) {
+    if (Of && TP != Of)
+      continue;
+    for (FunctionDecl *S : Env.slots(TP))
+      if (S->Name == Name &&
+          isAssociated(S->SlotConcept->Requirements[S->SlotIndex]) ==
+              Associated)
+        Result.push_back(S);
+  }
+  return Result;
+}
+
+/// Whether the type \p X satisfies \p C (plan §3.9): a type parameter by
+/// its own constraints; a type by having, for each requirement, the
+/// operator of the language or a function with exactly the signature
+/// asked. These are its witnesses, kept for monomorphisation. Else \p Why
+/// says what is missing and \p WhyLoc where it is asked.
+bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
+                     SourceLoc &WhyLoc) {
+  if (C->Unsupported || X->isError())
+    return true; // said already
+  if (auto *TP = dyn_cast<TypeParamType>(X)) {
+    std::vector<ConceptDecl *> Has;
+    bool Copy = false;
+    for (const ConstraintEnv::Bound &B : Env.concepts(TP))
+      conceptClosure(B.Concept, Has, Copy);
+    if (llvm::is_contained(Has, C))
+      return true;
+    Why = "a type parameter satisfies a concept with a constraint such as "
+          "'where " +
+          X->str() + ": " + C->Name.str() + "'";
+    return false;
+  }
+  if (X->isDependent()) {
+    Why = "telling whether a type made with a type parameter satisfies a "
+          "concept is not supported yet";
+    return false;
+  }
+  if (Ctx.Witnesses.count({C, X}))
+    return true;
+  if (auto It = Unsatisfied.find({C, X}); It != Unsatisfied.end()) {
+    Why = It->second.first;
+    WhyLoc = It->second.second;
+    return false;
+  }
+  auto Fail = [&](std::string Reason, SourceLoc Loc) {
+    Why = std::move(Reason);
+    WhyLoc = Loc;
+    Unsatisfied[{C, X}] = {Why, WhyLoc};
+    return false;
+  };
+  // The body of the generic was checked with this: for the guardrails of
+  // plan §3.4, a value of the type points into nothing.
+  if (X->hasBorrow())
+    return Fail("a type that holds a reference or a view satisfies no "
+                "concept",
+                C->Loc);
+  for (const ConceptDecl::Required &R : C->Requires) {
+    if (R.IsCopy && X->isMoveOnly())
+      return Fail("'" + C->Name.str() +
+                      "' requires 'Copy', and a value of "
+                      "type " +
+                      quote(X) + " is moved",
+                  R.Loc);
+    if (R.Concept && !satisfies(X, R.Concept, Why, WhyLoc))
+      return Fail(Why, WhyLoc);
+  }
+  TypeMap Map;
+  Map[C->Generics[0].Ty] = X;
+  std::vector<Witness> Found;
+  for (const FunctionDecl *R : C->Requirements) {
+    auto *Sig = cast<FunctionType>(Ctx.substitute(R->Ty, Map));
+    llvm::ArrayRef<Type *> Params = Sig->getParams();
+    // An operator the language gives to the type.
+    bool Builtin = false;
+    if (R->IsOperator) {
+      llvm::StringRef Op = R->Name.drop_front(strlen("operator"));
+      if (Params.size() == 2 && Params[0] == Params[1])
+        for (BinaryOp B = BinaryOp::Mul; !Builtin; B = BinaryOp(int(B) + 1)) {
+          Builtin =
+              Op == getSpelling(B) && isBuiltinBinary(B, Params[0]) &&
+              Sig->getResult() == (isComparison(B) ? Ctx.getBool() : Params[0]);
+          if (B == BinaryOp::LogOr)
+            break;
+        }
+      if (Params.size() == 1)
+        for (UnaryOp U : {UnaryOp::Neg, UnaryOp::Not, UnaryOp::BitNot})
+          Builtin |= Op == getSpelling(U) && isBuiltinUnary(U, Params[0]) &&
+                     Sig->getResult() == Params[0];
+    }
+    if (Builtin) {
+      Found.push_back({nullptr});
+      continue;
+    }
+    // Else a function with exactly this signature: of an impl of the type
+    // for what is called as `T::name`, else any function or operator.
+    std::vector<FunctionDecl *> Candidates;
+    if (auto It = ImplFunctions.find({X, R->Name}); It != ImplFunctions.end())
+      Candidates = It->second;
+    if (!isAssociated(R)) {
+      if (auto It = Functions.find(R->Name); It != Functions.end())
+        Candidates.insert(Candidates.end(), It->second.begin(),
+                          It->second.end());
+      if (R->IsOperator)
+        if (auto It = Methods.find(R->Name); It != Methods.end())
+          Candidates.insert(Candidates.end(), It->second.begin(),
+                            It->second.end());
+    }
+    const FunctionDecl *Fn = nullptr;
+    for (const FunctionDecl *F : Candidates)
+      if (!F->isGeneric() && !F->Unsupported && !F->IsExternC &&
+          !F->IsDestructor && F->Ty == Sig && !Fn)
+        Fn = F;
+    if (!Fn)
+      return Fail("there is no '" + R->Name.str() + Sig->str().substr(2) + "'" +
+                      (isAssociated(R) ? " in an impl of " + quote(X) : ""),
+                  R->Loc);
+    Found.push_back({Fn});
+  }
+  Ctx.Witnesses[{C, X}] = std::move(Found);
+  return true;
+}
+
 void Sema::declareGenerics(std::vector<GenericParam> &Params,
                            bool &Unsupported) {
   std::set<llvm::StringRef> Seen;
@@ -2700,6 +3060,22 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
     }
     return Fail();
   }
+  for (size_t I = 0; I != D.Params.size(); ++I)
+    for (const ConstraintEnv::Bound &B : Env.concepts(D.Params[I])) {
+      std::string Why;
+      SourceLoc WhyLoc = E->Loc;
+      if (satisfies(D.Bound[I], B.Concept, Why, WhyLoc))
+        continue;
+      if (Diagnose) {
+        Diags.error(E->Loc, quote(D.Bound[I]) + " does not satisfy '" +
+                                D.Params[I]->getName() + ": " +
+                                B.Concept->Name + "', which '" + F->Name +
+                                "' requires");
+        Diags.note(B.Loc, "the constraint is here");
+        Diags.note(WhyLoc, Why);
+      }
+      return Fail();
+    }
   if (!checkPredicates(E, F, D, Diagnose))
     return Fail();
 
@@ -3030,6 +3406,9 @@ std::vector<FunctionDecl *> Sema::visibleFunctions(llvm::StringRef Name) const {
   auto InImpl = Methods.find(Name);
   if (InImpl != Methods.end())
     Result.insert(Result.end(), InImpl->second.begin(), InImpl->second.end());
+  // What the concepts of the type parameters in scope require.
+  std::vector<FunctionDecl *> Required = slotsNamed(Name, nullptr, false);
+  Result.insert(Result.end(), Required.begin(), Required.end());
   return Result;
 }
 
@@ -3447,6 +3826,21 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
   } else if (auto *Path = dyn_cast<PathExpr>(Callee);
              Path && Path->QualRepr && Path->QualRepr->K == TypeRepr::Generic) {
     return checkArrayNew(E, Path);
+  } else if (auto *Path = dyn_cast<PathExpr>(Callee);
+             Path && !Path->QualRepr && TypeScope.count(Path->Qualifier) &&
+             !TypeScope[Path->Qualifier]->isValueParam()) {
+    // `T::zero()`: a function a concept of `T` requires of the type
+    // itself.
+    Name = Ctx.intern((Path->Qualifier + "::" + Path->Name).str());
+    Candidates =
+        slotsNamed(Path->Name, TypeScope[Path->Qualifier], /*Associated=*/true);
+    if (Candidates.empty()) {
+      Diags.error(Path->NameLoc, "no function '" + Path->Name +
+                                     "' among what the concepts of '" +
+                                     Path->Qualifier + "' require of the type");
+      return CheckArgsOnly();
+    }
+    TypeArgs = &Path->TypeArgs;
   } else if (auto *Path = dyn_cast<PathExpr>(Callee)) {
     Type *T = Path->QualRepr ? resolveType(Path->QualRepr)
                              : lookupNamedType(Path->Qualifier);
@@ -3499,6 +3893,12 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     if (lookupVar(Name))
       return checkIndirectCall(E, check(Callee, nullptr));
     auto It = Functions.find(Name);
+    // A function that a concept of a type parameter in scope requires.
+    std::vector<FunctionDecl *> Required = slotsNamed(Name, nullptr, false);
+    if (It == Functions.end() && !Required.empty()) {
+      static const std::vector<TypeRepr *> NoArgs;
+      return resolveCall(E, Name, Required, nullptr, NoArgs, Hint);
+    }
     if (It == Functions.end())
       for (MathFn Fn = MathFn::Sqrt;; Fn = MathFn(unsigned(Fn) + 1)) {
         if (Name == getMathFnName(Fn))
@@ -3535,6 +3935,7 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       return CheckArgsOnly();
     }
     Candidates = It->second;
+    Candidates.insert(Candidates.end(), Required.begin(), Required.end());
   } else {
     return checkIndirectCall(E, check(E->Callee, nullptr));
   }

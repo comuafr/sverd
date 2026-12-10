@@ -1,0 +1,28 @@
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+// Concepts (plan §3.9): what a type must have to stand for a parameter.
+
+// CHECK: (concept Zero<T>
+// CHECK-NEXT:   (fn zero () -> T)
+// CHECK-NEXT: )
+concept Zero<T> { fn zero() -> T; }
+
+// CHECK: (pub concept Numeric<T> requires Copy<T>, Zero<T>
+// CHECK-NEXT:   (fn operator+ (a: T, b: T) -> T)
+// CHECK-NEXT:   (fn operator- (a: T) -> T)
+// CHECK-NEXT:   (fn norm (a: &T) -> f64)
+// CHECK-NEXT: )
+pub concept Numeric<T> requires Copy<T>, Zero<T> {
+  fn operator+(a: T, b: T) -> T;
+  fn operator-(a: T) -> T;
+  fn norm(a: &T) -> f64;
+}
+
+// CHECK: (concept Empty<T>
+// CHECK-NEXT: )
+concept Empty<T> { }
+
+// CHECK: (fn dot<T, N: isize> (a: &[N]T, b: &[N]T) -> T where T: Numeric
+fn dot<T, N: isize>(a: &[N]T, b: &[N]T) -> T where T: Numeric {
+  return T::zero();
+}

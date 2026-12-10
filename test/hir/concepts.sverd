@@ -1,0 +1,53 @@
+// RUN: %sverdc --emit-hir -O0 %s | %FileCheck %s
+
+// Concepts (plan §3.9): in an instance, the call of a requirement is the
+// call of the function of the type, or the operator of the language, with
+// its debug checks.
+
+concept Numeric<T> requires Copy<T> {
+  fn zero() -> T;
+  fn operator+(a: T, b: T) -> T;
+  fn operator-(a: T) -> T;
+  fn show(a: &T);
+}
+
+struct V { x: f64 }
+impl V { fn zero() -> V { return V { x: 0.0 }; } }
+fn operator+(a: V, b: V) -> V { return V { x: a.x + b.x }; }
+fn operator-(a: V) -> V { return V { x: -a.x }; }
+fn show(a: &V) { }
+impl i32 { fn zero() -> i32 { return 0; } }
+impl f64 { fn zero() -> f64 { return 0.0; } }
+fn show(a: &i32) { }
+fn show(a: &f64) { }
+
+fn mix<T>(a: T) -> T where T: Numeric {
+  let mut acc = T::zero();
+  acc += -a;
+  show(&acc);
+  return acc + a;
+}
+
+fn main() -> i32 {
+  mix(V { x: 1.0 });
+  mix(1.5);
+  return mix::<i32>(1);
+}
+
+// CHECK-LABEL: fn _Sv8concepts3mixT0_I1VE(a: V) -> V {
+// CHECK-NEXT:   let mut acc: V = _Sv8conceptsN1V4zerov();
+// CHECK-NEXT:   acc = _Sv8conceptsOpl1V1V(copy acc, _Sv8conceptsOmi1V(copy a));
+// CHECK-NEXT:   _Sv8concepts4showR1V(&acc);
+// CHECK-NEXT:   return _Sv8conceptsOpl1V1V(copy acc, copy a);
+
+// CHECK-LABEL: fn _Sv8concepts3mixT0_IdE(a: f64) -> f64 {
+// CHECK-NEXT:   let mut acc: f64 = _Sv8conceptsNd4zerov();
+// CHECK-NEXT:   acc = (copy acc + (-copy a));
+// CHECK-NEXT:   _Sv8concepts4showRd(&acc);
+// CHECK-NEXT:   return (copy acc + copy a);
+
+// CHECK-LABEL: fn _Sv8concepts3mixT0_IiE(a: i32) -> i32 {
+// CHECK-NEXT:   let mut acc: i32 = _Sv8conceptsNi4zerov();
+// CHECK-NEXT:   acc = checked(copy acc + checked(-copy a));
+// CHECK-NEXT:   _Sv8concepts4showRi(&acc);
+// CHECK-NEXT:   return checked(copy acc + copy a);

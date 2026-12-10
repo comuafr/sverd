@@ -70,7 +70,8 @@ fn known<N: isize>() -> isize {
 // ---- What a `where` clause cannot say.
 
 fn e1<T>(x: T) where T: Copy, T: Copy { } // expected-error {{'T' already has the 'Copy' constraint}}
-fn e2<T>(x: T) where T: Numeric { } // expected-error {{a concept as a constraint is not supported yet; only 'Copy' and 'fn(...)' are}}
+fn e2<T>(x: T) where T: Numeric { } // expected-error {{unknown concept 'Numeric'}}
+fn e2b<T>(x: T) where T: [3]f64 { } // expected-error {{a constraint is a concept, 'Copy' or 'fn(...)'}}
 fn e3<N: isize>() where N { } // expected-error {{expected 'bool', found 'isize'}}
 fn e4<T>() where sizeof(T) > 4 { } // expected-error {{a predicate on a type, with 'sizeof', is not supported yet; only conditions on value parameters are}}
 fn e5<N: isize>() where missing(N) { } // expected-error {{use of undeclared function 'missing'}}

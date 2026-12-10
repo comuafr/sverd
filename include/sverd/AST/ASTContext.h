@@ -14,6 +14,14 @@
 namespace sverd {
 
 class StructDecl;
+class ConceptDecl;
+class FunctionDecl;
+/// The function that satisfies a requirement of a concept for a type
+/// (plan §3.9); null for an operator of the language, such as `+` on
+/// `f64`.
+struct Witness {
+  const FunctionDecl *Fn = nullptr;
+};
 /// What each type parameter stands for.
 using TypeMap = std::map<const TypeParamType *, Type *>;
 
@@ -115,6 +123,12 @@ public:
         Map[Params[I].Ty] = Args[I];
     return Map;
   }
+  /// The witnesses of each concept for each type known to satisfy it, one
+  /// per requirement. A couple has one set in the whole program (plan
+  /// §3.9, coherence): Sema fills it, monomorphisation reads it.
+  std::map<std::pair<const ConceptDecl *, const Type *>, std::vector<Witness>>
+      Witnesses;
+
   /// Why \p T cannot exist, when an instantiation made a type the language
   /// has not: a view of references, a field that is a reference, an array
   /// of negative size, a value that cannot be computed. Empty when the

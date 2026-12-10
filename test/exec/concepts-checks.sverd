@@ -1,0 +1,15 @@
+// RUN: %sverdc -O0 %s -o %t && %not --crash %t 2>&1 | %FileCheck %s
+// RUN: %sverdc -O0 -fno-checks %s -o %t.nc && %t.nc
+
+// An operator of the language that stands for a requirement of a concept
+// has the debug checks of any other (plan §3.9, §7).
+
+concept Add<T> requires Copy<T> { fn operator+(a: T, b: T) -> T; }
+fn twice<T>(a: T) -> T where T: Add { return a + a; }
+
+fn main() -> i32 {
+  let big: i32 = 2000000000;
+  // CHECK: panic: integer overflow
+  twice(big);
+  return 0;
+}

@@ -634,6 +634,13 @@ public:
   /// The type parameters of a generic function; empty for a concrete one.
   std::vector<TypeParamType *> TypeParams;
   bool isGeneric() const { return !TypeParams.empty(); }
+  /// For a slot, a function that only generic HIR calls: the requirement
+  /// number SlotIndex of the concept SlotConcept for the type parameter
+  /// SlotSelf. Monomorphisation replaces its call with that of the witness
+  /// of the type SlotSelf stands for (plan §3.9).
+  const ConceptDecl *SlotConcept = nullptr;
+  unsigned SlotIndex = 0;
+  TypeParamType *SlotSelf = nullptr;
   SourceLoc Loc;
 };
 
@@ -644,6 +651,12 @@ struct Module {
   std::map<const StructDecl *, Function *> Destructors;
   /// The body of the lambda of each closure type.
   std::map<const StructDecl *, Function *> ClosureFns;
+  /// The function of each declaration that can be the witness of a
+  /// requirement of a concept.
+  std::map<const FunctionDecl *, Function *> Decls;
+  /// Whether the debug checks are on: an operator of the language that
+  /// stands for a requirement gets them as any other.
+  bool Checks = false;
 };
 
 /// Checks moves and inserts destructions (plan §3.5, §6.3): reports the use

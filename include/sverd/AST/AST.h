@@ -19,6 +19,7 @@ class Expr;
 class BlockStmt;
 class FunctionDecl;
 class StructDecl;
+class ConceptDecl;
 namespace hir {
 class Function;
 }
@@ -659,6 +660,13 @@ public:
   unsigned NumImplGenerics = 0;
   std::vector<WherePredicate> Where;
   bool isGeneric() const { return !Generics.empty(); }
+  /// Set by Sema for a slot: the requirement number SlotIndex of the
+  /// concept SlotConcept, for the type parameter SlotSelf. A call to it is
+  /// bound in each instance to the function of the type SlotSelf stands
+  /// for, its witness (plan §3.9).
+  const ConceptDecl *SlotConcept = nullptr;
+  unsigned SlotIndex = 0;
+  TypeParamType *SlotSelf = nullptr;
   /// Set by Sema: the conditions of the `where` clause are checked.
   bool PredicatesDone = false;
   /// Set by Sema: the signature uses what generics do not have yet; the
@@ -810,8 +818,42 @@ public:
 };
 
 /// One source file.
+/// `concept Name<T> requires Other<T> { fn ...; }`: what a type must have
+/// to stand for a type parameter constrained with `where T: Name` (plan
+/// §3.9).
+class ConceptDecl {
+public:
+  /// `requires Other<T>`: a concept the type must satisfy too.
+  struct Required {
+    SourceLoc Loc;
+    llvm::StringRef Name;
+    std::vector<TypeRepr *> Args;
+    /// Set by Sema: the concept, or `Copy`.
+    ConceptDecl *Concept = nullptr;
+    bool IsCopy = false;
+  };
+  SourceLoc Loc;
+  llvm::StringRef Name;
+  bool IsPub = false;
+  std::vector<GenericParam> Generics;
+  std::vector<Required> Requires;
+  /// The functions and operators required, declarations without a body
+  /// whose types mention the parameter of the concept.
+  std::vector<FunctionDecl *> Requirements;
+  /// Set by Sema: the declaration has an error or uses what is not
+  /// supported yet; a constraint with it says nothing more.
+  bool Unsupported = false;
+
+  ConceptDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
+};
+
 struct TranslationUnit {
   llvm::StringRef ModuleName;
+  std::vector<ConceptDecl *> Concepts;
+  /// Set by Sema: the requirements of concepts as each constrained type
+  /// parameter sees them, functions without a body that monomorphisation
+  /// replaces with those of the type.
+  std::vector<FunctionDecl *> Slots;
   std::vector<ConstDecl *> Consts;
   std::vector<StructDecl *> Structs;
   std::vector<EnumDecl *> Enums;

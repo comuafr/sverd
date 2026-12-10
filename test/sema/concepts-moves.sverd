@@ -1,0 +1,35 @@
+// RUN: %sverdc --verify %s
+
+// Moves and guardrails in a body whose parameter has a concept (plan
+// §3.9): the value is copied only if the concept requires `Copy`; it
+// holds no reference nor view, so what a requirement returns points into
+// nothing.
+
+concept Zero<T> { fn zero() -> T; }
+concept Numeric<T> requires Copy<T>, Zero<T> {
+  fn operator+(a: T, b: T) -> T;
+}
+concept Merge<T> { fn merge(a: T, b: T) -> T; }
+
+fn sum<T, N: isize>(a: &[N]T) -> T where T: Numeric {
+  let mut acc = T::zero();
+  for i in 0..N { acc += a[i]; }
+  return acc;
+}
+
+// A local array does not leave through the result.
+fn doubled<T, N: isize>(a: &[N]T) -> T where T: Numeric {
+  let mut twice: [N]T = [T::zero(); N];
+  for i in 0..N { twice[i] = a[i] + a[i]; }
+  return sum(&twice);
+}
+
+fn fold<T>(a: T, b: T) -> T where T: Merge { return merge(a, b); }
+fn again<T>(a: T) -> T where T: Merge {
+  return merge(a, a); // expected-error {{use of 'a' after it was moved}} expected-note {{moved here}}
+}
+fn taken<T>(a: &T) -> T where T: Merge {
+  return *a; // expected-error {{cannot move a value of type 'T' out of a reference}}
+}
+
+fn main() -> i32 { return 0; }

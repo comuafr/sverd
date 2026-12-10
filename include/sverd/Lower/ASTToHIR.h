@@ -56,6 +56,10 @@ std::string mangle(llvm::StringRef Module, const FunctionDecl *F);
 /// generic struct is its name, then `I`, its arguments and `E`.
 void mangleType(const Type *T, std::string &Out);
 
+/// Whether \p Op on integers of type \p T has an undefined case that the
+/// debug checks catch.
+bool isCheckedOp(BinaryOp Op, const Type *T);
+
 } // namespace sverd
 
 #endif

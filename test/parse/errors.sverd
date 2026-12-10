@@ -25,3 +25,11 @@ fn k(x: Matrix<f64, 2.5>) { }
 struct V { x: f64 }
 fn operator&&(a: V, b: V) -> bool { return true; }
 // CHECK: errors.sverd:[[@LINE-1]]:12: error: expected an operator that can be overloaded
+
+concept NoParam { fn f(x: i32); }
+// CHECK: errors.sverd:[[@LINE-1]]:17: error: expected the type parameter of the concept, as in 'concept NoParam<T>'
+concept NoArg<T> requires Copy { fn f(x: T); }
+// CHECK: errors.sverd:[[@LINE-1]]:32: error: expected the argument of the concept, as in 'Copy<T>'
+concept Assoc<T> { type Scalar; let x = 1; }
+// CHECK: errors.sverd:[[@LINE-1]]:20: error: an associated type is not supported yet
+// CHECK: errors.sverd:[[@LINE-2]]:33: error: expected 'fn' in a concept

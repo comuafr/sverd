@@ -1,0 +1,57 @@
+// RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --check-prefix=OPT
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O0 -g %s -o /dev/null
+
+// Concepts (plan §3.9): a requirement costs nothing. In each instance it
+// is the direct call of the function of the type, which the optimiser
+// inlines, or the instruction of the operator.
+
+concept Numeric<T> requires Copy<T> {
+  fn zero() -> T;
+  fn operator+(a: T, b: T) -> T;
+  fn operator*(a: T, b: T) -> T;
+}
+
+impl f64 { fn zero() -> f64 { return 0.0; } }
+struct Complex { re: f64, im: f64 }
+impl Complex { fn zero() -> Complex { return Complex { re: 0.0, im: 0.0 }; } }
+fn operator+(a: Complex, b: Complex) -> Complex {
+  return Complex { re: a.re + b.re, im: a.im + b.im };
+}
+fn operator*(a: Complex, b: Complex) -> Complex {
+  return Complex { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re };
+}
+
+fn dot<T, N: isize>(a: &[N]T, b: &[N]T) -> T where T: Numeric {
+  let mut acc = T::zero();
+  for i in 0..N {
+    acc += a[i] * b[i];
+  }
+  return acc;
+}
+
+// CHECK-LABEL: define double @{{.*}}4real
+// CHECK: call {{.*}}double @_Sv8concepts3dotRAT1_T0_RAT1_T0_Idv4_E(
+// OPT-LABEL: define double @{{.*}}4real
+// OPT-NOT: call {{.*}}@_Sv
+// OPT: fmul
+// OPT: ret double
+pub fn real(a: &[4]f64, b: &[4]f64) -> f64 { return dot(a, b); }
+
+// OPT-LABEL: define {{.*}}4cplx
+// OPT-NOT: call {{.*}}@_Sv
+// OPT: ret
+pub fn cplx(a: &[2]Complex, b: &[2]Complex) -> Complex { return dot(a, b); }
+
+// The instance on `f64`: the witness of `zero` is called, the operators
+// are instructions.
+// CHECK-LABEL: define internal double @_Sv8concepts3dotRAT1_T0_RAT1_T0_Idv4_E(
+// CHECK: call {{.*}}double @_Sv8conceptsNd4zerov()
+// CHECK: fmul {{.*}}double
+// CHECK: fadd {{.*}}double
+
+// The instance on `Complex`: direct calls of its operators.
+// CHECK-LABEL: define internal {{.*}} @_Sv8concepts3dotRAT1_T0_RAT1_T0_I7Complexv2_E(
+// CHECK: @_Sv8conceptsN7Complex4zerov(
+// CHECK: @_Sv8conceptsOml7Complex7Complex(
+// CHECK: @_Sv8conceptsOpl7Complex7Complex(

@@ -1,0 +1,94 @@
+// RUN: %sverdc --verify %s
+
+// Concepts (plan §3.9): the body of a generic is checked once, with what
+// the concepts of its parameters require and nothing else (M3 acceptance
+// 2); a call names the constraint that does not hold and what is missing
+// (M3 acceptance 3).
+
+struct Pair<T> { a: T, b: T }
+struct P { x: f64 }
+struct Q { x: f64 }
+struct Buf { p: *u8 }
+fn drop(b: &mut Buf) { }
+extern "C" { fn fabs(x: f64) -> f64; }
+
+concept Zero<T> { fn zero() -> T; } // expected-note 2 {{there is no 'zero() -> P' in an impl of 'P'}} expected-note {{there is no 'zero() -> isize' in an impl of 'isize'}} expected-note {{there is no 'zero() -> bool' in an impl of 'bool'}}
+concept Numeric<T> requires Copy<T>, Zero<T> { // expected-note {{previous definition is here}} expected-note {{a type that holds a reference or a view satisfies no concept}}
+  fn operator+(a: T, b: T) -> T; // expected-note {{candidate: fn(T, T) -> T}} expected-note {{there is no 'operator+(Q, Q) -> Q'}}
+}
+concept Shape<T> { fn area(s: &T) -> f64; }
+concept Mag<T> { fn fabs(x: T) -> T; } // expected-note {{there is no 'fabs(f64) -> f64'}}
+concept Held<T> { fn held(x: &T) -> i32; } // expected-note {{a type that holds a reference or a view satisfies no concept}}
+
+impl f64 { fn zero() -> f64 { return 0.0; } }
+impl Q { fn zero() -> Q { return Q { x: 0.0 }; } }
+fn operator+(a: &Q, b: &Q) -> Q { return Q { x: a.x + b.x }; } // expected-note {{candidate: fn(&Q, &Q) -> Q}}
+fn zero() -> P { return P { x: 0.0 }; }
+fn operator+(a: P, b: P) -> P { return a; } // expected-note {{candidate: fn(P, P) -> P}}
+fn held(x: &Buf) -> i32 { return 1; }
+fn held(x: & &i32) -> i32 { return 1; }
+
+// ---- At the definition.
+
+fn twice<T>(a: T) -> T where T: Numeric { return a + a; } // expected-note 9 {{the constraint is here}}
+fn origin<T>() -> T where T: Zero { return T::zero(); } // expected-note {{the constraint is here}}
+fn through<T>(a: T) -> T where T: Numeric { return twice(a) + origin::<T>(); }
+fn hold<T>(a: &T) -> i32 where T: Held { return held(a); } // expected-note {{the constraint is here}}
+
+fn d1<T>(a: T) -> T where T: Numeric { return a * a; } // expected-error {{operator '*' does not apply to 'T': none of its concepts requires it}}
+fn d2<T>(a: T) -> T where T: Numeric { return -a; } // expected-error {{operator '-' does not apply to 'T': none of its concepts requires it}}
+fn d3<T>(a: T) -> bool where T: Numeric { return a < a; } // expected-error {{operator '<' does not apply to 'T': none of its concepts requires it}}
+fn d4<T>(a: T) -> T where T: Numeric { return T::one(); } // expected-error {{no function 'one' among what the concepts of 'T' require of the type}}
+fn d5<T>(a: T) -> f64 where T: Numeric { return area(&a); } // expected-error {{use of undeclared function 'area'}}
+fn d6<T>(a: T) -> T where T: Numeric { return a + 1.0; } // expected-error {{no overload of 'operator+' accepts arguments (T, f64)}}
+fn d7<T>(a: T) -> f64 where T: Shape { return area(a); } // expected-error {{expected '&T', found 'T'}}
+fn d8<T, U>(a: T, b: U) -> U where T: Numeric { return twice(b); } // expected-error {{'U' does not satisfy 'T: Copy', which 'twice' requires}} expected-note {{a type parameter is 'Copy' with a constraint such as 'where U: Copy'}}
+fn d9<T, U>(a: T, b: U) -> U where T: Numeric, U: Copy { return twice(b); } // expected-error {{'U' does not satisfy 'T: Numeric', which 'twice' requires}} expected-note {{a type parameter satisfies a concept with a constraint such as 'where U: Numeric'}}
+fn d10<U>(p: Pair<U>) -> Pair<U> where U: Numeric { return twice(p); } // expected-error {{'Pair<U>' does not satisfy 'T: Numeric', which 'twice' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet}}
+fn d11<T>(a: T) -> T where T: Zero { return zero(); } // expected-error {{expected 'T', found 'P'}}
+fn d12<T>(a: T) -> T where T: Shape { return U::unit(); } // expected-error {{unknown type 'U'}}
+
+// ---- What a concept and a constraint cannot say.
+
+concept Numeric<T> { } // expected-error {{redefinition of concept 'Numeric'}}
+concept Copy<T> { } // expected-error {{'Copy' is a builtin concept}}
+concept f64<T> { } // expected-error {{'f64' is a builtin type}}
+concept P<T> { } // expected-error {{'P' is already the name of a type}}
+concept Two<T, U> { fn f(a: T, b: U); } // expected-error {{a concept that does not take exactly one type parameter is not supported yet}}
+concept Val<N: isize> { } // expected-error {{a concept that does not take exactly one type parameter is not supported yet}}
+concept R1<T> requires Nope<T> { } // expected-error {{unknown concept 'Nope'}}
+concept R2<T> requires Zero<f64> { } // expected-error {{a required concept applies to the parameter of the concept: 'Zero<T>'}}
+concept R3<T> requires R4<T> { } // expected-error {{concept 'R3' requires itself}}
+concept R4<T> requires R3<T> { }
+concept G1<T> { fn f<U>(a: T, b: U); } // expected-error {{a generic requirement is not supported yet}}
+concept G2<T> { fn f(a: i32) -> i32; } // expected-error {{the requirement 'f' says nothing of 'T': it does not mention it}}
+concept G3<T> { fn f(a: T); fn f(a: T); } // expected-error {{the requirement 'f' is already in the concept}} expected-note {{previous one is here}}
+concept G4<T> { fn f(a: Nope) -> T; } // expected-error {{unknown type 'Nope'}}
+concept G5<T> { fn operator+(a: T) -> T; } // expected-error {{'operator+' has a wrong number of parameters}}
+
+fn w1<T>(a: T) where T: Nope { } // expected-error {{unknown concept 'Nope'}}
+fn w2<T>(a: T) where T: Zero, T: Zero { } // expected-error {{'T' already has the 'Zero' constraint}}
+fn w3<N: isize>() where N: Zero { } // expected-error {{'N' is not a type parameter of 'w3'}}
+
+// ---- At the call.
+
+fn main() -> i32 {
+  let n = 3;
+  twice(1.5);
+  through(1.5);
+  twice(Q { x: 1.0 }); // expected-error {{'Q' does not satisfy 'T: Numeric', which 'twice' requires}}
+  twice(P { x: 1.0 }); // expected-error {{'P' does not satisfy 'T: Numeric', which 'twice' requires}}
+  twice(2); // expected-error {{'isize' does not satisfy 'T: Numeric', which 'twice' requires}}
+  twice(true); // expected-error {{'bool' does not satisfy 'T: Numeric', which 'twice' requires}}
+  twice(Buf { p: "a" }); // expected-error {{'Buf' does not satisfy 'T: Copy', which 'twice' requires}} expected-note {{a value of this type is moved: the type has a destructor, or holds a value that has one}}
+  twice(&n); // expected-error {{'&isize' does not satisfy 'T: Numeric', which 'twice' requires}}
+  origin::<P>(); // expected-error {{'P' does not satisfy 'T: Zero', which 'origin' requires}}
+  origin::<Q>();
+  let b = Buf { p: "a" };
+  let r = &n;
+  hold(&b);
+  hold(&r); // expected-error {{'&isize' does not satisfy 'T: Held', which 'hold' requires}}
+  mag(1.5); // expected-error {{'f64' does not satisfy 'T: Mag', which 'mag' requires}}
+  return 0;
+}
+fn mag<T>(x: T) -> T where T: Mag { return fabs(x); } // expected-note {{the constraint is here}}

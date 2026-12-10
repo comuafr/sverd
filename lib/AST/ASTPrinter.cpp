@@ -458,6 +458,21 @@ public:
     OS << ")\n";
   }
 
+  void conceptDecl(const ConceptDecl *C) {
+    OS << '(' << (C->IsPub ? "pub " : "") << "concept " << C->Name;
+    generics(C->Generics);
+    for (size_t I = 0; I != C->Requires.size(); ++I) {
+      OS << (I ? ", " : " requires ") << C->Requires[I].Name;
+      typeArgs(C->Requires[I].Args);
+    }
+    OS << '\n';
+    for (const FunctionDecl *F : C->Requirements) {
+      OS << "  ";
+      function(F);
+    }
+    OS << ")\n";
+  }
+
   void constDecl(const ConstDecl *C) {
     OS << '(' << (C->IsPub ? "pub " : "") << "const " << C->Name << ": ";
     type(C->TyRepr);
@@ -494,6 +509,8 @@ void sverd::printAST(const TranslationUnit &TU, raw_ostream &OS) {
   }
   for (const StructDecl *S : TU.Structs)
     P.structDecl(S);
+  for (const ConceptDecl *C : TU.Concepts)
+    P.conceptDecl(C);
   for (const ConstDecl *C : TU.Consts)
     P.constDecl(C);
   for (const FunctionDecl *F : TU.Functions)

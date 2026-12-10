@@ -45,6 +45,42 @@ class Cloner {
 
   hir::Expr *opt(const hir::Expr *E) { return E ? expr(E) : nullptr; }
 
+  /// The call of a requirement of a concept, once the type is known: the
+  /// call of its witness, or the operator of the language (plan §3.9).
+  /// Null while the type is still a parameter.
+  hir::Expr *witnessCall(const hir::CallExpr *C) {
+    const hir::Function *Slot = C->Callee;
+    Type *Self = ty(Slot->SlotSelf, C->Loc);
+    if (Self->isDependent() || Self->isError())
+      return nullptr;
+    auto It = Ctx.Witnesses.find({Slot->SlotConcept, Self});
+    assert(It != Ctx.Witnesses.end() && "the constraint was checked");
+    const Witness &W = It->second[Slot->SlotIndex];
+    std::vector<hir::Expr *> Args = exprs(C->Args);
+    Type *Ty = ty(C->Ty, C->Loc);
+    if (W.Fn) {
+      auto *N = Ctx.make<hir::CallExpr>(M.Decls.at(W.Fn), std::move(Args), Ty,
+                                        C->Loc);
+      N->InUnsafe = C->InUnsafe;
+      return N;
+    }
+    llvm::StringRef Op = Slot->Name.drop_front(strlen("operator"));
+    if (Args.size() == 1) {
+      UnaryOp U = Op == "-"   ? UnaryOp::Neg
+                  : Op == "!" ? UnaryOp::Not
+                              : UnaryOp::BitNot;
+      auto *N = Ctx.make<hir::UnaryExpr>(U, Args[0], C->Loc);
+      N->Checked = M.Checks && U == UnaryOp::Neg && Ty->isSignedInteger();
+      return N;
+    }
+    BinaryOp B = BinaryOp::Mul;
+    while (Op != getSpelling(B))
+      B = BinaryOp(int(B) + 1);
+    auto *N = Ctx.make<hir::BinaryExpr>(B, Args[0], Args[1], Ty, C->Loc);
+    N->Checked = M.Checks && isCheckedOp(B, Args[0]->Ty);
+    return N;
+  }
+
   /// A call through a `where F: fn(...)` constraint, once the type of the
   /// callee is known (plan §3.8).
   hir::Expr *callValue(const hir::CallValueExpr *C) {
@@ -173,6 +209,9 @@ class Cloner {
       for (Type *A : C->TypeArgs)
         TypeArgs.push_back(ty(A, Loc));
       hir::Function *Callee = C->Callee;
+      if (Callee->SlotConcept)
+        if (hir::Expr *W = witnessCall(C))
+          return W;
       if (Resolve && !TypeArgs.empty()) {
         Callee = Resolve(Callee, TypeArgs, Loc);
         TypeArgs.clear();

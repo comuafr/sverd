@@ -119,7 +119,7 @@ bool Type::isDependent() const {
 
 static bool findBorrow(const Type *T, bool MutOnly) {
   if (const auto *P = dyn_cast<TypeParamType>(T))
-    return !P->isValueParam();
+    return !P->isValueParam() && !P->hasConcept();
   if (const auto *R = dyn_cast<ReferenceType>(T))
     return !MutOnly || R->isMut() || findBorrow(R->getPointee(), MutOnly);
   if (const auto *V = dyn_cast<ViewType>(T))

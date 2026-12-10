@@ -61,6 +61,7 @@ class Parser {
   StructDecl *parseStruct();
   EnumDecl *parseEnum();
   void parseImpl(TranslationUnit &TU);
+  void parseConcept(TranslationUnit &TU, bool IsPub);
   void applyAttributes(FunctionDecl *F, const Attributes &Attrs, bool IsPub);
   TypeRepr *parseType();
   std::vector<Expr *> parseIndexList();
