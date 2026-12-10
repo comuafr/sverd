@@ -291,3 +291,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Le commit des lambdas (`574e7e6`) reste local : la question remet en cause la fonctionnalité, je n'ai ni poussé ni commencé M3.
+
+### Tour 18
+
+**Demandé** : « montre moi un exemple de lambda avec capture en sverd ».
+
+**Fait** :
+- Exemple `axpy` avec captures par copie, par `&` et par `&mut`, compilé à `-O2` et exécuté avant d'être montré ; message d'erreur d'une variable non capturée montré aussi. Aucun changement de code.
+
+**Écarts** :
+- Aucun. Les commits locaux restent non poussés.
