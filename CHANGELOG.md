@@ -281,3 +281,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
   - pas d'inférence du type de retour ;
   - capturer par `&` une variable qui est déjà une référence est refusé (on la capture par copie).
 - Limites : deux lambdas de même signature ont des types distincts et le message d'erreur affiche deux fois le même nom (une note l'explique) ; une lambda ne peut pas s'appeler elle-même ; pas d'exclusivité vérifiée entre une closure qui tient `&mut x` et un usage direct de `x` hors appel (contrat à la Fortran, comme pour les références).
+
+### Tour 17
+
+**Demandé** : « Qu'apportent les lambdas au langage dans un contexte HPC par rapport à des pointeurs de fonctions ? Je les déteste en C++ par exemple ».
+
+**Fait** :
+- Réponse argumentée, sans changement de code ni du plan : ce qu'une closure apporte (état capturé typé, appel direct par type unique), ce qui n'est que du sucre, ce que Sverd écarte déjà des lambdas C++, et les alternatives (fonctions imbriquées à la Fortran, struct appelable écrit à la main).
+
+**Écarts** :
+- Le commit des lambdas (`574e7e6`) reste local : la question remet en cause la fonctionnalité, je n'ai ni poussé ni commencé M3.
