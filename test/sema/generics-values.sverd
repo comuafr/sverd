@@ -42,7 +42,6 @@ fn d4<N: isize>(v: View<f64, N>) { } // expected-error {{a rank that depends on 
 fn d5<N: isize>(a: [N]f64) -> f64 { return a[-1]; } // expected-error {{index -1 is out of bounds for '[N]f64'}}
 fn d6<N: isize>(a: &[N]f64) where N: fn(f64) -> f64 { } // expected-error {{'N' is not a type parameter of 'd6'}}
 fn d7<N: isize, N: isize>() { } // expected-error {{duplicate generic parameter 'N'}}
-fn d8<N: isize>() where N > 0 { } // expected-error {{a constant predicate in a 'where' clause is not supported yet}}
 
 // ---- Deduction and written arguments.
 

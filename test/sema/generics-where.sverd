@@ -1,0 +1,81 @@
+// `where T: Copy` and conditions on value parameters (plan §3.9, §3.5).
+// RUN: %sverdc --verify %s
+
+struct Pair<T, U> { first: T, second: U }
+struct Buf { data: Array<f64, 1> }
+const fn is_pow2(n: isize) -> bool { return n > 0 && (n & (n - 1)) == 0; }
+const fn tenth(n: isize) -> bool { return 10 / n > 1; } // expected-error {{constant evaluation failed: division by zero}}
+
+// ---- Copy: a value of the type is read more than once, out of a field,
+// out of an array or a view.
+
+fn dup<T>(x: T) -> Pair<T, T> where T: Copy { return Pair { first: x, second: x }; } // expected-note 3 {{the constraint is here}}
+fn swap<T, U>(p: Pair<T, U>) -> Pair<U, T> where T: Copy, U: Copy { return Pair { first: p.second, second: p.first }; }
+fn get<T>(v: View<T, 1>, i: isize) -> T where T: Copy { return v[i]; }
+fn fill<T, N: isize>(x: T) -> [N]T where T: Copy { return [x; N]; }
+fn through<T>(x: T) -> Pair<T, T> where T: Copy { return dup(x); }
+// A constraint with `fn(...)` on the same parameter.
+fn both<F>(f: F) -> f64 where F: fn(f64) -> f64, F: Copy { let g = f; return f(1.0) + g(2.0); }
+
+fn copies() {
+    let a = dup(1);
+    let r: f64 = 1.0;
+    let v = Array::<f64, 1>::new(2);
+    let x: f64 = get(v, 0);
+    let sq = [](x: f64) -> f64 { return x * x; };
+    let y: f64 = both(sq) + both(sq);
+    let b = Buf { data: Array::<f64, 1>::new(2) };
+    let p = dup(b); // expected-error {{'Buf' does not satisfy 'T: Copy', which 'dup' requires}} expected-note {{a value of this type is moved: the type has a destructor, or holds a value that has one}}
+    let q = dup(Array::<f64, 1>::new(2)); // expected-error {{'Array<f64, 1>' does not satisfy 'T: Copy', which 'dup' requires}} expected-note {{a value of this type is moved: the type has a destructor, or holds a value that has one}}
+}
+fn not_known<T>(x: T) -> Pair<T, T> {
+    return dup(x); // expected-error {{'T' does not satisfy 'T: Copy', which 'dup' requires}} expected-note {{a type parameter is 'Copy' with a constraint such as 'where T: Copy'}}
+}
+
+// ---- Conditions: computed for the values of a call.
+
+fn fft<N: isize>(a: &[N]f64) -> isize where is_pow2(N) { return N; } // expected-note {{the condition that does not hold is here}}
+fn positive<N: isize>() -> isize where N > 0 { return N; } // expected-note 3 {{the condition that does not hold is here}} expected-note 2 {{the condition is here}}
+fn even<M: isize, N: isize>() -> isize where (M + N) % 2 == 0, M != N { return M; } // expected-note {{the condition that does not hold is here}}
+fn tenths<N: isize>() where tenth(N) { } // expected-note {{in this call to 'tenth'}}
+
+fn conditions() {
+    let v8: [8]f64 = [0.0; 8];
+    let v6: [6]f64 = [0.0; 6];
+    let n: isize = fft(&v8) + positive::<3>() + even::<1, 3>();
+    fft(&v6); // expected-error {{this call of 'fft' does not satisfy its 'where' clause, with N = 6}}
+    positive::<0>(); // expected-error {{this call of 'positive' does not satisfy its 'where' clause, with N = 0}}
+    positive::<2 - 5>(); // expected-error {{this call of 'positive' does not satisfy its 'where' clause, with N = -3}}
+    even::<2, 2>(); // expected-error {{this call of 'even' does not satisfy its 'where' clause, with M = 2, N = 2}}
+    // A condition that has no value is an error where it is computed.
+    tenths::<0>(); // expected-note {{in the 'where' clause of this call of 'tenths', with N = 0}}
+}
+
+// ---- In a generic, the parameters have no values: the condition of a
+// callee holds when the function around states the same one.
+
+fn stated<N: isize>() -> isize where N > 0 { return positive::<N>(); }
+fn renamed<M: isize>() -> isize where is_pow2(M), M + 1 > 0 { return positive::<M + 1>() + positive::<3>(); }
+fn unstated<N: isize>() -> isize {
+    return positive::<N>(); // expected-error {{nothing tells here that the 'where' clause of 'positive' holds, with N = N: the same condition must be in the 'where' clause of the function around}}
+}
+// Nothing is deduced from a condition: `N > 0` does not tell `N + 1 > 0`.
+fn implied<N: isize>() -> isize where N > 0 {
+    return positive::<N + 1>(); // expected-error {{nothing tells here that the 'where' clause of 'positive' holds, with N = N + 1: the same condition must be in the 'where' clause of the function around}}
+}
+fn known<N: isize>() -> isize {
+    return positive::<0>(); // expected-error {{this call of 'positive' does not satisfy its 'where' clause, with N = 0}}
+}
+
+// ---- What a `where` clause cannot say.
+
+fn e1<T>(x: T) where T: Copy, T: Copy { } // expected-error {{'T' already has the 'Copy' constraint}}
+fn e2<T>(x: T) where T: Numeric { } // expected-error {{a concept as a constraint is not supported yet; only 'Copy' and 'fn(...)' are}}
+fn e3<N: isize>() where N { } // expected-error {{expected 'bool', found 'isize'}}
+fn e4<T>() where sizeof(T) > 4 { } // expected-error {{a predicate on a type, with 'sizeof', is not supported yet; only conditions on value parameters are}}
+fn e5<N: isize>() where missing(N) { } // expected-error {{use of undeclared function 'missing'}}
+fn e6<N: isize>() where N: Copy { } // expected-error {{'N' is not a type parameter of 'e6'}}
+fn e7() where 1 > 0 { } // expected-error {{a 'where' clause needs generic parameters}}
+struct S<T> where T: Copy { x: T } // expected-error {{a 'where' clause on a struct is not supported yet}}
+
+fn main() -> i32 { return 0; }

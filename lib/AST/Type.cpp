@@ -67,7 +67,7 @@ bool Type::isMoveOnly() const {
   if (const auto *S = dyn_cast<StructType>(this))
     return S->getDecl()->IsMoveOnly;
   if (const auto *P = dyn_cast<TypeParamType>(this))
-    return !P->isValueParam();
+    return !P->isValueParam() && !P->isCopy();
   return K == TK_HeapArray;
 }
 

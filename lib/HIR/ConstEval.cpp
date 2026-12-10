@@ -73,6 +73,7 @@ std::string formatFloat(double V) {
 
 class Evaluator {
   DiagnosticEngine &Diags;
+  const TypeMap *Values;
 
   struct Frame {
     const Function *F;
@@ -484,8 +485,11 @@ class Evaluator {
       Out = *P;
       return true;
     }
-    case Expr::EK_ParamValue:
-      llvm_unreachable("generic HIR in the interpreter");
+    case Expr::EK_ParamValue: {
+      auto It = Values->find(cast<ParamValueExpr>(E)->Param);
+      Out = ConstValue::getInt(cast<ConstIntType>(It->second)->getValue());
+      return true;
+    }
     case Expr::EK_IntLit:
       Out = ConstValue::getInt(
           normalize(cast<IntLitExpr>(E)->Value, intInfo(E->Ty)));
@@ -745,7 +749,8 @@ class Evaluator {
 public:
   const Function *Blocked = nullptr;
 
-  explicit Evaluator(DiagnosticEngine &Diags) : Diags(Diags) {}
+  Evaluator(DiagnosticEngine &Diags, const TypeMap *Values)
+      : Diags(Diags), Values(Values) {}
 
   std::optional<ConstValue> run(const Function &Root) {
     Frame F;
@@ -762,8 +767,9 @@ public:
 } // namespace
 
 std::optional<ConstValue> evaluate(const Function &F, DiagnosticEngine &Diags,
-                                   const Function *&Blocked) {
-  Evaluator E(Diags);
+                                   const Function *&Blocked,
+                                   const TypeMap *Values) {
+  Evaluator E(Diags, Values);
   auto Result = E.run(F);
   Blocked = E.Blocked;
   return Result;

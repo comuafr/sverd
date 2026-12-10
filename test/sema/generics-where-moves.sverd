@@ -1,0 +1,29 @@
+// Without `where T: Copy`, a value of type `T` is moved (plan §3.9); the
+// constraint of one parameter says nothing of another. These errors come
+// from the elaboration of the generic, at its definition.
+// RUN: %sverdc --verify %s
+
+struct Pair<T, U> { first: T, second: U }
+
+fn moved<T>(x: T) -> Pair<T, T> {
+    return Pair { first: x, second: x }; // expected-error {{use of 'x' after it was moved}} expected-note {{moved here}}
+}
+fn half<T, U>(x: T, y: U) -> Pair<T, T> where U: Copy {
+    let a = y;
+    let b = y;
+    return Pair { first: x, second: x }; // expected-error {{use of 'x' after it was moved}} expected-note {{moved here}}
+}
+fn field<T, U>(p: Pair<T, U>) -> Pair<U, T> where T: Copy {
+    return Pair { first: p.second, second: p.first }; // expected-error {{cannot move a value of type 'U' out of a field}}
+}
+
+// With it: fine.
+fn copied<T>(x: T) -> Pair<T, T> where T: Copy { return Pair { first: x, second: x }; }
+fn swapped<T, U>(p: Pair<T, U>) -> Pair<U, T> where T: Copy, U: Copy {
+    return Pair { first: p.second, second: p.first };
+}
+fn element<T>(a: &[3]T, v: View<T, 1>) -> Pair<T, T> where T: Copy {
+    return Pair { first: a[0], second: v[1] };
+}
+
+fn main() -> i32 { return 0; }

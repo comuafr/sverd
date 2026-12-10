@@ -660,8 +660,11 @@ bool elaborate(Module &M, ASTContext &Ctx, DiagnosticEngine &Diags);
 /// computation that does not seem to end and a recursion too deep. If the
 /// evaluation meets a call to a function that has no body, it stops without
 /// a diagnostic and \p Blocked is that function.
+/// \p Values gives the value parameters the body mentions: a predicate
+/// of a `where` clause is evaluated for those of a call (plan §3.9).
 std::optional<ConstValue> evaluate(const Function &F, DiagnosticEngine &Diags,
-                                   const Function *&Blocked);
+                                   const Function *&Blocked,
+                                   const TypeMap *Values = nullptr);
 
 /// Prints the module in a stable textual form (`sverdc --emit-hir`).
 void print(const Module &M, llvm::raw_ostream &OS);

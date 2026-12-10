@@ -74,7 +74,7 @@ public:
 
   /// Whether values of this type are moved rather than copied: the type has
   /// a destructor, or contains one that has (plan §3.5). A type parameter
-  /// is, as long as no constraint says its values can be copied.
+  /// is, unless its `Copy` constraint says its values can be copied.
   bool isMoveOnly() const;
 
   /// Whether the type mentions a generic parameter, of type or of value:
@@ -275,6 +275,7 @@ class TypeParamType : public Type {
   llvm::StringRef Name;
   unsigned Index;
   bool Value;
+  bool Copy = false;
 
 public:
   TypeParamType(llvm::StringRef Name, unsigned Index, bool Value = false)
@@ -282,6 +283,10 @@ public:
   llvm::StringRef getName() const { return Name; }
   /// `N: isize`: stands for a value, not for a type.
   bool isValueParam() const { return Value; }
+  /// `where T: Copy`: only stands for types whose values are copied, so a
+  /// value of the type is (plan §3.5).
+  bool isCopy() const { return Copy; }
+  void setCopy() { Copy = true; }
   /// Position among the parameters of the declaration.
   unsigned getIndex() const { return Index; }
   static bool classof(const Type *T) { return T->getKind() == TK_TypeParam; }

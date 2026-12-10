@@ -77,8 +77,8 @@ fn structs(a: i32) {
 
 struct Mat<T, N: u8> { d: T } // expected-error {{a value parameter that is not an 'isize' is not supported yet}}
 struct Num<T> where T: Numeric { d: T } // expected-error {{a 'where' clause on a struct is not supported yet}}
-fn numeric<T>(x: T) -> T where T: Numeric { return x + x; } // expected-error {{a concept as a constraint is not supported yet; only 'fn(...)' is}}
-fn sized<T>(x: T) -> i32 where sizeof(T) > 4 { return 0; } // expected-error {{a constant predicate in a 'where' clause is not supported yet}}
+fn numeric<T>(x: T) -> T where T: Numeric { return x + x; } // expected-error {{a concept as a constraint is not supported yet; only 'Copy' and 'fn(...)' are}}
+fn sized<T>(x: T) -> i32 where sizeof(T) > 4 { return 0; } // expected-error {{a predicate on a type, with 'sizeof', is not supported yet; only conditions on value parameters are}}
 fn value<N: bool>() -> isize { return 0; } // expected-error {{a value parameter that is not an 'isize' is not supported yet}}
 fn lambda<T>(x: T) { let f = [](y: f64) -> f64 { return y; }; } // expected-error {{a lambda in a generic function is not supported yet}}
 const fn constant<T>(x: T) -> T { return x; } // expected-error {{a generic const fn is not supported yet}}
@@ -94,7 +94,10 @@ fn unknown<T>(x: T) where U: fn(f64) -> f64 { } // expected-error {{'U' is not a
 fn again<F>(f: F) where F: fn(f64) -> f64, F: fn(i32) -> i32 { } // expected-error {{'F' already has a 'fn' constraint}}
 fn same<T>(x: T) { } // expected-note {{previous declaration is here}}
 fn same<U>(y: U) { } // expected-error {{redefinition of function 'same'}}
-fn plain() where 1 > 0 { } // expected-error {{a constant predicate in a 'where' clause is not supported yet}}
+fn plain() where 1 > 0 { } // expected-error {{a 'where' clause needs generic parameters}}
 
 // A call of a function that could not be declared says nothing more.
 fn uses_unsupported() -> isize { return value::<i32>() + numeric(1); }
+
+// A generic struct that cannot be declared: its fields say nothing more.
+struct f64<T, N: isize> { d: T, e: [N]T } // expected-error {{'f64' is a builtin type}}

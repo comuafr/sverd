@@ -126,6 +126,13 @@ class Sema {
   void requireConstCallee(SourceLoc Loc, const FunctionDecl *Target);
   bool constValue(ConstDecl *C, SourceLoc Use);
   std::optional<ConstValue> evalConst(Expr *E, Type *Ty);
+  hir::Function *lowerConstExpr(Expr *E, Type *Ty);
+  std::optional<ConstValue> runConst(hir::Function *F, SourceLoc Loc,
+                                     const TypeMap *Values);
+  void preparePredicates(FunctionDecl *F);
+  bool samePredicate(const Expr *Theirs, const Expr *Ours, const TypeMap &Map);
+  bool checkPredicates(CallExpr *E, FunctionDecl *F, const Deduction &D,
+                       bool Diagnose);
   std::optional<int64_t> evalConstISize(Expr *E);
 
   enum class PlaceKind { NotPlace, Immutable, Mutable };

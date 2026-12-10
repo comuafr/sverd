@@ -1,0 +1,59 @@
+// `where T: Copy` and conditions on value parameters (plan §3.9), compiled
+// and run: a value of a `Copy` type parameter is read more than once and
+// out of a view, so a stencil is generic over the type of its pixels.
+//
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc -O0 -g -c %s -o %t.o && %clang -fsanitize=address %t.o %rt -o %t.asan
+// RUN: env ASAN_OPTIONS=detect_leaks=1 %t.asan | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Pair<T, U> { first: T, second: U }
+struct Rgb { r: u8, g: u8, b: u8 }
+const fn is_pow2(n: isize) -> bool { return n > 0 && (n & (n - 1)) == 0; }
+
+fn twice<T>(x: T) -> Pair<T, T> where T: Copy { return Pair { first: x, second: x }; }
+fn swap<T, U>(p: Pair<T, U>) -> Pair<U, T> where T: Copy, U: Copy { return Pair { first: p.second, second: p.first }; }
+fn get<T>(v: View<T, 1>, i: isize) -> T where T: Copy { return v[i]; }
+fn fill<T, N: isize>(x: T) -> [N]T where T: Copy, N > 0 { return [x; N]; }
+fn fft<N: isize>(a: &[N]f64) -> isize where is_pow2(N) { return N; }
+fn both<N: isize>(a: &[N]f64) -> isize where N > 0, N % 2 == 0 { return fft2(a); }
+fn fft2<N: isize>(a: &[N]f64) -> isize where N % 2 == 0 { return N / 2; }
+
+// Generic over the pixel: the kernel does the arithmetic, on `f32` or on a
+// struct.
+fn stencil3<T, F>(src: View<T, 2>, dst: View<mut T, 2>, k: &F)
+    where T: Copy, F: fn([9]T) -> T
+{
+    for j in 1..(src.extent(1) - 1), i in 1..(src.extent(0) - 1) {
+        dst[i, j] = k([src[i-1, j-1], src[i, j-1], src[i+1, j-1],
+                       src[i-1, j],   src[i, j],   src[i+1, j],
+                       src[i-1, j+1], src[i, j+1], src[i+1, j+1]]);
+    }
+}
+
+fn main() -> i32 {
+    let t = twice(3);
+    let s = swap(Pair { first: 1.5, second: 7u8 });
+    let a = fill::<i32, 4>(9);
+    let v8: [8]f64 = [0.0; 8];
+    let v6: [6]f64 = [0.0; 6];
+    let mut arr = Array::<f32, 1>::new(3);
+    arr[1] = 2.5f32;
+    // CHECK: 3 3 7 1.5 9 8 3 2.5
+    unsafe { printf("%ld %ld %d %g %d %ld %ld %g\n", t.first, t.second, s.first as i32, s.second, a[3], fft(&v8), both(&v6), get(arr, 1) as f64); }
+
+    let mut img = Array::<f32, 2>::new(5, 5);
+    let mut out = Array::<f32, 2>::new(5, 5);
+    for j in 0..5, i in 0..5 { img[i, j] = (i + j) as f32; }
+    let mean = [](p: [9]f32) -> f32 { let mut s: f32 = 0.0f32; for n in 0..9 { s += p[n]; } return s / 9.0f32; };
+    stencil3(img, out, &mean);
+    let mut rgb = Array::<Rgb, 2>::new(4, 4);
+    let mut rgb2 = Array::<Rgb, 2>::new(4, 4);
+    for j in 0..4, i in 0..4 { rgb[i, j] = Rgb { r: (i * 10) as u8, g: (j * 10) as u8, b: 1u8 }; }
+    let center = [](p: [9]Rgb) -> Rgb { return Rgb { r: p[4].r, g: p[5].g, b: p[0].b + p[8].b }; };
+    stencil3(rgb, rgb2, &center);
+    // CHECK: 2 6 20 10 2
+    unsafe { printf("%g %g %d %d %d\n", out[1, 1] as f64, out[3, 3] as f64, rgb2[2, 1].r as i32, rgb2[2, 1].g as i32, rgb2[2, 1].b as i32); }
+    return 0;
+}

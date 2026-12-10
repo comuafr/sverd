@@ -19,6 +19,9 @@ class Expr;
 class BlockStmt;
 class FunctionDecl;
 class StructDecl;
+namespace hir {
+class Function;
+}
 class EnumDecl;
 class FieldDecl;
 class VarDecl;
@@ -604,8 +607,10 @@ struct GenericParam {
   /// Set by Sema: what stands for the parameter, a type or a value.
   TypeParamType *Ty = nullptr;
   bool isValue() const { return ValueTy != nullptr; }
-  /// Set by Sema: where the `where` clause constrains the parameter.
+  /// Set by Sema: where the `where` clause constrains the parameter, with
+  /// `fn(...)` and with `Copy`.
   SourceLoc ConstraintLoc;
+  SourceLoc CopyLoc;
 };
 
 /// One predicate of a `where` clause: `Param: Bound`, the bound being a
@@ -615,6 +620,9 @@ struct WherePredicate {
   llvm::StringRef Param;
   TypeRepr *Bound = nullptr;
   Expr *Cond = nullptr;
+  /// Set by Sema for a condition that checked: the function that computes
+  /// it, the value parameters being given to the interpreter.
+  hir::Function *CondFn = nullptr;
 };
 
 class FunctionDecl {
@@ -651,6 +659,8 @@ public:
   unsigned NumImplGenerics = 0;
   std::vector<WherePredicate> Where;
   bool isGeneric() const { return !Generics.empty(); }
+  /// Set by Sema: the conditions of the `where` clause are checked.
+  bool PredicatesDone = false;
   /// Set by Sema: the signature uses what generics do not have yet; the
   /// function is neither checked nor callable.
   bool Unsupported = false;

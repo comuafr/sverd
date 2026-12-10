@@ -402,3 +402,28 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Un nom seul en argument** (`Vec<K>`) est résolu par Sema : type s'il en existe un de ce nom, sinon constante.
 - Le stencil reste limité à un type de pixel fixé (`f64`) : le rendre générique sur le pixel demande `Copy`, donc l'étape 4.
 - Le critère 1 de M3 n'est atteint qu'à moitié : `dot<T>` demande le concept `Numeric`.
+
+### Tour 23
+
+**Demandé** : « oui, pousse et dis moi la suite », puis « oui, démarre le morceau 1 avec Copy en concept prédéfini » (étape 4 de M3, morceau 1 : `Copy` et prédicats constants).
+
+**Fait** :
+- Commit de l'étape 3 poussé sur `origin/main` ; le commit de journal de l'essai du stencil a été retiré de l'historique local avant, à la demande de l'auteur.
+- **`where T: Copy`** : dans le corps, une valeur de type `T` se copie (lue plusieurs fois, sortie d'un champ, d'un tableau, d'une vue). À l'appel, un type move-only est refusé : « 'Buf' does not satisfy 'T: Copy', which 'dup' requires », avec une note sur la contrainte. `fn swap(p: Pair<T, U>) -> Pair<U, T>` s'écrit.
+- **Stencil générique sur le type du pixel** : `fn stencil3<T, F>(src: View<T, 2>, dst: View<mut T, 2>, k: &F) where T: Copy, F: fn([9]T) -> T`, exécuté sur `f32` et sur un struct `Rgb` ; à `-O2` le noyau est inliné (`test/exec/generics-where.sverd`, `test/codegen/generics-values.sverd`).
+- **Conditions sur les valeurs** : `where N > 0`, `where is_pow2(N)` (une `const fn` dans `where` : le critère 4 de M3 est atteint), plusieurs conditions séparées par des virgules. Calculées à l'appel par l'interpréteur ; une condition fausse donne « this call of 'fft' does not satisfy its 'where' clause, with N = 6 » et une note sur la condition.
+- **Dans un corps générique**, la condition d'un appelé doit être énoncée par la fonction autour, à la substitution près ; sinon erreur à la définition.
+- **D28** inscrit dans le plan (table §2 et §13, point 16) : `Copy` est un concept prédéfini.
+- Tests : `test/sema/generics-where.sverd`, `test/sema/generics-where-moves.sverd`, `test/exec/generics-where.sverd`, complément dans `test/codegen/generics-values.sverd`. 82 tests passent, aussi avec le compilateur sous ASan.
+- Documentation : précisions de §3.9, ligne M3 du `README.md`, architecture dans `CLAUDE.md`.
+- Commit local, non poussé.
+
+**Écarts** :
+- **J'avais annoncé à tort** qu'avec `Copy` « un `T` ne contient plus de référence modifiable » et que les garde-fous de §3.4 cesseraient d'être prudents. C'est faux avec la définition retenue : une référence et une vue ne sont pas move-only, donc elles sont `Copy`. Les garde-fous restent prudents pour un `T: Copy` (`fold(f, f(init, n), n - 1)` reste refusé). Le stencil passe quand même, parce que les voisins sont lus par valeur. Lever ces refus demanderait une contrainte distincte (« sans emprunt »), que le plan ne nomme pas : à trancher par l'auteur.
+- **Aucune déduction entre conditions** : `where N > 0` ne permet pas d'appeler `positive::<N + 1>()`. Choix pris seul, pour ne pas mettre de solveur dans le compilateur ; la règle « même condition » garde « une instanciation ne peut pas échouer sur une clause `where` ».
+- **Rien n'est tiré d'une condition dans le corps** : `where N > 5` ne valide pas `[N - 5]T` à la définition ; la taille reste vérifiée à l'instance.
+- **`where` sur un struct** toujours refusé (« not supported yet »), donc l'exemple du plan `struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0` ne s'écrit pas encore. Une instance de struct naît aussi par substitution, loin de tout site d'appel : le point de vérification reste à concevoir.
+- **Prédicats sur un type** (`sizeof(T) <= 16`, `is_copy<T>`) et combinaisons de contraintes de concept par `&&`, `||`, `!` : « not supported yet ». Sur les valeurs, `&&`, `||` et `!` passent, ce sont des expressions `bool`.
+- **`Copy` porté par le paramètre de type lui-même**, pas par `ConstraintEnv` : `Type::isMoveOnly` doit le lire sans passer par Sema. Écart mineur à l'architecture de §6.4.
+- Si l'évaluation d'une condition échoue (division par zéro dans une `const fn`), l'erreur est signalée même quand l'appel aurait pu choisir une autre surcharge. Sans effet tant que la surcharge par contraintes (étape 5) n'existe pas.
+- Le fuzzing sous ASan a trouvé un crash du compilateur qui datait de l'étape 3 : un struct générique portant le nom d'un type prédéfini (`struct f64<T, N: isize>`) laissait ses paramètres sans type. Corrigé, et couvert par `test/sema/generics.sverd`. Second passage : 10800 exécutions, aucun crash.

@@ -336,7 +336,11 @@ void Sema::declareStructs(TranslationUnit &TU) {
     std::set<llvm::StringRef> Seen;
     enterGenerics(S->Generics);
     for (FieldDecl *F : S->Fields) {
-      F->Ty = S->Unsupported ? Ctx.getError() : resolveType(F->TyRepr);
+      // A struct that could not be declared has no parameters to resolve
+      // its fields with.
+      bool Declared = !S->isGeneric() || S->Generics[0].Ty;
+      F->Ty =
+          S->Unsupported || !Declared ? Ctx.getError() : resolveType(F->TyRepr);
       if (!Seen.insert(F->Name).second)
         Diags.error(F->Loc, "duplicate field '" + F->Name + "'");
       // Plan §3.4, guard 4.
@@ -495,13 +499,13 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                             "'export_name' does not apply");
       F->Unsupported |= What || Later;
     }
+    if (!F->isGeneric() && !F->Where.empty())
+      Diags.error(F->Where[0].Loc, "a 'where' clause needs generic parameters");
     for (WherePredicate &W : F->Where) {
-      if (W.Cond) {
-        Diags.error(W.Loc, "a constant predicate in a 'where' clause is not "
-                           "supported yet");
-        F->Unsupported = true;
+      // A condition on the value parameters: checked once every function
+      // is declared, for it may call one (preparePredicates).
+      if (W.Cond || !F->isGeneric())
         continue;
-      }
       GenericParam *GP = nullptr;
       for (GenericParam &P : F->Generics)
         if (P.Name == W.Param)
@@ -511,9 +515,20 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                                F->Name + "'");
         continue;
       }
+      // `Copy` is the one concept there is before concepts are declared
+      // (plan §3.5).
+      if (W.Bound->K == TypeRepr::Named && W.Bound->Name == "Copy" &&
+          !lookupNamedType("Copy")) {
+        if (GP->Ty->isCopy())
+          Diags.error(W.Loc,
+                      "'" + W.Param + "' already has the 'Copy' constraint");
+        GP->Ty->setCopy();
+        GP->CopyLoc = W.Loc;
+        continue;
+      }
       if (W.Bound->K != TypeRepr::Function) {
         Diags.error(W.Bound->Loc, "a concept as a constraint is not supported "
-                                  "yet; only 'fn(...)' is");
+                                  "yet; only 'Copy' and 'fn(...)' are");
         F->Unsupported = true;
         continue;
       }
@@ -693,6 +708,7 @@ void Sema::checkFunction(FunctionDecl *F) {
     return;
   }
   F->BodyState = FunctionDecl::Checking;
+  preparePredicates(F);
   auto SavedTypeScope = std::move(TypeScope);
   enterGenerics(F->Generics);
   unsigned ErrorsBefore = Diags.getNumErrors();
@@ -753,6 +769,8 @@ bool Sema::check(TranslationUnit &TU) {
     }
     constValue(C, C->Loc);
   }
+  for (FunctionDecl *F : TU.Functions)
+    preparePredicates(F);
   for (FunctionDecl *F : TU.Functions)
     checkFunction(F);
   return !Diags.hasErrors();
@@ -921,6 +939,19 @@ std::optional<ConstValue> Sema::evalConst(Expr *E, Type *Ty) {
     SawErrorType = true;
     return std::nullopt;
   }
+  bool SavedErrorType = SawErrorType;
+  hir::Function *F = lowerConstExpr(E, Ty);
+  std::optional<ConstValue> V;
+  if (F)
+    V = runConst(F, E->Loc, nullptr);
+  // Until a value comes out, whatever needs it is in error too.
+  SawErrorType = !V || SavedErrorType;
+  return V;
+}
+
+/// Checks the constant expression \p E against \p Ty and lowers it, with
+/// the `const fn` it calls; null if it has errors, reported here or before.
+hir::Function *Sema::lowerConstExpr(Expr *E, Type *Ty) {
   unsigned ErrorsBefore = Diags.getNumErrors();
   bool SavedReported = ConstTypeReported, SavedErrorType = SawErrorType;
   ConstTypeReported = SawErrorType = false;
@@ -929,10 +960,11 @@ std::optional<ConstValue> Sema::evalConst(Expr *E, Type *Ty) {
   --ConstExprDepth;
   Ok &= !SawErrorType && Diags.getNumErrors() == ErrorsBefore;
   ConstTypeReported = SavedReported;
-  // Until a value comes out, whatever needs it is in error too.
-  SawErrorType = true;
-  if (!Ok)
-    return std::nullopt;
+  SawErrorType |= SavedErrorType;
+  if (!Ok) {
+    SawErrorType = true;
+    return nullptr;
+  }
 
   hir::Function *F = ConstLower->expression(E);
   while (const FunctionDecl *Pending = ConstLower->nextPending()) {
@@ -946,22 +978,167 @@ std::optional<ConstValue> Sema::evalConst(Expr *E, Type *Ty) {
     else if (!FD->BodyHasErrors)
       ConstLower->lowerBody(FD);
   }
+  return F;
+}
+
+/// The value \p F computes, \p Values being those of the value parameters
+/// it mentions; nullopt if it has none, an error being reported, here or
+/// before.
+std::optional<ConstValue> Sema::runConst(hir::Function *F, SourceLoc Loc,
+                                         const TypeMap *Values) {
   const hir::Function *Blocked = nullptr;
-  std::optional<ConstValue> V = hir::evaluate(*F, Diags, Blocked);
+  std::optional<ConstValue> V = hir::evaluate(*F, Diags, Blocked, Values);
   if (Blocked) {
     // With errors in its body, enough is said already.
     const FunctionDecl *FD = ConstLower->declOf(Blocked);
     if (FD->BodyState == FunctionDecl::Checking) {
-      Diags.error(E->Loc, "this constant expression calls '" + FD->Name +
-                              "', whose body is still being checked: the "
-                              "body depends on it");
+      Diags.error(Loc, "this constant expression calls '" + FD->Name +
+                           "', whose body is still being checked: the "
+                           "body depends on it");
       Diags.note(FD->Loc, "declared here");
     }
     return std::nullopt;
   }
-  if (V)
-    SawErrorType = SavedErrorType;
   return V;
+}
+
+/// Checks the conditions of the `where` clause of \p F, once: each is a
+/// `bool` constant expression on its value parameters (plan §3.9).
+void Sema::preparePredicates(FunctionDecl *F) {
+  if (F->PredicatesDone || !F->isGeneric() || F->Unsupported)
+    return;
+  F->PredicatesDone = true;
+  FreshContext Fresh(*this);
+  enterGenerics(F->Generics);
+  for (WherePredicate &W : F->Where) {
+    if (!W.Cond)
+      continue;
+    // What the plan has and the compiler has not yet.
+    llvm::StringRef Later;
+    auto Scan = [&](auto &&Self, const Expr *E) -> void {
+      if (const auto *N = dyn_cast<NameExpr>(E)) {
+        if (Later.empty() &&
+            (N->Name == "sizeof" || N->Name == "is_copy" ||
+             (TypeScope.count(N->Name) && !TypeScope[N->Name]->isValueParam())))
+          Later = N->Name;
+      } else if (const auto *P = dyn_cast<ParenExpr>(E)) {
+        Self(Self, P->Sub);
+      } else if (const auto *U = dyn_cast<UnaryExpr>(E)) {
+        Self(Self, U->Sub);
+      } else if (const auto *B = dyn_cast<BinaryExpr>(E)) {
+        Self(Self, B->LHS);
+        Self(Self, B->RHS);
+      } else if (const auto *C = dyn_cast<CallExpr>(E)) {
+        Self(Self, C->Callee);
+        for (const Expr *A : C->Args)
+          Self(Self, A);
+      }
+    };
+    Scan(Scan, W.Cond);
+    if (!Later.empty()) {
+      Diags.error(W.Loc, "a predicate on a type, with '" + Later +
+                             "', is not supported yet; only conditions on "
+                             "value parameters are");
+      continue;
+    }
+    W.CondFn = lowerConstExpr(W.Cond, Ctx.getBool());
+  }
+  TypeScope.clear();
+}
+
+/// Whether the condition \p Theirs of a callee, its parameters standing
+/// for what \p Map says, is the condition \p Ours of the generic being
+/// checked: the same operators and functions on the same values.
+bool Sema::samePredicate(const Expr *Theirs, const Expr *Ours,
+                         const TypeMap &Map) {
+  Theirs = ignoreParens(Theirs);
+  Ours = ignoreParens(Ours);
+  if (Theirs->Ty && Theirs->Ty->isInteger() && !isa<CallExpr>(Theirs))
+    if (Type *A = symbolicValue(Theirs)) {
+      Type *B = symbolicValue(Ours);
+      return B && Ctx.substitute(A, Map) == B;
+    }
+  if (Theirs->getKind() != Ours->getKind())
+    return false;
+  if (const auto *B = dyn_cast<BinaryExpr>(Theirs)) {
+    const auto *O = cast<BinaryExpr>(Ours);
+    return B->Op == O->Op && !B->OpTarget && !O->OpTarget &&
+           samePredicate(B->LHS, O->LHS, Map) &&
+           samePredicate(B->RHS, O->RHS, Map);
+  }
+  if (const auto *U = dyn_cast<UnaryExpr>(Theirs)) {
+    const auto *O = cast<UnaryExpr>(Ours);
+    return U->Op == O->Op && !U->OpTarget && !O->OpTarget &&
+           samePredicate(U->Sub, O->Sub, Map);
+  }
+  if (const auto *L = dyn_cast<BoolLitExpr>(Theirs))
+    return L->Value == cast<BoolLitExpr>(Ours)->Value;
+  if (const auto *C = dyn_cast<CallExpr>(Theirs)) {
+    const auto *O = cast<CallExpr>(Ours);
+    if (!C->Target || C->Target != O->Target || !C->TypeArgs.empty() ||
+        C->Args.size() != O->Args.size())
+      return false;
+    for (size_t I = 0; I != C->Args.size(); ++I)
+      if (!samePredicate(C->Args[I], O->Args[I], Map))
+        return false;
+    return true;
+  }
+  return false;
+}
+
+/// The conditions of the `where` clause of \p F for the call \p E, whose
+/// arguments \p D gives. With numbers for the value parameters, each is
+/// computed. With the parameters of the generic around, nothing is known
+/// of them but its own conditions: one of them must be the same.
+bool Sema::checkPredicates(CallExpr *E, FunctionDecl *F, const Deduction &D,
+                           bool Diagnose) {
+  preparePredicates(F);
+  TypeMap Map = D.map();
+  bool Known = true;
+  std::string Values;
+  for (size_t I = 0; I != D.Params.size(); ++I)
+    if (D.Params[I]->isValueParam()) {
+      Known &= isa<ConstIntType>(D.Bound[I]);
+      Values += (Values.empty() ? "" : ", ") + D.Params[I]->getName().str() +
+                " = " + D.Bound[I]->str();
+    }
+  if (CurFn)
+    preparePredicates(CurFn);
+  for (const WherePredicate &W : F->Where) {
+    if (!W.Cond || !W.CondFn)
+      continue;
+    if (Known) {
+      auto V = runConst(W.CondFn, E->Loc, &Map);
+      if (V && V->Int)
+        continue;
+      if (V && Diagnose) {
+        Diags.error(E->Loc, "this call of '" + F->Name +
+                                "' does not satisfy its 'where' clause, with " +
+                                Values);
+        Diags.note(W.Loc, "the condition that does not hold is here");
+      } else if (!V) {
+        Diags.note(E->Loc, "in the 'where' clause of this call of '" + F->Name +
+                               "', with " + Values);
+      }
+      return false;
+    }
+    bool Stated = false;
+    if (CurFn)
+      for (const WherePredicate &Mine : CurFn->Where)
+        Stated |=
+            Mine.Cond && Mine.CondFn && samePredicate(W.Cond, Mine.Cond, Map);
+    if (Stated)
+      continue;
+    if (Diagnose) {
+      Diags.error(E->Loc, "nothing tells here that the 'where' clause of '" +
+                              F->Name + "' holds, with " + Values +
+                              ": the same condition must be in the 'where' "
+                              "clause of the function around");
+      Diags.note(W.Loc, "the condition is here");
+    }
+    return false;
+  }
+  return true;
 }
 
 /// The value of \p E, a constant expression of type `isize`: the size of
@@ -2030,8 +2207,10 @@ void Sema::declareGenerics(std::vector<GenericParam> &Params,
 
 void Sema::enterGenerics(const std::vector<GenericParam> &Params) {
   TypeScope.clear();
+  // A declaration refused before its parameters were made has none.
   for (const GenericParam &P : Params)
-    TypeScope[P.Name] = P.Ty;
+    if (P.Ty)
+      TypeScope[P.Name] = P.Ty;
 }
 
 /// Reports a type an instantiation made and the language has not, such as
@@ -2502,6 +2681,27 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
     }
     return Fail();
   }
+
+  for (size_t I = 0; I != D.Params.size(); ++I) {
+    if (!D.Params[I]->isCopy() || !D.Bound[I]->isMoveOnly())
+      continue;
+    if (Diagnose) {
+      Diags.error(E->Loc, quote(D.Bound[I]) + " does not satisfy '" +
+                              D.Params[I]->getName() + ": Copy', which '" +
+                              F->Name + "' requires");
+      Diags.note(F->Generics[I].CopyLoc, "the constraint is here");
+      if (isa<TypeParamType>(D.Bound[I]))
+        Diags.note(E->Loc, "a type parameter is 'Copy' with a constraint such "
+                           "as 'where " +
+                               D.Bound[I]->str() + ": Copy'");
+      else
+        Diags.note(E->Loc, "a value of this type is moved: the type has a "
+                           "destructor, or holds a value that has one");
+    }
+    return Fail();
+  }
+  if (!checkPredicates(E, F, D, Diagnose))
+    return Fail();
 
   // The arguments against the signature the type arguments give.
   bool Ok = true;

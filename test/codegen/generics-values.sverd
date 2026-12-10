@@ -39,3 +39,17 @@ pub fn smooth(src: View<f64, 1>, dst: View<mut f64, 1>) {
 // CHECK-LABEL: define internal void @{{.*}}7stencil{{.*}}Iv3_L{{[0-9]+}}_E(
 // CHECK: alloca [3 x double]
 // CHECK-LABEL: define internal double @{{.*}}5total{{.*}}Iv5_E(
+
+// A stencil generic over its pixel (`where T: Copy`) costs nothing either.
+fn stencil3<T, F>(src: View<T, 1>, dst: View<mut T, 1>, k: &F)
+    where T: Copy, F: fn([3]T) -> T
+{
+    for i in 1..(src.len() - 1) { dst[i] = k([src[i - 1], src[i], src[i + 1]]); }
+}
+// OPT-LABEL: define void @{{.*}}smooth_f32
+// OPT-NOT: call {{.*}}@_Sv
+// OPT: ret void
+pub fn smooth_f32(src: View<f32, 1>, dst: View<mut f32, 1>) {
+    let k = [](p: [3]f32) -> f32 { return (p[0] + p[1] + p[2]) / 3.0f32; };
+    stencil3(src, dst, &k);
+}
