@@ -249,6 +249,9 @@ class Lowering {
   }
 
   /// A compiler temporary.
+  /// The statements to put ahead of the one being lowered.
+  std::vector<hir::Stmt *> Ahead;
+
   hir::Local *makeTemp(llvm::StringRef Name, Type *Ty) {
     auto *L = Ctx.make<hir::Local>();
     L->Id = Cur->Locals.size();
@@ -569,6 +572,8 @@ class Lowering {
                                           Loc);
     case Expr::EK_Paren:
       return lowerValue(cast<ParenExpr>(E)->Sub);
+    case Expr::EK_Try:
+      return lowerTry(cast<TryExpr>(E));
     case Expr::EK_Path:
       if (const FunctionDecl *Fn = cast<PathExpr>(E)->Fn)
         return Ctx.make<hir::FnAddrExpr>(function(Fn), E->Ty, Loc);
@@ -763,11 +768,67 @@ class Lowering {
 
   hir::BlockStmt *lowerBlock(const BlockStmt *B) {
     std::vector<hir::Stmt *> Stmts;
+    // What the statement around this block still waits to put ahead of
+    // itself is not for this block.
+    std::vector<hir::Stmt *> Outer;
+    std::swap(Outer, Ahead);
     UnsafeDepth += B->IsUnsafe;
     for (const Stmt *S : B->Stmts)
-      Stmts.push_back(lowerStmt(S));
+      lowerInto(Stmts, S);
     UnsafeDepth -= B->IsUnsafe;
+    std::swap(Outer, Ahead);
     return Ctx.make<hir::BlockStmt>(std::move(Stmts), B->Loc);
+  }
+
+  /// Lowers \p S at the end of \p Stmts, after the tests of its `try`.
+  void lowerInto(std::vector<hir::Stmt *> &Stmts, const Stmt *S) {
+    hir::Stmt *H = lowerStmt(S);
+    Stmts.insert(Stmts.end(), Ahead.begin(), Ahead.end());
+    Ahead.clear();
+    Stmts.push_back(H);
+  }
+
+  /// `try e` (plan §3.12): ahead of the statement, `e` goes to a temporary
+  /// whose tag is tested, and the function returns when it is the `None`
+  /// or the `Err`. The returns are ordinary ones: the elaboration gives
+  /// them the pending destructions. The value is then what the temporary
+  /// carries.
+  hir::Expr *lowerTry(const TryExpr *T) {
+    SourceLoc Loc = T->Loc;
+    Type *U = T->Sub->Ty;
+    unsigned Ok = T->OkVariant, Fail = 1 - Ok;
+    const EnumDecl *D = T->Enum;
+    hir::Expr *Init = lowerValue(T->Sub);
+    hir::Local *Tmp = makeTemp("try", U);
+    Ahead.push_back(Ctx.make<hir::LetStmt>(Tmp, Init, Loc));
+    auto Value = [&](unsigned Variant, std::vector<hir::Stmt *> &Stmts,
+                     llvm::StringRef Name) -> hir::Expr * {
+      Type *PT = D->Variants[Variant].Payload[0];
+      if (!PT->isMoveOnly())
+        return Ctx.make<hir::CopyExpr>(
+            Ctx.make<hir::EnumPayloadExpr>(Ctx.make<hir::LocalExpr>(Tmp, Loc),
+                                           Variant, 0, PT, Loc),
+            Loc);
+      hir::Local *L = makeTemp(Name, PT);
+      Stmts.push_back(Ctx.make<hir::EnumUnpackStmt>(
+          Tmp, Variant, std::vector<hir::Local *>{L}, Loc));
+      return Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(L, Loc), Loc);
+    };
+    std::vector<hir::Stmt *> Then;
+    std::vector<hir::Expr *> Args;
+    if (!D->Variants[Fail].Payload.empty())
+      Args.push_back(Value(Fail, Then, "err"));
+    Then.push_back(Ctx.make<hir::ReturnStmt>(
+        Ctx.make<hir::EnumMakeExpr>(Fail, std::move(Args), T->RetTy, Loc),
+        Loc));
+    hir::Expr *Cond = Ctx.make<hir::BinaryExpr>(
+        BinaryOp::Eq,
+        Ctx.make<hir::EnumTagExpr>(Ctx.make<hir::LocalExpr>(Tmp, Loc),
+                                   Ctx.getU8(), Loc),
+        Ctx.make<hir::IntLitExpr>(Fail, Ctx.getU8(), Loc), Ctx.getBool(), Loc);
+    Ahead.push_back(Ctx.make<hir::IfStmt>(
+        Cond, Ctx.make<hir::BlockStmt>(std::move(Then), Loc), nullptr, Loc));
+    return Value(Ok, Ahead, "ok");
   }
 
   hir::Stmt *lowerFor(const ForStmt *F, size_t Index) {
@@ -845,9 +906,14 @@ class Lowering {
       if (I->Else) {
         if (const auto *EB = dyn_cast<BlockStmt>(I->Else))
           Else = lowerBlock(EB);
-        else
-          Else = Ctx.make<hir::BlockStmt>(
-              std::vector<hir::Stmt *>{lowerStmt(I->Else)}, I->Else->Loc);
+        else {
+          // The `try` of an `else if` are tested in the `else`.
+          std::vector<hir::Stmt *> Outer, Stmts;
+          std::swap(Outer, Ahead);
+          lowerInto(Stmts, I->Else);
+          std::swap(Outer, Ahead);
+          Else = Ctx.make<hir::BlockStmt>(std::move(Stmts), I->Else->Loc);
+        }
       }
       return Ctx.make<hir::IfStmt>(Cond, Then, Else, Loc);
     }

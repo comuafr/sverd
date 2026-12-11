@@ -316,6 +316,10 @@ public:
       OS << "deref";
       expr(cast<DerefExpr>(E)->Sub);
       break;
+    case Expr::EK_Try:
+      OS << "try";
+      expr(cast<TryExpr>(E)->Sub);
+      break;
     case Expr::EK_ArrayLit:
       OS << "array";
       for (const Expr *El : cast<ArrayLitExpr>(E)->Elements)

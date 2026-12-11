@@ -631,3 +631,23 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Informations de debug** : une fonction du prélude est rattachée au fichier de l'unité, avec ses numéros de ligne dans le prélude.
 - **Coût** : le prélude est analysé à chaque compilation (une cinquantaine de lignes). Non mesuré.
 - Il reste `try` (morceau 4) pour l'exemple §5.7 et le dernier critère d'acceptation de M3b.
+
+### Tour 33
+
+**Demandé** : « oui, pousse et passe au morceau 4 » (`try`, puis les critères d'acceptation de M3b).
+
+**Fait** :
+- Commit du morceau 3 poussé sur `origin/main`.
+- **`try e`** : opérateur préfixe sur un `Option<T>` ou un `Result<T, E>` du prélude ; vaut le `T`, ou fait retourner le `None` ou l'`Err` à la fonction, qui doit retourner le même enum (même `E`, sans conversion). Marche dans une lambda, dans un générique, sur un `Option<&T>`, dans la condition d'un `if`, le sujet d'un `match`, le corps d'une boucle.
+- **Mise en œuvre** : pas de nœud dans le HIR. Le lowering place avant l'instruction un temporaire, le test de son étiquette et un `return` ordinaire ; l'élaboration y ajoute les destructions comme à tout `return`.
+- **Critères d'acceptation de M3b**, tous les trois vérifiés par un test : l'exemple §5.7 compile et s'exécute (`test/exec/try.sverd`) ; un `match` non exhaustif est refusé (`test/sema/match.sverd`) ; `try` exécute les destructions en attente avant de retourner (`test/exec/try.sverd`, `try-places.sverd`, `test/hir/try.sverd`).
+- Tests : `test/exec/try.sverd`, `try-places.sverd`, `test/sema/try.sverd`, `test/hir/try.sverd`, `test/parse/try.sverd`. 127 tests passent, aussi avec le compilateur sous ASan ; fuzzing sous ASan : 3000 exécutions, aucun crash.
+- Documentation : `docs/PLAN.md` (§3.12, table §7), `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **`try` n'est pas accepté partout dans une expression.** Comme son test est fait avant l'instruction, rien de ce qui a un effet ne peut être évalué avant lui : `f(g(), try h())` est refusé (« not supported yet »), de même qu'après une variable `mut` (`v.push(try h())` avec `let mut v`). On écrit `let x = try h();` avant. Choix pris seul, pour garder l'ordre d'évaluation sans temporaires cachés.
+- **`try` dans la condition d'un `while` ou les bornes d'un `for`** est refusé (« not supported yet »).
+- **`parallel for`** : le plan y interdit `try`, mais `parallel for` n'existe pas encore ; rien à refuser pour l'instant.
+- **Migration de `core` vers `Result`** (dans la liste de M3b, §9) : non faite, il n'y a pas encore de bibliothèque `core` écrite en Sverd à migrer. Les critères d'acceptation ne la demandent pas.
+- L'exemple §5.7 est repris avec un `solve` écrit pour le test (le plan ne le définit pas), renommé `solve_system`.
+- Les écarts du tour 32 (fonctions libres du prélude, pas de `o.is_some()`) restent tels quels.

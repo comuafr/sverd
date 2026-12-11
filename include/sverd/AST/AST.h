@@ -128,6 +128,7 @@ public:
     EK_Cast,
     EK_AddrOf,
     EK_Deref,
+    EK_Try,
     EK_ArrayLit,
     EK_ArrayRepeat,
     EK_StructLit,
@@ -415,6 +416,24 @@ public:
   Expr *Sub;
   DerefExpr(SourceLoc Loc, Expr *Sub) : Expr(EK_Deref, Loc), Sub(Sub) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Deref; }
+};
+
+/// `try e` (plan §3.12): the value an `Option` or a `Result` holds, or the
+/// return of its `None` or `Err` from the function.
+class TryExpr : public Expr {
+public:
+  Expr *Sub;
+  /// Set by Sema: the instance of `Option` or `Result` of the operand.
+  EnumDecl *Enum = nullptr;
+  /// Set by Sema: the variant that holds the value; the other one returns.
+  unsigned OkVariant = 0;
+  /// Set by Sema: the type the function returns.
+  Type *RetTy = nullptr;
+  /// Set by Sema: nothing with an effect is evaluated before it in its
+  /// statement, so the test can be made ahead of the statement.
+  bool Hoisted = false;
+  TryExpr(SourceLoc Loc, Expr *Sub) : Expr(EK_Try, Loc), Sub(Sub) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_Try; }
 };
 
 class ArrayLitExpr : public Expr {

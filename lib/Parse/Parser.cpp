@@ -1413,9 +1413,8 @@ Expr *Parser::parseUnary() {
     return Ctx.make<AddrOfExpr>(Loc, false, Inner);
   }
   case TK::KwTry:
-    unsupported("'try'");
     consume();
-    return parseUnary();
+    return Ctx.make<TryExpr>(Loc, parseUnary());
   default:
     return parsePostfix();
   }

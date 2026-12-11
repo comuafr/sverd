@@ -1,0 +1,19 @@
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+// `try` is a prefix operator, like `-` (plan §4).
+
+fn f(k: i32) -> Option<i32> {
+  let a = try g(k) + 1;
+  return Option::Some(-try try h(a));
+}
+
+// CHECK: (let a
+// CHECK-NEXT: (binary +
+// CHECK-NEXT: (try
+// CHECK-NEXT: (call
+// CHECK-NEXT: (name g)
+// CHECK: (unary -
+// CHECK-NEXT: (try
+// CHECK-NEXT: (try
+// CHECK-NEXT: (call
+// CHECK-NEXT: (name h)

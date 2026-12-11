@@ -445,7 +445,13 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
     - L'instance d'une variante est celle que le chemin écrit (`Option::<f64>::None`), sinon celle que le contexte attend (`let o: Option<f64> = Option::None;`, `return Result::Ok(x);`, un argument), sinon celle que ses valeurs donnent (`Option::Some(1.5)`). Faute des trois, l'erreur demande de l'écrire. Un motif s'écrit avec le nom du générique : `Option::Some(x)`.
     - **Prélude** : `Option<T>`, `Result<T, E>` et les fonctions `is_some`, `is_none`, `unwrap`, `unwrap_or`, `is_ok`, `is_err`, `unwrap` sont écrits en Sverd et ajoutés à chaque unité (`-fno-prelude` les retire). Ce sont des fonctions génériques libres, qui prennent `&Option<T>` ou `Option<T>` : `is_some(&o)`, `unwrap(o)`. Un programme ne peut pas redéclarer `Option` ni `Result` ; il peut surcharger les fonctions. Une erreur dans le prélude se lit `<prelude>:ligne:colonne`.
     - **Niche** : `Option<&T>` et `Option<&mut T>` sont un pointeur, tenu dans un registre, nul pour `None`. C'est le seul enum à charge qui se passe à une fonction `extern "C"` et qu'elle retourne : il déclare un pointeur que C peut donner nul.
-  - **En place** : les points 1 à 8 et 10. **Pas encore là** (« not supported yet ») : `try` (point 9), `where` sur un enum, un `impl` générique sur un enum générique, un enum à charge dans une expression constante ou une `const fn`.
+  - **Précisions sur `try`** (mises en œuvre) :
+    - `try e` est un opérateur préfixe, de la priorité de `-`. `e` est un `Option<T>` ou un `Result<T, E>` du prélude, et `try e` vaut le `T`. La fonction (ou la lambda) qui le contient retourne le même enum : `Option<U>` pour l'un, `Result<U, E>` de même `E` pour l'autre.
+    - Le test se fait **avant l'instruction** qui contient le `try` : la valeur de `e` va dans un temporaire, son étiquette est lue, et la fonction retourne le `None` ou l'`Err`. C'est un `return` ordinaire : il exécute les destructions en attente, dans l'ordre inverse des déclarations (§3.5).
+    - Pour que cet ordre soit celui de l'évaluation, rien de ce qui a un effet ne peut être évalué avant le `try` dans son instruction. Sont permis avant lui : un littéral, une variable non `mut`, un autre `try`. `f(g(), try h())` est refusé (« not supported yet ») et s'écrit `let x = try h(); f(g(), x)`.
+    - Un `try` dans la condition d'un `while` ou dans les bornes d'un `for` est refusé pour la même raison (« not supported yet »). Il est permis dans la condition d'un `if` et dans le sujet d'un `match`.
+    - Interdit dans une `const fn` et dans une expression constante.
+  - **En place** : les dix points. **Pas encore là** (« not supported yet ») : `try` après une expression à effet ou dans l'en-tête d'une boucle, `where` sur un enum, un `impl` générique sur un enum générique, un enum à charge dans une expression constante ou une `const fn`.
 - `panic(msg)` : affiche le message, puis `abort`. C'est un appel `noreturn cold` qui n'alourdit pas le CFG. `assert(cond)` est actif en debug et peut être désactivé en release.
 - **Propagation** : opérateur préfixe `try e` (M3b). Si `e` vaut `Err(x)` ou `None`, la fonction courante retourne cette erreur ; sinon `try e` vaut la valeur contenue.
 - Le `?` postfixe n'est pas retenu : il entrerait en conflit avec le ternaire `c ? a : b`, conservé (famille C, et expressions conditionnelles de Fortran 2023).
@@ -924,7 +930,7 @@ Un CFG est dérivé à la demande pour les analyses par flot de données.
 | affectation de tableaux | nid fusionné ; sens de parcours ou temporaire si le chevauchement n'est pas exclu |
 | `drop` | appels explicites issus de l'élaboration du HIR, en ordre inverse de déclaration |
 | `panic` | `call void @sverd_panic(...) noreturn cold` + `unreachable` |
-| `try e` | test de l'étiquette, branche vers les destructions puis `ret` |
+| `try e` | avant l'instruction : valeur dans un temporaire, test de l'étiquette, branche vers les destructions puis `ret` |
 | `pub` | `external` ; non-`pub` → `internal` + `unnamed_addr` |
 | `[[pure]]` | `memory(none)` / `memory(argmem: read)` / `memory(read)` et `nosync nofree`, **si** la fonction générée ne contient aucun chemin de panic ; `willreturn` si, de plus, elle n'a ni `while` ni récursion et n'appelle que des `willreturn` |
 | toute fonction | `nounwind` (pas d'exceptions). Pas de `mustprogress` au niveau fonction |

@@ -1,0 +1,139 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc -g -O0 %s -o %t.g && %t.g | %FileCheck %s
+
+// `try` (plan §3.12): the value of an `Ok` or a `Some`, or the return of
+// the `Err` or the `None`, after the pending destructions.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+enum Status { Singular, NotConverged }
+
+fn solve(k: i32) -> Result<isize, Status> {
+  if k == 0 { return Result::Err(Status::Singular); }
+  if k < 0 { return Result::Err(Status::NotConverged); }
+  return Result::Ok(k as isize * 2);
+}
+fn run(k: i32) -> Result<f64, Status> {
+  let guard = Res { id: 100 + k };
+  let iters: isize = try solve(k);
+  let more = Res { id: 200 + k };
+  return Result::Ok((iters + try solve(k - 1)) as f64);
+}
+fn make(k: i32) -> Result<Res, Res> {
+  if k == 0 { return Result::Err(Res { id: -1 }); }
+  return Result::Ok(Res { id: k });
+}
+fn chain(k: i32) -> Result<i32, Res> {
+  let a = try make(k);
+  let b = try make(k - 1);
+  return Result::Ok(a.id + b.id);
+}
+fn half(x: isize) -> Option<isize> {
+  if x % 2 != 0 { return Option::None; }
+  return Option::Some(x / 2);
+}
+fn quarter(x: isize) -> Option<isize> { return half(try half(x)); }
+fn first(v: View<f64, 1>) -> Option<&f64> {
+  if v.len() == 0 { return Option::None; }
+  return Option::Some(&v[0]);
+}
+fn twice_first(v: View<f64, 1>) -> Option<f64> {
+  let r = try first(v);
+  return Option::Some(2.0 * *r);
+}
+fn generic<T, E>(r: Result<T, E>, other: T) -> Result<T, E> {
+  let v = try r;
+  if true { return Result::Ok(v); }
+  return Result::Ok(other);
+}
+fn lambda(k: i32) -> i32 {
+  let inner = [](z: i32) -> Result<isize, Status> { return Result::Ok(try solve(z) + 1); };
+  match inner(k) { Result::Ok(n) => { return n as i32; } Result::Err(_) => { return -1; } }
+}
+fn branches(k: i32) -> Result<isize, Status> {
+  let mut n: isize = 0;
+  if try solve(k) > 4 { n = try solve(k + 1); } else if try solve(k + 2) > 0 { n += try solve(-1); }
+  return Result::Ok(n);
+}
+fn show_n(r: Result<isize, Status>) {
+  match r {
+    Result::Ok(x) => { unsafe { printf("ok %d\n", x as i32); } }
+    Result::Err(s) => { unsafe { printf("err %d\n", s as i32); } }
+  }
+}
+// The example of the plan, §5.7.
+fn solve_system(a: View<mut f64, 2>, b: View<mut f64, 1>) -> Result<isize, Status> {
+  if a[0, 0] == 0.0 { return Result::Err(Status::Singular); }
+  b[0] = b[0] / a[0, 0];
+  return Result::Ok(1);
+}
+fn run_system(a: View<mut f64, 2>, b: View<mut f64, 1>) -> Result<f64, Status> {
+    let iters: isize = try solve_system(a, b);     // retourne l'erreur de solve à l'appelant
+    return Result::Ok(iters as f64);
+}
+fn show(r: Result<f64, Status>) {
+  match r {
+    Result::Ok(x) => { unsafe { printf("ok %g\n", x); } }
+    Result::Err(s) => { unsafe { printf("err %d\n", s as i32); } }
+  }
+}
+fn main() -> i32 {
+  show(run(3));
+  show(run(1));
+  show(run(0));
+  match chain(5) { Result::Ok(n) => { unsafe { printf("chain %d\n", n); } } Result::Err(e) => {} }
+  match chain(1) { Result::Ok(n) => {} Result::Err(e) => { unsafe { printf("chain err %d\n", e.id); } } }
+  unsafe { printf("%d %d %d\n", unwrap_or(quarter(8), -1) as i32, unwrap_or(quarter(6), -1) as i32, unwrap_or(quarter(3), -1) as i32); }
+  let mut a = Array::<f64, 1>::new(2);
+  a[0] = 1.5;
+  let e = Array::<f64, 1>::new(0);
+  unsafe { printf("%g %g\n", unwrap_or(twice_first(a), -1.0), unwrap_or(twice_first(e), -1.0)); }
+  match generic(make(7), Res { id: 8 }) { Result::Ok(x) => { unsafe { printf("generic %d\n", x.id); } } Result::Err(x) => {} }
+  match generic(make(0), Res { id: 9 }) { Result::Ok(x) => {} Result::Err(x) => { unsafe { printf("generic err %d\n", x.id); } } }
+  unsafe { printf("%d %d\n", lambda(4), lambda(0)); }
+  show_n(branches(3));
+  show_n(branches(1));
+  show_n(branches(-2));
+  let mut m = Array::<f64, 2>::new(1, 1);
+  let mut v = Array::<f64, 1>::new(1);
+  v[0] = 3.0;
+  m[0, 0] = 0.0;
+  show(run_system(m, v));
+  m[0, 0] = 2.0;
+  show(run_system(m, v));
+  unsafe { printf("%g\n", v[0]); }
+  return 0;
+}
+
+// CHECK: drop 203
+// CHECK-NEXT: drop 103
+// CHECK-NEXT: ok 10
+// CHECK-NEXT: drop 201
+// CHECK-NEXT: drop 101
+// CHECK-NEXT: err 0
+// CHECK-NEXT: drop 100
+// CHECK-NEXT: err 0
+// CHECK-NEXT: drop 4
+// CHECK-NEXT: drop 5
+// CHECK-NEXT: chain 9
+// CHECK-NEXT: drop 1
+// CHECK-NEXT: chain err -1
+// CHECK-NEXT: drop -1
+// CHECK-NEXT: 2 -1 -1
+// CHECK-NEXT: 3 -1
+// CHECK-NEXT: drop 8
+// CHECK-NEXT: generic 7
+// CHECK-NEXT: drop 7
+// CHECK-NEXT: drop 9
+// CHECK-NEXT: generic err -1
+// CHECK-NEXT: drop -1
+// CHECK-NEXT: 9 -1
+// CHECK-NEXT: ok 8
+// CHECK-NEXT: err 1
+// CHECK-NEXT: err 1
+// CHECK-NEXT: err 0
+// CHECK-NEXT: ok 1
+// CHECK-NEXT: 1.5
+// CHECK-NOT: drop

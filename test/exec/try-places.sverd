@@ -1,0 +1,65 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// `try` on the subject of a `match`, on an `Option` of a reference, and in
+// a loop, whose locals are destroyed before the return (plan §3.12).
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+fn make(k: i32) -> Option<Res> {
+  if k == 0 { return Option::None; }
+  return Option::Some(Res { id: k });
+}
+fn pick(k: i32) -> Option<Option<i32>> {
+  if k == 0 { return Option::None; }
+  if k == 1 { return Option::Some(Option::None); }
+  return Option::Some(Option::Some(k));
+}
+fn m(k: i32) -> Option<i32> {
+  match try pick(k) {
+    Option::Some(x) => { return Option::Some(x + 1); }
+    Option::None => { return Option::Some(-5); }
+  }
+}
+fn first(v: View<f64, 1>) -> Option<&f64> {
+  if v.len() == 0 { return Option::None; }
+  return Option::Some(&v[0]);
+}
+fn same(v: View<f64, 1>) -> Option<&f64> {
+  let r = try first(v);
+  return Option::Some(r);
+}
+fn loops(n: i32) -> Option<i32> {
+  let mut total: i32 = 0;
+  for i in 0..n as isize {
+    let held = Res { id: 50 + i as i32 };
+    let r = try make(2 - i as i32);
+    total += r.id;
+  }
+  return Option::Some(total);
+}
+fn main() -> i32 {
+  unsafe { printf("%d %d %d\n", unwrap_or(m(0), -1), unwrap_or(m(1), -1), unwrap_or(m(7), -1)); }
+  let mut a = Array::<f64, 1>::new(1);
+  a[0] = 4.5;
+  match same(a) { Option::Some(r) => { unsafe { printf("%g\n", *r); } } Option::None => {} }
+  unsafe { printf("%d\n", unwrap_or(loops(2), -1)); }
+  unsafe { printf("%d\n", unwrap_or(loops(3), -1)); }
+  return 0;
+}
+
+// CHECK: -1 -5 8
+// CHECK-NEXT: 4.5
+// CHECK-NEXT: drop 2
+// CHECK-NEXT: drop 50
+// CHECK-NEXT: drop 1
+// CHECK-NEXT: drop 51
+// CHECK-NEXT: 3
+// CHECK-NEXT: drop 2
+// CHECK-NEXT: drop 50
+// CHECK-NEXT: drop 1
+// CHECK-NEXT: drop 51
+// CHECK-NEXT: drop 52
+// CHECK-NEXT: -1
+// CHECK-NOT: drop

@@ -1,4 +1,5 @@
 #include "sverd/Sema/Sema.h"
+#include "llvm/Support/SaveAndRestore.h"
 #include <set>
 
 using namespace sverd;
@@ -1392,6 +1393,154 @@ void Sema::checkBlock(BlockStmt *B) {
   Scopes.pop_back();
 }
 
+/// Collects the `try` of a statement, then checks that each can be tested
+/// ahead of the statement without changing the order of evaluation.
+struct Sema::TryScope {
+  Sema &S;
+  std::vector<TryExpr *> List;
+  std::vector<TryExpr *> *Saved;
+  explicit TryScope(Sema &S) : S(S), Saved(S.TryList) { S.TryList = &List; }
+  void finish(Expr *Root) {
+    S.TryList = Saved;
+    if (List.empty())
+      return;
+    S.tryOrder(Root);
+    for (TryExpr *T : List)
+      if (!T->Hoisted && T->Enum)
+        S.Diags.error(T->Loc,
+                      "a 'try' after an expression that is evaluated before "
+                      "it is not supported yet: bind its value with 'let' "
+                      "ahead of this statement");
+  }
+};
+
+/// Marks the `try` of \p E that nothing with an effect comes before, in the
+/// order of evaluation. Returns whether \p E itself has no effect and reads
+/// nothing that can change, once its `try` are made ahead.
+bool Sema::tryOrder(Expr *E) {
+  switch (E->getKind()) {
+  case Expr::EK_IntLit:
+  case Expr::EK_FloatLit:
+  case Expr::EK_BoolLit:
+  case Expr::EK_StringLit:
+    return true;
+  case Expr::EK_Name: {
+    auto *N = cast<NameExpr>(E);
+    return N->Const || N->Fn || (N->Var && !N->Var->Mutable);
+  }
+  case Expr::EK_Path:
+    return true;
+  case Expr::EK_Paren:
+    return tryOrder(cast<ParenExpr>(E)->Sub);
+  case Expr::EK_AddrOf:
+    return tryOrder(cast<AddrOfExpr>(E)->Sub);
+  case Expr::EK_Try: {
+    auto *T = cast<TryExpr>(E);
+    T->Hoisted = true;
+    tryOrder(T->Sub);
+    return true;
+  }
+  case Expr::EK_Unary:
+    tryOrder(cast<UnaryExpr>(E)->Sub);
+    return false;
+  case Expr::EK_Cast:
+    tryOrder(cast<CastExpr>(E)->Sub);
+    return false;
+  case Expr::EK_Deref:
+    tryOrder(cast<DerefExpr>(E)->Sub);
+    return false;
+  case Expr::EK_Field:
+    tryOrder(cast<FieldExpr>(E)->Base);
+    return false;
+  case Expr::EK_Binary: {
+    auto *B = cast<BinaryExpr>(E);
+    // The right of `&&` and `||` is not always evaluated.
+    if (tryOrder(B->LHS) && B->Op != BinaryOp::LogAnd &&
+        B->Op != BinaryOp::LogOr)
+      tryOrder(B->RHS);
+    return false;
+  }
+  case Expr::EK_Assign: {
+    auto *A = cast<AssignExpr>(E);
+    // Naming a variable or its field evaluates nothing.
+    Expr *L = ignoreParens(A->LHS);
+    while (auto *F = dyn_cast<FieldExpr>(L))
+      L = ignoreParens(F->Base);
+    if (isa<NameExpr>(L) && !A->OpTarget)
+      tryOrder(A->RHS);
+    return false;
+  }
+  case Expr::EK_Call: {
+    auto *C = cast<CallExpr>(E);
+    Expr *Callee = ignoreParens(C->Callee);
+    if (!isa<NameExpr>(Callee) && !isa<PathExpr>(Callee) && !C->IsMethodCall &&
+        !tryOrder(Callee))
+      return false;
+    for (Expr *A : C->Args)
+      if (!tryOrder(A))
+        return false;
+    return false;
+  }
+  case Expr::EK_StructLit:
+    for (auto &F : cast<StructLitExpr>(E)->Fields)
+      if (!tryOrder(F.Value))
+        return false;
+    return false;
+  default:
+    return false;
+  }
+}
+
+/// `try e` (plan §3.12).
+Type *Sema::checkTry(TryExpr *T) {
+  Type *Ty = check(T->Sub, nullptr);
+  if (Ty->isError())
+    return Ctx.getError();
+  auto *ET = dyn_cast<EnumType>(Ty);
+  EnumDecl *D = ET ? ET->getDecl() : nullptr;
+  const EnumDecl *G = D ? D->origin() : nullptr;
+  bool IsOption = G && G->Loc.isPrelude() && G->Name == "Option";
+  bool IsResult = G && G->Loc.isPrelude() && G->Name == "Result";
+  if (!IsOption && !IsResult) {
+    Diags.error(T->Sub->Loc,
+                "'try' needs an 'Option' or a 'Result', found " + quote(Ty));
+    return Ctx.getError();
+  }
+  if (inConst() || !CurFn) {
+    Diags.error(T->Loc, Twine("'try' is not allowed in ") + constContext());
+    return Ctx.getError();
+  }
+  Type *Ret = CurFn->Ty->getResult();
+  if (Ret->isError())
+    return Ctx.getError();
+  auto *RT = dyn_cast<EnumType>(Ret);
+  EnumDecl *RD = RT ? RT->getDecl() : nullptr;
+  if (!RD || RD->origin() != G) {
+    Diags.error(T->Loc, Twine("'try' on ") +
+                            (IsOption ? "an 'Option'" : "a 'Result'") +
+                            " returns from a function that returns " +
+                            (IsOption ? "an 'Option'" : "a 'Result'") + "; '" +
+                            CurFn->Name + "' returns " + quote(Ret));
+    return Ctx.getError();
+  }
+  if (IsResult && RD->TypeArgs[1] != D->TypeArgs[1]) {
+    Diags.error(T->Loc, "'try' returns the error as it is: " + quote(Ty) +
+                            " has the error " + quote(D->TypeArgs[1]) + ", '" +
+                            CurFn->Name + "' returns " + quote(Ret) +
+                            ", whose error is " + quote(RD->TypeArgs[1]));
+    return Ctx.getError();
+  }
+  T->Enum = D;
+  T->OkVariant = IsOption ? 1 : 0;
+  T->RetTy = Ret;
+  if (!TryList)
+    Diags.error(T->Loc, "'try' in the condition of a 'while' or the range "
+                        "of a 'for' is not supported yet");
+  else
+    TryList->push_back(T);
+  return D->Variants[T->OkVariant].Payload[0];
+}
+
 void Sema::checkStmt(Stmt *S) {
   ConstTypeReported = false;
   switch (S->getKind()) {
@@ -1406,6 +1555,7 @@ void Sema::checkStmt(Stmt *S) {
   }
   case Stmt::SK_Let: {
     VarDecl *V = cast<LetStmt>(S)->Var;
+    TryScope Tries(*this);
     Type *Declared = V->TyRepr ? resolveType(V->TyRepr) : nullptr;
     if (!V->Init) {
       Diags.error(V->Loc, "a variable without an initializer is not "
@@ -1421,15 +1571,20 @@ void Sema::checkStmt(Stmt *S) {
         V->Ty = Ctx.getError();
       }
     }
+    Tries.finish(V->Init);
     declareVar(V);
     return;
   }
-  case Stmt::SK_Expr:
+  case Stmt::SK_Expr: {
+    TryScope Tries(*this);
     check(cast<ExprStmt>(S)->E, nullptr);
+    Tries.finish(cast<ExprStmt>(S)->E);
     return;
+  }
   case Stmt::SK_Return: {
     auto *R = cast<ReturnStmt>(S);
     Type *Ret = CurFn->Ty->getResult();
+    TryScope Tries(*this);
     if (!R->Value) {
       if (!Ret->isVoid() && !Ret->isError())
         Diags.error(R->Loc, "function '" + CurFn->Name + "' must return a " +
@@ -1441,6 +1596,7 @@ void Sema::checkStmt(Stmt *S) {
     } else {
       expectType(R->Value, Ret);
     }
+    Tries.finish(R->Value);
     return;
   }
   case Stmt::SK_Break:
@@ -1452,7 +1608,11 @@ void Sema::checkStmt(Stmt *S) {
     return;
   case Stmt::SK_If: {
     auto *I = cast<IfStmt>(S);
-    expectType(I->Cond, Ctx.getBool());
+    {
+      TryScope Tries(*this);
+      expectType(I->Cond, Ctx.getBool());
+      Tries.finish(I->Cond);
+    }
     checkBlock(I->Then);
     if (I->Else)
       checkStmt(I->Else);
@@ -1460,15 +1620,21 @@ void Sema::checkStmt(Stmt *S) {
   }
   case Stmt::SK_While: {
     auto *W = cast<WhileStmt>(S);
-    expectType(W->Cond, Ctx.getBool());
+    {
+      // Evaluated at each turn: cannot be made ahead of the loop.
+      llvm::SaveAndRestore<std::vector<TryExpr *> *> NoTry(TryList, nullptr);
+      expectType(W->Cond, Ctx.getBool());
+    }
     ++LoopDepth;
     checkBlock(W->Body);
     --LoopDepth;
     return;
   }
-  case Stmt::SK_For:
+  case Stmt::SK_For: {
+    llvm::SaveAndRestore<std::vector<TryExpr *> *> NoTry(TryList, nullptr);
     checkFor(cast<ForStmt>(S), 0);
     return;
+  }
   case Stmt::SK_Match:
     checkMatch(cast<MatchStmt>(S));
     return;
@@ -1479,7 +1645,9 @@ void Sema::checkStmt(Stmt *S) {
 /// each value has an arm, and each arm can be reached.
 void Sema::checkMatch(MatchStmt *M) {
   using Arm = MatchStmt::Arm;
+  TryScope Tries(*this);
   Type *T = check(M->Subject, nullptr);
+  Tries.finish(M->Subject);
   Type *U = T;
   if (auto *R = dyn_cast<ReferenceType>(T)) {
     M->Mode = R->isMut() ? MatchStmt::ByMutRef : MatchStmt::ByRef;
@@ -2244,6 +2412,8 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
   }
   case Expr::EK_Paren:
     return check(cast<ParenExpr>(E)->Sub, Hint);
+  case Expr::EK_Try:
+    return checkTry(cast<TryExpr>(E));
   case Expr::EK_Unary: {
     auto *U = cast<UnaryExpr>(E);
     Type *T;

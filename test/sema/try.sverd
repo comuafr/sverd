@@ -1,0 +1,38 @@
+// RUN: %sverdc --verify %s
+
+// `try e` (plan §3.12): `e` is an `Option` or a `Result`, the function
+// returns the same enum, with the same error. Its test is made ahead of
+// the statement: nothing with an effect may be evaluated before it there.
+
+enum Status { Singular }
+enum Mine<T> { No, Yes(T) }
+fn opt(k: i32) -> Option<i32> { return Option::Some(k); }
+fn res(k: i32) -> Result<i32, Status> { return Result::Ok(k); }
+fn other(k: i32) -> Result<i32, bool> { return Result::Ok(k); }
+fn side(k: i32) -> i32 { return k; }
+fn add(a: i32, b: i32) -> i32 { return a + b; }
+fn a() -> i32 { return try opt(1); } // expected-error {{'try' on an 'Option' returns from a function that returns an 'Option'; 'a' returns 'i32'}}
+fn b() -> Option<i32> { return Option::Some(try res(1)); } // expected-error {{'try' on a 'Result' returns from a function that returns a 'Result'; 'b' returns 'Option<i32>'}}
+fn c() -> Result<i32, Status> { return Result::Ok(try opt(1)); } // expected-error {{'try' on an 'Option' returns from a function that returns an 'Option'; 'c' returns 'Result<i32, Status>'}}
+fn d() -> Result<f64, Status> { let x: f64 = try res(1); return Result::Ok(1.0); } // expected-error {{expected 'f64', found 'i32'}}
+fn e() -> Result<i32, Status> { return Result::Ok(try other(1)); } // expected-error {{'try' returns the error as it is: 'Result<i32, bool>' has the error 'bool', 'e' returns 'Result<i32, Status>', whose error is 'Status'}}
+fn f() -> Result<i32, Status> { return Result::Ok(try 3); } // expected-error {{'try' needs an 'Option' or a 'Result', found 'isize'}}
+fn g() -> Result<i32, Status> { return Result::Ok(try Mine::Yes(3)); } // expected-error {{'try' needs an 'Option' or a 'Result', found 'Mine<isize>'}}
+fn h() { let x = try opt(1); } // expected-error {{'try' on an 'Option' returns from a function that returns an 'Option'; 'h' returns 'void'}}
+fn i() -> Result<i32, Status> {
+  let mut m: i32 = 1;
+  let p = add(side(1), try res(1)); // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
+  let q = add(m, try res(1)); // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
+  let r = add(1, try res(1)) + add(try res(2), try res(3)); // expected-error 2 {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
+  let s = true && try res(1) > 0; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
+  let t = try res(1) > 0 && try res(2) > 0; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
+  while try res(1) > 0 { break; } // expected-error {{'try' in the condition of a 'while' or the range of a 'for' is not supported yet}}
+  for k in 0..(try res(3)) as isize {} // expected-error {{'try' in the condition of a 'while' or the range of a 'for' is not supported yet}}
+  if try res(1) > 0 { m = try res(2); } else if try res(3) > 0 { m += try res(4); }
+  let l = [](z: i32) -> i32 { return try res(z); }; // expected-error {{'try' on a 'Result' returns from a function that returns a 'Result'; 'lambda' returns 'i32'}}
+  let l2 = [](z: i32) -> Result<i32, Status> { return Result::Ok(try res(z) + 1); };
+  return Result::Ok(try try_twice()); // expected-error {{expected 'i32', found 'Result<i32, Status>'}}
+}
+fn try_twice() -> Result<Result<i32, Status>, Status> { return Result::Ok(res(1)); }
+fn j() -> Option<i32> { return Option::Some(try try nested()); }
+fn nested() -> Option<Option<i32>> { return Option::None; }

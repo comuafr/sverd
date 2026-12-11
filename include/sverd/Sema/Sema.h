@@ -163,6 +163,12 @@ class Sema {
   TranslationUnit *Unit = nullptr;
   FunctionDecl *CurFn = nullptr;
   unsigned LoopDepth = 0;
+  /// The `try` of the statement being checked; null where one cannot be
+  /// written yet (a loop condition).
+  std::vector<TryExpr *> *TryList = nullptr;
+  struct TryScope;
+  Type *checkTry(TryExpr *T);
+  bool tryOrder(Expr *E);
   /// Number of enclosing `unsafe` blocks.
   unsigned UnsafeDepth = 0;
 

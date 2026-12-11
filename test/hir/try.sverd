@@ -1,0 +1,46 @@
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+// `try` is not in the HIR (plan §3.12): ahead of the statement, its value
+// goes to a temporary, the tag is tested and the function returns, with
+// the destructions the elaboration adds to any return.
+
+struct Res { id: i32 }
+fn drop(r: &mut Res) {}
+enum Status { Singular }
+
+fn make(k: i32) -> Result<Res, Status> {
+  if k == 0 { return Result::Err(Status::Singular); }
+  return Result::Ok(Res { id: k });
+}
+fn count(k: i32) -> Option<i32> { return Option::Some(k); }
+
+pub fn run(k: i32) -> Result<i32, Status> {
+  let guard = Res { id: 0 };
+  let r = try make(k);
+  return Result::Ok(r.id);
+}
+
+pub fn twice(k: i32) -> Option<i32> {
+  return Option::Some(try count(try count(k)));
+}
+
+// CHECK-LABEL: fn _Sv3try3runi(k: i32) -> Result<i32, Status> {
+// CHECK: let guard: Res
+// CHECK-NEXT: let try: Result<Res, Status> = _Sv3try4makei(copy k);
+// CHECK-NEXT: if (tag(try) == 1u8) {
+// CHECK-NEXT: let result{{.*}} = Result<i32, Status>::Err(copy (try as Result<Res, Status>::Err).0);
+// CHECK-NEXT: drop try;
+// CHECK-NEXT: drop guard;
+// CHECK-NEXT: return copy result
+// CHECK-NEXT: }
+// CHECK-NEXT: let Result<Res, Status>::Ok(ok) = unpack try;
+// CHECK-NEXT: let r: Res = move ok;
+
+// CHECK-LABEL: fn _Sv3try5twicei(k: i32) -> Option<i32> {
+// CHECK: let try#1: Option<i32> = _Sv3try5counti(copy k);
+// CHECK-NEXT: if (tag(try#1) == 0u8) {
+// CHECK-NEXT: return Option<i32>::None;
+// CHECK-NEXT: }
+// CHECK-NEXT: let try#2: Option<i32> = _Sv3try5counti(copy (try#1 as Option<i32>::Some).0);
+// CHECK-NEXT: if (tag(try#2) == 0u8) {
+// CHECK: return Option<i32>::Some(copy (try#2 as Option<i32>::Some).0);
