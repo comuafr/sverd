@@ -16,6 +16,14 @@ OPTION_SETS = [
     ["-O3", "-march=native"],
 ]
 
+# The sets with the debug checks on.
+PANIC_SETS = [
+    ["-O0"],
+    ["-O1", "-fchecks"],
+    ["-O2", "-fchecks"],
+    ["-O3", "-fchecks", "-march=native"],
+]
+
 
 def _directives(source, key):
     marker = "// " + key + ":"
@@ -58,6 +66,8 @@ class Torture(lit.formats.TestFormat):
         try:
             if "reject" in test.path_in_suite:
                 return self._reject(source_path, source)
+            if "panic" in test.path_in_suite:
+                return self._panic(source_path, source, work)
             return self._execute(test, source_path, source, work)
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -72,6 +82,25 @@ class Torture(lit.formats.TestFormat):
         for text in expected:
             if text not in err:
                 return lit.Test.FAIL, "missing error: %s\n%s" % (text, err)
+        return lit.Test.PASS, ""
+
+    def _panic(self, source_path, source, work):
+        expected = _directives(source, "panic")
+        if not expected:
+            return lit.Test.UNRESOLVED, "no '// panic: text' line in the test"
+        for options in PANIC_SETS:
+            exe = os.path.join(work, "t")
+            what = " ".join(options)
+            rc, out, err = self._run([self.sverdc, *options, source_path, "-o", exe], 300)
+            if rc != 0:
+                return lit.Test.FAIL, "[%s] does not compile (status %s)\n%s" % (what, rc, err)
+            rc, out, err = self._run([exe], 60)
+            # A panic aborts: the status is that of a signal.
+            if rc == "timeout" or rc >= 0:
+                return lit.Test.FAIL, "[%s] exit status %s, expected a panic\n%s%s" % (what, rc, out, err)
+            for text in expected:
+                if text not in err:
+                    return lit.Test.FAIL, "[%s] missing in the panic message: %s\n%s" % (what, text, err)
         return lit.Test.PASS, ""
 
     def _execute(self, test, source_path, source, work):

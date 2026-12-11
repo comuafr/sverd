@@ -1,0 +1,7 @@
+// The harness itself: a panic, at every option set that keeps the checks.
+// panic: smoke.sverd:6:16: panic: index 5 is out of bounds for extent 3
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    let a: [3]i32 = [1, 2, 3];
+    return a[id(5)];
+}

@@ -5,6 +5,7 @@
 - `execute/*.sverd` : le programme compile avec chaque jeu d'options, rend 0, et écrit la même chose partout. Il rend un code non nul différent pour chaque vérification qui échoue. Des lignes `// stdout: texte` donnent, si on veut, la sortie attendue, ligne par ligne.
 - `modules/<cas>/main.sverd` : pareil, avec les modules du même dossier ; chaque jeu d'options tourne aussi avec `--build-dir`.
 - `reject/*.sverd` : le compilateur refuse le programme avec le statut 1, sans planter, et son message contient le texte de chaque ligne `// error: texte`.
+- `panic/*.sverd` : le programme compile avec chaque jeu d'options qui garde les contrôles debug (`-O0`, `-O1 -fchecks`, `-O2 -fchecks`, `-O3 -fchecks -march=native`), s'arrête sur un panic, et son message contient le texte de chaque ligne `// panic: texte` (le message, et si on veut `fichier.sverd:ligne:colonne`).
 
 Un test ne dépend ni de la machine, ni de l'heure, ni d'un comportement que le langage ne définit pas (un débordement d'entier signé est un panic avec les contrôles, et n'est pas défini sans eux).
 
