@@ -1,0 +1,22 @@
+// RUN: %not %sverdc -I %S/Inputs %s -o %t 2>&1 | %FileCheck %s
+
+// Errors of the imports themselves (plan §3.14), and those found in the
+// file of an imported module, which carry its name.
+
+import cycle_a;
+// CHECK-DAG: cycle_b.sverd:1:1: error: the import of 'cycle_a' is circular: that module imports this one, directly or not
+import misnamed;
+// CHECK-DAG: import-errors.sverd:[[@LINE-1]]:1: error: the file '{{.*}}misnamed.sverd' declares the module 'other', not 'misnamed'
+import has_main;
+// CHECK-DAG: has_main.sverd:1:8: error: an imported module cannot define 'main'
+import c "stdio.h";
+// CHECK-DAG: import-errors.sverd:[[@LINE-1]]:1: error: importing a C header is not supported yet
+pub import geom;
+// CHECK-DAG: import-errors.sverd:[[@LINE-1]]:5: error: 'pub' and attributes do not apply to an import
+
+import nowhere;
+// CHECK-DAG: import-errors.sverd:[[@LINE-1]]:1: error: cannot find the module 'nowhere': no file 'nowhere.sverd' next to this one or in a directory given with '-I'
+import misnamed;
+// CHECK-DAG: import-errors.sverd:[[@LINE-1]]:1: error: module 'misnamed' is imported twice
+
+pub fn main() -> i32 { return 0; }

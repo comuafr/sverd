@@ -1,0 +1,16 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+pub concept Area<T> { fn area(x: &T) -> f64; }
+pub struct Sq { s: f64 }
+pub struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+impl Area<Sq> for Sq { fn area(x: &Sq) -> f64 { return x.s * x.s; } }
+impl Sq { pub fn side(self: &Sq) -> f64 { return self.s; } fn new(s: f64) -> Sq { return Sq { s: s }; } }
+struct Node { v: i32 }
+fn node() -> i32 { let n: Node = Node { v: 3 }; return n.v; }
+pub fn total<T>(x: &T) -> f64 where T: Area { return area(x) + node() as f64; }
+pub const fn cube(n: isize) -> isize { return n * n * n; }
+pub const N: isize = cube(2);
+pub fn apply(x: f64) -> f64 { let k: f64 = 2.0; let f = [k](y: f64) -> f64 { return k * y; }; return f(x); }
+pub enum Shape { Circle(f64), Square(f64) }
+pub fn size(s: &Shape) -> f64 { match *s { Shape::Circle(r) => { return r; } Shape::Square(a) => { return a; } } }

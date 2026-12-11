@@ -1,0 +1,26 @@
+// RUN: %sverdc --verify -I %S/Inputs %s
+
+// What an import gives (plan §3.14): the `pub` declarations of the module,
+// not its private ones, nor what it imports itself.
+
+import geom;
+import shapes;
+
+fn norm2(p: &Point) -> f64 { return -1.0; }
+struct Point { z: i32 } // expected-error {{redefinition of struct 'Point'}}
+
+pub fn main() -> i32 {
+    let s: i32 = secret(); // expected-error {{use of undeclared function 'secret'}}
+    let h: Hidden = Hidden { v: 1 }; // expected-error {{unknown type 'Hidden'}} expected-error {{unknown struct 'Hidden'}}
+    let c: f64 = SCALE; // expected-error {{use of undeclared identifier 'SCALE'}}
+    let k: f64 = KM + to_metres(1.0); // expected-error {{use of undeclared identifier 'KM'}} expected-error {{use of undeclared function 'to_metres'}}
+    let a: f64 = geom::helper(1.0); // expected-error {{the module 'geom' exports no function 'helper'}}
+    let b: f64 = geom::NOPE; // expected-error {{the module 'geom' exports no constant nor function 'NOPE'}}
+    let t: geom::Hidden = 0; // expected-error {{the module 'geom' exports no type 'Hidden'}}
+    let u: geom::Pair = 0; // expected-error {{the qualified name of a generic type is not supported yet; import the module and write 'Pair<...>'}}
+    let d: f64 = units::KM; // expected-error {{unknown type 'units'}}
+    // A function of an `impl` is private unless it is `pub`.
+    let q: Sq = Sq::new(1.0); // expected-error {{no function 'new' in an impl of 'Sq'}}
+    let w: f64 = Sq::side(&q);
+    return 0;
+}

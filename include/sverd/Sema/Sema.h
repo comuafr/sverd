@@ -65,9 +65,44 @@ class Sema {
   ASTContext &Ctx;
   DiagnosticEngine &Diags;
 
+  // The names of the module being checked: its own declarations, those of
+  // the prelude and the `pub` ones of the modules it imports (plan §3.14).
+  // Those of the other modules wait in ModuleNames.
   std::map<llvm::StringRef, StructDecl *> Structs;
   std::map<llvm::StringRef, EnumDecl *> Enums;
   std::map<llvm::StringRef, ConceptDecl *> Concepts;
+  struct NameSet {
+    std::map<llvm::StringRef, StructDecl *> Structs;
+    std::map<llvm::StringRef, EnumDecl *> Enums;
+    std::map<llvm::StringRef, ConceptDecl *> Concepts;
+    std::map<llvm::StringRef, ConstDecl *> Consts;
+    std::map<llvm::StringRef, std::vector<FunctionDecl *>> Functions;
+  };
+  std::map<const ModuleInfo *, NameSet> ModuleNames;
+  /// The program has more than one module. With one, the names never move.
+  bool MultiModule = false;
+  /// The module whose names are current; null for the prelude.
+  const ModuleInfo *CurModule = nullptr;
+  void swapNames(NameSet &NS);
+  void enterModule(const ModuleInfo *M);
+  struct ModuleScope {
+    Sema &S;
+    const ModuleInfo *Saved;
+    ModuleScope(Sema &S, const ModuleInfo *M) : S(S), Saved(S.CurModule) {
+      S.enterModule(M);
+    }
+    ~ModuleScope() { S.enterModule(Saved); }
+  };
+  /// `geom::f`: the module the current one imports under that name, when
+  /// the name is not that of a type in scope.
+  const ModuleInfo *importedModule(llvm::StringRef Name);
+  std::vector<FunctionDecl *> exportedFunctions(const ModuleInfo *M,
+                                                llvm::StringRef Name);
+  /// Removes the functions of `impl` blocks of other modules that are not
+  /// `pub`.
+  void dropHidden(std::vector<FunctionDecl *> &Fns) const;
+  void seedImportedNames(TranslationUnit &TU);
+  void mergeImportedFunctions(TranslationUnit &TU);
   /// Free functions, by name.
   std::map<llvm::StringRef, std::vector<FunctionDecl *>> Functions;
   /// Functions of `impl` blocks, by type and name: `Type::name`.

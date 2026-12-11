@@ -1,0 +1,10 @@
+// RUN: %not %sverdc -I %S/Inputs %s -o %t 2>&1 | %FileCheck %s
+// RUN: %not %sverdc --verify -I %S/Inputs %s 2>&1 | %FileCheck %s --check-prefix=VERIFY
+
+// An error in an imported module is reported in its file.
+
+import broken;
+// CHECK: broken.sverd:1:33: error: use of undeclared identifier 'undefined_thing'
+// VERIFY: broken.sverd:1: unexpected diagnostic: use of undeclared identifier 'undefined_thing'
+
+pub fn main() -> i32 { return broken(); }

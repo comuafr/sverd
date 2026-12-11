@@ -41,6 +41,9 @@ struct Options {
   bool Prelude = true;
   bool WarnTemporary = false;
   bool WarnArrayCopy = false;
+  /// `-I dir`: where an imported module is looked for, after the
+  /// directory of the file that imports it.
+  std::vector<std::string> ImportDirs;
   /// `-fveclib=`: where the vector variants of `exp`, `log`, `sin`... are
   /// (plan §6.2).
   llvm::VectorLibrary VecLib = llvm::VectorLibrary::NoLibrary;
@@ -121,6 +124,7 @@ const char *const Usage =
     "  -fchecks, -fno-checks  debug checks: array bounds, integer overflow,\n"
     "                      division by zero (default: on at -O0 only)\n"
     "  -Wtemporary         warn when an array assignment needs a temporary\n"
+    "  -I <dir>            look for imported modules in <dir> too\n"
     "  -Warray-copy        warn when 'a = b' copies every element of an array\n"
     "  -fno-prelude        do not declare 'Option', 'Result' and their\n"
     "                      functions\n"
@@ -198,6 +202,12 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.WarnTemporary = true;
     } else if (A == "-Warray-copy") {
       O.WarnArrayCopy = true;
+    } else if (A == "-I") {
+      if (++I == Argc)
+        return Fail("'-I' needs a directory");
+      O.ImportDirs.push_back(Argv[I]);
+    } else if (A.starts_with("-I")) {
+      O.ImportDirs.push_back(A.substr(2).str());
     } else if (A == "-fno-prelude") {
       O.Prelude = false;
     } else if (A == "-fcheck-alias") {
@@ -279,6 +289,16 @@ int verifyDiagnostics(const SourceManager &SM, const DiagnosticEngine &Diags) {
       continue;
     unsigned Line = D.Loc.isPrelude() ? 0 : SM.getLineCol(D.Loc).Line;
     bool Found = false;
+    // The comments read are those of the file compiled.
+    if (!D.Loc.isPrelude() && D.Loc.isValid() && !SM.isInMainFile(D.Loc)) {
+      // A note there says where a declaration of the module is.
+      if (D.Level == DiagLevel::Note)
+        continue;
+      llvm::errs() << SM.getFilename(D.Loc) << ':' << Line
+                   << ": unexpected diagnostic: " << D.Message << '\n';
+      Ok = false;
+      continue;
+    }
     for (Expected &E : Expectations) {
       if (E.Matched || E.Line != Line || E.Level != D.Level ||
           !StringRef(D.Message).contains(E.Text))
@@ -301,6 +321,140 @@ int verifyDiagnostics(const SourceManager &SM, const DiagnosticEngine &Diags) {
   }
   return Ok ? 0 : 1;
 }
+
+/// How many declarations of each kind a unit has: those after a mark are
+/// the ones of the file parsed since.
+struct UnitMark {
+  size_t Concepts, Impls, Consts, Structs, Enums, Functions;
+  explicit UnitMark(const TranslationUnit &TU)
+      : Concepts(TU.Concepts.size()), Impls(TU.ConceptImpls.size()),
+        Consts(TU.Consts.size()), Structs(TU.Structs.size()),
+        Enums(TU.Enums.size()), Functions(TU.Functions.size()) {}
+  void tag(TranslationUnit &TU, const ModuleInfo *M) const {
+    for (size_t I = Concepts; I != TU.Concepts.size(); ++I)
+      TU.Concepts[I]->Module = M;
+    for (size_t I = Impls; I != TU.ConceptImpls.size(); ++I)
+      TU.ConceptImpls[I]->Module = M;
+    for (size_t I = Consts; I != TU.Consts.size(); ++I)
+      TU.Consts[I]->Module = M;
+    for (size_t I = Structs; I != TU.Structs.size(); ++I)
+      TU.Structs[I]->Module = M;
+    for (size_t I = Enums; I != TU.Enums.size(); ++I)
+      TU.Enums[I]->Module = M;
+    for (size_t I = Functions; I != TU.Functions.size(); ++I)
+      TU.Functions[I]->Module = M;
+  }
+};
+
+std::string defaultModuleName(StringRef Path);
+
+/// Reads the modules \p M imports, and those they import (plan §3.14): a
+/// module `foo` is the file `foo.sverd`, next to the file that imports it
+/// or in a directory given with `-I`. Their declarations join the unit.
+class ModuleLoader {
+  SourceManager &SM;
+  DiagnosticEngine &Diags;
+  ASTContext &Ctx;
+  TranslationUnit &TU;
+  const Options &O;
+  struct Loaded {
+    std::string Path;
+    ModuleInfo *Module;
+    bool Done;
+  };
+  std::vector<Loaded> Files;
+
+  std::string find(StringRef Name, StringRef From) const {
+    std::vector<std::string> Dirs = {llvm::sys::path::parent_path(From).str()};
+    Dirs.insert(Dirs.end(), O.ImportDirs.begin(), O.ImportDirs.end());
+    for (const std::string &Dir : Dirs) {
+      llvm::SmallString<256> Path(Dir);
+      llvm::sys::path::append(Path, Name + ".sverd");
+      if (llvm::sys::fs::exists(Path))
+        return std::string(Path);
+    }
+    return {};
+  }
+
+  static std::string real(StringRef Path) {
+    llvm::SmallString<256> Real;
+    if (llvm::sys::fs::real_path(Path, Real))
+      return Path.str();
+    return std::string(Real);
+  }
+
+public:
+  ModuleLoader(SourceManager &SM, DiagnosticEngine &Diags, ASTContext &Ctx,
+               TranslationUnit &TU, const Options &O)
+      : SM(SM), Diags(Diags), Ctx(Ctx), TU(TU), O(O) {}
+
+  /// \p M, read from \p Path, has its imports in TU.Imports.
+  void load(ModuleInfo *M, StringRef Path) {
+    size_t Self = Files.size();
+    Files.push_back({real(Path), M, false});
+    M->Imports = std::move(TU.Imports);
+    TU.Imports.clear();
+    TU.Modules.push_back(M);
+    for (ModuleInfo::Import &I : M->Imports) {
+      for (const ModuleInfo::Import &J : M->Imports)
+        if (&J != &I && J.Module && J.Name == I.Name)
+          Diags.error(I.Loc, "module '" + I.Name + "' is imported twice");
+      std::string Found = find(I.Name, Path);
+      if (Found.empty()) {
+        Diags.error(I.Loc, "cannot find the module '" + I.Name +
+                               "': no file '" + I.Name +
+                               ".sverd' next to this one or in a "
+                               "directory given with '-I'");
+        continue;
+      }
+      std::string Real = real(Found);
+      bool Known = false;
+      for (size_t K = 0; K != Files.size(); ++K) {
+        if (Files[K].Path != Real)
+          continue;
+        Known = true;
+        if (!Files[K].Done)
+          Diags.error(I.Loc, "the import of '" + I.Name +
+                                 "' is circular: that module imports this "
+                                 "one, directly or not");
+        else
+          I.Module = Files[K].Module;
+      }
+      if (Known)
+        continue;
+      auto Buffer = llvm::MemoryBuffer::getFile(Found, /*IsText=*/true);
+      if (!Buffer) {
+        Diags.error(I.Loc, "cannot read '" + Found +
+                               "': " + Buffer.getError().message());
+        continue;
+      }
+      uint32_t Base = SM.addFile(Found, (*Buffer)->getBuffer().str());
+      UnitMark Mark(TU);
+      StringRef Saved = TU.ModuleName;
+      TU.ModuleName = Ctx.intern(defaultModuleName(Found));
+      Lexer Lex(SM, Diags, Base);
+      Parser(Lex, Ctx, Diags).parseInto(TU);
+      auto *Sub = Ctx.make<ModuleInfo>();
+      Sub->Name = TU.ModuleName;
+      TU.ModuleName = Saved;
+      Mark.tag(TU, Sub);
+      if (Sub->Name != I.Name)
+        Diags.error(I.Loc, "the file '" + Found + "' declares the module '" +
+                               Sub->Name + "', not '" + I.Name + "'");
+      for (const ModuleInfo *Other : TU.Modules)
+        if (Other->Name == Sub->Name)
+          Diags.error(I.Loc, "two modules of the program are named '" +
+                                 Sub->Name + "'");
+      for (size_t F = Mark.Functions; F != TU.Functions.size(); ++F)
+        if (TU.Functions[F]->Name == "main" && !TU.Functions[F]->ImplOf)
+          Diags.error(TU.Functions[F]->Loc,
+                      "an imported module cannot define 'main'");
+      I.Module = Sub;
+      load(Sub, Found);
+    }
+    Files[Self].Done = true;
+  }
+};
 
 std::string defaultModuleName(StringRef Path) {
   std::string Name = llvm::sys::path::stem(Path).str();
@@ -491,9 +645,13 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
     Lexer PreludeLex(SM, Diags, Lexer::PreludeTag());
     Parser(PreludeLex, Ctx, Diags).parseItems(TU);
   }
+  UnitMark Mark(TU);
   Lexer Lex(SM, Diags);
   Parser P(Lex, Ctx, Diags);
   P.parseInto(TU);
+  auto *Root = Ctx.make<ModuleInfo>();
+  Root->Name = TU.ModuleName;
+  Mark.tag(TU, Root);
 
   if (O.Act == Action::EmitAST && !O.Verify) {
     if (Diags.hasErrors())
@@ -502,6 +660,9 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
                ? 0
                : 1;
   }
+
+  // The modules imported, after `--emit-ast`, which shows one file.
+  ModuleLoader(SM, Diags, Ctx, TU, O).load(Root, O.Input);
 
   // Sema needs a syntactically valid tree.
   if (!Diags.hasErrors()) {

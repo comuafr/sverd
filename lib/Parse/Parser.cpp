@@ -252,11 +252,29 @@ void Parser::parseItem(TranslationUnit &TU) {
       Diags.error(Attrs.Loc, "attributes do not apply to a concept");
     parseConcept(TU, IsPub);
     return;
-  case TK::KwImport:
-    unsupported(llvm::Twine("'") + getTokenSpelling(tok().Kind) + "'");
-    consume();
-    skipToItem();
+  case TK::KwImport: {
+    SourceLoc Loc = consume().Loc;
+    if (IsPub || Attrs.Any)
+      Diags.error(Loc, "'pub' and attributes do not apply to an import");
+    // `import c "header.h";` (plan §3.15) comes with Clang.
+    if (at(TK::Identifier) && peek().is(TK::StringLiteral)) {
+      Diags.error(Loc, "importing a C header is not supported yet");
+      skipToItem();
+      return;
+    }
+    Token Name = tok();
+    if (!expect(TK::Identifier, "as the name of the module to import")) {
+      skipToItem();
+      return;
+    }
+    if (at(TK::ColonColon))
+      unsupported("a nested module path");
+    while (!at(TK::Semi) && !at(TK::Eof))
+      consume();
+    expect(TK::Semi, "after the import");
+    TU.Imports.push_back({Loc, Name.Text, nullptr});
     return;
+  }
   default:
     Diags.error(tok().Loc, "expected a function or a struct");
     consume();

@@ -831,3 +831,24 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **L'avertissement est une option (`-Warray-copy`), pas lié au mode debug.** La demande disait « optionnel en debug » ; un avertissement qui dépendrait du niveau d'optimisation n'existe nulle part ailleurs dans `sverdc`. À revoir si l'auteur voulait qu'il soit actif d'office à `-O0`.
 - **`v => a` avec `a` un `Array` est refusé** : il faut `v => a[..]` ou `v => a.view()`, comme pour un `let`.
 - Le commit du tour 41 n'était pas poussé : le « oui » de la demande portait sur la syntaxe, pas sur le push.
+
+### Tour 43
+
+**Demandé** : « oui, pousse et passe à M5 ».
+
+**Fait** :
+- Commits des tours 41 et 42 poussés sur `origin/main`.
+- **Découpage de M5** en quatre morceaux, inscrit dans le plan : modules compilés ensemble, compilation séparée avec interfaces, `import c`, thunks d'ABI.
+- **Morceau 1, modules à plusieurs fichiers** (§3.14) : `import foo;` lit `foo.sverd` à côté du fichier ou dans un dossier `-I`, transitivement. Un import donne les déclarations `pub`, sous leur nom seul ou qualifié (`geom::norm2`, `geom::ORIGIN_X`, `geom::Point`). Les noms privés sont propres à chaque module, y compris les fonctions d'`impl`.
+- Fonctionnent à travers les modules : génériques (instanciés chez l'appelant, avec accès aux privés de leur module), concepts et `impl`, destructeurs, `const fn` et constantes, lambdas, enums à charge, prélude.
+- **Erreurs** : module introuvable, importé deux fois, import circulaire, nom de module différent du fichier, deux modules du même nom, `main` dans un module importé, nom exporté par deux modules importés. Une erreur dans un module importé porte le nom de son fichier.
+- **Symboles** : chaque fonction porte le nom de son module ; ce qui n'est pas `pub` reste interne.
+- Tests : `test/modules/` (`import`, `across`, `visibility`, `import-errors`, `in-module-error`, entrées dans `Inputs/`). 156 tests passent, aussi sous ASan ; fuzzing sous ASan : 6300 exécutions, aucun crash.
+- Documentation : `docs/PLAN.md` (§3.14, M5), `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **Un seul objet pour tout le programme.** Les modules importés sont relus et recompilés à chaque fois ; pas d'interface sérialisée ni de recompilation incrémentale. Aucun critère d'acceptation de M5 n'est donc atteint par ce morceau : ils dépendent des morceaux 2 à 4.
+- **Découpage et ordre choisis seuls**, à valider.
+- **Règles prises seules**, le plan ne les fixant pas : recherche du fichier (dossier de l'importeur puis `-I`), import non transitif, import circulaire refusé, nom de module égal au nom du fichier, conflit entre un type local et un type importé du même nom traité en redéfinition.
+- **Pas encore là** : chemins imbriqués (`a::b`), nom qualifié d'un type générique, constante qualifiée dans une taille de tableau, visibilité des champs, informations de debug par fichier (tout est attribué au fichier principal).
+- `--emit-ast` ne montre que le fichier donné, sans lire ses imports.

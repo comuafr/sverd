@@ -23,3 +23,4 @@ config.substitutions.append(("%sverdc", sverdc))
 config.substitutions.append(("%rt", os.path.join(os.path.dirname(sverdc), "libsverd_rt.a")))
 for tool in ["FileCheck", "not", "opt", "clang"]:
     config.substitutions.append(("%" + tool, os.path.join(tools, tool)))
+config.excludes = ["Inputs"]

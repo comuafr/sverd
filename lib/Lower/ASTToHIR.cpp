@@ -577,6 +577,8 @@ class Lowering {
     case Expr::EK_Try:
       return lowerTry(cast<TryExpr>(E));
     case Expr::EK_Path:
+      if (const ConstDecl *C = cast<PathExpr>(E)->Const)
+        return lowerConst(C->Value, C->Ty, Loc);
       if (const FunctionDecl *Fn = cast<PathExpr>(E)->Fn)
         return Ctx.make<hir::FnAddrExpr>(function(Fn), E->Ty, Loc);
       if (E->Ty->isSum())
@@ -1351,7 +1353,7 @@ public:
       else if (FD->IsExternC || IsMain)
         F->Symbol = FD->Name.str();
       else
-        F->Symbol = mangle(TU.ModuleName, FD);
+        F->Symbol = mangle(FD->Module ? FD->Module->Name : TU.ModuleName, FD);
       F->Link = FD->IsPub || IsMain || !FD->Body ? hir::Linkage::External
                                                  : hir::Linkage::Internal;
       Functions[FD] = F;

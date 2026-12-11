@@ -218,6 +218,8 @@ public:
   EnumDecl *Enum = nullptr;
   /// Set by Sema when the path is a function used as a value.
   FunctionDecl *Fn = nullptr;
+  /// Set by Sema when the path is a constant of a module: `geom::N`.
+  ConstDecl *Const = nullptr;
   unsigned Variant = 0;
   PathExpr(SourceLoc Loc, llvm::StringRef Qualifier, llvm::StringRef Name,
            SourceLoc NameLoc)
@@ -734,10 +736,30 @@ struct WherePredicate {
   hir::Function *CondFn = nullptr;
 };
 
+/// A module of the program: a file (plan §3.14).
+struct ModuleInfo {
+  llvm::StringRef Name;
+  /// `import foo;`, resolved by the driver.
+  struct Import {
+    SourceLoc Loc;
+    llvm::StringRef Name;
+    const ModuleInfo *Module = nullptr;
+  };
+  std::vector<Import> Imports;
+  bool imports(const ModuleInfo *M) const {
+    for (const Import &I : Imports)
+      if (I.Module == M)
+        return true;
+    return false;
+  }
+};
+
 class FunctionDecl {
 public:
   SourceLoc Loc;
   llvm::StringRef Name;
+  /// The module that declares it; null for the prelude.
+  const ModuleInfo *Module = nullptr;
   std::vector<VarDecl *> Params;
   TypeRepr *RetRepr; // null: returns void
   BlockStmt *Body;   // null for a declaration
@@ -812,6 +834,7 @@ class StructDecl {
 public:
   SourceLoc Loc;
   llvm::StringRef Name;
+  const ModuleInfo *Module = nullptr; // as in FunctionDecl
   std::vector<FieldDecl *> Fields;
   bool IsPub = false;
   /// Set by the parser's caller (the ASTContext owns the type).
@@ -871,6 +894,7 @@ public:
   };
   SourceLoc Loc;
   llvm::StringRef Name;
+  const ModuleInfo *Module = nullptr; // as in FunctionDecl
   std::vector<Variant> Variants;
   bool IsPub = false;
   /// Set by Sema.
@@ -948,6 +972,7 @@ class ConstDecl {
 public:
   SourceLoc Loc;
   llvm::StringRef Name;
+  const ModuleInfo *Module = nullptr; // as in FunctionDecl
   TypeRepr *TyRepr;
   Expr *Init;
   bool IsPub = false;
@@ -978,6 +1003,7 @@ public:
   };
   SourceLoc Loc;
   llvm::StringRef Name;
+  const ModuleInfo *Module = nullptr; // as in FunctionDecl
   bool IsPub = false;
   std::vector<GenericParam> Generics;
   std::vector<Required> Requires;
@@ -1016,6 +1042,7 @@ public:
 class ConceptImplDecl {
 public:
   SourceLoc Loc;
+  const ModuleInfo *Module = nullptr; // as in FunctionDecl
   /// `Concept<X>`, as written: an `Instance`, or what stands there.
   TypeRepr *ConceptRepr;
   TypeRepr *ForRepr;
@@ -1040,6 +1067,11 @@ public:
 
 struct TranslationUnit {
   llvm::StringRef ModuleName;
+  /// The module compiled, and with it those it imports, each before the
+  /// modules that import it. The declarations of all of them are below.
+  std::vector<ModuleInfo *> Modules;
+  /// What the parser found in the file it has just read.
+  std::vector<ModuleInfo::Import> Imports;
   std::vector<ConceptDecl *> Concepts;
   /// Their functions are in Functions too.
   std::vector<ConceptImplDecl *> ConceptImpls;

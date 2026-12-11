@@ -1,0 +1,44 @@
+// RUN: %sverdc -O0 -I %S/Inputs -I %S/Inputs/lib %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 -I%S/Inputs -I%S/Inputs/lib %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O0 -fno-checks -I %S/Inputs -I %S/Inputs/lib %s | %FileCheck %s --check-prefix=IR
+
+// `import geom;` (plan §3.14): the `pub` declarations of `geom.sverd` and of
+// `extra.sverd`, found in the directories given with `-I`. `geom` imports
+// `units`, found next to it, which this file does not see.
+
+import geom;
+import extra;
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+// The private names of a module are its own: these are other things.
+fn helper(x: f64) -> f64 { return x + 100.0; }
+struct Hidden { name: f64 }
+const SCALE: f64 = 3.0;
+
+// Each function carries the name of its module; what is not `pub` is
+// internal.
+// IR-DAG: define internal double @_Sv6import6helperd(
+// IR-DAG: define internal double @_Sv4geom6helperd(
+// IR-DAG: define double @_Sv4geom5norm2
+// IR-DAG: define double @_Sv5units9to_metresd(
+// IR-DAG: define i32 @_Sv5extra5bonus
+
+pub fn main() -> i32 {
+    let p: Point = make(3.0, 4.0);
+    let q: geom::Point = geom::make(1.0, 0.0);
+    let h: Hidden = Hidden { name: 1.0 };
+    let mut a: Array<f64, 1> = Array::<f64, 1>::new(3);
+    a = 1.5;
+    scale(a);
+    let o: Option<f64> = Option::Some(1.0);
+    let k: Kind = Kind::Line;
+    let pr: Pair<i32, f64> = Pair::<i32, f64> { a: 2, b: 0.25 };
+    // CHECK: 25 1 101 2.5 3
+    unsafe { printf("%g %g %g %g %g\n", norm2(&p), geom::norm2(&q), helper(1.0), twice(2.5), a[2]); }
+    // CHECK: 1 1.5 3 1 2.25
+    unsafe { printf("%g %g %g %d %g\n", has(&o), geom::ORIGIN_X + h.name, SCALE, k as i32, pr.a as f64 + pr.b); }
+    // CHECK: 2500 42 42
+    unsafe { printf("%g %d %d\n", metres(2.5), bonus(), extra::bonus()); }
+    return 0;
+}

@@ -209,6 +209,35 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
 /// `T::Real`: the associated type `Real` of a concept that constrains the
 /// type parameter `T`, or of one it requires (plan §3.9).
 Type *Sema::resolveAssoc(const TypeRepr *T) {
+  // `geom::Point`: a type the module exports (plan §3.14).
+  if (const ModuleInfo *M = importedModule(T->Name)) {
+    auto &Names = ModuleNames[M];
+    if (auto S = Names.Structs.find(T->Member);
+        S != Names.Structs.end() && S->second->Module == M &&
+        S->second->IsPub && S->second->Ty) {
+      if (S->second->isGeneric()) {
+        Diags.error(T->Loc, "the qualified name of a generic type is not "
+                            "supported yet; import the module and write '" +
+                                T->Member + "<...>'");
+        return Ctx.getError();
+      }
+      return S->second->Ty;
+    }
+    if (auto E = Names.Enums.find(T->Member);
+        E != Names.Enums.end() && E->second->Module == M && E->second->IsPub &&
+        E->second->Ty) {
+      if (E->second->isGeneric()) {
+        Diags.error(T->Loc, "the qualified name of a generic type is not "
+                            "supported yet; import the module and write '" +
+                                T->Member + "<...>'");
+        return Ctx.getError();
+      }
+      return E->second->Ty;
+    }
+    Diags.error(T->Loc, "the module '" + M->Name + "' exports no type '" +
+                            T->Member + "'");
+    return Ctx.getError();
+  }
   auto It = TypeScope.find(T->Name);
   if (It == TypeScope.end() || It->second->isValueParam()) {
     if (It != TypeScope.end())
@@ -333,6 +362,7 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
 
 void Sema::declareEnums(TranslationUnit &TU) {
   for (EnumDecl *E : TU.Enums) {
+    ModuleScope InModule(*this, E->Module);
     if (Ctx.lookupBuiltin(E->Name)) {
       Diags.error(E->Loc, "'" + E->Name + "' is a builtin type");
       continue;
@@ -368,6 +398,7 @@ void Sema::declareEnums(TranslationUnit &TU) {
 
 void Sema::declareStructs(TranslationUnit &TU) {
   for (StructDecl *S : TU.Structs) {
+    ModuleScope InModule(*this, S->Module);
     if (Ctx.lookupBuiltin(S->Name)) {
       Diags.error(S->Loc, "'" + S->Name + "' is a builtin type");
       continue;
@@ -407,6 +438,7 @@ void Sema::declareStructs(TranslationUnit &TU) {
     }
   }
   for (StructDecl *S : TU.Structs) {
+    ModuleScope InModule(*this, S->Module);
     std::set<llvm::StringRef> Seen;
     enterGenerics(S->Generics);
     for (FieldDecl *F : S->Fields) {
@@ -425,6 +457,7 @@ void Sema::declareStructs(TranslationUnit &TU) {
   }
   // What the variants of the enums carry.
   for (EnumDecl *E : TU.Enums) {
+    ModuleScope InModule(*this, E->Module);
     enterGenerics(E->Generics);
     bool Declared =
         E->Ty && !E->Unsupported && (!E->isGeneric() || E->Generics[0].Ty);
@@ -653,6 +686,7 @@ void Sema::computeMoveOnly(TranslationUnit &TU) {
 
 void Sema::declareFunctions(TranslationUnit &TU) {
   for (FunctionDecl *F : TU.Functions) {
+    ModuleScope InModule(*this, F->Module);
     declareGenerics(F->Generics, F->Unsupported);
     enterGenerics(F->Generics);
     if (F->isGeneric()) {
@@ -964,6 +998,7 @@ static bool alwaysReturns(const Stmt *S) {
 void Sema::checkFunction(FunctionDecl *F) {
   if (!F->Body || F->BodyState != FunctionDecl::Unchecked)
     return;
+  ModuleScope InModule(*this, F->Module);
   if (F->Unsupported) {
     // Its signature has no types to check the body against.
     F->BodyState = FunctionDecl::Checked;
@@ -1010,13 +1045,122 @@ void Sema::checkFunction(FunctionDecl *F) {
   F->BodyState = FunctionDecl::Checked;
 }
 
+void Sema::swapNames(NameSet &NS) {
+  std::swap(Structs, NS.Structs);
+  std::swap(Enums, NS.Enums);
+  std::swap(Concepts, NS.Concepts);
+  std::swap(Consts, NS.Consts);
+  std::swap(Functions, NS.Functions);
+}
+
+const ModuleInfo *Sema::importedModule(llvm::StringRef Name) {
+  if (!MultiModule || !CurModule || TypeScope.count(Name) ||
+      lookupNamedType(Name))
+    return nullptr;
+  for (const ModuleInfo::Import &I : CurModule->Imports)
+    if (I.Name == Name)
+      return I.Module;
+  return nullptr;
+}
+
+std::vector<FunctionDecl *> Sema::exportedFunctions(const ModuleInfo *M,
+                                                    llvm::StringRef Name) {
+  std::vector<FunctionDecl *> Result;
+  auto It = ModuleNames[M].Functions.find(Name);
+  if (It != ModuleNames[M].Functions.end())
+    for (FunctionDecl *F : It->second)
+      if (F->Module == M && F->IsPub)
+        Result.push_back(F);
+  return Result;
+}
+
+void Sema::dropHidden(std::vector<FunctionDecl *> &Fns) const {
+  if (!MultiModule || !CurModule)
+    return;
+  llvm::erase_if(Fns, [&](const FunctionDecl *F) {
+    return F->Module && F->Module != CurModule && !F->IsPub && !F->SlotConcept;
+  });
+}
+
+void Sema::enterModule(const ModuleInfo *M) {
+  if (!MultiModule || M == CurModule)
+    return;
+  swapNames(ModuleNames[CurModule]);
+  swapNames(ModuleNames[M]);
+  CurModule = M;
+}
+
+/// Before anything is declared: each module sees the types, the concepts
+/// and the constants of the prelude, and the `pub` ones of the modules it
+/// imports.
+void Sema::seedImportedNames(TranslationUnit &TU) {
+  for (const ModuleInfo *M : TU.Modules) {
+    NameSet &NS = ModuleNames[M];
+    auto Sees = [&](const ModuleInfo *Owner, bool IsPub) {
+      return !Owner || (Owner != M && IsPub && M->imports(Owner));
+    };
+    auto Clash = [&](const ModuleInfo *A, const ModuleInfo *B,
+                     llvm::StringRef Name) {
+      if (!A || !B || A == B)
+        return;
+      for (const ModuleInfo::Import &I : M->Imports)
+        if (I.Module == B)
+          Diags.error(I.Loc, "'" + Name + "' is exported by '" + A->Name +
+                                 "' and by '" + B->Name +
+                                 "', both imported here");
+    };
+    for (StructDecl *S : TU.Structs)
+      if (Sees(S->Module, S->IsPub))
+        if (auto [It, New] = NS.Structs.emplace(S->Name, S); !New)
+          Clash(It->second->Module, S->Module, S->Name);
+    for (EnumDecl *E : TU.Enums)
+      if (Sees(E->Module, E->IsPub))
+        if (auto [It, New] = NS.Enums.emplace(E->Name, E); !New)
+          Clash(It->second->Module, E->Module, E->Name);
+    for (ConceptDecl *C : TU.Concepts)
+      if (Sees(C->Module, C->IsPub))
+        if (auto [It, New] = NS.Concepts.emplace(C->Name, C); !New)
+          Clash(It->second->Module, C->Module, C->Name);
+    for (ConstDecl *C : TU.Consts)
+      if (Sees(C->Module, C->IsPub))
+        if (auto [It, New] = NS.Consts.emplace(C->Name, C); !New)
+          Clash(It->second->Module, C->Module, C->Name);
+  }
+}
+
+/// Once the functions are declared: each module sees those of the prelude
+/// and the `pub` ones of the modules it imports, as overloads of its own.
+void Sema::mergeImportedFunctions(TranslationUnit &TU) {
+  const ModuleInfo *Was = CurModule;
+  swapNames(ModuleNames[Was]);
+  for (const ModuleInfo *M : TU.Modules) {
+    NameSet &NS = ModuleNames[M];
+    auto Add = [&](const ModuleInfo *From) {
+      for (const auto &[Name, Fns] : ModuleNames[From].Functions)
+        for (FunctionDecl *F : Fns)
+          if (F->Module == From && (!From || F->IsPub))
+            NS.Functions[Name].push_back(F);
+    };
+    Add(nullptr);
+    for (const ModuleInfo::Import &I : M->Imports)
+      if (I.Module)
+        Add(I.Module);
+  }
+  swapNames(ModuleNames[Was]);
+}
+
 bool Sema::check(TranslationUnit &TU) {
   Unit = &TU;
+  MultiModule = TU.Modules.size() > 1;
+  if (MultiModule)
+    seedImportedNames(TU);
   declareConsts(TU);
   declareEnums(TU);
   declareStructs(TU);
   declareConcepts(TU);
   declareFunctions(TU);
+  if (MultiModule)
+    mergeImportedFunctions(TU);
   computeMoveOnly(TU);
   MoveOnlyKnown = true;
   declareConceptImpls(TU);
@@ -1026,6 +1170,7 @@ bool Sema::check(TranslationUnit &TU) {
     checkTypeValid(Loc, T);
   DeclsDone = true;
   for (ConstDecl *C : TU.Consts) {
+    ModuleScope InModule(*this, C->Module);
     if (lookupNamedType(C->Name))
       Diags.error(C->Loc, "'" + C->Name + "' is already the name of a type");
     else if (auto It = Functions.find(C->Name); It != Functions.end()) {
@@ -1090,6 +1235,7 @@ struct Sema::FreshContext {
 
 void Sema::declareConsts(TranslationUnit &TU) {
   for (ConstDecl *C : TU.Consts) {
+    ModuleScope InModule(*this, C->Module);
     auto [It, Inserted] = Consts.emplace(C->Name, C);
     if (!Inserted) {
       Diags.error(C->Loc, "redefinition of constant '" + C->Name + "'");
@@ -1182,6 +1328,7 @@ bool Sema::constValue(ConstDecl *C, SourceLoc Use) {
   // The initializer sees the constants and the functions, not the locals
   // of the function that happens to need it first.
   FreshContext Fresh(*this);
+  ModuleScope InModule(*this, C->Module);
   C->State = ConstDecl::Evaluating;
   C->Ty = resolveType(C->TyRepr);
   if (!C->Ty->isError() && !isConstType(C->Ty)) {
@@ -1278,6 +1425,7 @@ void Sema::preparePredicates(FunctionDecl *F) {
     return;
   F->PredicatesDone = true;
   FreshContext Fresh(*this);
+  ModuleScope InModule(*this, F->Module);
   enterGenerics(F->Generics);
   for (WherePredicate &W : F->Where) {
     if (!W.Cond)
@@ -2666,6 +2814,28 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
   case Expr::EK_Path: {
     auto *P = cast<PathExpr>(E);
     auto It = Enums.find(P->Qualifier);
+    if (const ModuleInfo *M =
+            P->QualRepr ? nullptr : importedModule(P->Qualifier)) {
+      // `geom::N`, `geom::f`: a constant or a function the module exports.
+      auto &Names = ModuleNames[M];
+      if (auto C = Names.Consts.find(P->Name); C != Names.Consts.end() &&
+                                               C->second->Module == M &&
+                                               C->second->IsPub) {
+        if (!constValue(C->second, E->Loc))
+          return Ctx.getError();
+        P->Const = C->second;
+        return C->second->Ty;
+      }
+      std::vector<FunctionDecl *> Fns = exportedFunctions(M, P->Name);
+      if (!Fns.empty())
+        return checkFunctionValue(
+            E->Loc, Ctx.intern((P->Qualifier + "::" + P->Name).str()), Fns,
+            Hint, P->Fn);
+      Diags.error(P->NameLoc, "the module '" + M->Name +
+                                  "' exports no constant nor function '" +
+                                  P->Name + "'");
+      return Ctx.getError();
+    }
     if (It == Enums.end()) {
       if (Type *T = P->QualRepr ? nullptr : lookupNamedType(P->Qualifier))
         if (auto Fns = ImplFunctions.find({T, P->Name});
@@ -3329,8 +3499,11 @@ void Sema::declareConcepts(TranslationUnit &TU) {
     C->Requirements.push_back(F);
     CloneConcept = C;
     Concepts.emplace(C->Name, C);
+    for (auto &Names : ModuleNames)
+      Names.second.Concepts.emplace(C->Name, C);
   }
   for (ConceptDecl *C : TU.Concepts) {
+    ModuleScope InModule(*this, C->Module);
     C->Unsupported = true; // until it is declared
     if (Ctx.lookupBuiltin(C->Name) || C->Name == "Copy" || C->Name == "Clone") {
       Diags.error(C->Loc,
@@ -3361,6 +3534,7 @@ void Sema::declareConcepts(TranslationUnit &TU) {
     C->Unsupported = Unsupported;
   }
   for (ConceptDecl *C : TU.Concepts) {
+    ModuleScope InModule(*this, C->Module);
     if (C->Unsupported)
       continue;
     enterGenerics(C->Generics);
@@ -3465,6 +3639,7 @@ void Sema::declareConcepts(TranslationUnit &TU) {
   for (ConceptDecl *C : TU.Concepts)
     for (ConceptDecl::Associated &A : C->AssocTypes)
       for (ConceptDecl::Associated::Bound &B : A.Bounds) {
+        ModuleScope InModule(*this, C->Module);
         auto It = Concepts.find(B.Name);
         if (It == Concepts.end()) {
           Diags.error(B.Loc, "unknown concept '" + B.Name + "'");
@@ -3500,6 +3675,7 @@ void Sema::declareConcepts(TranslationUnit &TU) {
 /// has the others of its own. One impl per couple.
 void Sema::declareConceptImpls(TranslationUnit &TU) {
   for (ConceptImplDecl *I : TU.ConceptImpls) {
+    ModuleScope InModule(*this, I->Module);
     TypeRepr *CR = I->ConceptRepr;
     auto It = Concepts.find(CR->Name);
     bool IsConcept =
@@ -3594,6 +3770,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
   // The functions, once every associated type is known: a requirement may
   // mention those of a concept that this one requires.
   for (ConceptImplDecl *I : TU.ConceptImpls) {
+    ModuleScope InModule(*this, I->Module);
     ConceptDecl *C = I->Concept;
     if (!C)
       continue;
@@ -3644,6 +3821,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
   // An impl gives what the type lacks: with it, the type satisfies the
   // concept.
   for (ConceptImplDecl *I : TU.ConceptImpls) {
+    ModuleScope InModule(*this, I->Module);
     if (!I->Concept)
       continue;
     std::string Why;
@@ -5051,6 +5229,7 @@ std::vector<FunctionDecl *> Sema::visibleFunctions(llvm::StringRef Name) const {
   auto InImpl = Methods.find(Name);
   if (InImpl != Methods.end())
     Result.insert(Result.end(), InImpl->second.begin(), InImpl->second.end());
+  dropHidden(Result);
   // What the concepts of the type parameters in scope require.
   std::vector<FunctionDecl *> Required = slotsNamed(Name, nullptr, false);
   Result.insert(Result.end(), Required.begin(), Required.end());
@@ -5568,6 +5747,19 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
              !TypeScope.count(Path->Qualifier) &&
              Enums[Path->Qualifier]->findVariant(Path->Name) >= 0) {
     return checkVariant(E, Path, Hint);
+  } else if (auto *Path = dyn_cast<PathExpr>(Callee);
+             Path && !Path->QualRepr && importedModule(Path->Qualifier)) {
+    // `geom::norm(p)`: a function the module exports (plan §3.14).
+    const ModuleInfo *M = importedModule(Path->Qualifier);
+    Name = Ctx.intern((Path->Qualifier + "::" + Path->Name).str());
+    Candidates = exportedFunctions(M, Path->Name);
+    if (Candidates.empty()) {
+      Diags.error(Path->NameLoc, "the module '" + M->Name +
+                                     "' exports no function '" + Path->Name +
+                                     "'");
+      return CheckArgsOnly();
+    }
+    TypeArgs = &Path->TypeArgs;
   } else if (auto *Path = dyn_cast<PathExpr>(Callee)) {
     Type *T = Path->QualRepr ? resolveType(Path->QualRepr)
                              : lookupNamedType(Path->Qualifier);
@@ -5605,6 +5797,7 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
           It != GenericImplFunctions.end())
         Candidates.insert(Candidates.end(), It->second.begin(),
                           It->second.end());
+    dropHidden(Candidates);
     if (Candidates.empty()) {
       Diags.error(Path->NameLoc,
                   Twine(isa<EnumType>(T) ? "no variant '" : "no function '") +

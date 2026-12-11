@@ -31,6 +31,10 @@ public:
   Lexer(const SourceManager &SM, DiagnosticEngine &Diags, PreludeTag)
       : Diags(Diags), Buffer(SM.getPrelude()), Base(SourceLoc::PreludeBase) {}
 
+  /// Over the file of an imported module, added to \p SM at \p Base.
+  Lexer(const SourceManager &SM, DiagnosticEngine &Diags, uint32_t Base)
+      : Diags(Diags), Buffer(SM.getFileText(Base)), Base(Base) {}
+
   Token next();
 };
 

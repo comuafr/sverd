@@ -1,0 +1,21 @@
+module geom;
+
+import units;
+
+pub struct Point { x: f64, y: f64 }
+pub struct Pair<A, B> { a: A, b: B }
+pub enum Kind { Dot, Line }
+pub const ORIGIN_X: f64 = 0.5;
+const SCALE: f64 = 2.0;
+struct Hidden { v: i32 }
+
+fn helper(x: f64) -> f64 { return x * x; }
+fn secret() -> i32 { return 7; }
+
+pub fn norm2(p: &Point) -> f64 { return helper(p.x) + helper(p.y); }
+pub fn make(x: f64, y: f64) -> Point { return Point { x: x, y: y }; }
+// A generic: instantiated where it is called, with what it calls here.
+pub fn twice<T>(x: T) -> T where T: Copy { let h: Hidden = Hidden { v: secret() }; return x; }
+pub fn scale(v: View<mut f64, 1>) { v = SCALE * v; }
+pub fn has(o: &Option<f64>) -> f64 { if is_some(o) { return 1.0; } return helper(2.0); }
+pub fn metres(x: f64) -> f64 { return to_metres(x); }

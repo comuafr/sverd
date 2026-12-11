@@ -1,0 +1,2 @@
+module other;
+pub fn fm() -> i32 { return 3; }

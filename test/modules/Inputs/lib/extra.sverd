@@ -1,0 +1,2 @@
+module extra;
+pub fn bonus() -> i32 { return 42; }

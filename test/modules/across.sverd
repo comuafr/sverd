@@ -1,0 +1,27 @@
+// RUN: %sverdc -O0 -I %S/Inputs %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 -I %S/Inputs %s -o %t.opt && %t.opt | %FileCheck %s
+
+// Across modules (plan §3.14): a concept and its `impl`, here and there; a
+// generic instantiated here that calls private functions of its module; a
+// destructor, a `const fn` and a constant, a lambda, an enum with payloads.
+
+import shapes;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Node { w: f64, z: f64 }
+struct Tri { b: f64 }
+impl Area<Tri> for Tri { fn area(x: &Tri) -> f64 { return x.b / 2.0; } }
+pub fn main() -> i32 {
+    let s: Sq = Sq { s: 3.0 };
+    let t: Tri = Tri { b: 4.0 };
+    let n: Node = Node { w: 1.0, z: 2.0 };
+    let a: [N]f64 = [0.0; N];
+    let sh: Shape = Shape::Circle(1.5);
+    // The destructor of a type of the module runs here.
+    // CHECK: drop 5
+    {
+        let r: Res = Res { id: 5 };
+    }
+    // CHECK: 12 5 3 3 8 27 4 1.5
+    unsafe { printf("%g %g %g %g %d %d %g %g\n", total(&s), total(&t), Sq::side(&s), n.w + n.z, N as i32, cube(3) as i32, apply(2.0), size(&sh)); }
+    return 0;
+}

@@ -30,9 +30,43 @@ void SourceManager::setPrelude(std::string Text) {
   PreludeLineStarts = lineStarts(Prelude);
 }
 
+uint32_t SourceManager::addFile(std::string Name, std::string Text) {
+  File F;
+  F.Base = Files.empty() ? Buffer.size() + 1
+                         : Files.back().Base + Files.back().Text.size() + 1;
+  F.Name = std::move(Name);
+  F.Text = std::move(Text);
+  F.LineStarts = lineStarts(F.Text);
+  Files.push_back(std::move(F));
+  return Files.back().Base;
+}
+
+llvm::StringRef SourceManager::getFileText(uint32_t Base) const {
+  for (const File &F : Files)
+    if (F.Base == Base)
+      return F.Text;
+  return {};
+}
+
+const SourceManager::File *SourceManager::fileOf(SourceLoc Loc) const {
+  if (!Loc.isValid() || Loc.isPrelude())
+    return nullptr;
+  for (const File &F : Files)
+    if (Loc.Offset >= F.Base && Loc.Offset <= F.Base + F.Text.size())
+      return &F;
+  return nullptr;
+}
+
 LineCol SourceManager::getLineCol(SourceLoc Loc) const {
   if (!Loc.isValid())
     return {};
+  if (const File *F = fileOf(Loc)) {
+    uint32_t Offset = Loc.Offset - F->Base;
+    auto It =
+        std::upper_bound(F->LineStarts.begin(), F->LineStarts.end(), Offset);
+    unsigned Line = It - F->LineStarts.begin();
+    return {Line, Offset - F->LineStarts[Line - 1] + 1};
+  }
   const std::vector<uint32_t> &Starts =
       Loc.isPrelude() ? PreludeLineStarts : LineStarts;
   uint32_t Offset =
@@ -48,6 +82,8 @@ llvm::StringRef SourceManager::getLineText(unsigned Line) const {
 
 llvm::StringRef SourceManager::getLineText(SourceLoc Loc) const {
   unsigned Line = getLineCol(Loc).Line;
+  if (const File *F = fileOf(Loc))
+    return lineText(F->Text, F->LineStarts, Line);
   return Loc.isPrelude() ? lineText(Prelude, PreludeLineStarts, Line)
                          : lineText(Buffer, LineStarts, Line);
 }

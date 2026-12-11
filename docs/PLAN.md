@@ -506,6 +506,14 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
 - `import foo;` rend visibles les éléments `pub` de `foo`. `foo::bar` pour un nom qualifié.
 - **Privé par défaut** : tout élément non `pub` reçoit le linkage `internal` (D12). C'est un gain direct pour l'optimisation interprocédurale sans LTO.
 - Les interfaces de module sérialisées (types, signatures, attributs inférés, HIR des génériques et des fonctions inlinables) arrivent en M5.
+- **Précisions** (mises en œuvre, morceau 1 de M5) :
+  - **Où est un module** : `import foo;` lit `foo.sverd` dans le dossier du fichier qui l'importe, puis dans ceux donnés par `-I dir`. Le nom déclaré par `module` doit être celui du fichier. Deux modules du programme ne portent pas le même nom. Un import circulaire est une erreur.
+  - **Ce qu'un import donne** : les déclarations `pub` du module (fonctions, structs, enums, concepts, constantes), sous leur nom seul ou qualifié (`geom::norm2(p)`, `geom::ORIGIN_X`, `geom::Point`). Il ne donne pas ce que ce module importe lui-même. Le prélude est visible partout.
+  - **Noms privés** : chaque module a les siens ; deux modules peuvent avoir chacun un `helper` ou un `struct Node`. Un nom déclaré dans un module et importé d'un autre est une redéfinition pour un type, un concept ou une constante, une surcharge pour une fonction. Un nom exporté par deux modules importés ensemble est une erreur à l'import.
+  - **`impl`** : une fonction d'un bloc `impl` n'est appelable d'un autre module que si elle est `pub`. Un `impl Concept<X> for X` vaut pour tout le programme.
+  - **Génériques** : un générique importé s'instancie chez l'appelant, et son corps garde l'accès aux déclarations privées de son module.
+  - **Compilation** : le programme entier, modules importés compris, est analysé et compilé en un seul objet. Le symbole d'une fonction porte le nom de son module (`_Sv4geom5norm2...`). Seul le module compilé peut définir `main`.
+  - **Pas encore là** : la compilation séparée et les interfaces sérialisées (morceau 2), `import c` (morceau 3), les chemins de modules imbriqués (`a::b`), le nom qualifié d'un type générique (`geom::Pair<i32>`), une constante qualifiée dans une taille de tableau, la visibilité des champs d'un struct, les informations de debug par fichier.
 
 ### 3.15 FFI
 
@@ -1103,6 +1111,11 @@ Prévoir dès maintenant dans la structure : `TypeParam`, `ConstraintEnv`, `Link
 ### M5 — Modules et import C (12–18 semaines)
 
 - Système de modules à plusieurs fichiers ; interfaces sérialisées (types, signatures, attributs, HIR des génériques et des inlinables) ; `import c "header.h"` via Clang en bibliothèque ; thunks pour les agrégats par valeur.
+- **Découpage** :
+  1. Modules à plusieurs fichiers, compilés ensemble : `import`, visibilité `pub`, noms qualifiés (**fait**).
+  2. Compilation séparée : un objet et une interface sérialisée par module, recompilation incrémentale.
+  3. `import c "header.h"` par les bibliothèques Clang.
+  4. Thunks pour les agrégats par valeur (D25), sur x86-64 et AArch64.
 
 **Acceptation** : un programme appelle `cblas_ddot` en important `cblas.h` sans déclaration manuelle ; une fonction C qui prend et rend un struct par valeur est appelée correctement sur x86-64 et AArch64 ; recompilation incrémentale d'un module sans retraiter les dépendances inchangées ; un générique se comporte de la même façon quel que soit le module qui l'instancie.
 
