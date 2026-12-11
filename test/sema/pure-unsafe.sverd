@@ -1,0 +1,12 @@
+// RUN: %sverdc --verify %s
+
+// What an `unsafe` block does cannot be checked: not in a pure function
+// yet.
+
+extern "C" {
+    fn getpid() -> i32;
+}
+
+[[pure]] fn b() -> i32 { unsafe { return getpid(); } } // expected-error {{an 'unsafe' block in a pure function is not supported yet}}
+
+pub fn main() -> i32 { return 0; }

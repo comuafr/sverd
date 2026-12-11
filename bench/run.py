@@ -101,13 +101,12 @@ concept Numeric<T> requires Copy<T>, Zero<T> {
     fn operator+(a: T, b: T) -> T;
     fn operator*(a: T, b: T) -> T;
 }
-impl Zero<f64> for f64 { fn zero() -> f64 { return 0.0; } }
+impl Zero<f64> for f64 { [[pure]] fn zero() -> f64 { return 0.0; } }
 """
 
 # What `sverdc` does not compile yet, and what stands for it meanwhile
 # (plan §9, M4). Each line removed from this table is a step of M4.
 SVERD_GAPS = [
-    (r"^\[\[pure\]\]\n", ""),
     (r"\bparallel for\b", "for"),
     (r"\*(\w+)\.offset\((\w+)\)",
      r"*((\1 as usize + (\2 as usize) * 4usize) as *i32)"),
@@ -152,7 +151,7 @@ VARIANTS = [
     ("4", "LLVM IR annoté à la main (cible de `sverdc`), `opt -O3` puis `llc`",
      "sverd.ll", build_ir),
     ("S", "Sverd compilé par `sverdc -O3 -march=native -fveclib=libmvec`, "
-     "sans ce qu'il ne sait pas encore faire (`parallel for`, `[[pure]]`)",
+     "sans ce qu'il ne sait pas encore faire (`parallel for`)",
      None, build_sverdc),
     ("5p", "plafond : source de (2) avec Polly", "expert.cpp",
      build_clang(EXPERT + ["-mllvm", "-polly"])),

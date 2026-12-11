@@ -55,13 +55,13 @@ const char *const PreludeSource = R"sverd(
 pub enum Option<T> { None, Some(T) }
 pub enum Result<T, E> { Ok(T), Err(E) }
 
-fn is_some<T>(o: &Option<T>) -> bool {
+[[pure]] fn is_some<T>(o: &Option<T>) -> bool {
     match o {
         Option::Some(_) => { return true; }
         Option::None => { return false; }
     }
 }
-fn is_none<T>(o: &Option<T>) -> bool {
+[[pure]] fn is_none<T>(o: &Option<T>) -> bool {
     match o {
         Option::Some(_) => { return false; }
         Option::None => { return true; }
@@ -79,13 +79,13 @@ fn unwrap_or<T>(o: Option<T>, other: T) -> T {
         Option::None => { return other; }
     }
 }
-fn is_ok<T, E>(r: &Result<T, E>) -> bool {
+[[pure]] fn is_ok<T, E>(r: &Result<T, E>) -> bool {
     match r {
         Result::Ok(_) => { return true; }
         Result::Err(_) => { return false; }
     }
 }
-fn is_err<T, E>(r: &Result<T, E>) -> bool {
+[[pure]] fn is_err<T, E>(r: &Result<T, E>) -> bool {
     match r {
         Result::Ok(_) => { return false; }
         Result::Err(_) => { return true; }
@@ -509,8 +509,8 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
   hir::Module HIR;
   if (!Diags.hasErrors()) {
     HIR = lowerToHIR(TU, Ctx, O.Lower);
-    if (monomorphize(HIR, Ctx, Diags))
-      hir::elaborate(HIR, Ctx, Diags);
+    if (monomorphize(HIR, Ctx, Diags) && hir::elaborate(HIR, Ctx, Diags))
+      hir::analyzeEffects(HIR, Diags);
   }
   if (O.Verify)
     return verifyDiagnostics(SM, Diags);

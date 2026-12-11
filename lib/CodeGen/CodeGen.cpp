@@ -438,6 +438,29 @@ public:
         Fn->addFnAttr(llvm::Attribute::NoInline);
       if (F->IsCold)
         Fn->addFnAttr(llvm::Attribute::Cold);
+      // What a pure function does to memory, from the code it really
+      // has: nothing is said as soon as a path can panic, in a debug check
+      // for instance (plan §7).
+      const hir::Effects &Fx = F->Fx;
+      if (F->IsPure && Fx.Known && !Fx.Panics && !Fx.Writes && !Fx.Unknown) {
+        // An aggregate comes by pointer, a view with its pointer.
+        bool PointerParam = false;
+        for (size_t I = Info.SRet; I != ParamTys.size(); ++I)
+          PointerParam |= ParamTys[I]->isPointerTy();
+        llvm::MemoryEffects ME = llvm::MemoryEffects::none();
+        if (Fx.Reads == hir::Effects::Any)
+          ME = llvm::MemoryEffects::readOnly();
+        else if (Fx.Reads == hir::Effects::Args || PointerParam)
+          ME = llvm::MemoryEffects::argMemOnly(llvm::ModRefInfo::Ref);
+        // The result of an aggregate is written where the caller says.
+        if (Info.SRet)
+          ME |= llvm::MemoryEffects::argMemOnly(llvm::ModRefInfo::Mod);
+        Fn->setMemoryEffects(ME);
+        Fn->addFnAttr(llvm::Attribute::NoSync);
+        Fn->addFnAttr(llvm::Attribute::NoFree);
+        if (Fx.Returns)
+          Fn->addFnAttr(llvm::Attribute::WillReturn);
+      }
     }
     Info.Fn = Fn;
     return Functions.emplace(F, std::move(Info)).first->second;

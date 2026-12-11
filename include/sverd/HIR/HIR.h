@@ -701,6 +701,26 @@ public:
 
 enum class Linkage { Internal, External };
 
+/// What the body of a function does, read from its elaborated HIR, debug
+/// checks and destructions included, and from what it calls (plan §7).
+struct Effects {
+  /// Filled by analyzeEffects.
+  bool Known = false;
+  /// A path ends in a panic.
+  bool Panics = false;
+  /// Writes memory that is not one of its variables: through a pointer,
+  /// to the heap, or by giving memory back.
+  bool Writes = false;
+  /// Calls something whose body is not here.
+  bool Unknown = false;
+  /// Memory read that is not one of its variables: none, what its
+  /// arguments point to, anything.
+  enum ReadKind { None, Args, Any };
+  ReadKind Reads = None;
+  /// Always comes back: no panic, no `while`, no recursion.
+  bool Returns = false;
+};
+
 class Function {
 public:
   llvm::StringRef Name; // source name
@@ -715,6 +735,9 @@ public:
   bool IsExternC = false;
   InlineKind Inline = InlineKind::Default;
   bool IsCold = false;
+  /// Declared `[[pure]]`, or the body of a lambda of such a function.
+  bool IsPure = false;
+  Effects Fx;
   /// The body of a lambda whose captures are all references: its first
   /// parameter, the closure, holds no value a result could point into.
   bool EnvOnlyBorrows = false;
@@ -765,6 +788,11 @@ bool elaborate(Module &M, ASTContext &Ctx, DiagnosticEngine &Diags);
 std::optional<ConstValue> evaluate(const Function &F, DiagnosticEngine &Diags,
                                    const Function *&Blocked,
                                    const TypeMap *Values = nullptr);
+
+/// Checks the functions declared `[[pure]]` and computes the effects of
+/// every function (plan §3.16, §7), on the elaborated module. Returns false
+/// after an error.
+bool analyzeEffects(Module &M, DiagnosticEngine &Diags);
 
 /// Prints the module in a stable textual form (`sverdc --emit-hir`).
 void print(const Module &M, llvm::raw_ostream &OS);

@@ -129,12 +129,14 @@ Parser::Attributes Parser::parseAttributes() {
         A.Inline = InlineKind::Never;
       else if (Name.Text == "cold" && !HasArg)
         A.Cold = true;
+      else if (Name.Text == "pure" && !HasArg)
+        A.Pure = true;
       else if (Name.Text == "may_alias" && !HasArg)
         A.MayAlias = true;
       else if (Name.Text == "export_name" && HasArg && !Arg.empty())
         A.ExportName = Arg;
-      else if (Name.Text == "pure" || Name.Text == "align" ||
-               Name.Text == "fastmath" || Name.Text == "kernel")
+      else if (Name.Text == "align" || Name.Text == "fastmath" ||
+               Name.Text == "kernel")
         Diags.error(Name.Loc,
                     "attribute '" + Name.Text + "' is not supported yet");
       else
@@ -268,6 +270,7 @@ void Parser::applyAttributes(FunctionDecl *F, const Attributes &Attrs,
   F->IsPub = IsPub;
   F->Inline = Attrs.Inline;
   F->IsCold = Attrs.Cold;
+  F->IsPure = Attrs.Pure;
   F->ExportName = Attrs.ExportName;
   if (Attrs.MayAlias)
     Diags.error(Attrs.Loc, "'may_alias' applies to a parameter");

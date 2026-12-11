@@ -1,0 +1,74 @@
+// RUN: %sverdc --emit-llvm -O0 %s | %FileCheck %s --check-prefix=DBG
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s --check-prefix=HIR
+
+// `[[pure]]` (plan §3.16, §7): the attributes of a pure function are those
+// of the code it really has. With a bounds check, a path of `at` ends in a
+// panic, and nothing is said of it; without, it only reads its argument and
+// always returns.
+
+struct Big { a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64, j: f64 }
+
+// HIR: {{^\[\[pure\]\]}} internal fn {{.*}}at
+// DBG: define internal double @{{.*}}2at{{.*}} #[[D:[0-9]+]] {
+// CHECK: define internal double @{{.*}}2at{{.*}} #[[ARG:[0-9]+]] {
+[[pure]] fn at(x: View<f64, 1>, i: isize) -> f64 { return x[i]; }
+
+// No memory at all, in debug too: nothing is checked here.
+// DBG: define internal double @{{.*}}2sq{{.*}} #[[DNONE:[0-9]+]] {
+// CHECK: define internal double @{{.*}}2sq{{.*}} #[[NONE:[0-9]+]] {
+[[pure]] fn sq(x: f64) -> f64 { return x * x; }
+
+// CHECK: define internal double @{{.*}}5deref{{.*}} #[[ARG]] {
+[[pure]] fn deref(p: &f64) -> f64 { return *p; }
+
+// What a reference to a reference reaches is not an argument.
+// CHECK: define internal double @{{.*}}4deep{{.*}} #[[READ:[0-9]+]] {
+[[pure]] fn deep(p: &&f64) -> f64 { return **p; }
+
+// A large result is written where the caller says.
+// CHECK: define internal void @{{.*}}2mk{{.*}} #[[RET:[0-9]+]] {
+[[pure]] fn mk(x: f64) -> Big { return Big { a: x, b: x, c: x, d: x, e: x, f: x, g: x, h: x, i: x, j: x }; }
+
+// A large argument comes by pointer.
+// CHECK: define internal double @{{.*}}3big{{.*}} #[[ARG]] {
+[[pure]] fn big(b: Big) -> f64 { return b.a + b.j; }
+
+// Recursion, `while`, a step that could be zero: may not return.
+// CHECK: define internal i64 @{{.*}}4fact{{.*}} #[[LOOP:[0-9]+]] {
+[[pure]] fn fact(n: isize) -> isize { if n <= 1 { return 1; } return n * fact(n - 1); }
+// CHECK: define internal i64 @{{.*}}4spin{{.*}} #[[LOOP]] {
+[[pure]] fn spin(n: isize) -> isize { let mut k: isize = n; while k > 0 { k -= 1; } return k; }
+// CHECK: define internal i64 @{{.*}}7stepped{{.*}} #[[LOOP]] {
+[[pure]] fn stepped(n: isize, s: isize) -> isize { let mut c: isize = 0; for i in 0..n step s { c += i; } return c; }
+
+// A `for` ends.
+// CHECK: define internal double @{{.*}}3sum{{.*}} #[[ARG]] {
+[[pure]] fn sum(x: View<f64, 1>) -> f64 { let mut s: f64 = 0.0; for i in 0..x.len() { s += x[i]; } return s; }
+
+// What the callee reads is not known to be an argument of the caller.
+// CHECK: define internal double @{{.*}}5calls{{.*}} #[[READ]] {
+[[pure]] fn calls(x: View<f64, 1>) -> f64 { return at(x, 0) + sq(2.0); }
+
+// An allocation, a panic: pure, but nothing to tell LLVM.
+// CHECK: define internal double @{{.*}}5alloc{{.*}} #[[PLAIN:[0-9]+]] {
+[[pure]] fn alloc(n: isize) -> f64 { let t: Array<f64, 1> = Array::<f64, 1>::new(n); return t[0]; }
+// CHECK: define internal double @{{.*}}4fail{{.*}} #[[PLAIN]] {
+[[pure]] fn fail(x: f64) -> f64 { if x < 0.0 { panic("negative"); } return x; }
+
+// Nothing is said of a function that is not declared pure.
+// CHECK: define internal double @{{.*}}5plain{{.*}} #[[PLAIN]] {
+fn plain(x: f64) -> f64 { return x * x; }
+
+pub fn main() -> i32 { return 0; }
+
+// DBG-NOT: attributes #[[D]] = {{.*}}willreturn
+// DBG-NOT: attributes #[[D]] = {{.*}}memory
+// DBG: attributes #[[DNONE]] = { nofree nosync nounwind willreturn memory(none)
+
+// CHECK-DAG: attributes #[[ARG]] = { nofree nosync nounwind willreturn memory(argmem: read)
+// CHECK-DAG: attributes #[[NONE]] = { nofree nosync nounwind willreturn memory(none)
+// CHECK-DAG: attributes #[[READ]] = { nofree nosync nounwind willreturn memory(read)
+// CHECK-DAG: attributes #[[RET]] = { nofree nosync nounwind willreturn memory(argmem: write)
+// CHECK-DAG: attributes #[[LOOP]] = { nofree nosync nounwind memory(none)
+// CHECK-DAG: attributes #[[PLAIN]] = { nounwind "

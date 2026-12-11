@@ -47,6 +47,7 @@ add_library(sverd STATIC
   lib/HIR/HIRPrinter.cpp
   lib/HIR/HIRVerifier.cpp
   lib/HIR/Elaborate.cpp
+  lib/HIR/Effects.cpp
   lib/HIR/ConstEval.cpp
   lib/Lower/ASTToHIR.cpp
   lib/Lower/Monomorphize.cpp

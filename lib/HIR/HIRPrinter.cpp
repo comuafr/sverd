@@ -434,6 +434,8 @@ public:
       OS << "[[noinline]] ";
     if (F->IsCold)
       OS << "[[cold]] ";
+    if (F->IsPure)
+      OS << "[[pure]] ";
     OS << (F->Link == Linkage::External ? "external " : "internal ")
        << (F->IsExternC ? "extern \"C\" " : "") << "fn " << F->Symbol << '(';
     for (size_t I = 0; I != F->Ty->getParams().size(); ++I) {

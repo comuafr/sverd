@@ -1548,6 +1548,9 @@ void Sema::checkStmt(Stmt *S) {
     bool IsUnsafe = cast<BlockStmt>(S)->IsUnsafe;
     if (IsUnsafe && inConst())
       Diags.error(S->Loc, "an 'unsafe' block is not allowed in a const fn");
+    else if (IsUnsafe && CurFn && CurFn->IsPure)
+      Diags.error(S->Loc, "an 'unsafe' block in a pure function is not "
+                          "supported yet");
     UnsafeDepth += IsUnsafe;
     checkBlock(cast<BlockStmt>(S));
     UnsafeDepth -= IsUnsafe;
@@ -2160,6 +2163,7 @@ Type *Sema::checkLambda(LambdaExpr *L) {
 
   // The body is a function of its own.
   FunctionDecl *SavedFn = CurFn;
+  F->IsPure = SavedFn && SavedFn->IsPure;
   unsigned SavedLoops = LoopDepth, SavedUnsafe = UnsafeDepth;
   Hidden.push_back(std::move(Scopes));
   Scopes.clear();

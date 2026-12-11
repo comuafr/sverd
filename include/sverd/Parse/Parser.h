@@ -23,6 +23,7 @@ class Parser {
   struct Attributes {
     InlineKind Inline = InlineKind::Default;
     bool Cold = false;
+    bool Pure = false;
     bool MayAlias = false;
     llvm::StringRef ExportName;
     SourceLoc Loc;

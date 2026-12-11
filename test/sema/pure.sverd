@@ -1,0 +1,52 @@
+// RUN: %sverdc --verify %s
+
+// `[[pure]]` (plan §3.16): a pure function writes only to its own
+// variables and calls only pure functions. `panic` stays allowed.
+
+extern "C" {
+    fn getpid() -> i32;
+}
+struct Res { h: i32 }
+fn drop(r: &mut Res) { }
+struct Box { v: View<mut f64, 1> }
+
+fn helper(x: f64) -> f64 { return x + 1.0; }
+
+[[pure]] fn sq(x: f64) -> f64 { return x * x; }
+
+// Accepted: reads through its parameters, local variables, a local array,
+// a lambda, a panic, a pure function, the pure functions of the prelude.
+[[pure]] fn dot(x: View<f64, 1>, y: &Array<f64, 1>) -> f64 {
+    let mut s: f64 = 0.0;
+    for i in 0..x.len() { s += sq(x[i]) * y[i]; }
+    return s;
+}
+[[pure]] fn local(n: isize) -> f64 {
+    let mut t: Array<f64, 1> = Array::<f64, 1>::new(n);
+    t[..] = 1.0;
+    let k = [&t](x: f64) -> f64 { return x * t[0]; };
+    return k(2.0);
+}
+[[pure]] fn root(x: f64) -> f64 {
+    if x < 0.0 { panic("negative"); }
+    return sqrt(x);
+}
+[[pure]] fn some(o: &Option<i32>) -> bool { return is_some(o); }
+[[pure]] fn twice<T>(x: T) -> T where T: Copy { return x; }
+
+// Refused.
+[[pure]] fn a(x: f64) -> f64 { return helper(x); } // expected-error {{the pure function 'a' calls 'helper', which is not '[[pure]]'}}
+[[pure]] fn c(x: &mut f64) { *x = 1.0; } // expected-error {{the pure function 'c' cannot take a '&mut f64': it writes only to its own variables}}
+[[pure]] fn d(x: View<mut f64, 1>) -> f64 { return x[0]; } // expected-error {{the pure function 'd' cannot take a 'View<mut f64, 1>': it writes only to its own variables}}
+[[pure]] fn e(b: &Box) -> f64 { return b.v[0]; } // expected-error {{the pure function 'e' cannot take a 'View<mut f64, 1>': it writes only to its own variables}}
+[[pure]] fn f(p: *mut f64) -> i32 { return 0; } // expected-error {{the pure function 'f' cannot take a '*mut f64': it writes only to its own variables}}
+[[pure]] fn g(n: i32) -> i32 { let r: Res = Res { h: n }; return r.h; } // expected-error {{the pure function 'g' destroys 'r', whose type has a 'drop': this is not supported yet}}
+[[pure]] fn h(q: fn(f64) -> f64, x: f64) -> f64 { return q(x); } // expected-error {{the pure function 'h' calls a function through a value: what it does is not known}}
+fn apply<F>(q: F, x: f64) -> f64 where F: fn(f64) -> f64 { return q(x); }
+[[pure]] fn l(x: f64) -> f64 { return apply([](y: f64) -> f64 { return y; }, x); } // expected-error {{the pure function 'l' calls 'apply<closure fn(f64) -> f64>', which is not '[[pure]]'}}
+[[pure]] fn m(x: f64) -> f64 { let w = [](y: f64) -> f64 { return helper(y); }; return w(x); } // expected-error {{the pure function 'lambda' calls 'helper', which is not '[[pure]]'}}
+// One error for the two instances.
+[[pure]] fn gen<T>(x: T) -> f64 where T: Copy { return helper(1.0); } // expected-error {{the pure function 'gen<isize>' calls 'helper', which is not '[[pure]]'}}
+[[pure]] fn n() -> f64 { return gen(1) + gen(2.0) + twice(1.5); }
+
+pub fn main() -> i32 { return 0; }

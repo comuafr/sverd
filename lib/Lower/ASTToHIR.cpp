@@ -1341,6 +1341,7 @@ public:
       F->IsExternC = FD->IsExternC;
       F->Inline = FD->Inline;
       F->IsCold = FD->IsCold;
+      F->IsPure = FD->IsPure;
       for (const GenericParam &P : FD->Generics)
         F->TypeParams.push_back(P.Ty);
       bool IsMain = FD->Name == "main" && !FD->IsExternC && !FD->ImplOf;
@@ -1370,6 +1371,7 @@ public:
     for (const FunctionDecl *FD : TU.Lambdas) {
       auto *F = Ctx.make<hir::Function>();
       const LambdaExpr *L = FD->Lambda;
+      F->IsPure = FD->IsPure;
       F->Name = FD->Name;
       F->Loc = FD->Loc;
       F->Ty = FD->Ty;

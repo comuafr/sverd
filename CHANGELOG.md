@@ -746,3 +746,26 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Pas d'expression de tableaux hors affectation** : `let r = a + b` et `f(a + b)` sont refusés, comme les éléments non numériques ou génériques, les comparaisons élément par élément et les fonctions utilisateur (point 8 de §13, ouvert).
 - **Tests différentiels contre gfortran et flang** (§10) : faits à la main sur quatre cas, pas automatisés dans la suite.
 - Le banc d'essai n'a pas été remesuré : aucun kernel n'utilise l'affectation de tableaux.
+
+### Tour 39
+
+**Demandé** : « oui, pousse et passe à [[pure]] ».
+
+**Fait** :
+- Commit de l'affectation de tableaux poussé sur `origin/main`.
+- **`[[pure]]`** (§3.16) : accepté sur une fonction, vérifié par une passe sur le HIR élaboré (`lib/HIR/Effects.cpp`). Refusés : un paramètre qui permet d'écrire (`&mut T`, `View<mut T, R>`, `*mut T`, même dans un struct), l'appel d'une fonction non pure, d'une fonction d'un autre langage ou d'une valeur de fonction. `panic`, les locaux, un `Array` local, `math` et les lambdas restent permis.
+- **Attributs calculés** (§7) : la passe calcule pour chaque fonction ce qu'elle fait (panic, écriture, lecture par ses arguments ou ailleurs, retour), contrôles debug et fonctions appelées compris. Une fonction pure reçoit `memory(none)`, `memory(argmem: read)` ou `memory(read)`, `nosync nofree`, et `willreturn` sans `while`, récursion ni pas de `for` inconnu.
+- **Critère 3 de M4** : `test/codegen/pure.sverd`. Une fonction pure avec un contrôle de bornes ne porte ni `willreturn` ni `memory` à `-O0`, et porte `willreturn memory(argmem: read)` avec `-fno-checks`.
+- **Prélude** : `is_some`, `is_none`, `is_ok`, `is_err` sont `[[pure]]`.
+- **Banc d'essai** : `[[pure]]` sort de `SVERD_GAPS` ; le témoin `zero` du shim est marqué pur. Suite rejouée : 100 % de l'IR oracle, 1.27 contre le meilleur Fortran IEEE (inchangé au bruit près).
+- Tests : `test/sema/pure.sverd`, `pure-unsafe.sverd`, `pure-attr.sverd`, `test/codegen/pure.sverd`, `test/exec/pure.sverd`. 144 tests passent, aussi sous ASan ; fuzzing sous ASan : 3900 exécutions, aucun crash.
+- Documentation : `docs/PLAN.md` (§3.16, §7), `README.md`, `CLAUDE.md`, `bench/README.md`, `bench/ANALYSE.md`.
+
+**Écarts** :
+- **`unsafe` refusé dans une fonction pure** (« not supported yet ») : le plan n'en dit rien. Choix pris seul.
+- **Destruction d'une valeur à `drop` refusée** dans une fonction pure (« not supported yet »), faute de pouvoir déclarer un `drop` pur. `unwrap` et `unwrap_or` du prélude ne sont donc pas purs.
+- **Générique pur vérifié à l'instance**, pas à la définition : l'appel d'un témoin non pur n'est signalé que là où le générique est instancié. Une exigence de concept ne peut pas encore être déclarée pure.
+- **Attributs émis pour les seules fonctions `[[pure]]`**. La roadmap (§6, point 10) parle d'inférer `pure` pour toutes ; les effets sont bien calculés pour toutes, mais rien n'est émis sans la déclaration.
+- **Calcul prudent** : une fonction pure qui alloue un `Array` local ne reçoit aucun attribut ; une lecture faite par une fonction appelée compte comme `memory(read)`, pas `argmem`.
+- **Pas d'analyse par SCC** comme l'écrit la roadmap : un point fixe sur le graphe d'appels, et la récursion cherchée par accessibilité. Même résultat.
+- `[[align]]`, `[[fastmath]]` et `[[kernel]]` restent « not supported yet ».

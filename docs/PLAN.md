@@ -534,6 +534,18 @@ pub extern "C" fn sverd_axpy(n: usize, a: f64, x: *f64, y: *mut f64) { ... }  //
 | `[[kernel]]` | **Réservé** (GPU) |
 | `[[export_name("...")]]` | Nom de symbole explicite |
 
+**Précisions sur `[[pure]]`** (mises en œuvre) :
+
+- **Ce qui est vérifié**, sur le HIR élaboré (`lib/HIR/Effects.cpp`) :
+  - aucun paramètre ne donne de quoi écrire ailleurs : ni `&mut T`, ni `View<mut T, R>`, ni `*mut T`, directement ou dans un struct ;
+  - tout appel vise une fonction `[[pure]]` ; une fonction d'un autre langage ou un appel par une valeur de fonction (`q(x)` avec `q: fn(f64) -> f64`) sont refusés ;
+  - pas de bloc `unsafe` (pas encore), pas de destruction d'une valeur dont le type a un `drop` (pas encore).
+- **Ce qui reste permis** : `panic`, les variables locales, un `Array` local (alloué puis rendu), les fonctions de `math`, une lambda, qui est pure avec la fonction où elle est écrite.
+- **Génériques** : la vérification porte sur chaque instance. Le témoin d'une exigence de concept (`T::zero()`) doit donc être `[[pure]]` lui aussi ; l'erreur n'est donnée qu'une fois par endroit du source.
+- **Prélude** : `is_some`, `is_none`, `is_ok` et `is_err` sont `[[pure]]`. `unwrap` et `unwrap_or` ne le sont pas, parce qu'ils peuvent détruire une valeur.
+- **Attributs LLVM** (§7) : calculés par la même passe pour chaque fonction, émis pour les seules fonctions `[[pure]]`.
+
+
 ### 3.17 `unsafe` et réservations pour le GPU
 
 - `unsafe { ... }` permet : déréférencer un pointeur brut, appeler une fonction `extern`, convertir des pointeurs, passer outre le garde-fou d'aliasing des appels (§3.4), et les opérations de bas niveau de la bibliothèque standard (runtime de `Array`).
@@ -951,7 +963,7 @@ Un CFG est dérivé à la demande pour les analyses par flot de données.
 | `panic` | `call void @sverd_panic(...) noreturn cold` + `unreachable` |
 | `try e` | avant l'instruction : valeur dans un temporaire, test de l'étiquette, branche vers les destructions puis `ret` |
 | `pub` | `external` ; non-`pub` → `internal` + `unnamed_addr` |
-| `[[pure]]` | `memory(none)` / `memory(argmem: read)` / `memory(read)` et `nosync nofree`, **si** la fonction générée ne contient aucun chemin de panic ; `willreturn` si, de plus, elle n'a ni `while` ni récursion et n'appelle que des `willreturn` |
+| `[[pure]]` | `memory(none)` / `memory(argmem: read)` / `memory(read)` et `nosync nofree`, **si** la fonction générée ne contient aucun chemin de panic, n'alloue rien et n'appelle que des fonctions dans ce cas ; un résultat rendu par `sret` ajoute `argmem: write` ; `willreturn` si, de plus, elle n'a ni `while`, ni `for` de pas inconnu, ni récursion, et n'appelle que des `willreturn` |
 | toute fonction | `nounwind` (pas d'exceptions). Pas de `mustprogress` au niveau fonction |
 | allocateurs | `allockind("alloc,...")`, `allocsize(...)`, retour `noalias` |
 | math (`sqrt`, `fma`) | `llvm.sqrt.*`, `llvm.fma.*`, `llvm.exp.*`... ; variantes vectorielles en boucle via `TargetLibraryInfo` (`-fveclib`) |

@@ -1,0 +1,53 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// `[[pure]]` (plan §3.16): the same values with and without the
+// attributes the optimiser gets, and a panic in a pure function.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct P { x: f64, y: f64 }
+
+[[pure]] fn sq(x: f64) -> f64 { return x * x; }
+[[pure]] fn norm2(x: View<f64, 1>) -> f64 {
+    let mut s: f64 = 0.0;
+    for i in 0..x.len() { s += sq(x[i]); }
+    return s;
+}
+[[pure]] fn len(p: &P) -> f64 { return sqrt(sq(p.x) + sq(p.y)); }
+[[pure]] fn mk(x: f64) -> P { return P { x: x, y: 2.0 * x }; }
+[[pure]] fn steps(n: isize) -> isize {
+    let mut k: isize = n;
+    let mut c: isize = 0;
+    while k != 1 {
+        if k % 2 == 0 { k = k / 2; } else { k = 3 * k + 1; }
+        c += 1;
+    }
+    return c;
+}
+[[pure]] fn scaled(x: View<f64, 1>, a: f64) -> f64 {
+    let mut t: Array<f64, 1> = Array::<f64, 1>::new(x.len());
+    t[..] = a * x;
+    let k = [&t](i: isize) -> f64 { return t[i]; };
+    return k(0) + norm2(t);
+}
+[[pure]] fn first(o: &Option<f64>) -> f64 {
+    if is_none(o) { panic("nothing"); }
+    match *o {
+        Option::Some(v) => { return v; }
+        Option::None => { return 0.0; }
+    }
+}
+
+pub fn main() -> i32 {
+    let mut a: Array<f64, 1> = Array::<f64, 1>::new(4);
+    for i in 0..4 { a[i] = (i + 1) as f64; }
+    let p: P = mk(3.0);
+    // The calls of a pure function in a loop may be hoisted: same result.
+    let mut s: f64 = 0.0;
+    for i in 0..3 { s += norm2(a); }
+    let o: Option<f64> = Option::Some(2.5);
+    // CHECK: 30 90 6.7082 8 122 2.5
+    unsafe { printf("%g %g %g %d %g %g\n", norm2(a), s, len(&p), steps(6) as i32, scaled(a, 2.0), first(&o)); }
+    return 0;
+}

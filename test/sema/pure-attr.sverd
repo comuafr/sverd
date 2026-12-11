@@ -1,0 +1,8 @@
+// RUN: %sverdc --verify %s
+
+// `[[pure]]` is for functions, and takes no argument.
+
+[[pure]] struct S { x: i32 } // expected-error {{attributes on a struct are not supported yet}}
+[[pure(1)]] fn c() -> i32 { return 0; } // expected-error {{unknown or malformed attribute 'pure'}}
+
+pub fn main() -> i32 { return 0; }

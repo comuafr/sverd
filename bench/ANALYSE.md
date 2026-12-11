@@ -78,7 +78,7 @@ La variante S est compilée avec `-fveclib=libmvec`. La mesure passe de 87 % à 
 
 - `expsum` passe de 0,21 à 0,97 en cache et 0,99 hors cache : la boucle appelle le `exp` vectoriel de la libmvec (`_ZGVdN4v_exp`).
 - Les onze kernels sont entre 0,96 et 1,02 dans les deux tailles. Les écarts de quelques pour cent changent de kernel d'une exécution à l'autre : c'est le bruit de la machine, pas une différence de code.
-- Ce résultat est obtenu sans `parallel for` ni `[[pure]]`, que `SVERD_GAPS` remplace encore. Ils sont dus pour d'autres critères, pas pour celui-ci.
+- Ce résultat est obtenu sans `parallel for`, que `SVERD_GAPS` remplace encore. `[[pure]]`, compilé depuis, ne change pas la mesure (100 %).
 
 ## Sverd contre Fortran (2026-12-11)
 
