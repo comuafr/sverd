@@ -1,0 +1,30 @@
+// A call on the right that reads the destination through another route: a returned view, a scalar, a function of the whole (3.6 D19)
+[[noinline]] fn doubled(v: View<i64, 1>) -> Array<i64, 1> {
+  let mut r = Array::<i64, 1>::new(v.len());
+  for i in 0..v.len() { r[i] = v[i] * 2; }
+  return r;
+}
+[[noinline]] fn tail(v: View<i64, 1>) -> View<i64, 1> { return v[1..v.len()]; }
+[[noinline]] fn peak(v: View<i64, 1>) -> i64 { let mut s: i64 = v[0]; for i in 0..v.len() { if v[i] > s { s = v[i]; } } return s; }
+fn main() -> i32 {
+  let n: isize = 8;
+  let mut a = Array::<i64, 1>::new(n);
+  let mut m = Array::<i64, 1>::new(n);
+  let mut t = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = (i * 3 % 5) as i64 + 1; m[i] = a[i]; }
+  let d = doubled(a[0..n - 1]);
+  a[1..n] = d[0..n - 1];
+  for i in 0..n - 1 { t[i] = m[i] * 2; }
+  for i in 0..n - 1 { m[1 + i] = t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 1; } }
+  a[0..n - 1] = tail(a) + a[0..n - 1];
+  for i in 0..n - 1 { t[i] = m[i + 1] + m[i]; }
+  for i in 0..n - 1 { m[i] = t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 2; } }
+  a[1..n] = a[0..n - 1] + peak(a[1..n]);
+  let p = peak(m[1..n]);
+  for i in 0..n - 1 { t[i] = m[i] + p; }
+  for i in 0..n - 1 { m[i + 1] = t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 3; } }
+  return 0;
+}

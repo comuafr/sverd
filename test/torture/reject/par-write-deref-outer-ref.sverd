@@ -1,0 +1,8 @@
+// writing through an outer &mut reference
+// error: cannot write to 'p' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order
+fn main() -> i32 {
+    let mut k: isize = 0;
+    let p = &mut k;
+    parallel for i in 0..4 { *p = i; }
+    return 0;
+}

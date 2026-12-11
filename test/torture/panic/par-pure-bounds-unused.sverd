@@ -1,0 +1,9 @@
+// a pure function with a debug bounds check, result discarded: the check must still fire
+// panic: out of bounds
+[[pure]] [[noinline]] fn at(v: View<i64, 1>, i: isize) -> i64 { return v[i]; }
+[[noinline]] fn idx() -> isize { return 7; }
+fn main() -> i32 {
+    let a = Array::<i64, 1>::new(4);
+    let _x = at(a.view(), idx());
+    return 0;
+}

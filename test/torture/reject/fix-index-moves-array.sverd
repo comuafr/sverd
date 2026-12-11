@@ -1,0 +1,12 @@
+// An index that moves the array away leaves nothing to index.
+// error: use of 'a' after it was moved
+// Unsound: the base of an index is checked before the index expression runs, but is read after it.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+fn zero(a: Array<i32,1>) -> isize { return 0; }
+fn main() -> i32 {
+    let a = mk(3, 1);
+    let r = a[zero(a)];          // reads the array freed by zero()
+    unsafe { printf("%d\n", r); }
+    return 0;
+}

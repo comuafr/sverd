@@ -1,0 +1,29 @@
+// Option<Result<Array, i32>> built, matched in nested matches, moved through unwrap_or and try (generic enums x heap arrays x try x prelude).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+enum Res<T> { Ok2(T), Bad(i32) }
+fn mk(n: isize) -> Option<Result<Array<f64, 1>, i32>> {
+    if n < 0 { return Option::None; }
+    if n == 0 { return Option::Some(Result::Err(-5)); }
+    let mut a = Array::<f64, 1>::new(n);
+    for i in 0..n { a[i] = i as f64 + 0.5; }
+    return Option::Some(Result::Ok(a));
+}
+fn use1(o: Option<Result<Array<f64, 1>, i32>>) -> f64 {
+    match o {
+        Option::None => { return -1.0; }
+        Option::Some(r) => { match r { Result::Ok(a) => { let mut s = 0.0; for i in 0..a.len() { s += a[i]; } return s; } Result::Err(e) => { return e as f64; } } }
+    }
+}
+fn flat(o: Option<Result<Array<f64, 1>, i32>>) -> Result<f64, i32> {
+    let r = try unwrap_or(o, Result::<Array<f64, 1>, i32>::Err(-9));
+    return Result::Ok(r.len() as f64);
+}
+fn main() -> i32 {
+    unsafe { printf("%g %g %g %g\n", use1(mk(-1)), use1(mk(0)), use1(mk(4)), use1(mk(1))); }
+    match flat(mk(3)) { Result::Ok(v) => { unsafe { printf("ok %g\n", v); } } Result::Err(e) => { unsafe { printf("err %d\n", e); } } }
+    match flat(mk(0)) { Result::Ok(v) => { unsafe { printf("ok %g\n", v); } } Result::Err(e) => { unsafe { printf("err %d\n", e); } } }
+    return 0;
+}
+// stdout: -1 -5 8 0.5
+// stdout: ok 3
+// stdout: err -5

@@ -1,0 +1,8 @@
+// A loop in a const fn whose range, from isize::MIN, is longer than isize can count.
+// error: the range of the loop is too long for 'isize'
+const fn f() -> isize {
+    let n: isize = 0;
+    for i in (-9223372036854775807 - 1)..1 { if n > 2 { break; } }
+    return n;
+}
+const C: isize = f();

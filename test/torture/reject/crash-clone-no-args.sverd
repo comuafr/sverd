@@ -1,0 +1,4 @@
+// clone() with no argument, in the right-hand side of an array assignment.
+// error: no 'clone' for these arguments
+fn mk(n: isize, m: isize) -> Array<i32, 2> { let a = Array::<i32, 2>::new(n, m); return a; }
+fn main() -> i32 { let mut a = mk(3, 4); a = clone(); return 0; }

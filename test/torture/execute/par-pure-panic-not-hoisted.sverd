@@ -1,0 +1,33 @@
+// a pure function that panics for some argument must not be hoisted out of a loop that runs zero times or out of a guarded branch
+[[pure]] [[noinline]] fn fail(x: i64) -> i64 {
+    if x > 100 { panic("too big"); }
+    return x + 1;
+}
+[[pure]] [[noinline]] fn rd(v: View<i64, 1>, i: isize) -> i64 { return v[i]; }
+[[noinline]] fn run(n: isize, big: i64, acc: View<mut i64, 1>) {
+    for i in 0..n { acc[0] += fail(big); }
+    parallel for i in 0..n { acc[1 + i] = fail(big) + i as i64; }
+}
+[[noinline]] fn guarded(ok: bool, v: View<i64, 1>, i: isize) -> i64 {
+    if ok { return rd(v, i); }
+    return -1;
+}
+[[noinline]] fn limit(n: isize, k: i64) -> i64 {
+    let mut t: i64 = 0;
+    let mut j: isize = 0;
+    while j < n { t += fail(k); j += 1; }
+    return t;
+}
+fn main() -> i32 {
+    let mut acc = Array::<i64, 1>::new(8);
+    run(0, 1000, acc.view_mut());
+    if acc[0] != 0 { return 1; }
+    run(3, 5, acc.view_mut());
+    if acc[0] != 18 { return 2; }
+    if acc[3] != 8 { return 3; }
+    let v = Array::<i64, 1>::new(2);
+    if guarded(false, v.view(), 99) != -1 { return 4; }
+    if limit(0, 1000) != 0 { return 5; }
+    if limit(4, 7) != 32 { return 6; }
+    return 0;
+}

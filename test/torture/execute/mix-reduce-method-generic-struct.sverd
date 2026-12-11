@@ -1,0 +1,29 @@
+// reduce over values from a method call on a generic struct, with a user operator as the reduced operation (reduce x methods x generic structs x operators).
+struct Acc<T> { k: T }
+impl<T> Acc<T> {
+    fn get(a: &Acc<T>, i: isize) -> T where T: Copy { return a.k; }
+}
+struct Cell { v: f64 }
+fn operator+(a: Cell, b: Cell) -> Cell { return Cell { v: a.v + b.v }; }
+struct Poly<N: isize> { c: [N]f64 }
+impl<N: isize> Poly<N> {
+    fn coef(p: &Poly<N>, i: isize) -> f64 { return p.c[i] * (i + 1) as f64; }
+}
+fn sum_poly<N: isize>(p: &Poly<N>) -> f64 {
+    let mut s = 0.0;
+    reduce(+: s) for i in 0..N { s += p.coef(i); }
+    return s;
+}
+fn main() -> i32 {
+    let a = Acc { k: 3 };
+    let mut t: isize = 0;
+    reduce(+: t) for i in 0..100 { t += (&a).get(i) as isize; }
+    if t != 300 { return 1; }
+    let ac = Acc { k: Cell { v: 0.5 } };
+    let mut c = Cell { v: 0.0 };
+    reduce(+: c) for i in 0..64 { c += (&ac).get(i); }
+    if c.v != 32.0 { return 2; }
+    let p = Poly::<4> { c: [1.0, 2.0, 3.0, 4.0] };
+    if sum_poly(&p) != 1.0 + 4.0 + 9.0 + 16.0 { return 3; }
+    return 0;
+}

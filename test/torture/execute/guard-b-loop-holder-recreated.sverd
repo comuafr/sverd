@@ -1,0 +1,23 @@
+// Root and holder are created in every iteration; the holder dies before the root.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+struct H { v: View<i32, 1>, tag: i32 }
+fn drop(h: &mut H) { unsafe { printf("drop %d first=%d\n", h.tag, h.v[0]); } }
+fn eat(a: Array<i32,1>) -> isize { return a.len(); }
+fn eath(h: H) -> i32 { return h.tag; }
+fn mkh(a: &Array<i32,1>, t: i32) -> H { return H { v: a.view(), tag: t }; }
+fn main() -> i32 {
+    let mut t: i32 = 0;
+    for i in 0..3 {
+        let a = mk(3, i as i32 * 10);
+        let h = mkh(&a, i as i32);
+        t += h.v[1];
+    }
+    unsafe { printf("t %d\n", t); }
+    if t != 33 { return 1; }
+    return 0;
+}
+// stdout: drop 0 first=0
+// stdout: drop 1 first=10
+// stdout: drop 2 first=20
+// stdout: t 33

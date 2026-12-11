@@ -1,0 +1,17 @@
+// the reduction variable may be read by the bounds and the step of its own loop (evaluated once, before the loop)
+[[noinline]] fn f(n: isize, st: i64) -> i64 {
+    let mut s: i64 = st;
+    reduce(+: s) for i in 0..n step s as isize { s += i as i64; }
+    return s;
+}
+[[noinline]] fn g(n: isize) -> i64 {
+    let mut s: i64 = 3;
+    parallel reduce(+: s) for i in s as isize..n + s as isize { s += 1; }
+    return s;
+}
+fn main() -> i32 {
+    // f(10, 3): i = 0,3,6,9 -> 18 + 3 = 21
+    if f(10, 3) != 21 { return 1; }
+    if g(5) != 8 { return 2; }
+    return 0;
+}

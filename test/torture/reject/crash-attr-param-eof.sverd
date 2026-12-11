@@ -1,0 +1,3 @@
+// An attribute on a parameter, the file ends in the parameter list.
+// error: this attribute does not apply to a parameter
+[[noinline]] fn rb([[inline]]

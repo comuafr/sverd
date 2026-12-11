@@ -1,0 +1,5 @@
+// a pure function calling a function pointer stored in a struct
+// error: calls a function through a value
+struct S { f: fn(f64) -> f64 }
+[[pure]] fn p(s: &S) -> f64 { return (s.f)(1.0); }
+fn main() -> i32 { return 0; }

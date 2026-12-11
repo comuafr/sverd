@@ -1,0 +1,13 @@
+// The same through a view of the array.
+// error: use of 'v' after 'a', which it refers to, was moved
+// Same with a view of a: v[zero(a)] and a.view()[zero(a)] and a[1..][zero(a)].
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+fn zero(a: Array<i32,1>) -> isize { return 0; }
+fn main() -> i32 {
+    let a = mk(3, 1);
+    let v = a.view();
+    let r = v[zero(a)];
+    unsafe { printf("%d\n", r); }
+    return 0;
+}

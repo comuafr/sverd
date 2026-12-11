@@ -1,0 +1,10 @@
+// a compound assignment to an outer variable from a while loop in the body
+// error: cannot write to 'k' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order
+fn main() -> i32 {
+    let mut k: isize = 0;
+    parallel for i in 0..4 {
+        let mut j: isize = 0;
+        while j < 3 { j += 1; k += 1; }
+    }
+    return 0;
+}

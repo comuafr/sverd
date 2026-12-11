@@ -1,0 +1,35 @@
+// try inside a match arm inside a loop with destructors pending in the arm, the loop body and the function (try x match x loops x destructors).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d ", t.id); } }
+enum Cmd { Add(i32), Skip, Fail(i32) }
+fn next(i: i32) -> Result<i32, i32> { if i == 4 { return Result::Err(40); } return Result::Ok(i); }
+fn cmd(i: i32) -> Cmd { if i == 1 { return Cmd::Skip; } if i == 3 { return Cmd::Fail(9); } return Cmd::Add(i); }
+fn run(n: i32) -> Result<i32, i32> {
+    let outer = T { id: 100 };
+    let mut sum: i32 = 0;
+    for i in 0..n as isize {
+        let body = T { id: i as i32 };
+        match cmd(i as i32) {
+            Cmd::Add(k) => {
+                let arm = T { id: 50 + k };
+                sum += try next(k);
+            }
+            Cmd::Skip => { continue; }
+            Cmd::Fail(e) => { if n > 5 { return Result::Err(e); } }
+        }
+    }
+    return Result::Ok(sum);
+}
+fn show(r: Result<i32, i32>) -> i32 {
+    match r { Result::Ok(v) => { unsafe { printf("ok%d\n", v); } return v; } Result::Err(e) => { unsafe { printf("err%d\n", e); } return -e; } }
+}
+fn main() -> i32 {
+    if show(run(2)) != 0 { return 1; }
+    if show(run(5)) != -40 { return 2; }
+    if show(run(7)) != -9 { return 3; }
+    return 0;
+}
+// stdout: d50 d0 d1 d100 ok0
+// stdout: d50 d0 d1 d52 d2 d3 d54 d4 d100 err40
+// stdout: d50 d0 d1 d52 d2 d3 d100 err9

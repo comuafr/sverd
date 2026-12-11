@@ -1,0 +1,51 @@
+// [[may_alias]] on one, both or neither of two params, mut or not, with the same array behind both (3.4, 3.6 D19)
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fill(a: View<mut i64, 1>) { for i in 0..a.len() { a[i] = (i * 3 + 1) as i64; } }
+[[noinline]] fn both([[may_alias]] x: View<mut i64, 1>, [[may_alias]] y: View<i64, 1>, k: isize) {
+  x[k..x.len()] = y[0..y.len() - k] * 2 + y[k..y.len()];
+}
+[[noinline]] fn first_only([[may_alias]] x: View<mut i64, 1>, y: View<i64, 1>, k: isize) {
+  x[k..x.len()] += y[0..y.len() - k];
+}
+[[noinline]] fn second_only(x: View<mut i64, 1>, [[may_alias]] y: View<i64, 1>, k: isize) {
+  x[k..x.len()] += y[0..y.len() - k];
+}
+[[noinline]] fn two_mut([[may_alias]] x: View<mut i64, 1>, [[may_alias]] y: View<mut i64, 1>, k: isize) {
+  x[0..x.len() - k] = y[k..y.len()] - y[0..y.len() - k];
+  y[k..y.len()] = x[0..x.len() - k];
+}
+fn main() -> i32 {
+  let n: isize = 9;
+  let mut a = Array::<i64, 1>::new(n);
+  let mut m = Array::<i64, 1>::new(n);
+  let mut t = Array::<i64, 1>::new(n);
+  let k = id(2);
+  fill(a); fill(m);
+  both(a[0..n], a[0..n], k);
+  for i in 0..n - k { t[i] = m[i] * 2 + m[i + k]; }
+  for i in 0..n - k { m[i + k] = t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 1; } }
+  fill(a); fill(m);
+  first_only(a[0..n], a[0..n], k);
+  for i in 0..n - k { t[i] = m[i]; }
+  for i in 0..n - k { m[i + k] += t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 2; } }
+  fill(a); fill(m);
+  unsafe { second_only(a[0..n], a[0..n], k); }
+  for i in 0..n - k { t[i] = m[i]; }
+  for i in 0..n - k { m[i + k] += t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 3; } }
+  fill(a); fill(m);
+  two_mut(a[0..n], a[0..n], k);
+  for i in 0..n - k { t[i] = m[i + k] - m[i]; }
+  for i in 0..n - k { m[i] = t[i]; }
+  for i in 0..n - k { t[i] = m[i]; }
+  for i in 0..n - k { m[i + k] = t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 4; } }
+  fill(a); fill(m);
+  both(a[3..n], a[0..n - 3], 1);   // two different but overlapping windows
+  for i in 0..n - 4 { t[i] = m[i] * 2 + m[i + 1]; }
+  for i in 0..n - 4 { m[4 + i] = t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 5; } }
+  return 0;
+}

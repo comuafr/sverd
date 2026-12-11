@@ -1,0 +1,4 @@
+// printf declared with a non-pointer first parameter, then called with no argument.
+// error: function 'printf' expects 1 or more arguments, 0 given
+extern "C" { fn printf(f: u8, ...); }
+fn main() -> i32 { printf(); return 0; }

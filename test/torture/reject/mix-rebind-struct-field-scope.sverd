@@ -1,0 +1,12 @@
+// v => w on a struct field to an array of an inner block, used after the block, is refused (rebinding x structs x scopes).
+struct H { v: View<i32, 1> }
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(3);
+    let mut h = H { v: a[..] };
+    {
+        let b = Array::<i32, 1>::new(3);
+        h.v => b[..];
+    }
+    return h.v[0];
+}
+// error: went out of scope

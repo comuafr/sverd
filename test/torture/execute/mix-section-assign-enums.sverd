@@ -1,0 +1,21 @@
+// Fixed arrays of payload enums copied by value, an element of the copy replaced, and a heap array filled from them (arrays x enums with payloads x copies).
+enum Sh { Dot, Circ(f64), Rect(f64, f64) }
+struct Scene { shapes: [4]Sh, n: i32 }
+fn area(s: Sh) -> f64 {
+    match s { Sh::Dot => { return 0.0; } Sh::Circ(r) => { return 3.0 * r * r; } Sh::Rect(a, b) => { return a * b; } }
+}
+fn total(s: &Scene) -> f64 { let mut t = 0.0; for i in 0..4 { t += area(s.shapes[i]); } return t; }
+[[noinline]] fn rebuild(s: Scene) -> Scene { let mut r = s; r.shapes[1] = Sh::Rect(2.0, 5.0); r.n += 1; return r; }
+fn main() -> i32 {
+    let a = Scene { shapes: [Sh::Dot, Sh::Circ(1.0), Sh::Rect(1.0, 2.0), Sh::Circ(2.0)], n: 0 };
+    let b = rebuild(a);
+    if total(&a) != 3.0 + 2.0 + 12.0 { return 1; }
+    if total(&b) != 10.0 + 2.0 + 12.0 || b.n != 1 || a.n != 0 { return 2; }
+    let mut h = Array::<Sh, 1>::new(4);
+    for i in 0..4 { h[i] = b.shapes[3 - i]; }
+    if area(h[0]) != 12.0 || area(h[2]) != 10.0 || area(h[3]) != 0.0 { return 3; }
+    let mut c = a;
+    c.shapes = b.shapes;
+    if total(&c) != total(&b) { return 4; }
+    return 0;
+}

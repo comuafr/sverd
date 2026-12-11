@@ -1,0 +1,28 @@
+// parallel for / reduce over narrow element types (i8, u8, i16, f32), every trip count 0..300 (vector tails of every width)
+[[noinline]] fn mk8(a: View<mut u8, 1>, k: isize) { parallel for i in 0..a.len() { a[i] = ((i * k + 3) % 251) as u8; } }
+[[noinline]] fn sum8(a: View<u8, 1>) -> i64 { let mut s: i64 = 0; parallel reduce(+: s) for i in 0..a.len() { s += a[i] as i64; } return s; }
+[[noinline]] fn x16(a: View<i16, 1>, b: View<mut i16, 1>) { parallel for i in 0..a.len() { b[i] = (a[i] ^ ((i % 7) as i16)) - 3; } }
+[[noinline]] fn andall(a: View<u8, 1>) -> u8 { let mut m: u8 = 255; parallel reduce(&: m) for i in 0..a.len() { m &= a[i] | 1; } return m; }
+[[noinline]] fn maxf(a: View<f32, 1>) -> f32 { let mut m: f32 = -1.0e9; parallel reduce(max: m) for i in 0..a.len() { m = max(m, a[i]); } return m; }
+fn main() -> i32 {
+    for n in 0..301 {
+        let mut a = Array::<u8, 1>::new(n);
+        mk8(a.view_mut(), 5);
+        let mut want: i64 = 0;
+        let mut m: u8 = 255;
+        for i in 0..n { want += ((i * 5 + 3) % 251) as i64; m = m & (a[i] | 1); }
+        if sum8(a.view()) != want { return 1; }
+        if andall(a.view()) != m { return 2; }
+        let mut s = Array::<i16, 1>::new(n);
+        let mut t = Array::<i16, 1>::new(n);
+        for i in 0..n { s[i] = (i * 3) as i16; }
+        x16(s.view(), t.view_mut());
+        for i in 0..n { if t[i] != (s[i] ^ ((i % 7) as i16)) - 3 { return 3; } }
+        let mut f = Array::<f32, 1>::new(n);
+        for i in 0..n { f[i] = ((i * 37) % 101) as f32 * 0.5; }
+        let mut fm: f32 = -1.0e9;
+        for i in 0..n { if f[i] > fm { fm = f[i]; } }
+        if maxf(f.view()) != fm { return 4; }
+    }
+    return 0;
+}

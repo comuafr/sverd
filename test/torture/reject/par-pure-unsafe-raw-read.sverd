@@ -1,0 +1,4 @@
+// even a read through a raw pointer needs unsafe, which a pure function refuses
+// error: an 'unsafe' block is not allowed in a pure function
+[[pure]] fn f(x: *isize) -> isize { unsafe { return *x; } }
+fn main() -> i32 { return 0; }

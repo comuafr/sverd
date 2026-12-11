@@ -1,0 +1,9 @@
+// Conditions of where clauses calling private const fn and reading a private constant, evaluated at each call from main (the importer).
+import a;
+fn main() -> i32 {
+    if evens::<6>() != 3 { return 1; }
+    if split::<4, 8>(0) != 48 { return 2; }
+    let z = mk::<3>();
+    if z[2] != 3 { return 3; }
+    return 0;
+}

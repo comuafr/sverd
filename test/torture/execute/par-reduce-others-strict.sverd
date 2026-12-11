@@ -1,0 +1,14 @@
+// reduce(+/*/min) with -=, *=, min and f32: the operands of the update stay strict IEEE ((x + 1e16) - 1e16 is 0)
+[[noinline]] fn c(v: View<f64, 1>) -> f64 { let mut s: f64 = 5.0; reduce(+: s) for i in 0..v.len() { s -= (v[i] + 1.0e16) - 1.0e16; } return s; }
+[[noinline]] fn d(v: View<f64, 1>) -> f64 { let mut s: f64 = 1.0; reduce(*: s) for i in 0..v.len() { s *= ((v[i] + 1.0e16) - 1.0e16) + 2.0; } return s; }
+[[noinline]] fn e(v: View<f32, 1>) -> f32 { let mut s: f32 = 0.0; parallel reduce(+: s) for i in 0..v.len() { s += (v[i] + 1.0e8f32) - 1.0e8f32; } return s; }
+[[noinline]] fn f(v: View<f64, 1>) -> f64 { let mut s: f64 = 0.0; reduce(min: s) for i in 0..v.len() { s = min(s, (v[i] + 1.0e16) - 1.0e16 - 1.0); } return s; }
+fn main() -> i32 {
+    let mut v = Array::<f64, 1>::new(10); v[..] = 1.0;
+    let mut w = Array::<f32, 1>::new(10); w[..] = 1.0;
+    if c(v.view()) != 5.0 { return 1; }
+    if d(v.view()) != 1024.0 { return 2; }
+    if e(w.view()) != 0.0 { return 3; }
+    if f(v.view()) != -1.0 { return 4; }
+    return 0;
+}

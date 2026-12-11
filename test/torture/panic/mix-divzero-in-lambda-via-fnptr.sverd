@@ -1,0 +1,14 @@
+// A division by zero inside a capturing lambda passed to a generic function that calls it from a match arm (debug checks x lambdas x generics x match).
+enum Op { Div, Keep }
+[[noinline]] fn zero() -> i32 { return 0; }
+fn apply<F>(f: F, o: Op, x: i32) -> i32 where F: fn(i32) -> i32 {
+    match o { Op::Div => { return f(x); } Op::Keep => { return x; } }
+}
+fn main() -> i32 {
+    let d = zero();
+    let f = [d](x: i32) -> i32 { return x / d; };
+    let a = apply(f, Op::Keep, 7);
+    let b = apply(f, Op::Div, a);
+    return b;
+}
+// panic: division

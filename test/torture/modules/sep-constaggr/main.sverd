@@ -1,0 +1,10 @@
+// Constant arrays and struct constants (private, pub, and a clashing one in main) read in a generic, an inline function, a const fn and a plain function of another module.
+import a;
+const TAB: [2]i32 = [7, 8];
+fn main() -> i32 {
+    if at(1u8, 2) != 30 || at(2.5, 3) != 40 { return 1; }
+    if org() != -1.0 { return 2; }
+    if neg() != 30 { return 3; }
+    if ptab(2) != 2.5 || PUBTAB[1] != 1.5 { return 4; }
+    return TAB[1] - 8;
+}

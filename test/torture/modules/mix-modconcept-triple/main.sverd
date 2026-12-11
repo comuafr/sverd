@@ -1,0 +1,12 @@
+// A concept in one module, its impl for an enum in a second, the generic that uses them in a third, called from main which also instantiates the generic (concepts x enums x assoc types x modules).
+import area;
+import shapes;
+import use;
+fn main() -> i32 {
+    let mut a = Array::<Sh, 1>::new(2);
+    a[0] = Sh::Sq(1.0);
+    a[1] = Sh::Re(2.0, 3.0);
+    if sum_scaled(a, 2.0) != 4.0 + 24.0 { return 1; }
+    if doubled(Sh::Sq(3.0), 0.5) != 2.25 { return 2; }
+    return 0;
+}

@@ -1,0 +1,27 @@
+// const fn of a value parameter used as the array size of a generic struct, with arithmetic on the parameter (const fn x value params x structs x monomorphiser).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const fn tri(n: isize) -> isize { return n * (n + 1) / 2; }
+const fn pow2(n: isize) -> isize { let mut r: isize = 1; for i in 0..n { r *= 2; } return r; }
+struct Packed<N: isize> { d: [N * (N + 1) / 2]i32 }
+struct Bits<N: isize> { w: [N * N + 1]u8, n: isize }
+impl<N: isize> Packed<N> {
+    fn new() -> Packed<N> { return Packed { d: [0; N * (N + 1) / 2] }; }
+    fn at(p: &mut Packed<N>, i: isize, j: isize) -> &mut i32 { return &mut p.d[i * (i + 1) / 2 + j]; }
+    fn size(p: &Packed<N>) -> isize { return N * (N + 1) / 2; }
+}
+impl<N: isize> Bits<N> {
+    fn make() -> Bits<N> { return Bits { w: [1u8; N * N + 1], n: N }; }
+    fn total(b: &Bits<N>) -> isize { let mut s: isize = 0; for i in 0..N * N + 1 { s += b.w[i] as isize; } return s; }
+}
+fn main() -> i32 {
+    let mut p = Packed::<tri(2 + 2)>::new();
+    for i in 0..4, j in 0..=i { *(&mut p).at(i, j) = (10 * i + j) as i32; }
+    if (&p).size() != tri(tri(4)) || p.d[9] != 33 || p.d[0] != 0 || p.d[4] != 21 { return 1; }
+    let b = Bits::<pow2(2) + 1>::make();
+    if Bits::total(&b) != 26 || b.n != 5 { return 2; }
+    let z = Bits::<0>::make();
+    if Bits::total(&z) != 1 { return 3; }
+    unsafe { printf("%ld %ld\n", (&p).size(), Bits::total(&b)); }
+    return 0;
+}
+// stdout: 55 26

@@ -1,0 +1,12 @@
+// Lambdas of three modules (same position, different bodies and captures) as type arguments of the same pub generics of a fourth: the instances must not merge.
+import g;
+import m1;
+import m2;
+fn main() -> i32 {
+    let l = [](y: i32) -> i32 { return y - 1; };
+    let h = hold(l);
+    if r1(1) != 12024 { return 1; }
+    if r2(1) != 4008 { return 2; }
+    if call(&l, 5) * 1000 + run(&h, 5) != 5010 { return 3; }
+    return 0;
+}

@@ -1,0 +1,30 @@
+// parallel for body with a local array, a local struct, a nested ordinary loop with break/continue and an early continue
+struct Acc { s: i64, c: i64 }
+[[noinline]] fn run(out: View<mut i64, 1>, m: isize) {
+    parallel for i in 0..out.len() {
+        if i % 7 == 3 { continue; }
+        let mut tmp = Array::<i64, 1>::new(m);
+        for j in 0..m { tmp[j] = (i as i64) * (j as i64); }
+        let mut acc = Acc { s: 0, c: 0 };
+        for j in 0..m {
+            if j % 2 == 1 { continue; }
+            if j > 6 { break; }
+            acc.s += tmp[j];
+            acc.c += 1;
+        }
+        out[i] = acc.s * 100 + acc.c;
+    }
+}
+fn main() -> i32 {
+    let n: isize = 45;
+    let mut o = Array::<i64, 1>::new(n);
+    o[..] = -5;
+    run(o.view_mut(), 10);
+    for i in 0..n {
+        if i % 7 == 3 { if o[i] != -5 { return 1; } continue; }
+        let ii = i as i64;
+        // j = 0,2,4,6: sum ii*12, count 4
+        if o[i] != ii * 12 * 100 + 4 { return 2; }
+    }
+    return 0;
+}

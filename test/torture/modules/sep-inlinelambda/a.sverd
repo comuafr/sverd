@@ -1,0 +1,4 @@
+import g;
+[[inline]] pub fn ia(x: i32) -> i32 { let l = [](y: i32) -> i32 { return y + 100; }; return call(&l, x); }
+[[inline]] pub fn ib(x: i32) -> i32 { let l = [x](y: i32) -> i32 { return y * x; }; let h = hold(l); return run(&h, x); }
+pub fn pa(x: i32) -> i32 { let l = [](y: i32) -> i32 { return y + 100; }; return call(&l, x); }

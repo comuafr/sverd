@@ -1,0 +1,4 @@
+import res;
+pub struct Hold<T> { a: T, b: T }
+pub fn two<T>(a: T, b: T) -> Hold<T> { return Hold::<T> { a: a, b: b }; }
+pub fn mkev<T>(x: T) -> Option<T> { return Option::Some(x); }

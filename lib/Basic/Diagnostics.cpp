@@ -15,6 +15,16 @@ void DiagnosticEngine::report(DiagLevel Level, SourceLoc Loc,
     ++NumErrors;
   if (Quiet)
     return;
+  // A file that is wrong everywhere is not listed whole.
+  const unsigned MaxPrinted = 200;
+  if (Level != DiagLevel::Note)
+    Hidden = Level == DiagLevel::Error && NumErrors > MaxPrinted;
+  if (Hidden) {
+    if (Level == DiagLevel::Error && NumErrors == MaxPrinted + 1)
+      OS << "sverdc: error: too many errors: the following ones are not "
+            "shown\n";
+    return;
+  }
 
   const char *Name = Level == DiagLevel::Error     ? "error"
                      : Level == DiagLevel::Warning ? "warning"
@@ -28,8 +38,15 @@ void DiagnosticEngine::report(DiagLevel Level, SourceLoc Loc,
     return;
 
   llvm::StringRef Line = SM.getLineText(Loc);
+  // Of a very long line, what is around the column.
+  const unsigned Width = 160;
+  unsigned First = 1;
+  if (Line.size() > Width) {
+    First = LC.Col > Width / 2 ? LC.Col - Width / 2 : 1;
+    Line = Line.substr(First - 1, Width);
+  }
   OS << Line << '\n';
-  for (unsigned I = 1; I < LC.Col; ++I)
-    OS << (I <= Line.size() && Line[I - 1] == '\t' ? '\t' : ' ');
+  for (unsigned I = First; I < LC.Col; ++I)
+    OS << (I - First < Line.size() && Line[I - First] == '\t' ? '\t' : ' ');
   OS << "^\n";
 }

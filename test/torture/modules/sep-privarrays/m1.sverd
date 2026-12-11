@@ -1,0 +1,3 @@
+struct P { a: i32 }
+pub struct Hold1 { arr: Array<P, 1> }
+pub fn mk1() -> Hold1 { let mut a = Array::<P, 1>::new(3); for i in 0..3 { a[i] = P { a: (i as i32) * 5 }; } return Hold1 { arr: a }; }

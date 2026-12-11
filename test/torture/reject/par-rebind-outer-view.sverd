@@ -1,0 +1,9 @@
+// rebinding an outer view with =>
+// error: cannot write to 'v' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(4);
+    let mut b = Array::<f64, 1>::new(4);
+    let mut v = a.view_mut();
+    parallel for i in 0..4 { v => b.view_mut(); }
+    return 0;
+}

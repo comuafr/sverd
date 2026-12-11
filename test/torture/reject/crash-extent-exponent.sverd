@@ -1,0 +1,3 @@
+// A float literal at an array extent: the suffix check sees 'e' of an exponent with no digits.
+// error: invalid integer literal suffix 'e'
+fn f(c: View<f64, 1e>) -> f64 { return 0.0; }

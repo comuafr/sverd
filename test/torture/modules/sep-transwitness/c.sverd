@@ -1,0 +1,5 @@
+import a;
+pub struct Foo { k: i32 }
+pub fn mkfoo(k: i32) -> Foo { return Foo { k: k }; }
+impl W<Foo> for Foo { fn w(x: Foo) -> i32 { return helper(x.k); } }
+fn helper(k: i32) -> i32 { return k + 1000; }

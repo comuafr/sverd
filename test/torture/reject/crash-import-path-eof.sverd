@@ -1,0 +1,3 @@
+// An import path cut after '::': a nested path, then the end of the file.
+// error: a nested module path is not supported yet
+import a::

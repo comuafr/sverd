@@ -430,6 +430,33 @@ class Elaborator {
   std::vector<Loop> Loops;
   std::set<unsigned> Reported;
   std::set<Local *> DropReported;
+  const Module &Mod;
+  std::map<const Type *, bool> Destroys;
+
+  /// Destroying a value of type \p T runs a destructor written by the
+  /// user, which may read what the value refers to.
+  bool runsDestructor(const Type *T) {
+    auto [It, New] = Destroys.emplace(T, false);
+    if (!New)
+      return It->second;
+    bool R = false;
+    if (const auto *S = dyn_cast<StructType>(T)) {
+      R = Mod.Destructors.count(S->getDecl());
+      for (const FieldDecl *F : S->getDecl()->Fields)
+        R = R || runsDestructor(F->Ty);
+    } else if (const auto *E = dyn_cast<EnumType>(T)) {
+      for (const auto &V : E->getDecl()->Variants)
+        for (const Type *P : V.Payload)
+          R = R || runsDestructor(P);
+    } else if (const auto *A = dyn_cast<ArrayType>(T)) {
+      R = runsDestructor(A->getElement());
+    } else if (const auto *D = dyn_cast<DescriptorType>(T)) {
+      R = isa<HeapArrayType>(T) && runsDestructor(D->getElement());
+    } else if (T->isDependent()) {
+      R = true;
+    }
+    return Destroys[T] = R;
+  }
   /// What the values already computed in the expression being walked
   /// refer to: a later operand may not move it away.
   std::vector<Root> Pending;
@@ -560,8 +587,12 @@ class Elaborator {
       RootSet Whole;
       contentRoots(F->Base, Whole);
       for (Root X : Whole) {
-        if (X.K == Root::Storage || X.K == Root::Pointee)
-          X.Halves.push_back({Holder->L->Id, F->Field->Index});
+        // Once per half: in a loop (`v => v.split_at(k).right`) the same
+        // one comes back at each pass.
+        std::pair<unsigned, unsigned> Half(Holder->L->Id, F->Field->Index);
+        if ((X.K == Root::Storage || X.K == Root::Pointee) &&
+            !llvm::is_contained(X.Halves, Half))
+          X.Halves.push_back(Half);
         Out.insert(X);
       }
       return;
@@ -805,7 +836,7 @@ class Elaborator {
   /// destroyed at \p Loc, and what it points into must still be there.
   void checkDrop(const State &St, Local *L, SourceLoc Loc) {
     auto It = St.Roots.find(L);
-    if (It == St.Roots.end() || !Final || !L->Ty->isMoveOnly())
+    if (It == St.Roots.end() || !Final || !runsDestructor(L->Ty))
       return;
     for (const Root &X : It->second) {
       if (X.K != Root::Dead || !X.L)
@@ -849,13 +880,16 @@ class Elaborator {
     case Expr::EK_EnumPayload:
       place(cast<EnumPayloadExpr>(E)->Base);
       return;
+    // The element is read or written once the indices are computed: an
+    // index that moves the array away (`a[take(a)]`) leaves nothing to
+    // index.
     case Expr::EK_Index:
-      place(cast<IndexExpr>(E)->Base);
       value(cast<IndexExpr>(E)->Index);
+      place(cast<IndexExpr>(E)->Base);
       return;
     case Expr::EK_Element:
-      container(cast<ElementExpr>(E)->Base);
       values(cast<ElementExpr>(E)->Indices);
+      container(cast<ElementExpr>(E)->Base);
       return;
     case Expr::EK_Deref:
       value(cast<DerefExpr>(E)->Ref);
@@ -1354,8 +1388,8 @@ class Elaborator {
   }
 
 public:
-  Elaborator(ASTContext &Ctx, DiagnosticEngine &Diags)
-      : Ctx(Ctx), Diags(Diags) {}
+  Elaborator(ASTContext &Ctx, DiagnosticEngine &Diags, const Module &M)
+      : Ctx(Ctx), Diags(Diags), Mod(M) {}
 
   void run(Function *Fn) {
     F = Fn;
@@ -1373,7 +1407,7 @@ public:
 
 bool elaborate(Module &M, ASTContext &Ctx, DiagnosticEngine &Diags) {
   unsigned Before = Diags.getNumErrors();
-  Elaborator E(Ctx, Diags);
+  Elaborator E(Ctx, Diags, M);
   for (Function *F : M.Functions)
     if (F->Body)
       E.run(F);

@@ -1,0 +1,49 @@
+// parallel for: trip counts around the vector width, positive and negative steps, inclusive ranges, empty and one-iteration loops
+[[noinline]] fn fill(a: View<mut i64, 1>, lo: isize, hi: isize, st: isize) {
+    parallel for i in lo..hi step st { a[i] = (i as i64) * 3 + 1; }
+}
+[[noinline]] fn filli(a: View<mut i64, 1>, lo: isize, hi: isize, st: isize) {
+    parallel for i in lo..=hi step st { a[i] = (i as i64) * 5 + 2; }
+}
+[[noinline]] fn seqf(a: View<mut i64, 1>, lo: isize, hi: isize, st: isize) {
+    for i in lo..hi step st { a[i] = (i as i64) * 3 + 1; }
+}
+[[noinline]] fn seqi(a: View<mut i64, 1>, lo: isize, hi: isize, st: isize) {
+    for i in lo..=hi step st { a[i] = (i as i64) * 5 + 2; }
+}
+fn same(a: View<i64, 1>, b: View<i64, 1>) -> bool {
+    for i in 0..a.len() { if a[i] != b[i] { return false; } }
+    return true;
+}
+fn pick(k: isize) -> isize {
+    if k == 0 { return 1; }
+    if k == 1 { return 2; }
+    if k == 2 { return 3; }
+    if k == 3 { return 7; }
+    if k == 4 { return -1; }
+    if k == 5 { return -2; }
+    return -9;
+}
+fn main() -> i32 {
+    let n: isize = 41;
+    let mut a = Array::<i64, 1>::new(n);
+    let mut b = Array::<i64, 1>::new(n);
+    let mut cases: i32 = 0;
+    for lo in 0..n step 5 {
+        for hi in 0..n step 4 {
+            for k in 0..7 {
+                let st = pick(k);
+                a[..] = 0; b[..] = 0;
+                fill(a.view_mut(), lo, hi, st);
+                seqf(b.view_mut(), lo, hi, st);
+                if !same(a.view(), b.view()) { return 1 + cases; }
+                a[..] = 0; b[..] = 0;
+                filli(a.view_mut(), lo, hi, st);
+                seqi(b.view_mut(), lo, hi, st);
+                if !same(a.view(), b.view()) { return 1000 + cases; }
+                cases += 1;
+            }
+        }
+    }
+    return 0;
+}

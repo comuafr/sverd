@@ -1,0 +1,28 @@
+// an ordinary inner loop inside a parallel for (and inside a reduce) must not be vectorised as a reassociated sum: 1e16 + 1.0 + 1.0 + ... stays 1e16
+[[noinline]] fn rows(x: View<f64, 2>, out: View<mut f64, 1>) {
+    parallel for j in 0..x.extent(1) {
+        let mut s: f64 = 1.0e16;
+        for i in 0..x.extent(0) { s += x[i, j]; }
+        out[j] = s;
+    }
+}
+[[noinline]] fn outer(x: View<f64, 2>) -> f64 {
+    let mut t: f64 = 0.0;
+    reduce(+: t) for j in 0..x.extent(1) {
+        let mut s: f64 = 1.0e16;
+        for i in 0..x.extent(0) { s += x[i, j]; }
+        t += s - 1.0e16;
+    }
+    return t;
+}
+fn main() -> i32 {
+    for n in 1..40 {
+        let mut x = Array::<f64, 2>::new(n, 9);
+        x[.., ..] = 1.0;
+        let mut o = Array::<f64, 1>::new(9);
+        rows(x.view(), o.view_mut());
+        for j in 0..9 { if o[j] != 1.0e16 { return 1; } }
+        if outer(x.view()) != 0.0 { return 2; }
+    }
+    return 0;
+}

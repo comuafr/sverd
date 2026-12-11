@@ -1,0 +1,15 @@
+// A generic struct with a value parameter and a const fn of one module, instantiated with the same N in two other modules and in main (modules x value params x const fn x separate compilation).
+import lin;
+import aux;
+fn main() -> i32 {
+    if three() != 12.0 { return 1; }
+    if four() != 16 { return 2; }
+    let mut m = Mat::<3>::ident();
+    (&mut m).scale(3.0);
+    if Mat::trace(&m) != 9.0 { return 3; }
+    let p = mul(&m, &m);
+    if (&p).trace() != 27.0 || size(&p) != sq(3) { return 4; }
+    let z = Mat::<1>::ident();
+    if size(&z) != 1 { return 5; }
+    return 0;
+}

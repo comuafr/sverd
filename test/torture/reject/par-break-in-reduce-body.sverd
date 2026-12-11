@@ -1,0 +1,10 @@
+// break in a parallel reduce body
+// error: 'break' is not allowed in a 'parallel for'
+fn main() -> i32 {
+    let mut s: isize = 0;
+    parallel reduce(+: s) for i in 0..8 {
+        if i == 5 { break; }
+        s += i;
+    }
+    return 0;
+}

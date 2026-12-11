@@ -1,0 +1,23 @@
+// A view rebound with => in a loop to windows of the array and to the halves of a split of another view (rebinding x split_at x loops).
+fn total(v: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..v.len() { s += v[i]; } return s; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(16);
+    for i in 0..16 { a[i] = (1 as i64) << (i as i64); }
+    let mut v: View<i64, 1> = a[..];
+    let all: View<i64, 1> = a[..];
+    let mut acc: i64 = 0;
+    for k in 0..4 {
+        let s = all.split_at(4 * k);
+        v => s.right;
+        acc += total(v[0..1]);
+        v => s.left;
+        acc += v.len() as i64;
+    }
+    // sum of 2^(4k) for k in 0..4, plus lengths 0 + 4 + 8 + 12
+    if acc != 1 + 16 + 256 + 4096 + 24 { return 1; }
+    let mut w: View<i64, 1> = a[4..8];
+    let before = total(w);
+    w => a[8..12];
+    if total(w) != 256 + 512 + 1024 + 2048 || before != 16 + 32 + 64 + 128 { return 2; }
+    return 0;
+}

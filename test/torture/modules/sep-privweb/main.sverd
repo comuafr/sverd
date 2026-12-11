@@ -1,0 +1,13 @@
+// A pub generic whose body goes through private generics, a private enum with match, struct, constant, concept with impls and const fn.
+import lib;
+fn main() -> i32 {
+    // i32: step = 3*7+1 = 22; inner Mul2 = 44, Add = 29 -> 73
+    if top(3i32) != 73 { return 1; }
+    // f64: weigh(2.5)=2+8=10, step=11; Mul2=22, Add=18 -> 40
+    if top(2.5) != 40 { return 2; }
+    if topi(3) != 74 { return 3; }
+    if pc(2) != 15 { return 4; }
+    let a = [0; pc(1) as isize];
+    if a[7] != 0 { return 5; }
+    return 0;
+}

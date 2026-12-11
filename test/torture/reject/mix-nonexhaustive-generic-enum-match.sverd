@@ -1,0 +1,7 @@
+// A match on an instance of a generic enum that misses a variant is refused, with the variant named (match x generic enums).
+enum Tri<T> { A, B(T), C(T, T) }
+fn f<T>(t: Tri<T>) -> i32 where T: Copy {
+    match t { Tri::A => { return 0; } Tri::B(_) => { return 1; } }
+}
+fn main() -> i32 { return f(Tri::<i32>::A); }
+// error: C

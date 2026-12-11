@@ -1,0 +1,4 @@
+// unwrap is not pure in the prelude
+// error: calls 'unwrap<i32>'
+[[pure]] fn f(o: Option<i32>) -> i32 { return unwrap(o); }
+fn main() -> i32 { return 0; }

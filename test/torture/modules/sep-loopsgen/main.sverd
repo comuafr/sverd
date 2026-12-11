@@ -1,0 +1,14 @@
+// reduce, parallel for and stepped loops in the bodies of generics and an inline function of another module, with a private constant and function.
+import k;
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(6);
+    for i in 0..6 { a[i] = i as f64; }
+    if norm2(a, 1u8) != 55.0 { return 1; }
+    scale(a, 2.0, true);
+    if a[5] != 11.0 || a[0] != 1.0 { return 2; }
+    if maxv(a) != 11.0 { return 3; }
+    let mut b = Array::<i32, 1>::new(6);
+    blocked(b, 0.5);
+    if b[0] != 0 || b[3] != 3 || b[4] != 40 || b[5] != 41 { return 4; }
+    return 0;
+}

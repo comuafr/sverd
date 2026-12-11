@@ -1,0 +1,32 @@
+// Generic enum instantiated with a View payload, matched in a generic function that reads and writes through it (generic enums x views, plan 3.9 3.12).
+enum Maybe<T> { Nothing, Just(T) }
+fn len_or<T>(m: &Maybe<View<T, 1>>) -> isize {
+    match m {
+        Maybe::Just(v) => { return v.len(); }
+        Maybe::Nothing => { return -1; }
+    }
+}
+fn bump(m: Maybe<View<mut i32, 1>>) {
+    match m {
+        Maybe::Just(v) => { for i in 0..v.len() { v[i] += 10; } }
+        Maybe::Nothing => {}
+    }
+}
+fn window<T>(v: View<T, 1>, lo: isize, hi: isize) -> Maybe<View<T, 1>> {
+    if hi > v.len() || lo > hi { return Maybe::Nothing; }
+    return Maybe::Just(v[lo..hi]);
+}
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(6);
+    for i in 0..6 { a[i] = i as i32; }
+    let w = window(a.view(), 1, 4);
+    let bad = window(a.view(), 3, 9);
+    if len_or(&w) != 3 || len_or(&bad) != -1 { return 1; }
+    bump(Maybe::Just(a[2..4]));
+    bump(Maybe::Nothing);
+    if a[1] != 1 || a[2] != 12 || a[3] != 13 || a[4] != 4 { return 2; }
+    let mut f = Array::<f64, 1>::new(0);
+    let e = window(f.view(), 0, 0);
+    if len_or(&e) != 0 { return 3; }
+    return 0;
+}

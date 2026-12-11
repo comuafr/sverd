@@ -1,0 +1,9 @@
+// an inner reduce on the same variable with another operation
+// error: 's' is already the reduction variable of a loop around this one
+fn main() -> i32 {
+    let mut s: isize = 1;
+    reduce(+: s) for i in 0..4 {
+        reduce(*: s) for j in 0..2 { s *= 2; }
+    }
+    return 0;
+}

@@ -1,0 +1,33 @@
+// A scalar read of the destination on the right is evaluated before the first store (3.6 D19, Fortran)
+[[noinline]] fn total(v: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..v.len() { s += v[i]; } return s; }
+[[noinline]] fn first(v: View<i64, 1>) -> i64 { return v[0]; }
+[[noinline]] fn reset(a: View<mut i64, 1>) { for i in 0..a.len() { a[i] = i as i64 + 2; } }
+fn main() -> i32 {
+  let n: isize = 5;
+  let mut a = Array::<i64, 1>::new(n);
+  reset(a);
+  a[..] = a[..] * a[0];
+  for i in 0..n { if a[i] != (i as i64 + 2) * 2 { return 1; } }
+  reset(a);
+  a[..] = a[..] * first(a);
+  for i in 0..n { if a[i] != (i as i64 + 2) * 2 { return 2; } }
+  reset(a);
+  a[..] = a[..] + total(a);
+  for i in 0..n { if a[i] != i as i64 + 22 { return 3; } }
+  reset(a);
+  a[..] = a[n - 1];
+  for i in 0..n { if a[i] != 6 { return 4; } }
+  reset(a);
+  a[..] += a[0];
+  for i in 0..n { if a[i] != i as i64 + 4 { return 5; } }
+  reset(a);
+  a[1..n] = a[0..n - 1] * a[1];
+  if a[0] != 2 || a[1] != 6 || a[2] != 9 || a[3] != 12 || a[4] != 15 { return 6; }
+  reset(a);
+  a[..] = a[..] + total(a[1..n]) * first(a[1..n]);
+  for i in 0..n { if a[i] != i as i64 + 2 + 54 { return 7; } }
+  reset(a);
+  a[0..n - 1] = a[1..n] - a[n - 1] * a[0];
+  if a[0] != 3 - 12 || a[3] != 6 - 12 || a[4] != 6 { return 8; }
+  return 0;
+}

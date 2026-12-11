@@ -1,0 +1,8 @@
+// An Option moved into another Option and then matched is a use after move (moves x generic enums x match).
+fn mk(n: isize) -> Option<Array<i32, 1>> { return Option::Some(Array::<i32, 1>::new(n)); }
+fn main() -> i32 {
+    let o = mk(3);
+    let w = Option::Some(o);
+    match o { Option::Some(a) => { return a[0]; } Option::None => { return 1; } }
+}
+// error: after it was moved

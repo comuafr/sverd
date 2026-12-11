@@ -1,0 +1,3 @@
+import d;
+pub fn bcell() -> Cell<i32> { return cell(10i32); }
+pub fn bsize(c: &Cell<i32>) -> i32 { return size(&c.v); }

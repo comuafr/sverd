@@ -1,0 +1,6 @@
+// writing through an outer raw pointer parameter
+// error: cannot write to 'p' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order
+fn f(p: *mut isize) {
+    parallel for i in 0..4 { unsafe { *p = i; } }
+}
+fn main() -> i32 { return 0; }

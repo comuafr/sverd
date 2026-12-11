@@ -1,0 +1,13 @@
+// signed overflow inside a reduce(+) is still a panic under checks
+// panic: overflow
+[[noinline]] fn big(x: View<i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    parallel reduce(+: s) for i in 0..x.len() { s += x[i]; }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(10);
+    a[..] = 4611686018427387904;
+    let r = big(a.view());
+    return r as i32;
+}

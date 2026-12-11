@@ -1,0 +1,7 @@
+// a pure generic instantiated with &mut
+// error: cannot take a '&mut isize'
+[[pure]] fn f<T>(x: T) -> isize { return 0; }
+fn main() -> i32 {
+    let mut k: isize = 0;
+    return f(&mut k) as i32;
+}

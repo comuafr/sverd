@@ -1,0 +1,3 @@
+// NaN converted to an integer in a constant (the message prints the sign of the NaN).
+// error: the conversion of -nan to 'i32' is out of range
+const A: i32 = (0.0 / 0.0) as i32;

@@ -1,0 +1,25 @@
+// Generated: rank 2 multi-name array assignment against a copy-first scalar model (3.6 D19), seed 6394
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+  let n: isize = 7;
+  let mut a = Array::<i64, 2>::new(n, n);
+  let mut m = Array::<i64, 2>::new(n, n);
+  let mut tmp = Array::<i64, 2>::new(n, n);
+  for j in 0..n { for i in 0..n { a[i, j] = ((i * 37 + j * 11 + 5) % 23) as i64 - 7; m[i, j] = a[i, j]; } }
+  let k = id(3);
+  let j = id(2);
+  let v0 = a[1..4, 0..6];
+  let v1 = a[1..7, 3..7];
+  let v2 = a[0..7, 0..6];
+  v0[k - 2..k - 2 + 0, k - 3..3] = v0[2..2+0, 3..3+3] - v0[j - 1..j - 1+0, j + 1..j + 1 + 3];
+  v2[k + 3, k - 3..k - 3 + 3] = v2[0, k - 2..k - 2+3];
+  a[1..1, k - 3..k - 3+1] = v1[0..0 + 0, 0..0 + 1] - v2[k * 2 - 1..5, k * 2 - 4..k * 2 - 4 + 1];
+  for t1 in 0..3 { for t0 in 0..0 { tmp[t0, t1] = m[3+t0, 3+t1] - m[2+t0, 3+t1]; } }
+  for t1 in 0..3 { for t0 in 0..0 { m[2+t0, 0+t1] = tmp[t0, t1]; } }
+  for t1 in 0..1 { for t0 in 0..3 { tmp[t0, t1] = m[0, 1+t0]; } }
+  for t1 in 0..1 { for t0 in 0..3 { m[6, 0+t0] = tmp[t0, t1]; } }
+  for t1 in 0..1 { for t0 in 0..0 { tmp[t0, t1] = m[1+t0, 3+t1] - m[5+t0, 2+t1]; } }
+  for t1 in 0..1 { for t0 in 0..0 { m[1+t0, 0+t1] = tmp[t0, t1]; } }
+  for j in 0..n { for i in 0..n { if a[i, j] != m[i, j] { return 1 + (i + j * n) as i32; } } }
+  return 0;
+}

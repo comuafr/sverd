@@ -1,0 +1,11 @@
+// Moving an array while a view of it sits in a generic enum that is used afterwards is refused (moves x views x generic enums).
+enum Maybe<T> { Nothing, Just(T) }
+fn eat(a: Array<i32, 1>) {}
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(4);
+    let v: View<i32, 1> = a[..];
+    let m = Maybe::Just(v);
+    eat(a);
+    match m { Maybe::Just(w) => { return w[0]; } Maybe::Nothing => { return 0; } }
+}
+// error: was moved

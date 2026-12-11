@@ -1,0 +1,8 @@
+import lin;
+pub fn three() -> f64 {
+    let mut m = Mat::<K>::ident();
+    (&mut m).scale(2.0);
+    let p = mul(&m, &m);
+    return (&p).trace();
+}
+pub fn four() -> isize { let m = Mat::<4>::ident(); return size(&m); }

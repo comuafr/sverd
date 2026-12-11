@@ -1,0 +1,34 @@
+// Rank 3: a plane to a plane (scalar in one dimension, ranges in the others) with equal and different run-time indices (3.6 D19)
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn init(a: View<mut i64, 3>) { for k in 0..a.extent(2), j in 0..a.extent(1), i in 0..a.extent(0) { a[i, j, k] = (i * 5 + j * 3 + k * 7 + 1) as i64; } }
+[[noinline]] fn same(a: View<i64, 3>, b: View<i64, 3>) -> bool { for k in 0..a.extent(2), j in 0..a.extent(1), i in 0..a.extent(0) { if a[i, j, k] != b[i, j, k] { return false; } } return true; }
+fn main() -> i32 {
+  let n: isize = 4;
+  let mut a = Array::<i64, 3>::new(n, n, n);
+  let mut m = Array::<i64, 3>::new(n, n, n);
+  let mut t = Array::<i64, 2>::new(n, n);
+  for p in 0..n { for q in 0..n {
+    let p = id(p); let q = id(q);
+    init(a); init(m);
+    a[.., .., p] = a[.., .., q];               // plane to plane, p == q for some
+    for j in 0..n { for i in 0..n { m[i, j, p] = m[i, j, q]; } }
+    if !same(a, m) { return 1; }
+    a[1..n, .., p] = a[0..n - 1, .., q] + a[1..n, .., p];
+    for j in 0..n { for i in 0..n - 1 { t[i, j] = m[i, j, q] + m[1 + i, j, p]; } }
+    for j in 0..n { for i in 0..n - 1 { m[1 + i, j, p] = t[i, j]; } }
+    if !same(a, m) { return 2; }
+    a[.., q, ..] = a[.., p, ..] * 2;             // a different plane orientation
+    for k in 0..n { for i in 0..n { t[i, k] = m[i, p, k] * 2; } }
+    for k in 0..n { for i in 0..n { m[i, q, k] = t[i, k]; } }
+    if !same(a, m) { return 3; }
+    a[p, .., ..] = a[.., p, ..];                 // plane x = p from plane y = p: a transposition through the line
+    for k in 0..n { for j in 0..n { t[j, k] = m[j, p, k]; } }
+    for k in 0..n { for j in 0..n { m[p, j, k] = t[j, k]; } }
+    if !same(a, m) { return 4; }
+    a[.., 0..n - 1, q] += a[.., 1..n, p] - a[.., 0..n - 1, p];
+    for j in 0..n - 1 { for i in 0..n { t[i, j] = m[i, 1 + j, p] - m[i, j, p]; } }
+    for j in 0..n - 1 { for i in 0..n { m[i, j, q] += t[i, j]; } }
+    if !same(a, m) { return 5; }
+  } }
+  return 0;
+}

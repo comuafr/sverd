@@ -1,0 +1,34 @@
+// A generic enum with a value parameter whose variants carry [N] and [N + 1] arrays, rebuilt at N + 1 in a generic function through match and stored in a generic struct (value params x generic enums x fixed arrays x structs).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+enum Blk<N: isize> { E, D([N]f64), T(i32, [N + 1]i32) }
+struct Wrap<N: isize> { b: Blk<N>, tag: i32 }
+fn total<N: isize>(b: &Blk<N>) -> f64 {
+    match b {
+        Blk::E => { return 0.0; }
+        Blk::D(a) => { let mut s = 0.0; for i in 0..N { s += a[i]; } return s; }
+        Blk::T(k, t) => { let mut s = *k as f64; for i in 0..N + 1 { s += t[i] as f64; } return s; }
+    }
+}
+fn mk<N: isize>(k: i32) -> Blk<N> {
+    if k == 0 { return Blk::E; }
+    if k == 1 { return Blk::D([1.5; N]); }
+    return Blk::T(k, [k; N + 1]);
+}
+fn grow<N: isize>(w: Wrap<N>) -> Wrap<N + 1> {
+    match w.b {
+        Blk::E => { return Wrap { b: Blk::E, tag: w.tag + 1 }; }
+        Blk::D(a) => { let mut r = [0.0; N + 1]; for i in 0..N { r[i] = a[i]; } r[N] = 9.0; return Wrap { b: Blk::D(r), tag: w.tag + 1 }; }
+        Blk::T(k, t) => { let mut r: [N + 1 + 1]i32 = [0; N + 1 + 1]; for i in 0..N + 1 { r[i] = t[i]; } r[N + 1] = 7; return Wrap { b: Blk::T(k, r), tag: w.tag + 1 }; }
+    }
+}
+fn main() -> i32 {
+    let a = Wrap::<3> { b: mk::<3>(0), tag: 0 };
+    let b = Wrap::<3> { b: mk::<3>(1), tag: 0 };
+    let c = Wrap::<3> { b: mk::<3>(5), tag: 0 };
+    let a2 = grow(a);
+    let b2 = grow(b);
+    let c2 = grow(c);
+    unsafe { printf("%g %g %g %d\n", total(&a2.b), total(&b2.b), total(&c2.b), a2.tag + b2.tag + c2.tag); }
+    return 0;
+}
+// stdout: 0 13.5 32 3

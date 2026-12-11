@@ -1,0 +1,3 @@
+// Indexing a reference to a scalar.
+// error: cannot be indexed
+fn f(r: &isize) -> isize { return r[0]; }

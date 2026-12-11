@@ -1,0 +1,9 @@
+// A module defines types and functions named like prelude ones (unwrap, is_some) next to the prelude generics, private and pub, in both compilation modes.
+import a;
+fn main() -> i32 {
+    let o = mk();
+    if test() { return 1; }
+    let p: Option<i32> = Option::Some(4);
+    if !is_some(&p) { return 2; }
+    return unwrap(o) + unwrap(p) - 7;
+}

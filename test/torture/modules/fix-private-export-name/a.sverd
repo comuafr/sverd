@@ -1,0 +1,2 @@
+[[export_name("sep_secret")]] extern "C" fn secret() -> i32 { return 77; }
+pub fn touch() -> i32 { return 1; }

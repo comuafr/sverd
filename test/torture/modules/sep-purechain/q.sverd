@@ -1,0 +1,2 @@
+import p;
+[[pure]] pub fn qq(v: &V, i: isize) -> i32 { return at(v, i) + viadbl(2) + inl(1) + gen(3); }

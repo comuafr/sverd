@@ -1,0 +1,8 @@
+// a struct field as a reduction variable
+// error: expected ')' after the reduction variables
+struct S { n: isize }
+fn main() -> i32 {
+    let mut s = S { n: 0 };
+    reduce(+: s.n) for i in 0..4 { s.n += 1; }
+    return 0;
+}

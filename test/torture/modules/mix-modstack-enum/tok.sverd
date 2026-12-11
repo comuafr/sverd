@@ -1,0 +1,24 @@
+import coll;
+pub enum Tok { Num(i64), Plus, Times }
+pub fn eval(src: View<Tok, 1>) -> Result<i64, i32> {
+    let mut st = new::<i64>(8);
+    for i in 0..src.len() {
+        match src[i] {
+            Tok::Num(n) => { if !push(&mut st, n) { return Result::Err(1); } }
+            Tok::Plus => {
+                let a = try need(pop(&mut st));
+                let b = try need(pop(&mut st));
+                push(&mut st, a + b);
+            }
+            Tok::Times => {
+                let a = try need(pop(&mut st));
+                let b = try need(pop(&mut st));
+                push(&mut st, a * b);
+            }
+        }
+    }
+    return need(pop(&mut st));
+}
+fn need(o: Option<i64>) -> Result<i64, i32> {
+    match o { Option::Some(v) => { return Result::Ok(v); } Option::None => { return Result::Err(2); } }
+}

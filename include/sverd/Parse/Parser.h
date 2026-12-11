@@ -97,7 +97,7 @@ class Parser {
   BlockStmt *parseBlock();
   Stmt *parseStmt();
   Stmt *parseLet();
-  Stmt *parseIf();
+  Stmt *parseIf(unsigned Chain = 0);
   Stmt *parseMatch();
   Stmt *parseFor();
   Stmt *parseReduce();

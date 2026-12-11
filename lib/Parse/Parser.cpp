@@ -18,6 +18,10 @@ Parser::Parser(Lexer &Lex, ASTContext &Ctx, DiagnosticEngine &Diags)
 bool Parser::expect(TK K, const char *Context) {
   if (tryConsume(K))
     return true;
+  // Past the depth limit the parser is at the end of the file: what it
+  // misses there says nothing.
+  if (TooDeep)
+    return false;
   Diags.error(tok().Loc,
               llvm::Twine("expected '") + getTokenSpelling(K) + "' " + Context);
   return false;
@@ -1170,13 +1174,18 @@ Stmt *Parser::parseLet() {
   return Ctx.make<LetStmt>(Loc, Var);
 }
 
-Stmt *Parser::parseIf() {
+Stmt *Parser::parseIf(unsigned Chain) {
   SourceLoc Loc = consume().Loc; // if
   Expr *Cond = parseCond();
   BlockStmt *Then = parseBlock();
   Stmt *Else = nullptr;
-  if (tryConsume(TK::KwElse))
-    Else = at(TK::KwIf) ? parseIf() : parseBlock();
+  if (tryConsume(TK::KwElse)) {
+    // An `else if` chain is a nest for the phases that follow.
+    if (at(TK::KwIf) && !tooDeep(Chain > MaxChain))
+      Else = parseIf(Chain + 1);
+    else
+      Else = parseBlock();
+  }
   return Ctx.make<IfStmt>(Loc, Cond, Then, Else);
 }
 
@@ -1265,6 +1274,9 @@ Stmt *Parser::parseMatch() {
     A.Body = parseBlock();
     tryConsume(TK::Comma);
     M->Arms.push_back(std::move(A));
+    // The arms become a chain of `if`, a nest for the phases that follow.
+    if (tooDeep(M->Arms.size() > MaxChain))
+      break;
   }
   expect(TK::RBrace, "to close the match");
   return M;
@@ -1428,6 +1440,10 @@ Expr *Parser::parseExpr() {
   if (!getAssignOp(tok().Kind, HasOp, Op))
     return LHS;
   SourceLoc Loc = consume().Loc;
+  // `a = b = c` nests to the right.
+  Nesting N(*this);
+  if (tooDeep(Depth > MaxDepth))
+    return LHS;
   Expr *RHS = parseExpr();
   if (HasOp)
     return Ctx.make<AssignExpr>(Loc, Op, LHS, RHS);
@@ -1531,7 +1547,9 @@ Expr *Parser::parseBinary(unsigned MinPrec) {
 
 Expr *Parser::parseCast() {
   Expr *E = parseUnary();
-  while (at(TK::KwAs)) {
+  for (unsigned Chain = 0; at(TK::KwAs); ++Chain) {
+    if (tooDeep(Chain > MaxChain))
+      break;
     SourceLoc Loc = consume().Loc;
     E = Ctx.make<CastExpr>(Loc, E, parseType());
   }

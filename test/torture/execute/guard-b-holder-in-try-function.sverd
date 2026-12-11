@@ -1,0 +1,26 @@
+// A holder local to a function that leaves early through try: destroyed on both exits, before the caller's root.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+struct H { v: View<i32, 1>, tag: i32 }
+fn drop(h: &mut H) { unsafe { printf("drop %d first=%d\n", h.tag, h.v[0]); } }
+fn eat(a: Array<i32,1>) -> isize { return a.len(); }
+fn eath(h: H) -> i32 { return h.tag; }
+fn mkh(a: &Array<i32,1>, t: i32) -> H { return H { v: a.view(), tag: t }; }
+fn pk(f: bool) -> Option<i32> { if f { return Option::Some(1); } return Option::None; }
+fn tryit(a: &Array<i32,1>, f: bool) -> Option<i32> {
+    let h = mkh(a, 6);
+    let x: i32 = try pk(f);
+    return Option::Some(x + h.v[0]);
+}
+fn main() -> i32 {
+    let a = mk(3, 1);
+    let r = tryit(&a, false);
+    let r2 = tryit(&a, true);
+    let n = eat(a);
+    unsafe { printf("%d %d\n", r2.unwrap_or(0), n as i32); }
+    if r2.unwrap_or(0) != 2 || n != 3 { return 1; }
+    return 0;
+}
+// stdout: drop 6 first=1
+// stdout: drop 6 first=1
+// stdout: 2 3

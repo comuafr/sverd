@@ -1,0 +1,10 @@
+// A type of main satisfies a concept of d with a private function of main, from a generic instantiated in main; i32 with the private witness of d.
+import d;
+struct Mine { k: i32 }
+fn sz(x: &Mine) -> i32 { return x.k * 2; }
+fn main() -> i32 {
+    let m = Mine { k: 20 };
+    let i = 5i32;
+    let c = cell(m);
+    return size(&m) - 41 + size(&i) - 6 + peek(&c).k - 20;
+}

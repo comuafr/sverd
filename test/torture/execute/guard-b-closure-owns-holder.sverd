@@ -1,0 +1,19 @@
+// A closure that captured a holder by move owns it; it is destroyed with the closure, before the root.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+struct H { v: View<i32, 1>, tag: i32 }
+fn drop(h: &mut H) { unsafe { printf("drop %d first=%d\n", h.tag, h.v[0]); } }
+fn eat(a: Array<i32,1>) -> isize { return a.len(); }
+fn eath(h: H) -> i32 { return h.tag; }
+fn mkh(a: &Array<i32,1>, t: i32) -> H { return H { v: a.view(), tag: t }; }
+fn call<F>(f: F) -> i32 where F: fn() -> i32 { return f(); }
+fn main() -> i32 {
+    let a = mk(3, 1);
+    let h = mkh(&a, 9);
+    let r = call([h]() -> i32 { return h.tag; });
+    unsafe { printf("r %d\n", r); }
+    let n = eat(a);
+    return r + n as i32 - 12;
+}
+// stdout: drop 9 first=1
+// stdout: r 9

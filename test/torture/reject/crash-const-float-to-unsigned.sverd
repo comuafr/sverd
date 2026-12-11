@@ -1,0 +1,3 @@
+// A negative float converted to u32 in a constant.
+// error: the conversion of -1.5 to 'u32' is out of range
+const A: u32 = -1.5 as u32;

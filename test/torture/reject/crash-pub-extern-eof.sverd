@@ -1,0 +1,3 @@
+// 'pub' before an extern block, cut off after the ABI string.
+// error: 'pub' and attributes do not apply to an extern block
+pub extern "C"

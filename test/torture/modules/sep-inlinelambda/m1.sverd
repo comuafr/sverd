@@ -1,0 +1,6 @@
+import g;
+import a;
+pub fn r1(x: i32) -> i64 {
+    let l = [](y: i32) -> i32 { return y - 100; };
+    return (call(&l, x) + ia(x) * 1000) as i64 + (ib(x) as i64) * 1000000 + (pa(x) as i64) * 1000000000;
+}

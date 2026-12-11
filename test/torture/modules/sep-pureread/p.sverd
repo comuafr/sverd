@@ -1,0 +1,5 @@
+[[pure]] pub fn rd(v: View<f64, 1>, i: isize) -> f64 { return v[i]; }
+[[pure]] pub fn rdp(p: &i32) -> i32 { return *p; }
+[[pure]] pub fn rd2(v: View<f64, 1>) -> f64 { return rd(v, 0) + rd(v, 1); }
+[[pure]] pub fn viaptr(p: &i32) -> i32 { return rdp(p) * 2; }
+[[pure]] pub fn tally<T>(p: &T, n: i32) -> i32 where T: Copy { return n; }

@@ -1,0 +1,22 @@
+// A borrow finished in the left operand, then a move of its root in the right operand (scalars between).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+struct H { v: View<i32, 1>, tag: i32 }
+fn drop(h: &mut H) { unsafe { printf("drop %d first=%d\n", h.tag, h.v[0]); } }
+fn eat(a: Array<i32,1>) -> isize { return a.len(); }
+fn eath(h: H) -> i32 { return h.tag; }
+fn mkh(a: &Array<i32,1>, t: i32) -> H { return H { v: a.view(), tag: t }; }
+fn lenv(v: View<i32,1>) -> isize { return v.len(); }
+fn operator+(h: H, n: isize) -> isize { return n + h.v[0] as isize; }
+fn main() -> i32 {
+    let a = mk(3, 1);
+    let b = mk(2, 10);
+    let c = mk(2, 30);
+    let n = lenv(a.view()) + eat(a);
+    let m = lenv(b.view()) * 2 + eat(b);
+    let k = lenv(c.view()) + eat(mk(1, 0));
+    unsafe { printf("%d %d %d\n", n as i32, m as i32, k as i32); }
+    if n != 6 || m != 6 || k != 3 { return 1; }
+    return 0;
+}
+// stdout: 6 6 3

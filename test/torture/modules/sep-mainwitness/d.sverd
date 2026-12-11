@@ -1,0 +1,6 @@
+pub struct Cell<T> { v: T }
+pub concept Sz<T> { fn sz(x: &T) -> i32; }
+pub fn cell<T>(v: T) -> Cell<T> { return Cell::<T> { v: v }; }
+pub fn peek<T>(c: &Cell<T>) -> T where T: Copy { return c.v; }
+pub fn size<T>(x: &T) -> i32 where T: Sz { return sz(x) + 1; }
+fn sz(x: &i32) -> i32 { return *x; }

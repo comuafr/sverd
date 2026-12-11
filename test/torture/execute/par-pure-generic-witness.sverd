@@ -1,0 +1,24 @@
+// a pure generic whose concept witnesses are [[pure]]: structural witness (operator+) and impl function (zero); used in parallel for and reduce
+concept Zero<T> { fn zero() -> T; }
+concept Num<T> requires Copy<T>, Zero<T> { fn operator+(a: T, b: T) -> T; }
+impl Zero<i64> for i64 { [[pure]] fn zero() -> i64 { return 0; } }
+struct V2 { a: i64, b: i64 }
+[[pure]] fn operator+(x: V2, y: V2) -> V2 { return V2 { a: x.a + y.a, b: x.b + y.b }; }
+impl Zero<V2> for V2 { [[pure]] fn zero() -> V2 { return V2 { a: 0, b: 0 }; } }
+[[pure]] [[noinline]] fn sum3<T>(x: T, y: T, z: T) -> T where T: Num { return T::zero() + x + y + z; }
+[[noinline]] fn run(o: View<mut i64, 1>) -> V2 {
+    let mut acc = V2 { a: 0, b: 0 };
+    parallel reduce(+: acc) for i in 0..o.len() {
+        o[i] = sum3(i as i64, 2 as i64, 3 as i64);
+        acc += sum3(V2 { a: i as i64, b: 1 }, V2 { a: 1, b: 1 }, V2 { a: 0, b: 1 });
+    }
+    return acc;
+}
+fn main() -> i32 {
+    let mut o = Array::<i64, 1>::new(30);
+    let r = run(o.view_mut());
+    for i in 0..30 { if o[i] != (i as i64) + 5 { return 1; } }
+    if r.a != 435 + 30 { return 2; }
+    if r.b != 90 { return 3; }
+    return 0;
+}

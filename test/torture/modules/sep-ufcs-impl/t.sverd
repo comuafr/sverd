@@ -1,0 +1,10 @@
+pub struct Q { v: f64 }
+pub concept Norm<T> { fn norm(x: &T) -> f64; fn scale(x: &mut T, k: f64); }
+impl Norm<Q> for Q {
+    fn norm(x: &Q) -> f64 { return x.v * helper(); }
+    fn scale(x: &mut Q, k: f64) { x.v *= k; }
+}
+fn helper() -> f64 { return 2.0; }
+pub fn len(x: &Q) -> f64 { return x.v; }
+pub fn grow(x: &mut Q, d: f64) { x.v += d; }
+pub fn mk(v: f64) -> Q { return Q { v: v }; }

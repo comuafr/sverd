@@ -1,0 +1,10 @@
+import box;
+struct P { a: i32 }
+fn helper() -> i32 { return 1; }
+pub fn run1() -> i32 {
+    let mut b = mk(P { a: 10 });
+    bump(&mut b);
+    let p = get(&b);
+    return p.a + size_tag(&b) + helper();
+}
+pub fn same1() -> i32 { let b = mk(5i32); return get(&b); }

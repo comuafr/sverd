@@ -1,0 +1,12 @@
+// Function pointers to [[inline]] (recursive too), private [[inline]] and const fn functions of another module: the module object must keep a callable copy.
+import a;
+fn main() -> i32 {
+    if rec(4) != 10 { return 1; }
+    let f: fn(i32) -> i32 = add1;
+    if callit(f, 4) != 5 || f(1) != 2 { return 2; }
+    let g = gethidden();
+    if g(3) != 30 { return 3; }
+    let h: fn(i32) -> i32 = cf;
+    if h(4) != 8 || callit(cf, 5) != 10 { return 4; }
+    return 0;
+}

@@ -1,0 +1,12 @@
+// The same on the left of an assignment.
+// error: use of 'a' after it was moved
+// Same on the left of an assignment (writes freed memory), also a[zero(a)] += 5 and s.a[zs(s)].
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+fn zero(a: Array<i32,1>) -> isize { return 0; }
+fn main() -> i32 {
+    let mut a = mk(3, 1);
+    a[zero(a)] = 7;
+    unsafe { printf("done\n"); }
+    return 0;
+}

@@ -1,0 +1,2 @@
+module b;
+pub fn bf<T>(x: T) -> i32 where T: Copy { return 2; }

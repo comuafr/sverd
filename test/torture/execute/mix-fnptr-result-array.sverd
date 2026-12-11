@@ -1,0 +1,32 @@
+// match on the result of a function-pointer call returning Result<Array, E>, with the array moved out of the arm (function pointers x Result x heap arrays x match).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+enum Err { TooBig, Odd }
+struct Guard { id: i32 }
+fn drop(g: &mut Guard) { unsafe { printf("g%d ", g.id); } }
+fn ramp(n: isize) -> Result<Array<f64, 1>, Err> {
+    let g = Guard { id: n as i32 };
+    if n > 5 { return Result::Err(Err::TooBig); }
+    if n % 2 == 1 { return Result::Err(Err::Odd); }
+    let mut a = Array::<f64, 1>::new(n);
+    for i in 0..n { a[i] = i as f64; }
+    return Result::Ok(a);
+}
+fn zeros(n: isize) -> Result<Array<f64, 1>, Err> { return Result::Ok(Array::<f64, 1>::new(n)); }
+fn pick(k: i32) -> fn(isize) -> Result<Array<f64, 1>, Err> { if k == 0 { return ramp; } return zeros; }
+fn use_it(f: fn(isize) -> Result<Array<f64, 1>, Err>, n: isize) -> f64 {
+    match f(n) {
+        Result::Ok(a) => { let mut s = 0.0; for i in 0..a.len() { s += a[i]; } return s; }
+        Result::Err(e) => { match e { Err::TooBig => { return -1.0; } Err::Odd => { return -2.0; } } }
+    }
+}
+fn main() -> i32 {
+    let f = pick(0);
+    let z = pick(1);
+    if use_it(f, 4) != 6.0 { return 1; }
+    if use_it(f, 7) != -1.0 { return 2; }
+    if use_it(f, 3) != -2.0 { return 3; }
+    if use_it(z, 3) != 0.0 { return 4; }
+    unsafe { printf("|\n"); }
+    return 0;
+}
+// stdout: g4 g7 g3 |

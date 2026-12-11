@@ -414,6 +414,12 @@ public:
         }
       stmt(Fn->Body);
     }
+    // A recursive function may not return, and so may whoever calls it.
+    for (auto &KV : Infos) {
+      std::set<const Function *> Seen;
+      if (reaches(KV.first, KV.first, Seen))
+        KV.second.Loops = true;
+    }
     // What a function does includes what it calls.
     for (bool Changed = true; Changed;) {
       Changed = false;

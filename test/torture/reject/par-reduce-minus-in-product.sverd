@@ -1,0 +1,7 @@
+// s -= x in a * reduction
+// error: in a loop that reduces it with '*', 's' is only updated as 's *= ...'
+fn main() -> i32 {
+    let mut s: isize = 1;
+    reduce(*: s) for i in 1..4 { s -= i; }
+    return 0;
+}

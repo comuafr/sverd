@@ -1,0 +1,14 @@
+// Constants and const fn of a module used in array sizes of its pub struct fields, in a where condition and in an inline function.
+import a;
+fn main() -> i32 {
+    let b = mk();
+    if sum(&b) != 8 { return 1; }
+    let f = fill::<6>(3);
+    if f[5] != 3 { return 2; }
+    let g = arr();
+    if g[8] != 2 { return 3; }
+    if useit() != 8 { return 4; }
+    let h = [0; PUB];
+    if h[8] != 0 { return 5; }
+    return 0;
+}

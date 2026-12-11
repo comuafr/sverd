@@ -1,0 +1,10 @@
+pub struct Pt { x: i32, y: i32 }
+impl Pt {
+    fn secret() -> i32 { return 40; }
+    fn bump(p: &mut Pt) { p.x += Pt::secret(); }
+    pub fn new(x: i32) -> Pt { return Pt { x: x, y: 0 }; }
+    pub fn sum<T>(p: &Pt, t: T) -> i32 where T: Copy { return p.x + p.y + Pt::secret(); }
+    [[inline]] pub fn inl(p: &Pt) -> i32 { return p.x * Pt::secret(); }
+    pub fn grow(p: &mut Pt) { Pt::bump(p); }
+}
+pub fn viagen<T>(t: T) -> i32 where T: Copy { let mut p = Pt::new(1); Pt::bump(&mut p); return p.x; }

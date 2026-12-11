@@ -1,0 +1,19 @@
+// Both branches move holder and root: no destruction at scope exit.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+struct H { v: View<i32, 1>, tag: i32 }
+fn drop(h: &mut H) { unsafe { printf("drop %d first=%d\n", h.tag, h.v[0]); } }
+fn eat(a: Array<i32,1>) -> isize { return a.len(); }
+fn eath(h: H) -> i32 { return h.tag; }
+fn mkh(a: &Array<i32,1>, t: i32) -> H { return H { v: a.view(), tag: t }; }
+fn main() -> i32 {
+    let a = mk(3, 1);
+    let h = mkh(&a, 1);
+    let mut t: i32 = 0;
+    if a[0] > 0 { t = eath(h) + (eat(a) as i32); }
+    else { t = eath(h) + (eat(a) as i32) + 100; }
+    unsafe { printf("t %d\n", t); }
+    return t - 4;
+}
+// stdout: drop 1 first=1
+// stdout: t 4

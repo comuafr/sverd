@@ -1,0 +1,25 @@
+// Method-call syntax on temporaries and explicit references, chained through &mut returns, with impls of two structs (methods x references x &mut).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Acc { total: i64, n: i32 }
+impl Acc {
+    fn add(a: &mut Acc, x: i64) -> &mut Acc { a.total += x; a.n += 1; return a; }
+    fn mean(a: &Acc) -> f64 { return a.total as f64 / a.n as f64; }
+    fn reset(a: &mut Acc) { a.total = 0; a.n = 0; }
+}
+struct Mk { base: i64 }
+impl Mk {
+    fn make(m: &Mk, k: i64) -> Acc { return Acc { total: m.base + k, n: 1 }; }
+}
+fn main() -> i32 {
+    let mut a = Acc { total: 0, n: 0 };
+    (&mut a).add(1).add(2).add(3);
+    let m = Mk { base: 10 };
+    let mut b = (&m).make(5);
+    (&mut b).add(5);
+    let mean = (&b).mean();
+    let mut z = (&m).make(1);
+    (&mut z).reset();
+    unsafe { printf("%ld %d %g %g %ld\n", a.total, a.n, (&a).mean(), mean, z.total + z.n as i64); }
+    return 0;
+}
+// stdout: 6 3 2 10 0

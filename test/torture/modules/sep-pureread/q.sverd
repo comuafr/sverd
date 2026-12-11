@@ -1,0 +1,2 @@
+import p;
+[[pure]] pub fn q2(v: View<f64, 1>) -> f64 { return rd2(v) + rd(v, 2); }

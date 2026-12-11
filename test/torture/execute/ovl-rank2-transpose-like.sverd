@@ -1,0 +1,29 @@
+// Transposition-like assignments written with sections: a block against its mirror, the diagonal, shifted blocks (3.6 D19)
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn init(a: View<mut i64, 2>) { for j in 0..a.extent(1), i in 0..a.extent(0) { a[i, j] = (i * 7 + j * 3 + 1) as i64; } }
+[[noinline]] fn same(a: View<i64, 2>, b: View<i64, 2>) -> bool { for j in 0..a.extent(1), i in 0..a.extent(0) { if a[i, j] != b[i, j] { return false; } } return true; }
+fn main() -> i32 {
+  let n: isize = 6;
+  let k = id(2);
+  let mut a = Array::<i64, 2>::new(n, n);
+  let mut m = Array::<i64, 2>::new(n, n);
+  let mut t = Array::<i64, 2>::new(n, n);
+  init(a); init(m);
+  a[0..3, 3..6] = a[3..6, 0..3];             // blocks that mirror each other
+  for j in 0..3 { for i in 0..3 { t[i, j] = m[3 + i, j]; } }
+  for j in 0..3 { for i in 0..3 { m[i, 3 + j] = t[i, j]; } }
+  if !same(a, m) { return 1; }
+  a[k..n, 0..n - k] = a[0..n - k, k..n];     // down-left to up-right by (k, -k)
+  for j in 0..n - k { for i in 0..n - k { t[i, j] = m[i, k + j]; } }
+  for j in 0..n - k { for i in 0..n - k { m[k + i, j] = t[i, j]; } }
+  if !same(a, m) { return 2; }
+  a[1..n, 1..n] = a[0..n - 1, 0..n - 1] + a[1..n, 0..n - 1];   // diagonal shift mixed with a column shift
+  for j in 0..n - 1 { for i in 0..n - 1 { t[i, j] = m[i, j] + m[1 + i, j]; } }
+  for j in 0..n - 1 { for i in 0..n - 1 { m[1 + i, 1 + j] = t[i, j]; } }
+  if !same(a, m) { return 3; }
+  a[0..n - 1, 1..n] = a[1..n, 0..n - 1];     // opposite shifts in the two dimensions
+  for j in 0..n - 1 { for i in 0..n - 1 { t[i, j] = m[1 + i, j]; } }
+  for j in 0..n - 1 { for i in 0..n - 1 { m[i, 1 + j] = t[i, j]; } }
+  if !same(a, m) { return 4; }
+  return 0;
+}

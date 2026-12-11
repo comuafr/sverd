@@ -1,0 +1,14 @@
+// Types of a module b that main does not import (it imports a, which returns Q, Option<Q> and Kind): fields, drop order, a generic of a, in Option; all through the interface of a and the transitive interface of b.
+import a;
+extern "C" { fn putchar(c: i32) -> i32; }
+fn main() -> i32 {
+    let q = viaa(3);
+    let q2 = pass(viaa(4));
+    if q.v + q2.v != 7 { return 1; }
+    match viaopt(5) { Option::Some(z) => { if z.v != 5 { return 2; } } Option::None => { return 3; } }
+    let k = describe(20);
+    let o = viaopt(0);
+    if is_some(&o) { return 4; }
+    unsafe { putchar(46); putchar(10); }
+    return 0;
+}

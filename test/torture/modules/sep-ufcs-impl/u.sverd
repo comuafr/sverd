@@ -1,0 +1,2 @@
+import t;
+pub fn use_norm<T>(x: &mut T) -> f64 where T: Norm { scale(x, 3.0); return norm(x); }

@@ -1,0 +1,6 @@
+[[pure]] pub fn fact(n: i32) -> i32 { if n <= 1 { return 1; } return n * fact(n - 1); }
+[[pure]] pub fn ev(n: i32) -> bool { if n == 0 { return true; } return od(n - 1); }
+[[pure]] fn od(n: i32) -> bool { if n == 0 { return false; } return ev(n - 1); }
+[[pure]] pub fn gcd<T>(a: T, b: T) -> T where T: Copy { return a; }
+[[pure]] pub fn loopy(n: i32) -> i32 { let mut s = 0i32; let mut i = 0i32; while i < n { s += i; i += 1; } return s; }
+[[pure]] pub fn sq(x: i32) -> i32 { return x * x; }

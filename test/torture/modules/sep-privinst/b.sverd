@@ -1,0 +1,7 @@
+const K: i32 = 20;
+struct Tag { v: i32 }
+fn conv<T>(x: T) -> i32 where T: Copy { let t = Tag { v: K }; return t.v; }
+fn conv2<T>(x: T) -> i32 where T: Copy { return conv(x) + conv(1.5) + conv(true); }
+pub fn pb<T>(x: T) -> i32 where T: Copy { return conv2(x); }
+[[inline]] pub fn ib() -> i32 { return conv2(1i32); }
+pub fn nb() -> i32 { return conv2(1i32); }

@@ -1,0 +1,4 @@
+module main;
+// Explicit module declarations in every file, imports after them (the build driver reads the imports from tokens).
+import a;
+fn main() -> i32 { return af() - 3; }

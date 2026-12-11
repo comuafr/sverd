@@ -1,0 +1,6 @@
+import b;
+fn f(x: f64) -> i32 { return (x * 2.0) as i32; }
+fn h(x: i32) -> i32 { return x * 3; }
+pub fn g<T>(x: T) -> i32 where T: Copy { return f(1.5) + f(7i32) + h(2i32) + (h(2.0) as i32); }
+[[inline]] pub fn gi() -> i32 { return f(1.5) + f(7i32) + h(2i32) + (h(2.0) as i32); }
+pub fn gn() -> i32 { return f(1.5) + f(7i32) + h(2i32) + (h(2.0) as i32); }

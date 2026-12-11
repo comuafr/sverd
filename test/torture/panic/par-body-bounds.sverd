@@ -1,0 +1,11 @@
+// the debug bounds check still fires inside a parallel for, for a single late iteration
+// panic: out of bounds
+[[noinline]] fn run(a: View<mut i64, 1>, b: View<i64, 1>) {
+    parallel for i in 0..a.len() { a[i] = b[i + 1]; }
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(20);
+    let b = Array::<i64, 1>::new(20);
+    run(a.view_mut(), b.view());
+    return 0;
+}

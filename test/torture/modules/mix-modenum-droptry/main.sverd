@@ -1,0 +1,33 @@
+// A move-only enum, its destructor and a generic taking it live in a module; main uses try with pending locals, and a generic over the foreign type (modules x enums x destructors x try x generics).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+import res;
+struct Local { n: i32 }
+fn drop(l: &mut Local) { unsafe { printf("L%d ", l.n); } }
+fn go(s: Slot, o: Option<Tag>) -> Result<i32, Miss> {
+    let l = Local { n: 1 };
+    let t = try take(s);
+    let m = Local { n: 2 };
+    let u = try pick(o);
+    return Result::Ok(id(&t) + id(&u));
+}
+fn code(r: Result<i32, Miss>) -> i32 {
+    match r {
+        Result::Ok(v) => { return v; }
+        Result::Err(e) => { match e { Miss::Empty => { return -1; } Miss::Busy(n) => { return -n; } } }
+    }
+}
+fn main() -> i32 {
+    if code(go(held(10), Option::Some(Tag { id: 5 }))) != 15 { return 1; }
+    unsafe { printf("A\n"); }
+    if code(go(free(), Option::Some(Tag { id: 6 }))) != -1 { return 2; }
+    unsafe { printf("B\n"); }
+    if code(go(pair(3, 4), Option::None)) != -7 { return 3; }
+    unsafe { printf("C\n"); }
+    if code(go(held(8), Option::None)) != -1 { return 4; }
+    unsafe { printf("D\n"); }
+    return 0;
+}
+// stdout: ~5 L2 ~10 L1 A
+// stdout: L1 ~6 B
+// stdout: ~4 ~3 L1 C
+// stdout: L2 ~8 L1 D

@@ -1,0 +1,18 @@
+// A closure capturing another closure and a move-only struct by value, passed to a generic taking F by value (dropped once inside), and a lambda that defines a lambda (closures x closures x destructors x generics).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d ", t.id); } }
+fn twice<F>(f: F, x: i32) -> i32 where F: fn(i32) -> i32 { return f(f(x)); }
+fn main() -> i32 {
+    let k: i32 = 3;
+    let t = T { id: 5 };
+    let add = [k](x: i32) -> i32 { return x + k; };
+    let both = [add, t](x: i32) -> i32 { return add(x) * 2 + t.id; };
+    let r = twice(both, 1);
+    unsafe { printf("| %d\n", r); }
+    let g = [](x: i32) -> i32 { let h = [x](y: i32) -> i32 { return x * y; }; return h(x + 1); };
+    unsafe { printf("%d\n", twice(g, 1)); }
+    return 0;
+}
+// stdout: d5 | 37
+// stdout: 6

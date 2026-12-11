@@ -1,0 +1,45 @@
+// reduce(min/max): empty loop leaves the variable untouched; a NaN element is ignored (minnum/maxnum, plan 3.13); reduce on a nest
+[[noinline]] fn lo(x: View<f64, 1>, init: f64) -> f64 {
+    let mut m: f64 = init;
+    parallel reduce(min: m) for i in 0..x.len() { m = min(m, x[i]); }
+    return m;
+}
+[[noinline]] fn hi(x: View<f64, 1>, init: f64) -> f64 {
+    let mut m: f64 = init;
+    reduce(max: m) for i in 0..x.len() { m = max(x[i], m); }
+    return m;
+}
+[[noinline]] fn hi2(x: View<f64, 2>) -> f64 {
+    let mut m: f64 = -1.0e300;
+    parallel reduce(max: m) for j in 0..x.extent(1), i in 0..x.extent(0) { m = max(m, x[i, j]); }
+    return m;
+}
+fn main() -> i32 {
+    let nan = 0.0 / zero();
+    for n in 0..40 {
+        let mut x = Array::<f64, 1>::new(n);
+        for i in 0..n { x[i] = ((i * 7) % 13) as f64 - 6.0; }
+        if n == 0 {
+            if lo(x.view(), 42.0) != 42.0 { return 1; }
+            if hi(x.view(), -42.0) != -42.0 { return 2; }
+            continue;
+        }
+        if n > 2 { x[n / 2] = nan; }
+        let mut mn: f64 = 1.0e300;
+        let mut mx: f64 = -1.0e300;
+        for i in 0..n {
+            if x[i] == x[i] { if x[i] < mn { mn = x[i]; } if x[i] > mx { mx = x[i]; } }
+        }
+        if lo(x.view(), 1.0e300) != mn { return 3; }
+        if hi(x.view(), -1.0e300) != mx { return 4; }
+        // initial value smaller than every element is kept
+        if lo(x.view(), -100.0) != -100.0 { return 5; }
+        if hi(x.view(), 100.0) != 100.0 { return 6; }
+    }
+    let mut g = Array::<f64, 2>::new(5, 7);
+    for j in 0..7, i in 0..5 { g[i, j] = (i * j) as f64; }
+    g[2, 3] = nan;
+    if hi2(g.view()) != 24.0 { return 7; }
+    return 0;
+}
+[[noinline]] fn zero() -> f64 { return 0.0; }

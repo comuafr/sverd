@@ -1,0 +1,50 @@
+// reduce with & | ^ && || on loop-carried variables,  a body-local reduction in a parallel for
+struct Pair { a: i64, b: i64 }
+[[noinline]] fn bits(x: View<i64, 1>) -> Pair {
+    let mut a: i64 = -1;
+    let mut o: i64 = 0;
+    let mut e: i64 = 0;
+    reduce(&: a) for i in 0..x.len() { a &= x[i] | 1; }
+    reduce(|: o) for i in 0..x.len() { o |= x[i]; }
+    reduce(^: e) for i in 0..x.len() { e ^= x[i] * 3; }
+    return Pair { a: a & 0xffff, b: o * 1000000 + (e & 0xffff) };
+}
+[[noinline]] fn flags(x: View<i64, 1>) -> i32 {
+    let mut all = true;
+    let mut any = false;
+    parallel reduce(&&: all) for i in 0..x.len() { all = all && x[i] > 0; }
+    parallel reduce(||: any) for i in 0..x.len() { any = any || x[i] > 8; }
+    return (all as i32) * 2 + any as i32;
+}
+[[noinline]] fn rows(m: View<i64, 2>, out: View<mut i64, 1>) {
+    parallel for j in 0..m.extent(1) {
+        let mut s: i64 = 0;
+        let mut p: i64 = 1;
+        reduce(+: s) for i in 0..m.extent(0) { s += m[i, j]; }
+        reduce(*: p) for i in 0..m.extent(0) { p *= m[i, j]; }
+        out[j] = s * 1000 + p;
+    }
+}
+fn main() -> i32 {
+    let mut x = Array::<i64, 1>::new(10);
+    for i in 0..10 { x[i] = (i + 1) as i64; }
+    let p = bits(x.view());
+    if p.a != 1 { return 1; }
+    let mut ee: i64 = 0;
+    for i in 0..10 { ee = ee ^ (x[i] * 3); }
+    if p.b != 15 * 1000000 + (ee & 0xffff) { return 2; }
+    if flags(x.view()) != 3 { return 3; }
+    x[4] = 0;
+    if flags(x.view()) != 1 { return 4; }
+    let none = x.view()[0..0];
+    if flags(none) != 2 { return 5; }
+    let mut m = Array::<i64, 2>::new(4, 6);
+    for j in 0..6, i in 0..4 { m[i, j] = (i + j + 1) as i64; }
+    let mut o = Array::<i64, 1>::new(6);
+    rows(m.view(), o.view_mut());
+    for j in 0..6 {
+        let jj = j as i64;
+        if o[j] != (4 * jj + 10) * 1000 + (jj + 1) * (jj + 2) * (jj + 3) * (jj + 4) { return 6; }
+    }
+    return 0;
+}

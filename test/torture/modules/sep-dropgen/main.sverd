@@ -1,0 +1,17 @@
+// Destructor of an imported type (private drop, extern putchar) run in the importer, in a generic of a third module, in enum payloads, in Option and Result.
+import res;
+import gen;
+fn main() -> i32 {
+    let h = two(mkg(1), mkg(2));
+    {
+        let h2 = two(mkg(3), mkg(4));
+    }
+    let e = Ev::Pair(mkg(5), 6);
+    if classify(&e) != 30 { return 1; }
+    let k = Ev::Key(9);
+    if classify(&k) != 9 { return 2; }
+    match find(7) { Option::Some(g) => { if g.id != 7 { return 3; } } Option::None => { return 4; } }
+    match tryit(-3) { Result::Ok(g) => { return 5; } Result::Err(c) => { if c != 3 { return 6; } } }
+    let o = mkev(mkg(8));
+    return 0;
+}

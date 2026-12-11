@@ -1,0 +1,22 @@
+// A struct field that is a view of a local array, assigned from the array and from another field (3.6 D19)
+struct Win { lo: View<mut i64, 1>, hi: View<i64, 1> }
+fn main() -> i32 {
+  let n: isize = 10;
+  let mut a = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = (i * i) as i64; }
+  let w = Win { lo: a[0..8], hi: a[2..10] };
+  w.lo[..] = w.hi[..];                       // lo takes the elements of hi: shift down by two
+  for i in 0..8 { if a[i] != ((i + 2) * (i + 2)) as i64 { return 1; } }
+  for i in 0..n { a[i] = i as i64; }
+  w.lo[2..8] = w.lo[0..6] + w.hi[0..6];      // one backward and one forward dependence
+  // old: lo[i]=i, hi[i]=i+2 ; new lo[2+t] = lo[t] + hi[t] = t + t + 2
+  for t in 0..6 { if a[2 + t] != (2 * t + 2) as i64 { return 2; } }
+  if a[0] != 0 || a[1] != 1 || a[8] != 8 || a[9] != 9 { return 3; }
+  for i in 0..n { a[i] = i as i64; }
+  w.lo[..] += a[2..10];
+  for i in 0..8 { if a[i] != (2 * i + 2) as i64 { return 4; } }
+  for i in 0..n { a[i] = i as i64; }
+  a[1..9] = w.lo[0..8];
+  for i in 0..8 { if a[1 + i] != i as i64 { return 5; } }
+  return 0;
+}

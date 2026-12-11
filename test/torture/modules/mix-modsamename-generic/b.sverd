@@ -1,0 +1,9 @@
+import box;
+struct Cell { x: f64, y: f64 }
+fn drop(c: &mut Cell) { say("dropB"); }
+pub fn run_b() -> f64 {
+    let b = wrap(Cell { x: 1.5, y: 2.0 });
+    let o: Opt2<Cell> = Opt2::No;
+    let c = take(o, Cell { x: 0.5, y: 0.0 });
+    return b.v.x + b.v.y + c.x;
+}

@@ -1,0 +1,34 @@
+// match on &mut Option<move-only> replacing the payload and the whole option, called under try in a loop with a guard local (match &mut x try x destructors x loops).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d ", t.id); } }
+fn advance(o: &mut Option<T>, i: i32) -> Result<i32, i32> {
+    match o {
+        Option::Some(t) => {
+            if t.id > 20 { return Result::Err(t.id); }
+            *t = T { id: t.id + 10 };
+            return Result::Ok(t.id);
+        }
+        Option::None => { *o = Option::Some(T { id: i }); return Result::Ok(0); }
+    }
+}
+fn drive(n: isize) -> Result<i32, i32> {
+    let mut o: Option<T> = Option::None;
+    let mut s: i32 = 0;
+    for i in 0..n {
+        let _g = T { id: 900 + i as i32 };
+        s += try advance(&mut o, i as i32 + 1);
+    }
+    return Result::Ok(s);
+}
+fn main() -> i32 {
+    for n in 0..5 {
+        match drive(n) { Result::Ok(v) => { unsafe { printf("ok%d\n", v); } } Result::Err(e) => { unsafe { printf("err%d\n", e); } } }
+    }
+    return 0;
+}
+// stdout: ok0
+// stdout: d900 d1 ok0
+// stdout: d900 d1 d901 d11 ok11
+// stdout: d900 d1 d901 d11 d902 d21 ok32
+// stdout: d900 d1 d901 d11 d902 d903 d21 err21

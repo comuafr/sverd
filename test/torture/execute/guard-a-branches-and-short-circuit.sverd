@@ -1,0 +1,20 @@
+// A borrow and a move of the same array on different branches of ?: and on the two sides of && are fine.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+struct H { v: View<i32, 1>, tag: i32 }
+fn drop(h: &mut H) { unsafe { printf("drop %d first=%d\n", h.tag, h.v[0]); } }
+fn eat(a: Array<i32,1>) -> isize { return a.len(); }
+fn eath(h: H) -> i32 { return h.tag; }
+fn mkh(a: &Array<i32,1>, t: i32) -> H { return H { v: a.view(), tag: t }; }
+fn lenv(v: View<i32,1>) -> isize { return v.len(); }
+fn main() -> i32 {
+    let a = mk(3, 1);
+    let b = mk(2, 10);
+    let flag = a[0] > 0;
+    let r1 = flag ? lenv(a.view()) : eat(a);
+    let r3 = lenv(b.view()) > 0 && eat(b) > 0;
+    unsafe { printf("%d %d\n", r1 as i32, r3 as i32); }
+    if r1 != 3 || !r3 { return 1; }
+    return 0;
+}
+// stdout: 3 1

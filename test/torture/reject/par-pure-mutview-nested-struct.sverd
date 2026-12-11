@@ -1,0 +1,6 @@
+// a struct inside a struct holding a mutable view
+// error: cannot take a 'View<mut f64, 1>'
+struct In { v: View<mut f64, 1> }
+struct Out { i: In, k: i32 }
+[[pure]] fn f(o: &Out) -> i32 { return o.k; }
+fn main() -> i32 { return 0; }

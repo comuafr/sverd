@@ -1,0 +1,8 @@
+// a lambda inside a pure function calls an impure function
+// error: the pure function 'lambda' calls 'helper', which is not '[[pure]]'
+fn helper(x: f64) -> f64 { return x + 1.0; }
+[[pure]] fn m(x: f64) -> f64 {
+    let w = [](y: f64) -> f64 { return helper(y); };
+    return w(x);
+}
+fn main() -> i32 { return 0; }

@@ -1,0 +1,14 @@
+// A module name used as a qualifier while main has a function, a local variable and a field with the same name.
+import geo;
+struct Other { geo: i32 }
+fn geo(x: i32) -> i32 { return x * 100; }
+fn viavar() -> i32 {
+    let geo = 5i32;
+    let o = Other { geo: geo };
+    return geo::f(1) + geo::K + o.geo;
+}
+fn main() -> i32 {
+    if viavar() != 14 { return 1; }
+    if geo(2) != 200 { return 2; }
+    return geo::f(1) + geo::K - 9;
+}

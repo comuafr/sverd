@@ -1,0 +1,8 @@
+// a call that passes &mut of an outer variable
+// error: cannot borrow 'k' as '&mut' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order
+fn bump(p: &mut isize) { *p += 1; }
+fn main() -> i32 {
+    let mut k: isize = 0;
+    parallel for i in 0..4 { bump(&mut k); }
+    return 0;
+}

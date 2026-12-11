@@ -1,0 +1,7 @@
+import area;
+pub enum Sh { Sq(f64), Re(f64, f64) }
+impl Area<Sh> for Sh {
+    type Unit = f64;
+    fn area(x: &Sh) -> f64 { match x { Sh::Sq(a) => { return *a * *a; } Sh::Re(a, b) => { return *a * *b; } } }
+    fn scale(x: Sh, k: f64) -> Sh { match x { Sh::Sq(a) => { return Sh::Sq(a * k); } Sh::Re(a, b) => { return Sh::Re(a * k, b * k); } } }
+}

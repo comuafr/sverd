@@ -169,7 +169,7 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D36 | Réaffectation d'une vue | `v => w` : la vue désigne autre chose, aucun élément n'est copié ; `-Warray-copy` signale la copie de `a = b` (§3.6 ; §13, point 20) | DÉCIDÉ (Fortran) |
 | D37 | Cohérence entre modules | Un type satisfait un concept de la même façon dans tout le programme : un `impl Concept<X> for X`, comme une fonction qui sert de témoin structurel, est dans le module du concept ou dans celui du type ; le destructeur d'un struct est dans son module (§3.14 ; précise D27) | PROPOSITION |
 | D38 | Compilation séparée | `--build-dir` : un objet et une interface par module ; l'interface est le source du module sans les corps que les autres modules n'utilisent pas ; recompilation sur changement du source ou d'une interface importée (§3.14 ; §13, point 21) | PROPOSITION |
-| D39 | Ordre d'évaluation | De gauche à droite, dans l'ordre écrit : opérandes, arguments, champs d'un littéral de struct (pas l'ordre de la déclaration). Dans `a[i] = v`, `v` est calculé avant `i` | PROPOSITION |
+| D39 | Ordre d'évaluation | De gauche à droite, dans l'ordre écrit : opérandes, arguments, champs d'un littéral de struct (pas l'ordre de la déclaration). Dans `a[i] = v`, `v` est calculé avant `i`. Dans `a[i]`, l'indice est calculé avant que `a` soit lu : `a[take(a)]` est un usage après move | PROPOSITION |
 
 ---
 
@@ -245,7 +245,7 @@ Règles :
   - Règle 2, étendue à l'écriture : ranger dans la mémoire de l'appelant (`*out = a.view()`) une référence ou une vue sur une variable locale est refusé.
   - Règle 3, étendue à l'affectation : remplacer une valeur move-only (`a = Array::new(...)`, `g.data = ...`) invalide les références et les vues de même racine, l'ancienne valeur étant détruite.
   - Règle 3, dans une même expression : un argument (ou un champ de littéral) ne peut pas déplacer la racine d'une référence ou d'une vue faite par un argument qui le précède (`f(&b, b)`, `S { v: a.view(), k: take(a) }`).
-  - Règle 3, à la destruction : un destructeur peut lire ce à quoi sa valeur se réfère. Une valeur move-only qui tient une référence ou une vue ne peut pas être détruite (fin de portée, réaffectation) après la disparition de sa racine, y compris quand la racine est déclarée après elle et donc détruite avant.
+  - Règle 3, à la destruction : un destructeur peut lire ce à quoi sa valeur se réfère. Une valeur move-only qui tient une référence ou une vue ne peut pas être détruite (fin de portée, réaffectation) après la disparition de sa racine, y compris quand la racine est déclarée après elle et donc détruite avant. La règle ne vaut que pour un type dont la destruction exécute un destructeur (le sien, celui d'un champ, d'une charge d'enum ou d'un élément) : une valeur move-only sans destructeur ne lit rien en disparaissant.
   - L'analyse suit les racines par variable, pas par chemin : après `g.data = ...`, une référence prise sur `g.nx` est refusée elle aussi.
 - **Garde-fou dynamique** (`-fcheck-alias`, debug) : à l'entrée de chaque fonction, vérification qu'aucun paramètre mutable (référence ou vue) ne chevauche un autre paramètre. Le test est exact pour les vues contiguës et pour les vues à pas de rang 1 (intersection de progressions arithmétiques). Dans les autres cas, il ne signale que les chevauchements certains (`-fcheck-alias=strict` signale aussi les cas indécidables).
 - Pas de borrow checker (D22). Une analyse plus poussée peut venir plus tard comme linter optionnel.
@@ -565,7 +565,7 @@ pub extern "C" fn sverd_axpy(n: usize, a: f64, x: *f64, y: *mut f64) { ... }  //
 | `[[align(N)]]` | Alignement d'un struct, d'un champ ou d'une variable |
 | `[[fastmath]]` | Autorise reassoc, nsz, arcp, contract dans la portée |
 | `[[kernel]]` | **Réservé** (GPU) |
-| `[[export_name("...")]]` | Nom de symbole explicite |
+| `[[export_name("...")]]` | Nom de symbole explicite. Le symbole est externe, `pub` ou non : il est là pour l'éditeur de liens |
 
 **Précisions sur `[[pure]]`** (mises en œuvre) :
 
@@ -996,7 +996,7 @@ Un CFG est dérivé à la demande pour les analyses par flot de données.
 | `panic` | `call void @sverd_panic(...) noreturn cold` + `unreachable` |
 | `try e` | avant l'instruction : valeur dans un temporaire, test de l'étiquette, branche vers les destructions puis `ret` |
 | `pub` | `external` ; non-`pub` → `internal` + `unnamed_addr` |
-| `[[pure]]` | `memory(none)` / `memory(argmem: read)` / `memory(read)` et `nosync nofree`, **si** la fonction générée ne contient aucun chemin de panic, n'alloue rien et n'appelle que des fonctions dans ce cas ; un résultat rendu par `sret` ajoute `argmem: write` ; `willreturn` si, de plus, elle n'a ni `while`, ni `for` de pas inconnu, ni récursion, et n'appelle que des `willreturn` |
+| `[[pure]]` | `memory(none)` / `memory(argmem: read)` / `memory(read)` et `nosync nofree`, **si** la fonction générée ne contient aucun chemin de panic, n'alloue rien et n'appelle que des fonctions dans ce cas ; un résultat rendu par `sret` ajoute `argmem: write` ; `willreturn` si, de plus, elle n'a ni `while`, ni `for` de pas inconnu, ni récursion (directe ou par un cycle d'appels), et n'appelle que des `willreturn` |
 | toute fonction | `nounwind` (pas d'exceptions). Pas de `mustprogress` au niveau fonction |
 | allocateurs | `allockind("alloc,...")`, `allocsize(...)`, retour `noalias` |
 | math (`sqrt`, `fma`) | `llvm.sqrt.*`, `llvm.fma.*`, `llvm.exp.*`... ; variantes vectorielles en boucle via `TargetLibraryInfo` (`-fveclib`) |
@@ -1237,6 +1237,9 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 22. **Portée de la contraction FMA** (ouvert) : §3.11 dit « à l'intérieur d'une expression » et aussi « flag `contract`, comme les compilateurs Fortran ». Le compilateur met le flag `contract` sur chaque opération : LLVM fusionne donc aussi `let t = a * b; return t - c;`, comme gfortran, ce que Clang ne fait pas par défaut. Trouvé par la suite de torture. (a) garder (Fortran) et corriger la phrase ; (b) se limiter à l'expression avec `llvm.fmuladd`, comme Clang.
 23. **Vue vivante pendant un appel qui remplace sa racine** (ouvert, trou de sûreté) : `let v = a.view(); reset(&mut a); v[0]` est accepté, et `reset` peut faire `*a = Array::new(...)` : `v` lit alors de la mémoire libérée. La règle 3 étendue à l'affectation ne voit que la fonction qui affecte. Trouvé par la suite de torture, non corrigé. (a) un appel qui reçoit `&mut` vers une valeur move-only invalide les vues et références vers elle (strict : refuse aussi `fill(&mut a)` avec une vue vivante) ; (b) interdire dans une fonction d'affecter une valeur move-only à travers un paramètre `&mut` sauf si la fonction le déclare (attribut), et n'invalider que pour ces fonctions ; (c) laisser ainsi et le documenter comme limite du modèle sans borrow checker.
 24. **`min`/`max` et zéros signés** (ouvert) : `min(0.0, -0.0)` donne `+0` à la compilation et à `-O0`, `-0` à partir de `-O1` (`llvm.minnum` ne fixe pas le cas). (a) non spécifié, comme `MIN` de Fortran ; (b) `minimumnum` d'IEEE 754-2019 partout, au prix de la vectorisation sur x86.
+25. **Trou dans la localité d'un `parallel for`** (ouvert, D35) : la règle refuse une écriture dont la place part d'une variable de dehors, mais une référence `&mut` de dehors copiée dans une variable du corps (`let q = p;`), liée par un `match`, passée à une fonction qui écrit, ou capturée `[&mut n]` par une lambda de dehors appelée dans le corps, écrit hors du corps sans erreur. Trouvé par la suite de torture, non corrigé. (a) refuser dans le corps toute lecture d'une `&mut` de dehors et tout appel d'une lambda qui capture en `&mut` (strict, simple) ; (b) suivre les racines comme en §3.4 (une place dont la racine est dehors) ; (c) documenter comme limite jusqu'aux threads de M7.
+26. **Référence vers la charge d'un enum `Copy`** (ouvert, trou de sûreté) : dans `match r { E::A(x) => { *r = E::B(2.0); *x = 7; } }`, `x` désigne la charge de la variante `A` et survit au remplacement de l'enum entier : l'écriture tombe dans les octets du `f64`. La règle 3 étendue à l'affectation ne couvre que les valeurs move-only (le même programme avec une charge move-only est refusé). Trouvé par la suite de torture, non corrigé. (a) étendre la règle 3 à l'affectation de tout enum à charge ; (b) limite documentée.
+27. **Tableau local de taille démesurée** (ouvert) : `let a: [1000000000000]i32` est accepté, avec pour seul message un avertissement de LLVM sans position, et le programme plante au démarrage. (a) erreur au-delà d'une taille fixée (laquelle ?) ; (b) avertissement localisé ; (c) rien, comme C.
 
 ---
 

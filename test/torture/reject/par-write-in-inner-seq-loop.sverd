@@ -1,0 +1,9 @@
+// a write to an outer variable from an ordinary loop nested in the parallel one
+// error: cannot write to 'k' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order
+fn main() -> i32 {
+    let mut k: isize = 0;
+    parallel for i in 0..4 {
+        for j in 0..3 { k = j; }
+    }
+    return 0;
+}

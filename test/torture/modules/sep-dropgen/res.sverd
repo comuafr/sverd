@@ -1,0 +1,9 @@
+pub struct Guard { id: i32 }
+pub fn mkg(id: i32) -> Guard { return Guard { id: id }; }
+fn drop(g: &mut Guard) { note(g.id); }
+extern "C" { fn putchar(c: i32) -> i32; }
+fn note(id: i32) { unsafe { putchar(48 + id); } }
+pub enum Ev { Quit, Key(i32), Pair(Guard, i32) }
+pub fn classify(e: &Ev) -> i32 { match e { Ev::Quit => { return 0; } Ev::Key(k) => { return *k; } Ev::Pair(g, n) => { return g.id * *n; } } }
+pub fn find(k: i32) -> Option<Guard> { if k > 0 { return Option::Some(mkg(k)); } return Option::None; }
+pub fn tryit(k: i32) -> Result<Guard, i32> { if k > 0 { return Result::Ok(mkg(k)); } return Result::Err(-k); }

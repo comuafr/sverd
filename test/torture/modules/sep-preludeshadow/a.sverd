@@ -1,0 +1,5 @@
+pub struct Opt { v: i32 }
+pub fn mk() -> Opt { return Opt { v: 3 }; }
+pub fn unwrap(o: Opt) -> i32 { return o.v; }
+fn is_some(o: &Opt) -> bool { return false; }
+pub fn test() -> bool { let o = mk(); return is_some(&o); }

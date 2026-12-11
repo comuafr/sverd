@@ -1,0 +1,11 @@
+// A module of fewer than 16 bytes: its text lived inside the record of the
+// file, which moved when the next file was read, and the name of its import
+// was read from freed memory.
+import b;
+import c;
+import d;
+import e;
+fn main() -> i32 {
+    if d::f() + e::g() != 42 { return 1; }
+    return 0;
+}

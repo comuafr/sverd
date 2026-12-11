@@ -1,0 +1,7 @@
+pub struct V { d: [4]i32 }
+[[pure]] pub fn at(v: &V, i: isize) -> i32 { return v.d[i]; }
+[[pure]] fn dbl(x: i32) -> i32 { return x * 2; }
+[[pure]] pub fn viadbl(x: i32) -> i32 { return dbl(x) + 1; }
+[[pure]] pub fn gen<T>(x: T) -> T where T: Copy { return x; }
+[[pure]] [[inline]] pub fn inl(x: i32) -> i32 { return viadbl(x) + dbl(x); }
+pub fn mkv() -> V { return V { d: [1, 2, 3, 4] }; }

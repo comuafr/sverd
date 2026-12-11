@@ -1,0 +1,6 @@
+import a;
+extern "C" { fn sep_secret() -> i32; }
+fn main() -> i32 {
+    unsafe { if sep_secret() != 77 { return 1; } }
+    return touch() - 1;
+}

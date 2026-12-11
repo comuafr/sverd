@@ -1,0 +1,19 @@
+// parallel for calling a pure function and an impure one that writes only to the element of the iteration
+[[pure]] [[noinline]] fn f(x: i64) -> i64 { return x * x - 3; }
+[[noinline]] fn put(v: View<mut i64, 1>, i: isize, x: i64) { v[i] = x; v[i] += 1; }
+extern "C" { fn abs(x: i32) -> i32; }
+[[noinline]] fn ext(x: i32) -> i32 { unsafe { return abs(x); } }
+fn main() -> i32 {
+    let n: isize = 53;
+    let mut a = Array::<i64, 1>::new(n);
+    let mut b = Array::<i64, 1>::new(n);
+    parallel for i in 0..n {
+        put(a.view_mut(), i, f(i as i64));
+        b[i] = ext(-(i as i32)) as i64;
+    }
+    for i in 0..n {
+        if a[i] != (i * i - 3 + 1) as i64 { return 1; }
+        if b[i] != i as i64 { return 2; }
+    }
+    return 0;
+}

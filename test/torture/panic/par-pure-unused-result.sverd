@@ -1,0 +1,12 @@
+// a pure function that can panic, result unused: the panic must still happen (no willreturn/memory(none) deletion)
+// panic: boom
+[[pure]] [[noinline]] fn chk(x: i64) -> i64 {
+    if x > 2 { panic("boom"); }
+    return x * 2;
+}
+[[noinline]] fn five() -> i64 { return 5; }
+fn main() -> i32 {
+    let _u = chk(1);
+    let _w = chk(five());
+    return 0;
+}

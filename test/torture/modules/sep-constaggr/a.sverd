@@ -1,0 +1,9 @@
+const TAB: [4]i32 = [10, 20, 30, 40];
+const ORIGIN: Pt = Pt { x: 1.5, y: -2.5 };
+const NEG: i32 = -TAB[1] + TAB[3];
+pub struct Pt { x: f64, y: f64 }
+pub const PUBTAB: [3]f64 = [0.5, 1.5, 2.5];
+pub fn at<T>(x: T, i: isize) -> i32 where T: Copy { return TAB[i]; }
+[[inline]] pub fn org() -> f64 { return ORIGIN.x + ORIGIN.y; }
+pub const fn neg() -> i32 { return NEG + TAB[0]; }
+pub fn ptab(i: isize) -> f64 { return PUBTAB[i]; }

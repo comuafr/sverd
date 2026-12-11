@@ -1,0 +1,7 @@
+// an element of an outer fixed-size array
+// error: cannot write to 't' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order
+fn main() -> i32 {
+    let mut t: [4]f64 = [0.0, 0.0, 0.0, 0.0];
+    parallel for i in 0..4 { t[i] = 1.0; }
+    return 0;
+}

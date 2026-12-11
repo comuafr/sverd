@@ -1,0 +1,25 @@
+// The two halves of split_at, each against the whole and against each other (3.4, 3.6 D19)
+fn main() -> i32 {
+  let n: isize = 12;
+  let mut a = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = (i + 1) as i64; }
+  let s = a.split_at(6);
+  s.left[1..6] = s.right[0..5];       // the halves do not overlap
+  if a[0] != 1 || a[1] != 7 || a[5] != 11 || a[6] != 7 { return 1; }
+  for i in 0..n { a[i] = (i + 1) as i64; }
+  let t = a.split_at(5);
+  t.right[0..7] = a[4..11];           // second half from the whole, shifted by one
+  for i in 0..5 { if a[i] != (i + 1) as i64 { return 2; } }
+  for i in 5..n { if a[i] != i as i64 { return 3; } }
+  for i in 0..n { a[i] = (i + 1) as i64; }
+  let u = a.split_at(4);
+  u.left[0..4] = a[1..5] + u.right[0..4];   // from the whole and from the other half
+  if a[0] != 2 + 5 || a[3] != 5 + 8 || a[4] != 5 { return 4; }
+  for i in 0..n { a[i] = (i + 1) as i64; }
+  let r = a.split_at(6);
+  a[0..6] = a[1..7] + r.left[0..6];    // the half and the whole overlap
+  for i in 0..6 { if a[i] != (2 * i + 3) as i64 { return 5; } }
+  a[6..11] = a[7..12] + r.left[0..5];
+  if a[6] != 8 + 3 || a[10] != 12 + 11 || a[11] != 12 { return 6; }
+  return 0;
+}

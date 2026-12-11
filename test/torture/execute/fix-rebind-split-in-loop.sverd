@@ -1,0 +1,10 @@
+// A view rebound in a loop to a half of its own split: the analysis of the loop ends.
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(16);
+    let mut v: View<i64, 1> = a[..];
+    for i in 0..3 {
+        let s = v.split_at(2);
+        v => s.right;
+    }
+    return 0;
+}

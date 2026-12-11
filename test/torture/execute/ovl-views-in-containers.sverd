@@ -1,0 +1,32 @@
+// Views kept in a fixed array and in struct fields, one name per element, all of one storage (3.6 D19)
+struct P { l: View<mut i64, 1>, r: View<i64, 1> }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+  let n: isize = 8;
+  let mut a = Array::<i64, 1>::new(n);
+  let mut m = Array::<i64, 1>::new(n);
+  let mut t = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = (i * 2 + 1) as i64; m[i] = a[i]; }
+  let ps = [P { l: a[1..8], r: a[0..7] }, P { l: a[0..7], r: a[1..8] }];
+  let k = id(1);
+  ps[0].l[..] = ps[0].r[..];                 // up by one
+  for i in 0..7 { t[i] = m[i]; }
+  for i in 0..7 { m[1 + i] = t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 1; } }
+  ps[1].l[k..7] = ps[0].r[0..7 - k] + ps[1].r[k..7] * 2;
+  for i in 0..6 { t[i] = m[i] + m[2 + i] * 2; }
+  for i in 0..6 { m[1 + i] = t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 2; } }
+  ps[0].l[0..7] += ps[1].l[0..7] - ps[1].r[0..7];
+  for i in 0..7 { t[i] = m[i] - m[i + 1]; }
+  for i in 0..7 { m[1 + i] += t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 3; } }
+  let whole = a[0..n];
+  let f = [whole, n](d: isize) -> View<mut i64, 1> { return whole[d..n]; };
+  let q = f(1);
+  q[..] = f(0)[0..7];
+  for i in 0..7 { t[i] = m[i]; }
+  for i in 0..7 { m[1 + i] = t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 4; } }
+  return 0;
+}

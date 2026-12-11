@@ -1,0 +1,9 @@
+import box;
+struct Cell { x: i32 }
+fn drop(c: &mut Cell) { say("dropA"); }
+pub fn run_a() -> i32 {
+    let b = wrap(Cell { x: 4 });
+    let o = some(Cell { x: 9 });
+    let c = take(o, Cell { x: 0 });
+    return b.v.x + c.x;
+}

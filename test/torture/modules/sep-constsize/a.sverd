@@ -1,0 +1,10 @@
+const fn lim() -> isize { return 4; }
+const K: isize = 2;
+const BASE: isize = K * 4;
+pub struct Buf { d: [BASE]i32, n: [K + 2]f64 }
+pub fn mk() -> Buf { return Buf { d: [1; BASE], n: [0.5; K + 2] }; }
+pub fn sum(b: &Buf) -> i32 { let mut s = 0i32; for i in 0..BASE { s += b.d[i]; } return s; }
+pub fn fill<N: isize>(x: i32) -> [N]i32 where N > K + 2 { return [x; N]; }
+pub const PUB: isize = BASE + 1;
+pub fn arr() -> [PUB]i32 { return [2; PUB]; }
+[[inline]] pub fn useit() -> isize { return BASE; }

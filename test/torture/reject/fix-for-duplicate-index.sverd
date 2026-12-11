@@ -1,0 +1,8 @@
+// Two indices of one loop nest cannot share a name.
+// error: two indices of the same loop are named 'i'
+// `for i in 0..3, i in 0..3`: two indices of one nest with the same name are accepted, the inner shadows the outer silently.
+fn main() -> i32 {
+    let mut c: isize = 0;
+    for i in 0..3, i in 0..3 { c += i; }
+    return c as i32;
+}

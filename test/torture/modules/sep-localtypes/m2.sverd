@@ -1,0 +1,10 @@
+import box;
+struct P { a: f64, b: f64 }
+fn helper() -> i32 { return 2; }
+pub fn run2() -> f64 {
+    let mut b = mk(P { a: 1.5, b: 2.5 });
+    bump(&mut b); bump(&mut b);
+    let p = get(&b);
+    return p.a + p.b + (size_tag(&b) as f64) + (helper() as f64);
+}
+pub fn same2() -> i32 { let b = mk(6i32); return get(&b) + size_tag(&b); }

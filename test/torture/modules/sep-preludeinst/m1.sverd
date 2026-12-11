@@ -1,0 +1,13 @@
+enum P { A, B(i32) }
+struct Q { a: i32 }
+fn mkp(n: i32) -> Option<P> { if n > 0 { return Option::Some(P::B(n)); } return Option::None; }
+fn val(p: P) -> i32 { match p { P::A => { return 0; } P::B(k) => { return k; } } }
+pub fn r1(n: i32) -> i32 {
+    let o = mkp(n);
+    if is_none(&o) { return -1; }
+    let x = unwrap(o);
+    let w: Result<Q, P> = Result::Ok(Q { a: 5 });
+    let q = unwrap(w);
+    return val(x) + q.a;
+}
+pub fn d1(n: i32) -> i32 { return unwrap_or(Option::Some(n), 9); }

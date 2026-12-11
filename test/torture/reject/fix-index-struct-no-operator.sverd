@@ -1,0 +1,16 @@
+// Indexing a struct that has no operator[] crashed the compiler: the index
+// expressions had no type yet when the message was written.
+// error: operator '[]' is not defined for 'P' and 'isize'
+// error: operator '[]' is not defined for 'E' and 'isize' and 'isize'
+// error: operator '[]' is not defined for 'P' and 'P'
+struct P { x: i32 }
+enum E { A, B }
+fn main() -> i32 {
+    let p = P { x: 1 };
+    let q = P { x: 2 };
+    let e = E::A;
+    let a = p[0];
+    let b = e[1, 2];
+    let c = p[q];
+    return 0;
+}

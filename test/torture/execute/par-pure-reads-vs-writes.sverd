@@ -1,0 +1,28 @@
+// a pure function reading through a view is re-evaluated after the view is written by a parallel for between two calls
+[[pure]] [[noinline]] fn first(v: View<i64, 1>) -> i64 { return v[0]; }
+[[pure]] [[noinline]] fn total(v: View<i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..v.len() { s += v[i]; }
+    return s;
+}
+[[noinline]] fn scale(v: View<mut i64, 1>, k: i64) {
+    parallel for i in 0..v.len() { v[i] = v[i] * k; }
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(21);
+    for i in 0..21 { a[i] = (i + 1) as i64; }
+    let mut t: i64 = 0;
+    for r in 1..5 {
+        let f0 = first(a.view());
+        let s0 = total(a.view());
+        scale(a.view_mut(), 2);
+        let f1 = first(a.view());
+        let s1 = total(a.view());
+        if f1 != 2 * f0 { return 1; }
+        if s1 != 2 * s0 { return 2; }
+        t += s1 - s0;
+    }
+    // sum 231, doubling four times: 231 * (2 + 4 + 8 + 16) - 231 * (1 + 2 + 4 + 8)
+    if t != 231 * 15 { return 3; }
+    return 0;
+}

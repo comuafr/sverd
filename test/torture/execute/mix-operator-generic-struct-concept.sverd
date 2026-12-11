@@ -1,0 +1,31 @@
+// Operators on instances of a generic struct, whose body calls a generic method constrained by a concept the element satisfies structurally (operators x generic structs x concepts x methods).
+concept Num<T> requires Copy<T> { fn operator+(a: T, b: T) -> T; fn operator*(a: T, b: T) -> T; }
+struct P<T> { a: T, b: T }
+impl<T> P<T> {
+    fn plus(x: P<T>, y: P<T>) -> P<T> where T: Num { return P { a: x.a + y.a, b: x.b + y.b }; }
+    fn dot(x: &P<T>, y: &P<T>) -> T where T: Num { return x.a * y.a + x.b * y.b; }
+    fn swap(x: P<T>) -> P<T> where T: Copy { return P { a: x.b, b: x.a }; }
+}
+struct Z { re: i32, im: i32 }
+fn operator+(x: Z, y: Z) -> Z { return Z { re: x.re + y.re, im: x.im + y.im }; }
+fn operator*(x: Z, y: Z) -> Z { return Z { re: x.re * y.re - x.im * y.im, im: x.re * y.im + x.im * y.re }; }
+fn operator+(x: P<i32>, y: P<i32>) -> P<i32> { return x.plus(y); }
+fn operator+(x: P<Z>, y: P<Z>) -> P<Z> { return x.plus(y); }
+fn operator*(k: i32, y: P<i32>) -> P<i32> { return P { a: k * y.a, b: k * y.b }; }
+fn main() -> i32 {
+    let p: P<i32> = P { a: 1, b: 2 };
+    let q: P<i32> = P { a: 10, b: 20 };
+    let r = p + q + 2 * p;
+    if r.a != 13 || r.b != 26 { return 1; }
+    let f = P { a: 0.5, b: 1.5 }.plus(P { a: 0.5, b: 0.5 });
+    if f.a != 1.0 || f.b != 2.0 { return 2; }
+    if (&p).dot(&q) != 50 { return 3; }
+    let s = P { a: Z { re: 0, im: 1 }, b: Z { re: 1, im: 0 } };
+    let t = s + s;
+    let d = (&s).dot(&s);
+    if t.a.im != 2 || t.b.re != 2 || d.re != 0 || d.im != 0 { return 4; }
+    let w = Z { re: 1, im: 1 } * s.a;
+    if w.re != -1 || w.im != 1 { return 5; }
+    if p.swap().a != 2 { return 6; }
+    return 0;
+}

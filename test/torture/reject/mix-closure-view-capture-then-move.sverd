@@ -1,0 +1,9 @@
+// A closure that captured a view of an array: moving the array makes the later call of the closure a use after move (lambdas x views x moves).
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(4);
+    let v: View<i32, 1> = a[..];
+    let f = [v](i: isize) -> i32 { return v[i]; };
+    let g = a;
+    return f(0);
+}
+// error: was moved

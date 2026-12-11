@@ -1,0 +1,6 @@
+[[inline]] pub fn rec(n: i32) -> i32 { if n <= 0 { return 0; } return n + rec(n - 1); }
+[[inline]] pub fn add1(x: i32) -> i32 { return x + 1; }
+[[inline]] fn hidden(x: i32) -> i32 { return x * 10; }
+[[inline]] pub const fn cf(x: i32) -> i32 { return x * 2; }
+pub fn callit(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+pub fn gethidden() -> fn(i32) -> i32 { return hidden; }

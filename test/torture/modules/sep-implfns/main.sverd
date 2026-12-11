@@ -1,0 +1,13 @@
+// Inherent impl functions: private helpers reached from pub, generic and inline impl functions and a pub generic of the module, called from main, which adds its own impl block for the imported type.
+import a;
+impl Pt { fn dbl(p: &Pt) -> i32 { return p.x * 2; } pub fn twice(p: &Pt) -> i32 { return Pt::dbl(p); } }
+fn main() -> i32 {
+    let mut p = Pt::new(2);
+    Pt::grow(&mut p);
+    if p.x != 42 { return 1; }
+    if Pt::sum(&p, 1.5) != 82 { return 2; }
+    if Pt::inl(&p) != 1680 { return 3; }
+    if viagen(true) != 41 { return 4; }
+    if Pt::twice(&p) != 84 { return 5; }
+    return 0;
+}

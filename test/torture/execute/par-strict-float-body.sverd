@@ -1,0 +1,33 @@
+// parallel for without reduce: no reassociation of the body (plan 3.13); (x + 1e16) - 1e16 must stay 0 and a-b+b must stay exact
+[[noinline]] fn run(x: View<f64, 1>, y: View<mut f64, 1>, z: View<mut f64, 1>) {
+    parallel for i in 0..x.len() {
+        y[i] = (x[i] + 1.0e16) - 1.0e16;
+        z[i] = ((x[i] - 1.0e16) + 1.0e16) * 2.0;
+    }
+}
+[[noinline]] fn runred(x: View<f64, 1>, y: View<mut f64, 1>) -> f64 {
+    let mut s: f64 = 0.0;
+    parallel reduce(+: s) for i in 0..x.len() {
+        let t: f64 = (x[i] + 1.0e16) - 1.0e16;   // strict even inside a reduce
+        y[i] = t;
+        s += t + 0.5;
+    }
+    return s;
+}
+fn main() -> i32 {
+    for n in 0..70 {
+        let mut x = Array::<f64, 1>::new(n);
+        let mut y = Array::<f64, 1>::new(n);
+        let mut z = Array::<f64, 1>::new(n);
+        x[..] = 1.0;
+        run(x.view(), y.view_mut(), z.view_mut());
+        for i in 0..n {
+            if y[i] != 0.0 { return 1; }
+            if z[i] != 0.0 { return 2; }
+        }
+        let s = runred(x.view(), y.view_mut());
+        if s != 0.5 * (n as f64) { return 3; }
+        for i in 0..n { if y[i] != 0.0 { return 4; } }
+    }
+    return 0;
+}

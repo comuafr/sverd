@@ -1,0 +1,45 @@
+// A live-object ledger over moves of move-only enums through generic enums, a generic struct, a by-value closure capture, match arms and try; nothing leaks or is dropped twice (destructors x closures x enums x try x generics).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Tk { c: *mut i32, id: i32 }
+fn drop(t: &mut Tk) { unsafe { *t.c -= 1; if *t.c < 0 { *t.c = -1000; } } }
+fn mk(c: *mut i32, id: i32) -> Tk { unsafe { *c += 1; } return Tk { c: c, id: id }; }
+enum Slot { Free, One(Tk), Two(Tk, Tk) }
+enum Gen<T> { N, S(T), D(T, T) }
+struct Hold<T> { a: T, n: i32 }
+fn pass<T>(x: T) -> T { return x; }
+fn swap<T>(g: Gen<T>) -> Gen<T> {
+    match g { Gen::N => { return Gen::N; } Gen::S(a) => { return Gen::S(a); } Gen::D(a, b) => { return Gen::D(b, a); } }
+}
+fn mkslot(c: *mut i32, k: i32) -> Slot {
+    if k % 3 == 0 { return Slot::Free; }
+    if k % 3 == 1 { return Slot::One(mk(c, k)); }
+    return Slot::Two(mk(c, k), mk(c, k + 100));
+}
+fn sum(s: &Slot) -> i32 { match s { Slot::Free => { return 0; } Slot::One(a) => { return a.id; } Slot::Two(a, b) => { return a.id + b.id; } } }
+fn run(c: *mut i32, k: i32) -> Result<i32, i32> {
+    let s = mkslot(c, k);
+    let h = Hold { a: mkslot(c, k + 1), n: 0 };
+    let g = swap(Gen::D(mkslot(c, k + 2), mkslot(c, k + 3)));
+    let f = [s](x: i32) -> i32 { return x + sum(&s); };
+    let mut t: i32 = f(1);
+    match g {
+        Gen::D(a, b) => { t += sum(&a); if k == 4 { return Result::Err(t); } let kept = pass(b); t += sum(&kept); }
+        Gen::S(a) => { t += sum(&a); }
+        Gen::N => {}
+    }
+    t += sum(&h.a);
+    if k == 7 { return Result::Err(-t); }
+    return Result::Ok(t);
+}
+fn main() -> i32 {
+    let mut live: i32 = 0;
+    let c = &mut live as *mut i32;
+    let mut tot: i32 = 0;
+    for k in 0..12 {
+        match run(c, k as i32) { Result::Ok(v) => { tot += v; } Result::Err(e) => { tot += 1000 * e; } }
+        if live != 0 { return 1 + k as i32; }
+    }
+    unsafe { printf("%d\n", tot); }
+    return 0;
+}
+// stdout: -120300

@@ -1,0 +1,4 @@
+// &mut of a temporary.
+// error: cannot take a mutable reference to an expression that is not a place
+fn f(x: &mut i32) {}
+fn main() -> i32 { f(&mut (1 + 2)); return 0; }

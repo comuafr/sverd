@@ -1,0 +1,16 @@
+// An index out of bounds on a view carried as the payload of a generic enum, inside a match arm of a generic function (debug checks x generic enums x views x match).
+enum Maybe<T> { Nothing, Just(T) }
+fn at<T>(m: Maybe<View<T, 1>>, i: isize) -> T where T: Copy {
+    match m { Maybe::Just(v) => { return v[i]; } Maybe::Nothing => { return v0::<T>(); } }
+}
+fn v0<T>() -> T where T: Copy { let a = Array::<T, 1>::new(1); return a[0]; }
+[[noinline]] fn idx() -> isize { return 3; }
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(6);
+    for i in 0..6 { a[i] = i as i32; }
+    let v: View<i32, 1> = a[1..4];
+    let w = Maybe::Just(v);
+    let r = at(w, idx());
+    return r;
+}
+// panic: index 3 is out of bounds for extent 3

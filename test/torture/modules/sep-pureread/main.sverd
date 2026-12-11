@@ -1,0 +1,24 @@
+// [[pure]] functions that read memory (views, references) called repeatedly across modules while the caller modifies the memory in between: effects in the interface must not allow hoisting.
+import p;
+import q;
+fn bump(v: View<mut f64, 1>) { for i in 0..v.len() { v[i] += 1.0; } }
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(3);
+    for i in 0..3 { a[i] = 1.0; }
+    let mut tot = 0.0;
+    for r in 0..4 {
+        tot += q2(a);
+        bump(a);
+        tot += rd2(a);
+        let mut x = r as i32;
+        let s0 = viaptr(&x);
+        x += 10;
+        let s1 = viaptr(&x);
+        if s1 - s0 != 20 { return 1; }
+        if rdp(&x) != r as i32 + 10 { return 2; }
+    }
+    // r-th round: q2 = 3*(1+r) ; rd2 after bump = 2*(2+r)
+    // sum over r = 0..3: 3*(4+6) + 2*(8+6) = 30 + 28 = 58
+    if tot != 58.0 { return 3; }
+    return 0;
+}

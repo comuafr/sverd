@@ -1,0 +1,11 @@
+// A value without a destructor reads nothing when it is destroyed: its root may go first.
+// Valid, refused: S has no destructor that could read v (only the array a is freed).
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+struct S { a: Array<i32,1>, v: View<i32,1> }
+fn eat(a: Array<i32,1>) { }
+fn main() -> i32 {
+    let a = mk(3, 1);
+    let s = S { a: mk(2, 5), v: a.view() };
+    eat(a);
+    return 0;
+}

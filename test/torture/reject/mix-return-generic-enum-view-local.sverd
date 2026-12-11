@@ -1,0 +1,9 @@
+// Returning a generic enum whose payload is a view of a local array is refused (borrow roots x generic enums x views).
+enum Maybe<T> { Nothing, Just(T) }
+fn f() -> Maybe<View<i32, 1>> {
+    let a = Array::<i32, 1>::new(4);
+    let v: View<i32, 1> = a[..];
+    return Maybe::Just(v);
+}
+fn main() -> i32 { let m = f(); return 0; }
+// error: cannot return a value that refers to the local variable 'a'

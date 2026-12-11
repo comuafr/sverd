@@ -1,0 +1,33 @@
+// Compound assignments of overlapping sections through different names, every operator (3.6 D19)
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+  let n: isize = 9;
+  let mut a = Array::<i64, 1>::new(n);
+  let mut m = Array::<i64, 1>::new(n);
+  let mut t = Array::<i64, 1>::new(n);
+  let k = id(1);
+  let v = a[k..n];
+  let w = a[0..n - k];
+  for op in 0..4 {
+    for i in 0..n { a[i] = (i % 4 + 2) as i64; m[i] = a[i]; }
+    if op == 0 { v += w; } else if op == 1 { v -= w * 2; } else if op == 2 { v *= w; } else { v /= w + 1; }
+    for i in 0..n - 1 { t[i] = m[i]; }
+    for i in 0..n - 1 {
+      if op == 0 { m[i + 1] += t[i]; } else if op == 1 { m[i + 1] -= t[i] * 2; } else if op == 2 { m[i + 1] *= t[i]; } else { m[i + 1] /= t[i] + 1; }
+    }
+    for i in 0..n { if a[i] != m[i] { return 1 + op as i32; } }
+  }
+  for i in 0..n { a[i] = (i + 1) as i64; m[i] = a[i]; }
+  w += v;       // the other direction
+  for i in 0..n - 1 { t[i] = m[i + 1]; }
+  for i in 0..n - 1 { m[i] += t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 5; } }
+  a[1..n] += a[0..n - 1];
+  a[0..n - 1] -= a[1..n];
+  for i in 0..n - 1 { t[i] = m[i]; }
+  for i in 0..n - 1 { m[i + 1] += t[i]; }
+  for i in 0..n - 1 { t[i] = m[i + 1]; }
+  for i in 0..n - 1 { m[i] -= t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 6; } }
+  return 0;
+}

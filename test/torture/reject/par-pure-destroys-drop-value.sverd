@@ -1,0 +1,9 @@
+// a pure function that returns while a value with a drop is alive
+// error: destroys
+struct Res { h: i32 }
+fn drop(r: &mut Res) { }
+[[pure]] fn g(n: i32) -> i32 {
+    let r: Res = Res { h: n };
+    return r.h;
+}
+fn main() -> i32 { return 0; }

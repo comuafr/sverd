@@ -1,0 +1,23 @@
+// parallel for reading b[i - k] and b[i + k] of a distinct array while writing a[i]; stencil with edges
+[[noinline]] fn smooth(a: View<mut i64, 1>, b: View<i64, 1>, k: isize) {
+    parallel for i in k..b.len() - k {
+        a[i] = b[i - k] + 2 * b[i] + b[i + k];
+    }
+}
+[[noinline]] fn ref_(a: View<mut i64, 1>, b: View<i64, 1>, k: isize) {
+    for i in k..b.len() - k { a[i] = b[i - k] + 2 * b[i] + b[i + k]; }
+}
+fn main() -> i32 {
+    for n in 0..70 {
+        let mut a = Array::<i64, 1>::new(n);
+        let mut c = Array::<i64, 1>::new(n);
+        let mut b = Array::<i64, 1>::new(n);
+        for i in 0..n { b[i] = ((i * i) % 17) as i64; a[i] = -1; c[i] = -1; }
+        for k in 1..5 {
+            smooth(a.view_mut(), b.view(), k);
+            ref_(c.view_mut(), b.view(), k);
+            for i in 0..n { if a[i] != c[i] { return 1; } }
+        }
+    }
+    return 0;
+}

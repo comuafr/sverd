@@ -1,0 +1,13 @@
+enum P { Z(f64), Y }
+struct Q { a: f64, b: f64 }
+fn mkp(n: i32) -> Option<P> { if n > 0 { return Option::Some(P::Z(n as f64 * 0.5)); } return Option::None; }
+fn val(p: P) -> f64 { match p { P::Z(k) => { return k; } P::Y => { return 0.0; } } }
+pub fn r2(n: i32) -> f64 {
+    let o = mkp(n);
+    if is_none(&o) { return -1.0; }
+    let x = unwrap(o);
+    let w: Result<Q, P> = Result::Ok(Q { a: 5.0, b: 1.0 });
+    let q = unwrap(w);
+    return val(x) + q.a + q.b;
+}
+pub fn d2(n: i32) -> i32 { return unwrap_or(Option::Some(n), 8); }

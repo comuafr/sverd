@@ -1,0 +1,4 @@
+pub fn first<T>(v: View<T, 1>) -> T where T: Copy { return v[0]; }
+pub fn count<T>(v: View<T, 1>) -> isize { return v.len(); }
+pub fn dup<T>(v: &Array<T, 1>) -> Array<T, 1> where T: Clone { return clone(v); }
+pub fn pick<T>(a: &T, b: &T, w: bool) -> &T { if w { return a; } return b; }

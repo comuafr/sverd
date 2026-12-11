@@ -1,0 +1,9 @@
+// an impure call hidden in a loop of a pure function
+// error: calls 'bump', which is not '[[pure]]'
+fn bump(x: i64) -> i64 { return x + 1; }
+[[pure]] fn f(n: i64) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..4 { s += bump(n); }
+    return s;
+}
+fn main() -> i32 { return 0; }

@@ -1,0 +1,19 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub struct Tag { id: i32 }
+fn drop(t: &mut Tag) { unsafe { printf("~%d ", t.id); } }
+pub enum Slot { Free, Held(Tag), Pair(Tag, Tag) }
+pub enum Miss { Empty, Busy(i32) }
+pub fn held(i: i32) -> Slot { return Slot::Held(Tag { id: i }); }
+pub fn free() -> Slot { return Slot::Free; }
+pub fn pair(a: i32, b: i32) -> Slot { return Slot::Pair(Tag { id: a }, Tag { id: b }); }
+pub fn take(s: Slot) -> Result<Tag, Miss> {
+    match s {
+        Slot::Free => { return Result::Err(Miss::Empty); }
+        Slot::Held(t) => { return Result::Ok(t); }
+        Slot::Pair(a, b) => { return Result::Err(Miss::Busy(a.id + b.id)); }
+    }
+}
+pub fn id(t: &Tag) -> i32 { return t.id; }
+pub fn pick<T>(o: Option<T>) -> Result<T, Miss> {
+    match o { Option::Some(x) => { return Result::Ok(x); } Option::None => { return Result::Err(Miss::Empty); } }
+}

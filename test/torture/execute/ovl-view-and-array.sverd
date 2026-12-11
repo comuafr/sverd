@@ -1,0 +1,31 @@
+// An array and a view of it made earlier, two views of one array, a view and its sub-view (3.6 D19)
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+  let n: isize = 12;
+  let mut a = Array::<i64, 1>::new(n);
+  let mut m = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = (i * 3 % 5) as i64 + 1; m[i] = a[i]; }
+  let k = id(2);
+  let v = a[1..11];
+  let w = v[k..k + 6];
+  a[0..8] = v[0..8];     // a and a view of it, full overlap
+  for i in 0..8 { m[i] = m[1 + i]; }
+  for i in 0..n { if a[i] != m[i] { return 1; } }
+  w[1..5] = a[k..k + 4] - v[k + 1..k + 5];  // w is a[k+1..k+7]
+  let mut t = Array::<i64, 1>::new(n);
+  for i in 0..4 { t[i] = m[k + i] - m[1 + k + 1 + i]; }
+  for i in 0..4 { m[k + 1 + 1 + i] = t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 2; } }
+  v[k..k + 5] += w[0..5] + v[0..5];
+  for i in 0..5 { t[i] = m[k + 1 + i] + m[1 + i]; }
+  for i in 0..5 { m[1 + k + i] += t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 3; } }
+  w[0..6] = v[k..k + 6];   // exactly the same elements
+  for i in 0..n { if a[i] != m[i] { return 4; } }
+  let u = w[1..4];
+  u = w[2..5];
+  for i in 0..3 { t[i] = m[1 + k + 2 + i]; }
+  for i in 0..3 { m[1 + k + 1 + i] = t[i]; }
+  for i in 0..n { if a[i] != m[i] { return 5; } }
+  return 0;
+}

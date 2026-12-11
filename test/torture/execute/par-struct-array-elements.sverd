@@ -1,0 +1,21 @@
+// parallel for writing fields of struct elements of an Array, and a view over the same array read and written through one name only
+struct Cell { v: f64, n: i64 }
+[[noinline]] fn upd(c: View<mut Cell, 1>, w: f64) {
+    parallel for i in 0..c.len() {
+        c[i].v = c[i].v * w + (i as f64);
+        c[i].n += 2;
+    }
+}
+fn main() -> i32 {
+    let n: isize = 37;
+    let mut a = Array::<Cell, 1>::new(n);
+    for i in 0..n { a[i] = Cell { v: 1.0, n: i as i64 }; }
+    upd(a.view_mut(), 2.0);
+    upd(a.view_mut(), 0.5);
+    for i in 0..n {
+        let want = (2.0 + (i as f64)) * 0.5 + (i as f64);
+        if a[i].v != want { return 1; }
+        if a[i].n != (i as i64) + 4 { return 2; }
+    }
+    return 0;
+}

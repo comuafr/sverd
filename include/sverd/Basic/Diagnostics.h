@@ -28,6 +28,7 @@ class DiagnosticEngine {
   bool Quiet = false;
   bool MainFileWarnings = false;
   bool Dropped = false;
+  bool Hidden = false;
 
 public:
   DiagnosticEngine(const SourceManager &SM, llvm::raw_ostream &OS)

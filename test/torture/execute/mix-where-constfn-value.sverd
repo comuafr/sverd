@@ -1,0 +1,16 @@
+// where conditions on value parameters calling const fn, with overloads chosen by the condition (where x const fn x value params x specialisation).
+const fn is_pow2(n: isize) -> bool { return n > 0 && (n & (n - 1)) == 0; }
+const fn lg(n: isize) -> isize { let mut r: isize = 0; let mut m = n; while m > 1 { m /= 2; r += 1; } return r; }
+fn width<N: isize>() -> isize where is_pow2(N) { return lg(N); }
+fn width<N: isize>() -> isize where N > 0 && !is_pow2(N) { return 1000 + N; }
+fn sized<N: isize>(a: &[N]i32) -> isize where N >= 2, N <= 8 { return N * 10; }
+fn sized<N: isize>(a: &[N]i32) -> isize where N > 8 { return -N; }
+fn main() -> i32 {
+    if width::<8>() != 3 { return 1; }
+    if width::<1>() != 0 { return 2; }
+    if width::<6>() != 1006 { return 3; }
+    let a: [4]i32 = [0; 4];
+    let b: [9]i32 = [0; 9];
+    if sized(&a) != 40 || sized(&b) != -9 { return 4; }
+    return 0;
+}

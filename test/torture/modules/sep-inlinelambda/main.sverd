@@ -1,0 +1,12 @@
+// Lambdas inside [[inline]] and plain functions of module a, instantiating generics of g from a, from m1 (which inlines them) and from main.
+import a;
+import m1;
+import g;
+fn main() -> i32 {
+    let l = [](y: i32) -> i32 { return y; };
+    // r1(2): call(l) = -97, ia = 103, ib = 2*(2*2)+... = run: call(&h.f,2)*2 = (4+1)*2 = 10, pa = 103
+    if r1(2) != -97 + 103000 + 10000000 + 103000000000 { return 1; }
+    if ia(1) != 102 || pa(1) != 102 || ib(3) != 20 { return 2; }
+    if call(&l, 7) != 8 { return 3; }
+    return 0;
+}

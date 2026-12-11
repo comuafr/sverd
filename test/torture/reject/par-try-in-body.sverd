@@ -1,0 +1,8 @@
+// try in a parallel body
+// error: 'try' is not allowed in a 'parallel for'
+fn half(x: isize) -> Option<isize> { return Option::Some(x / 2); }
+fn f(a: View<mut isize, 1>) -> Option<isize> {
+    parallel for i in 0..a.len() { a[i] = try half(a[i]); }
+    return Option::Some(0);
+}
+fn main() -> i32 { return 0; }

@@ -1,0 +1,2 @@
+pub concept Area<T> { type Unit: Copy; fn area(x: &T) -> T::Unit; fn scale(x: T, k: T::Unit) -> T; }
+pub fn doubled<T>(x: T, k: T::Unit) -> T::Unit where T: Area { let y = scale(x, k); return area(&y); }

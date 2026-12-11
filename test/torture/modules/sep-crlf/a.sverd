@@ -1,0 +1,7 @@
+pub fn g<T>(x: T) -> i32 where T: Copy {
+  // comément €
+  unsafe { puts("héllo €"); }
+  return 3;
+}
+extern "C" { fn puts(s: *u8) -> i32; }
+[[inline]] pub fn h() -> i32 { return 4; } // no newline at end

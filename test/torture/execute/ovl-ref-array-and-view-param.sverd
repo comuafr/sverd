@@ -1,0 +1,25 @@
+// A &mut Array parameter and a view parameter of the same storage, both [[may_alias]] (3.4, 3.6 D19)
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn shift_may([[may_alias]] a: &mut Array<i64, 1>, [[may_alias]] v: View<i64, 1>) {
+  let n = v.len();
+  a[1..n] = v[0..n - 1];
+}
+[[noinline]] fn pull([[may_alias]] a: &mut Array<i64, 1>, [[may_alias]] v: View<i64, 1>) {
+  let n = v.len();
+  a[0..n - 1] = a[1..n] + v[1..n];
+}
+fn main() -> i32 {
+  let n: isize = 8;
+  let mut a = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = (i + 1) as i64; }
+  for i in 0..n { a[i] = (i + 1) as i64; }
+  shift_may(&mut a, a[0..n]);
+  for i in 1..n { if a[i] != i as i64 { return 2; } }
+  if a[0] != 1 { return 3; }
+  for i in 0..n { a[i] = (i + 1) as i64; }
+  pull(&mut a, a[0..n]);
+  // new a[i] = old a[i+1] + old a[i+1]
+  for i in 0..n - 1 { if a[i] != 2 * (i + 2) as i64 { return 4; } }
+  if a[7] != 8 { return 5; }
+  return 0;
+}

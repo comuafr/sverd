@@ -1,0 +1,24 @@
+// A view returned by a function, used on both sides of an assignment (3.4, 3.6 D19)
+[[noinline]] fn window(a: View<mut i64, 1>, lo: isize, hi: isize) -> View<mut i64, 1> { return a[lo..hi]; }
+[[noinline]] fn ro(a: View<i64, 1>, lo: isize) -> View<i64, 1> { return a[lo..a.len()]; }
+fn main() -> i32 {
+  let n: isize = 10;
+  let mut a = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = i as i64 + 1; }
+  let w = window(a, 1, 9);
+  let r = ro(a, 0);
+  w[..] = r[0..8];                           // shift up by one, through two names
+  for i in 0..8 { if a[1 + i] != i as i64 + 1 { return 1; } }
+  for i in 0..n { a[i] = i as i64 + 1; }
+  window(a, 0, 8)[..] = ro(a, 2)[..] + a[1..9];
+  for i in 0..8 { if a[i] != (i + 3 + i + 2) as i64 { return 2; } }
+  for i in 0..n { a[i] = i as i64 + 1; }
+  window(a, 2, 10)[1..7] -= a[2..8] * 2;
+  // dst a[3..9], src a[2..8]: a[3+t] = a[3+t] - 2 * a[2+t] (old values)
+  for t in 0..6 { if a[3 + t] != (4 + t) as i64 - 2 * (3 + t) as i64 { return 3; } }
+  let f = [](v: View<mut i64, 1>) { v[1..5] = v[0..4]; };
+  for i in 0..n { a[i] = i as i64 + 1; }
+  f(a[3..8]);
+  if a[3] != 4 || a[4] != 4 || a[5] != 5 || a[6] != 6 || a[7] != 7 { return 4; }
+  return 0;
+}

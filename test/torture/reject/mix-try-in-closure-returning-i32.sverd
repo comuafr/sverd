@@ -1,0 +1,7 @@
+// try inside a lambda whose result type is not an Option or a Result is refused (try x lambdas).
+fn f() -> Option<i32> { return Option::Some(1); }
+fn main() -> i32 {
+    let g = [](x: i32) -> i32 { return try f(); };
+    return g(0);
+}
+// error: try

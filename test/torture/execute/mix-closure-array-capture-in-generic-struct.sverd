@@ -1,0 +1,22 @@
+// A closure that owns a heap Array (by-value capture) stored in a generic struct and called by an [[inline]] generic through a match on an enum command (lambdas x heap arrays x generic structs x match x inline).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Hold<F> { f: F, calls: i32 }
+enum Cmd { Get(isize), Sum, Len }
+[[inline]] fn run<F>(h: &mut Hold<F>, c: Cmd) -> i64 where F: fn(Cmd) -> i64 { h.calls += 1; return (h.f)(c); }
+fn main() -> i32 {
+    let mut data = Array::<i64, 1>::new(6);
+    for i in 0..6 { data[i] = (i * i) as i64; }
+    let mut h = Hold { f: [data](c: Cmd) -> i64 {
+        match c {
+            Cmd::Get(i) => { return data[i]; }
+            Cmd::Sum => { let mut s: i64 = 0; for i in 0..data.len() { s += data[i]; } return s; }
+            Cmd::Len => { return data.len() as i64; }
+        }
+    }, calls: 0 };
+    let a = run(&mut h, Cmd::Get(4));
+    let b = run(&mut h, Cmd::Sum);
+    let c = run(&mut h, Cmd::Len);
+    unsafe { printf("%ld %ld %ld %d\n", a, b, c, h.calls); }
+    return 0;
+}
+// stdout: 16 55 6 3

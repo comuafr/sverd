@@ -1,0 +1,11 @@
+// Two modules with a private generic of the same name, a private struct and constant, reached from their pub generics, inline and plain functions; instantiated with the same arguments in main, whose own private generic has that name too.
+import a;
+import b;
+fn conv<T>(x: T) -> i32 where T: Copy { return 1; }
+fn main() -> i32 {
+    if pa(1i32) != 30 || pb(1i32) != 60 { return 1; }
+    if ia() != 30 || ib() != 60 { return 2; }
+    if na() != 30 || nb() != 60 { return 3; }
+    if conv(1i32) != 1 { return 4; }
+    return 0;
+}

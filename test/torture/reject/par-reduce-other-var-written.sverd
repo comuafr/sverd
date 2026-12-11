@@ -1,0 +1,8 @@
+// a parallel reduce does not free the other outer variables
+// error: cannot write to 't' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order
+fn main() -> i32 {
+    let mut s: isize = 0;
+    let mut t: isize = 0;
+    parallel reduce(+: s) for i in 0..4 { t += i; }
+    return 0;
+}

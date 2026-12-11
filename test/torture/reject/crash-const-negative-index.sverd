@@ -1,0 +1,4 @@
+// A negative index reached through a const fn argument.
+// error: index -1 is out of bounds for an array of 4 elements
+const fn f(i: isize) -> i32 { let a: [4]i32 = [1, 2, 3, 4]; return a[i]; }
+const X: i32 = f(-1);

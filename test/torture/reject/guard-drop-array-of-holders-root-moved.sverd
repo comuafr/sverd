@@ -1,0 +1,25 @@
+// An array of holders outlives the move of its root.
+// error: 'arr' is destroyed here, after 'a', which it refers to, was moved
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+struct H { v: View<i32, 1>, tag: i32 }
+struct W<T> { t: T }
+enum E { A(H), B }
+struct Out { h: H, n: isize }
+fn drop(h: &mut H) { unsafe { printf("drop %d first=%d\n", h.tag, h.v[0]); } }
+fn eat(a: Array<i32,1>) -> isize { return a.len(); }
+fn zero(a: Array<i32,1>) -> isize { return 0; }
+fn eath(h: H) -> i32 { return h.tag; }
+fn mkh(a: &Array<i32,1>, t: i32) -> H { return H { v: a.view(), tag: t }; }
+fn wrap<T>(t: T) -> W<T> { return W { t: t }; }
+fn hrd(h: H, n: isize) -> i32 { return h.v[0] + n as i32; }
+fn operator+(h: H, n: isize) -> isize { return n + h.v[0] as isize; }
+fn operator*(v: View<i32,1>, n: isize) -> isize { return n + v[0] as isize; }
+fn app2<F>(f: F, n: isize) -> i32 where F: fn() -> i32 { return f() + n as i32; }
+fn cond(c: bool, v: View<i32,1>, n: isize) -> i32 { return v[0] + n as i32; }
+fn main() -> i32 {
+    let a = mk(3, 1);
+    let arr = [H { v: a.view(), tag: 1 }, H { v: a.view(), tag: 2 }];
+    eat(a);
+    return 0;
+}

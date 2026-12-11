@@ -1,0 +1,15 @@
+// A signed overflow inside the + of an impl of a concept on i8, reached through a generic reduce loop (debug checks x concepts x impl x reduce).
+concept Add<T> requires Copy<T> { fn zero() -> T; fn operator+(a: T, b: T) -> T; }
+impl Add<i8> for i8 { fn zero() -> i8 { return 0; } fn operator+(a: i8, b: i8) -> i8 { return a + b; } }
+fn total<T>(v: View<T, 1>) -> T where T: Add {
+    let mut s = T::zero();
+    reduce(+: s) for i in 0..v.len() { s += v[i]; }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i8, 1>::new(4);
+    for i in 0..4 { a[i] = 40; }
+    let t = total(a);
+    return t as i32;
+}
+// panic: overflow

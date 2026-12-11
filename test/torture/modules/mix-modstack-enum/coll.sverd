@@ -1,0 +1,14 @@
+pub struct Stack<T> { buf: Array<T, 1>, n: isize }
+pub fn new<T>(cap: isize) -> Stack<T> where T: Copy { return Stack::<T> { buf: Array::<T, 1>::new(cap), n: 0 }; }
+pub fn push<T>(s: &mut Stack<T>, x: T) -> bool where T: Copy {
+    if s.n == s.buf.len() { return false; }
+    s.buf[s.n] = x;
+    s.n += 1;
+    return true;
+}
+pub fn pop<T>(s: &mut Stack<T>) -> Option<T> where T: Copy {
+    if s.n == 0 { return Option::None; }
+    s.n -= 1;
+    return Option::Some(s.buf[s.n]);
+}
+pub fn view<T>(s: &Stack<T>) -> View<T, 1> where T: Copy { return s.buf[0..s.n]; }

@@ -1,0 +1,6 @@
+pub struct P { x: i32 }
+pub enum E { A, B(i32) }
+pub fn id<T>(x: T) -> T where T: Copy { return x; }
+pub fn mk<T, U>(a: T, b: U) -> T where T: Copy, U: Copy { return a; }
+pub const K: i32 = 5;
+pub fn f(x: i32) -> i32 { return x; }

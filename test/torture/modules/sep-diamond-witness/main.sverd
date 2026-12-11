@@ -1,0 +1,9 @@
+// Diamond: b and c both import d (generic type, concept with a private structural witness for i32); a imports b, c, an empty-ish module e and d.
+import a;
+import b;
+fn main() -> i32 {
+    if both() != 10 + 20 + 11 + 21 { return 1; }
+    let x = bcell();
+    if bsize(&x) != 11 { return 2; }
+    return 0;
+}

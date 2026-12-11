@@ -1,0 +1,8 @@
+// A generic over T and a generic over Option<T> are ambiguous for an Option<i32>: there is no specialisation by shape (plan 3.9 resolution).
+fn show<T>(x: T) -> i32 { return 1; }
+fn show<T>(x: Option<T>) -> i32 { return 2; }
+fn main() -> i32 {
+    let o: Option<i32> = Option::None;
+    return show(o);
+}
+// error: ambiguous call to 'show'

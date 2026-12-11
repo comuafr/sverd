@@ -1,0 +1,9 @@
+const N: i32 = 3;
+const M: isize = 2;
+const LIM: i32 = N * 100;
+pub const PA: i32 = LIM + N;
+pub struct Grid { c: [M]i32 }
+pub fn scaled<T>(x: T) -> i32 where T: Copy { return N * 10 + LIM; }
+pub const fn cfa() -> i32 { return N + LIM; }
+[[inline]] pub fn ia() -> i32 { return N + M as i32; }
+pub fn grid() -> Grid { return Grid { c: [N; M] }; }

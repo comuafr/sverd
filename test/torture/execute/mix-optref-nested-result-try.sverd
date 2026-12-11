@@ -1,0 +1,34 @@
+// Option<&T> nested in Result and in Option, built from a struct table, passed through try and matched; the niche pointer must survive each wrapping (Option<&T> x Result x try x generic enums).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Tab { v: [5]i32 }
+fn find(t: &Tab, k: i32) -> Option<&i32> { for i in 0..5 { if t.v[i] == k { return Option::Some(&t.v[i]); } } return Option::None; }
+fn two(t: &Tab, a: i32, b: i32) -> Result<Option<&i32>, i32> {
+    let x = try find2(t, a);
+    if is_none(&x) { return Result::Ok(Option::None); }
+    return Result::Ok(find(t, b));
+}
+fn find2(t: &Tab, k: i32) -> Result<Option<&i32>, i32> {
+    if k < 0 { return Result::Err(k); }
+    return Result::Ok(find(t, k));
+}
+fn deref_or(o: Option<&i32>, d: i32) -> i32 { match o { Option::Some(r) => { return *r; } Option::None => { return d; } } }
+fn nest(t: &Tab, a: i32) -> Option<Option<&i32>> {
+    if a == 0 { return Option::None; }
+    return Option::Some(find(t, a));
+}
+fn show(o: Option<Option<&i32>>) -> i32 {
+    match o { Option::None => { return -1; } Option::Some(i) => { match i { Option::None => { return -2; } Option::Some(r) => { return *r; } } } }
+}
+fn main() -> i32 {
+    let t = Tab { v: [10, 20, 30, 40, 50] };
+    let mut tot: i32 = 0;
+    for a in -1..4 {
+        for b in 0..3 {
+            let r = two(&t, a as i32 * 10, b as i32 * 10);
+            match r { Result::Ok(o) => { tot += deref_or(o, 1000); } Result::Err(e) => { tot += e; } }
+        }
+    }
+    unsafe { printf("%d %d %d %d\n", tot, show(nest(&t, 0)), show(nest(&t, 5)), show(nest(&t, 30))); }
+    return 0;
+}
+// stdout: 6060 -1 -2 30

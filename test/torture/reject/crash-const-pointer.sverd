@@ -1,0 +1,3 @@
+// A pointer in a constant expression.
+// error: a constant of type '*u8' is not supported
+const P: *u8 = "abc";

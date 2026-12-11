@@ -1,0 +1,28 @@
+// Generated: multi-name array assignment against a copy-first scalar model (3.6 D19), seed 5239
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+  let n: isize = 16;
+  let mut a = Array::<i64, 1>::new(n);
+  let mut m = Array::<i64, 1>::new(n);
+  let mut tmp = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = ((i * 37 + 11) % 23) as i64 - 7; m[i] = a[i]; }
+  let k = id(3);
+  let j = id(2);
+  let v0 = a[0..11];
+  let v1 = a[0..10];
+  let v2 = a[2..10];
+  v0[k + 6..k + 6 + 0] += a[j + 5..7] + v0[k * 2 + 5..k * 2 + 5 + 0] + v0[k + 1..k + 1 + 0];
+  v0[k * 2 + 0..k * 2 + 0+3] += v0[j + 2..j + 2 + 3];
+  v0[6..6 + 0] -= v1[4..4+0] + v0[k * 2 + 5..k * 2 + 5+0];
+  v0[1..1 + 2] += v1[j + 6..j + 6+2];
+  for t in 0..0 { tmp[t] = m[7+t] + m[11+t] + m[4+t]; }
+  for t in 0..0 { m[9+t] += tmp[t]; }
+  for t in 0..3 { tmp[t] = m[4+t]; }
+  for t in 0..3 { m[6+t] += tmp[t]; }
+  for t in 0..0 { tmp[t] = m[4+t] + m[11+t]; }
+  for t in 0..0 { m[6+t] -= tmp[t]; }
+  for t in 0..2 { tmp[t] = m[8+t]; }
+  for t in 0..2 { m[1+t] += tmp[t]; }
+  for i in 0..n { if a[i] != m[i] { return 1 + i as i32; } }
+  return 0;
+}

@@ -1,0 +1,8 @@
+// two operators in one reduce clause
+// error: expected 'identifier' as reduction variable
+fn main() -> i32 {
+    let mut s: isize = 0;
+    let mut p: isize = 1;
+    reduce(+: s, *: p) for i in 1..4 { s += i; p *= i; }
+    return 0;
+}

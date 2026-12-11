@@ -1,0 +1,12 @@
+// Prelude generics (unwrap, is_none) instantiated in two modules with their private enums and structs of the same names (P, Q), and in main with its own P.
+import m1;
+import m2;
+enum P { Only }
+fn main() -> i32 {
+    if r1(3) != 8 || r1(0) != -1 { return 1; }
+    if r2(3) != 7.5 || r2(0) != -1.0 { return 2; }
+    if d1(4) != 4 || d2(5) != 5 { return 3; }
+    let o: Option<P> = Option::Some(P::Only);
+    if is_none(&o) { return 4; }
+    return 0;
+}

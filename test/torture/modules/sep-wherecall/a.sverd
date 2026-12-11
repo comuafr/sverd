@@ -1,0 +1,6 @@
+const fn half(n: isize) -> isize { return n / 2; }
+const fn pw(n: isize) -> isize { let mut r = 1; for i in 0..n { r *= 2; } return r; }
+const MINN: isize = pw(2);
+pub fn evens<N: isize>() -> isize where N > MINN, N % 2 == 0 { return half(N); }
+pub fn split<M: isize, N: isize>(x: i32) -> i32 where M >= half(N), M <= pw(3) { return (M * 10 + N) as i32; }
+pub fn mk<N: isize>() -> [N]i32 where N > half(MINN) { return [N as i32; N]; }

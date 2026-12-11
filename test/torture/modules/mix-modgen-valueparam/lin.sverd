@@ -1,0 +1,18 @@
+pub struct Mat<N: isize> { d: [N * N]f64 }
+pub const fn sq(n: isize) -> isize { return n * n; }
+pub const K: isize = 3;
+impl<N: isize> Mat<N> {
+    pub fn ident() -> Mat<N> { let mut m = Mat::<N> { d: [0.0; N * N] }; for i in 0..N { m.d[i * N + i] = 1.0; } return m; }
+    pub fn trace(m: &Mat<N>) -> f64 { let mut t = 0.0; for i in 0..N { t += m.d[i * N + i]; } return t; }
+    pub fn scale(m: &mut Mat<N>, k: f64) { for i in 0..N * N { m.d[i] *= k; } }
+}
+pub fn mul<N: isize>(a: &Mat<N>, b: &Mat<N>) -> Mat<N> {
+    let mut c = Mat::<N>::ident();
+    for i in 0..N, j in 0..N {
+        let mut s = 0.0;
+        for k in 0..N { s += a.d[i * N + k] * b.d[k * N + j]; }
+        c.d[i * N + j] = s;
+    }
+    return c;
+}
+pub fn size<N: isize>(m: &Mat<N>) -> isize { return N * N; }

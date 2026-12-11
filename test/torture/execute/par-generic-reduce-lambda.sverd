@@ -1,0 +1,36 @@
+// generic function with parallel reduce(+) on T: Numeric, a by-value lambda called in the body, instantiated for i64 and f64
+concept Zero<T> { fn zero() -> T; }
+concept Numeric<T> requires Copy<T>, Zero<T> {
+    fn operator+(a: T, b: T) -> T;
+    fn operator*(a: T, b: T) -> T;
+}
+impl Zero<f64> for f64 { fn zero() -> f64 { return 0.0; } }
+impl Zero<i64> for i64 { fn zero() -> i64 { return 0; } }
+[[noinline]] fn total<T>(x: View<T, 1>, k: T) -> T where T: Numeric {
+    let mut s: T = T::zero();
+    parallel reduce(+: s) for i in 0..x.len() { s += x[i] * k; }
+    return s;
+}
+[[noinline]] fn mapped(x: View<f64, 1>, y: View<mut f64, 1>, c: f64) -> f64 {
+    let f = [c](v: f64) -> f64 { return v * c + 0.5; };
+    let mut s: f64 = 0.0;
+    parallel reduce(+: s) for i in 0..x.len() {
+        let t = f(x[i]);
+        y[i] = t;
+        s += t;
+    }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(33);
+    let mut b = Array::<f64, 1>::new(33);
+    let mut y = Array::<f64, 1>::new(33);
+    for i in 0..33 { a[i] = i as i64; b[i] = i as f64; }
+    if total::<i64>(a.view(), 3) != 3 * 528 { return 1; }
+    let t = total::<f64>(b.view(), 0.5);
+    if t < 263.99 || t > 264.01 { return 2; }
+    let m = mapped(b.view(), y.view_mut(), 2.0);
+    if m < 1072.4 || m > 1072.6 { return 3; }
+    for i in 0..33 { if y[i] != (i as f64) * 2.0 + 0.5 { return 4; } }
+    return 0;
+}

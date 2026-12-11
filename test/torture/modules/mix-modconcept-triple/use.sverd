@@ -1,0 +1,7 @@
+import area;
+import shapes;
+pub fn sum_scaled(v: View<Sh, 1>, k: f64) -> f64 {
+    let mut s = 0.0;
+    for i in 0..v.len() { s += doubled(v[i], k); }
+    return s;
+}

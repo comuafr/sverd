@@ -1,0 +1,31 @@
+// A concept with an associated type implemented for an enum and for a generic struct instance of it, used on a mutable view in a generic function (concepts x enums x assoc types x views).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Shape<T> { type Dim: Copy; fn dim(x: &T) -> T::Dim; fn grow(x: T, d: T::Dim) -> T; }
+enum Fig { Sq(f64), Re(f64, f64) }
+impl Shape<Fig> for Fig {
+    type Dim = f64;
+    fn dim(x: &Fig) -> f64 { match x { Fig::Sq(a) => { return *a; } Fig::Re(a, b) => { return *a * *b; } } }
+    fn grow(x: Fig, d: f64) -> Fig { match x { Fig::Sq(a) => { return Fig::Sq(a + d); } Fig::Re(a, b) => { return Fig::Re(a + d, b); } } }
+}
+struct Pair<A, B> { a: A, b: B }
+impl Shape<Pair<Fig, Fig>> for Pair<Fig, Fig> {
+    type Dim = f64;
+    fn dim(x: &Pair<Fig, Fig>) -> f64 { return dd(&x.a) + dd(&x.b); }
+    fn grow(x: Pair<Fig, Fig>, d: f64) -> Pair<Fig, Fig> { return Pair { a: gg(x.a, d), b: gg(x.b, 2.0 * d) }; }
+}
+fn grow_all<S>(v: View<mut S, 1>, d: S::Dim) where S: Shape, S: Copy {
+    for i in 0..v.len() { v[i] = grow(v[i], d); }
+}
+fn main() -> i32 {
+    let mut a = Array::<Fig, 1>::new(3);
+    a[0] = Fig::Sq(1.0); a[1] = Fig::Re(2.0, 3.0); a[2] = Fig::Sq(0.5);
+    grow_all(a.view_mut(), 1.0);
+    let mut p = Array::<Pair<Fig, Fig>, 1>::new(1);
+    p[0] = Pair { a: Fig::Sq(1.0), b: Fig::Re(1.0, 1.0) };
+    grow_all(p.view_mut(), 0.5);
+    unsafe { printf("%g %g %g %g\n", dd(&a[0]), dd(&a[1]), dd(&a[2]), dd(&p[0])); }
+    return 0;
+}
+fn dd<S>(x: &S) -> S::Dim where S: Shape { return dim(x); }
+fn gg<S>(x: S, d: S::Dim) -> S where S: Shape { return grow(x, d); }
+// stdout: 2 9 1.5 3.5

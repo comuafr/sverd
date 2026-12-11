@@ -1,0 +1,39 @@
+// reduction updates inside an ordinary inner loop with break/continue, in both arms of an if, in a match arm, and several times per iteration
+enum K { Add(i64), Sub(i64), Skip }
+[[noinline]] fn kind(i: isize) -> K {
+    if i % 5 == 0 { return K::Skip; }
+    if i % 2 == 0 { return K::Add(i as i64); }
+    return K::Sub(i as i64);
+}
+[[noinline]] fn run(n: isize) -> i64 {
+    let mut s: i64 = 0;
+    parallel reduce(+: s) for i in 0..n {
+        for j in 0..10 {
+            if j == 6 { break; }
+            if j % 2 == 1 { continue; }
+            s += j as i64;
+        }
+        if i % 3 == 0 { s += 100; } else { s -= 1; }
+        match kind(i) {
+            K::Add(v) => { s += v; }
+            K::Sub(v) => { s -= v * 2; }
+            K::Skip => {}
+        }
+        s += 1000;
+        s -= 999;
+    }
+    return s;
+}
+fn main() -> i32 {
+    for n in 0..60 {
+        let mut want: i64 = 0;
+        for i in 0..n {
+            want += 0 + 2 + 4;
+            if i % 3 == 0 { want += 100; } else { want -= 1; }
+            if i % 5 != 0 { if i % 2 == 0 { want += i as i64; } else { want -= (i as i64) * 2; } }
+            want += 1;
+        }
+        if run(n) != want { return 1 + n as i32; }
+    }
+    return 0;
+}

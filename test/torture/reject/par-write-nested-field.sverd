@@ -1,0 +1,9 @@
+// a nested field of an outer struct
+// error: cannot write to 's' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order
+struct In { n: isize }
+struct S { i: In }
+fn main() -> i32 {
+    let mut s = S { i: In { n: 0 } };
+    parallel for i in 0..4 { s.i.n = i; }
+    return 0;
+}

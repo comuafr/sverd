@@ -1,0 +1,10 @@
+// [[pure]] functions across three modules: a private pure callee, a pure generic, a pure inline function, effects written in the interfaces (panic of the bound check included).
+import p;
+import q;
+[[pure]] fn loc(v: &V) -> i32 { return qq(v, 1) + at(v, 3) + viadbl(1); }
+fn main() -> i32 {
+    let v = mkv();
+    if qq(&v, 0) != 14 { return 1; }
+    if loc(&v) != 22 { return 2; }
+    return 0;
+}

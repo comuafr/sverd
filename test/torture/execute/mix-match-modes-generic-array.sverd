@@ -1,0 +1,29 @@
+// match on a generic enum holding a heap Array: by reference reads, by &mut writes, by value moves the array out; repeated in a loop (match binding modes x generic enums x heap arrays x loops).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+enum Box<T> { Empty, Full(T, i32) }
+fn peek<T>(b: &Box<T>) -> i32 { match b { Box::Full(_, k) => { return *k; } Box::Empty => { return -1; } } }
+fn bump<T>(b: &mut Box<T>) { match b { Box::Full(_, k) => { *k += 1; } Box::Empty => {} } }
+fn first(b: &Box<Array<f64, 1>>) -> f64 { match b { Box::Full(a, _) => { return a[0]; } Box::Empty => { return -1.0; } } }
+fn fill(b: &mut Box<Array<f64, 1>>, x: f64) { match b { Box::Full(a, _) => { for i in 0..a.len() { a[i] = x + i as f64; } } Box::Empty => {} } }
+fn out(b: Box<Array<f64, 1>>) -> Array<f64, 1> {
+    match b { Box::Full(a, _) => { return a; } Box::Empty => { return Array::<f64, 1>::new(0); } }
+}
+fn main() -> i32 {
+    let mut total: f64 = 0.0;
+    for r in 0..3 {
+        let mut b = Box::Full(Array::<f64, 1>::new(3), 10 * r as i32);
+        fill(&mut b, r as f64);
+        bump(&mut b);
+        bump(&mut b);
+        if peek(&b) != 10 * r as i32 + 2 { return 1; }
+        total += first(&b);
+        let a = out(b);
+        if a.len() != 3 || a[2] != r as f64 + 2.0 { return 2; }
+    }
+    if total != 3.0 { return 3; }
+    let e: Box<Array<f64, 1>> = Box::Empty;
+    if peek(&e) != -1 || first(&e) != -1.0 { return 4; }
+    let o = out(e);
+    if o.len() != 0 { return 5; }
+    return 0;
+}

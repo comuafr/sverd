@@ -1,0 +1,32 @@
+// try as the subject of a match inside a while loop, with break and continue in the arms and move-only bindings and locals pending (try x match x loops x destructors).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d ", t.id); } }
+enum Slot { Free, Held(T), Two(T, T) }
+fn mk(i: i32) -> Result<Slot, i32> { if i == 0 { return Result::Ok(Slot::Free); } if i == 4 { return Result::Err(4); } if i == 1 { return Result::Ok(Slot::Held(T { id: 10 + i })); } return Result::Ok(Slot::Two(T { id: 20 + i }, T { id: 30 + i })); }
+fn run(n: i32) -> Result<i32, i32> {
+    let top = T { id: 1 };
+    let mut k: i32 = 0;
+    while k < n {
+        let lp = T { id: 100 + k };
+        match try mk(k) {
+            Slot::Free => { k += 1; continue; }
+            Slot::Held(t) => { k += 1; unsafe { printf("H "); } }
+            Slot::Two(a, b) => { if k == 3 { break; } k += 1; unsafe { printf("W "); } }
+        }
+        unsafe { printf("e%d ", k); }
+    }
+    return Result::Ok(k);
+}
+fn main() -> i32 {
+    for n0 in 0..6 { let n = n0 as i32;
+        match run(n) { Result::Ok(v) => { unsafe { printf("ok%d\n", v); } } Result::Err(e) => { unsafe { printf("err%d\n", e); } } }
+    }
+    return 0;
+}
+// stdout: d1 ok0
+// stdout: d100 d1 ok1
+// stdout: d100 H d11 e2 d101 d1 ok2
+// stdout: d100 H d11 e2 d101 W d32 d22 e3 d102 d1 ok3
+// stdout: d100 H d11 e2 d101 W d32 d22 e3 d102 d33 d23 d103 d1 ok3
+// stdout: d100 H d11 e2 d101 W d32 d22 e3 d102 d33 d23 d103 d1 ok3

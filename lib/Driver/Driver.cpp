@@ -742,9 +742,11 @@ void markExported(TranslationUnit &TU, const ModuleInfo *Root,
     bool OfType = false;
     Identifiers(F->Begin, F->BodyBegin,
                 [&](StringRef Id) { OfType |= Types.count(Id) != 0; });
+    // A C symbol is there for the linker, `pub` or not.
     F->Exported = F->IsPub || F->keptInInterface() || F->ImplOf ||
-                  F->ConceptImpl || F->IsOperator || F->Name == "drop" ||
-                  Named.count(F->Name) || OfType;
+                  !F->ExportName.empty() || F->IsExternC || F->ConceptImpl ||
+                  F->IsOperator || F->Name == "drop" || Named.count(F->Name) ||
+                  OfType;
   }
 }
 

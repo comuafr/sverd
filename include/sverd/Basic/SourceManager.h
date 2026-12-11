@@ -4,6 +4,7 @@
 
 #include "llvm/ADT/StringRef.h"
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -42,7 +43,9 @@ class SourceManager {
     std::vector<uint32_t> LineStarts;
     uint32_t Base;
   };
-  std::vector<File> Files;
+  /// A deque: the tokens of a file point into its text, which must not
+  /// move when another file is added.
+  std::deque<File> Files;
   const File *fileOf(SourceLoc Loc) const;
 
 public:

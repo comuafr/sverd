@@ -1,0 +1,5 @@
+import b;
+pub fn viaa(v: i32) -> Q { return mkq(v); }
+pub fn viaopt(v: i32) -> Option<Q> { if v > 0 { return Option::Some(mkq(v)); } return Option::None; }
+pub fn pass<T>(x: T) -> T { return x; }
+pub fn describe(n: i32) -> Kind { return kind(n); }

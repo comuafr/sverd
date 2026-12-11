@@ -1,0 +1,12 @@
+// assigning the matched outer enum from a match arm
+// error: cannot write to 'o' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order
+fn main() -> i32 {
+    let mut o: Option<isize> = Option::Some(1);
+    parallel for i in 0..4 {
+        match o {
+            Option::Some(x) => { o = Option::None; }
+            Option::None => {}
+        }
+    }
+    return 0;
+}

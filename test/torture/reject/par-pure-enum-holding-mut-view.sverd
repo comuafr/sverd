@@ -1,0 +1,5 @@
+// an enum payload that holds a mutable view
+// error: cannot take a 'View<mut isize, 1>'
+enum E { A(View<mut isize, 1>), B }
+[[pure]] fn f(e: &E) -> isize { return 0; }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,36 @@
+// Zero-length and length-one sections with overlap, at the ends and in the middle, with run-time offsets (3.6 D19)
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+  let n: isize = 6;
+  let mut a = Array::<i64, 1>::new(n);
+  let mut m = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = (i + 1) as i64; m[i] = a[i]; }
+  for p in 0..n + 1 {
+    let p = id(p);
+    a[p..p] = a[p..p] + a[0..0] + 1;           // empty everywhere, p may be n
+    a[p..p] += a[n..n];
+    a[n..n] = a[0..0];
+  }
+  for i in 0..n { if a[i] != m[i] { return 1; } }
+  for p in 0..n - 1 {
+    let p = id(p);
+    a[p + 1..p + 2] = a[p..p + 1];             // one element, next to its source
+    m[p + 1] = m[p];
+    a[p..p + 1] += a[p..p + 1] * a[p..p + 1];  // one element on itself
+    m[p] += m[p] * m[p];
+    for i in 0..n { if a[i] != m[i] { return 2; } }
+  }
+  let e = a[2..2];
+  e[..] = a[3..3];
+  e[0..0] += e[0..0] + 1;
+  let z = Array::<i64, 1>::new(0);
+  a[0..0] = z[..];
+  a[6..6] = z[0..0];
+  for i in 0..n { if a[i] != m[i] { return 3; } }
+  let mut b = Array::<i64, 2>::new(0, 3);
+  let mut c = Array::<i64, 2>::new(3, 0);
+  b[.., 1..3] = b[.., 0..2];
+  c[1..3, ..] = c[0..2, ..];
+  c[0..0, ..] = c[0..0, ..];
+  return 0;
+}

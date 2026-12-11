@@ -1,0 +1,7 @@
+// max reduction updated with min
+// error: in a loop that reduces it with 'max', 's' is only updated as 's = max(s, ...)'
+fn main() -> i32 {
+    let mut s: isize = 0;
+    reduce(max: s) for i in 0..4 { s = min(s, i); }
+    return 0;
+}

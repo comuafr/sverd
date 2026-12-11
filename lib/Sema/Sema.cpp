@@ -954,7 +954,9 @@ void Sema::checkParallelWrite(const Expr *E, bool IsAssignment) {
   const VarDecl *V = nullptr;
   for (E = ignoreParens(E); !V; E = ignoreParens(E)) {
     if (auto *I = dyn_cast<IndexExpr>(E)) {
-      if (I->OpTarget || !I->Base->Ty || isa<DescriptorType>(I->Base->Ty))
+      // Through a reference too: `a[i] = x` with `a: &mut Array<f64, 1>`.
+      if (I->OpTarget || !I->Base->Ty ||
+          isa<DescriptorType>(stripReferences(I->Base->Ty)))
         return;
       E = I->Base;
     } else if (auto *F = dyn_cast<FieldExpr>(E)) {
@@ -2284,6 +2286,12 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
   It.Var->Ty = Ctx.getISize();
   It.Var->Mutable = false;
   It.Var->IsLoopVar = true;
+  for (size_t J = 0; J != IterIndex; ++J)
+    if (F->Iters[J].Var->Name == It.Var->Name) {
+      Diags.error(It.Var->Loc, "two indices of the same loop are named '" +
+                                   It.Var->Name + "'");
+      break;
+    }
   Scopes.emplace_back();
   declareVar(It.Var);
   checkFor(F, IterIndex + 1);
@@ -2783,7 +2791,8 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
       return nullptr;
     std::string Types;
     for (size_t I = 0; I != Args.size(); ++I)
-      Types += (I ? " and " : "") + quote(Args[I]->Ty);
+      Types += (I ? " and " : "") +
+               quote(Args[I]->Ty ? Args[I]->Ty : check(Args[I], nullptr));
     Diags.error(Loc, "operator '" + Op + "' is not defined for " + Types);
     return Ctx.getError();
   }

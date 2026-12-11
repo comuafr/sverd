@@ -1,0 +1,8 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub struct Box<T> { v: T, n: i32 }
+pub enum Opt2<T> { No, Yes(T) }
+pub fn wrap<T>(v: T) -> Box<T> { return Box::<T> { v: v, n: 1 }; }
+pub fn get<T>(b: &Box<T>) -> T where T: Copy { return b.v; }
+pub fn some<T>(v: T) -> Opt2<T> { return Opt2::Yes(v); }
+pub fn take<T>(o: Opt2<T>, d: T) -> T { match o { Opt2::Yes(x) => { return x; } Opt2::No => { return d; } } }
+pub fn say(s: *u8) { unsafe { printf("%s;", s); } }

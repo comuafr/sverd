@@ -1,0 +1,8 @@
+// passing &mut of an outer Array to a function
+// error: cannot borrow 'a' as '&mut' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order
+fn fill(a: &mut Array<isize, 1>) { a[0] = 1; }
+fn main() -> i32 {
+    let mut a = Array::<isize, 1>::new(4);
+    parallel for i in 0..4 { fill(&mut a); }
+    return 0;
+}

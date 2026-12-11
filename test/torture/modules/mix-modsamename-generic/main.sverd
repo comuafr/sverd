@@ -1,0 +1,20 @@
+// Two modules with private structs of the same name instantiate the generics of a third with them, each with its own destructor; the instances must stay distinct, also across separately compiled objects (modules x generics x same names x destructors).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+import box;
+import a;
+import b;
+struct Cell { x: i8 }
+fn drop(c: &mut Cell) { say("dropM"); }
+fn main() -> i32 {
+    let u = run_a();
+    say("|");
+    let v = run_b();
+    say("|");
+    let w = take(some(Cell { x: 3 }), Cell { x: 1 });
+    say("|");
+    unsafe { printf("%d %g %d\n", u, v, w.x as i32); }
+    if u != 13 || v != 4.0 { return 1; }
+    return 0;
+}
+// stdout: dropA;dropA;dropA;|;dropB;dropB;|;dropM;|;13 4 3
+// stdout: dropM;

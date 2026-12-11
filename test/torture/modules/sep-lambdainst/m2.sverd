@@ -1,0 +1,6 @@
+import g;
+pub fn r2(x: i32) -> i32 {
+    let l = [](y: i32) -> i32 { return y * 3; };
+    let h = hold(l);
+    return call(&l, x) * 1000 + run(&h, x);
+}

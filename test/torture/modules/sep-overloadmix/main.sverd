@@ -1,0 +1,9 @@
+// Private overloads of a pub function name of an imported module, called from a pub generic, an inline and a plain function; main has its own private f.
+import a;
+fn f(x: i32) -> i32 { return -x; }
+fn main() -> i32 {
+    // 3 + 107 + 6 + 2 = 118
+    if g(1u8) != 118 || gi() != 118 || gn() != 118 { return 1; }
+    if f(4) != -4 { return 2; }
+    return 0;
+}

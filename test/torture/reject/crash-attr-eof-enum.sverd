@@ -1,0 +1,3 @@
+// An attribute on an enum, cut off at the end of the file.
+// error: attributes on an enum are not supported yet
+[[noinline]] enum

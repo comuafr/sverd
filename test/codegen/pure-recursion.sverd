@@ -1,0 +1,14 @@
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s -o - | %FileCheck %s
+
+// A recursive function may never return, and so may whoever calls it:
+// neither is `willreturn` (plan §3.16), or an unused call would be deleted.
+[[pure]] fn forever(n: i64) -> i64 { return forever(n + 1) + 1; }
+[[pure]] fn wrapper(n: i64) -> i64 { return forever(n) * 2; }
+[[pure]] fn leaf(n: i64) -> i64 { return n * 2; }
+pub fn main() -> i32 { return (wrapper(1) + leaf(1)) as i32; }
+
+// CHECK: define {{.*}}7forever{{.*}} #[[REC:[0-9]+]]
+// CHECK: define {{.*}}7wrapper{{.*}} #[[REC]]
+// CHECK: define {{.*}}4leaf{{.*}} #[[LEAF:[0-9]+]]
+// CHECK-NOT: attributes #[[REC]] = {{.*}}willreturn
+// CHECK: attributes #[[LEAF]] = {{.*}}willreturn

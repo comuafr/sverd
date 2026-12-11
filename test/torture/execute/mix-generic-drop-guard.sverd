@@ -1,0 +1,24 @@
+// A destructor defined for a generic struct runs per instance, in reverse order, for each instantiation, including inside arrays and Options (generics x destructors x enums).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Tag { id: i32 }
+fn drop(g: &mut Tag) { unsafe { printf("g%d ", g.id); } }
+struct Guard<T> { v: T, t: Tag }
+struct Plain { x: i32 }
+fn wrap<T>(v: T, id: i32) -> Guard<T> { return Guard { v: v, t: Tag { id: id } }; }
+fn inner<T>(g: Guard<T>) -> T where T: Copy { return g.v; }
+fn run() -> isize {
+    let a = wrap(1.5, 1);
+    let b = wrap(Plain { x: 2 }, 2);
+    let c = Option::Some(wrap(3i8, 3));
+    let d = [wrap(4u16, 4), wrap(5u16, 5)];
+    let e = wrap(wrap(1, 6), 7);
+    let f = inner(wrap(9isize, 8));
+    return f;
+}
+fn main() -> i32 {
+    let r = run();
+    unsafe { printf("| %ld\n", r); }
+    if r != 9 { return 1; }
+    return 0;
+}
+// stdout: g8 g6 g7 g4 g5 g3 g2 g1 | 9

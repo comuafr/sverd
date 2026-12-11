@@ -1,0 +1,11 @@
+// Method-call syntax on functions of the type module, impl functions using a private helper, a concept impl of module t used through a generic of u (instantiated in main).
+import t;
+import u;
+fn main() -> i32 {
+    let mut q = mk(1.5);
+    (&mut q).grow(0.5);
+    if (&q).len() != 2.0 { return 1; }
+    if use_norm(&mut q) != 12.0 { return 2; }
+    if t::len(&q) != 6.0 { return 3; }
+    return 0;
+}

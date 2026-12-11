@@ -1,0 +1,21 @@
+const SCALE: i32 = 7;
+const fn cube(x: i32) -> i32 { return x * x * x; }
+struct Acc { v: i32 }
+enum Mode { Add, Mul(i32) }
+concept Weigh<T> { fn weigh(x: T) -> i32; }
+impl Weigh<i32> for i32 { fn weigh(x: i32) -> i32 { return x * SCALE; } }
+impl Weigh<f64> for f64 { fn weigh(x: f64) -> i32 { return (x as i32) + cube(2); } }
+fn stp<T>(x: T) -> i32 where T: Copy, T: Weigh { return weigh(x) + 1; }
+fn inner<T>(x: T, m: Mode) -> i32 where T: Copy, T: Weigh {
+    let a = Acc { v: stp(x) };
+    match m {
+        Mode::Add => { return a.v + SCALE; }
+        Mode::Mul(k) => { return a.v * k; }
+    }
+}
+fn level2<T>(x: T) -> i32 where T: Copy, T: Weigh { return inner(x, Mode::Mul(2)) + inner(x, Mode::Add); }
+pub fn top<T>(x: T) -> i32 where T: Copy, T: Weigh { return level2(x); }
+[[inline]] pub fn topi(x: i32) -> i32 { return level2(x) + cube(1); }
+pub const fn pc(x: i32) -> i32 { return cube(x) + SCALE; }
+pub struct Wrap { n: i32 }
+pub fn mkwrap(n: i32) -> Wrap { return Wrap { n: n }; }

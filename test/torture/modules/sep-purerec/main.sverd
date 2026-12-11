@@ -1,0 +1,8 @@
+// Recursive, mutually recursive and looping [[pure]] functions of another module called from a local pure function (effects unknown or partial in the interface).
+import p;
+[[pure]] fn useit(n: i32) -> i32 { return fact(n) + loopy(n) + (ev(n) as i32) + sq(n); }
+fn main() -> i32 {
+    if useit(4) != 24 + 6 + 1 + 16 { return 1; }
+    if useit(5) != 120 + 10 + 0 + 25 { return 2; }
+    return 0;
+}

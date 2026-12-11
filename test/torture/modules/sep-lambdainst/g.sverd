@@ -1,0 +1,4 @@
+pub fn call<F>(f: &F, x: i32) -> i32 where F: fn(i32) -> i32 { return f(x) + 1; }
+pub struct Hold<F> { f: F }
+pub fn hold<F>(f: F) -> Hold<F> where F: fn(i32) -> i32 { return Hold::<F> { f: f }; }
+pub fn run<F>(h: &Hold<F>, x: i32) -> i32 where F: fn(i32) -> i32 { return call(&h.f, x) * 2; }

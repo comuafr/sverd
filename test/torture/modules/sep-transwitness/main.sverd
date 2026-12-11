@@ -1,0 +1,9 @@
+// main imports neither the concept module a nor ... only b (generic) and c (a type with an impl of a concept of a): impls of a for i32, f64 and Foo are found transitively.
+import b;
+import c;
+fn main() -> i32 {
+    if useb(5i32) != 11 { return 1; }
+    if useb(1.0) != 8 { return 2; }
+    if useb(mkfoo(3)) != 1004 { return 3; }
+    return useb2(1) - 3;
+}

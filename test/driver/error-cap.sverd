@@ -1,0 +1,10 @@
+// At most 200 errors are printed, and a long source line is quoted as a window
+// around the column.
+// RUN: python3 -c "print('fn main() -> i32 { ' + 'let a: i32 = true; ' * 300 + 'return 0; }')" > %t.sverd
+// RUN: not %sverdc -O0 -o /dev/null %t.sverd 2> %t.err
+// RUN: grep -c "error: " %t.err | %FileCheck %s --check-prefix=COUNT
+// RUN: %FileCheck %s --check-prefix=LAST < %t.err
+// RUN: awk '{ if (length($0) > 400) exit 1 }' %t.err
+// COUNT: 201
+// LAST: sverdc: error: too many errors: the following ones are not shown
+// LAST-NOT: error:

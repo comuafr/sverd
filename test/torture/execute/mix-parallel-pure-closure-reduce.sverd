@@ -1,0 +1,22 @@
+// parallel for calling a [[pure]] function and a capturing lambda, with a reduce loop nested inside the body (parallel x pure x lambdas x reduce).
+[[pure]] fn f(x: f64, k: f64) -> f64 { return x * k + 1.0; }
+fn main() -> i32 {
+    let n: isize = 64;
+    let m: isize = 8;
+    let mut a = Array::<f64, 2>::new(m, n);
+    let mut out = Array::<f64, 1>::new(n);
+    for j in 0..n, i in 0..m { a[i, j] = (i + j) as f64; }
+    let scale = 0.5;
+    let g = [scale](x: f64) -> f64 { return f(x, scale); };
+    parallel for j in 0..n {
+        let mut s = 0.0;
+        reduce(+: s) for i in 0..m { s += g(a[i, j]); }
+        out[j] = s;
+    }
+    for j in 0..n {
+        let mut e = 0.0;
+        for i in 0..m { e += (i + j) as f64 * 0.5 + 1.0; }
+        if out[j] != e { return 1 + j as i32; }
+    }
+    return 0;
+}

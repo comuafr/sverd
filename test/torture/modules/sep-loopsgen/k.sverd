@@ -1,0 +1,20 @@
+const BLK: isize = 4;
+fn sq(x: f64) -> f64 { return x * x; }
+pub fn norm2<T>(v: View<f64, 1>, t: T) -> f64 where T: Copy {
+    let mut s = 0.0;
+    reduce(+: s) for i in 0..v.len() { s += sq(v[i]); }
+    return s;
+}
+pub fn scale<T>(v: View<mut f64, 1>, k: f64, t: T) where T: Copy {
+    parallel for i in 0..v.len() { v[i] = v[i] * k + 1.0; }
+}
+[[inline]] pub fn maxv(v: View<f64, 1>) -> f64 {
+    let mut m = v[0];
+    reduce(max: m) for i in 0..v.len() { m = max(m, v[i]); }
+    return m;
+}
+pub fn blocked<T>(v: View<mut i32, 1>, t: T) where T: Copy {
+    for b in 0..v.len() step BLK {
+        for i in b..min(b + BLK, v.len()) { v[i] = (b as i32) * 10 + (i - b) as i32; }
+    }
+}

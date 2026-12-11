@@ -1,0 +1,20 @@
+// A struct holding a [3][2] array of payload enums and a scalar-enum array is copied by value, a whole row assigned, an element rebuilt from other fields (fixed arrays x enums x struct copies x assignment).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+enum Lvl { Lo, Mid, Hi }
+enum Wide { A(Lvl), B(Lvl, Lvl), C }
+struct Grid { c: [3][2]Wide, lv: [3]Lvl }
+fn score(w: Wide) -> i32 {
+    match w { Wide::A(l) => { return l as i32; } Wide::B(a, b) => { return 10 * a as i32 + b as i32; } Wide::C => { return 100; } }
+}
+fn main() -> i32 {
+    let mut g = Grid { c: [[Wide::C, Wide::A(Lvl::Hi)], [Wide::B(Lvl::Mid, Lvl::Hi), Wide::C], [Wide::A(Lvl::Lo), Wide::B(Lvl::Hi, Lvl::Hi)]], lv: [Lvl::Hi, Lvl::Lo, Lvl::Mid] };
+    let h = g;
+    g.c[1] = g.c[2];
+    g.c[0][0] = Wide::B(g.lv[0], g.lv[2]);
+    let mut t: i32 = 0;
+    for i in 0..3, j in 0..2 { t += score(g.c[i][j]) * 1000 + score(h.c[i][j]); }
+    let k = g.lv[1] as i32;
+    unsafe { printf("%d %d\n", t, k); }
+    return 0;
+}
+// stdout: 67236 0

@@ -1,0 +1,3 @@
+// An attribute with nothing after it but a concept keyword at the end of the file.
+// error: attributes do not apply to a concept
+[[noinline]] concept

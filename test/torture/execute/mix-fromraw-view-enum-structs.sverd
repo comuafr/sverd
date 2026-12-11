@@ -1,0 +1,22 @@
+// A raw-pointer view (from_raw) over a heap array of structs holding payload enums, sub-viewed and read by reference (unsafe x views x structs x enums x sections).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+enum Sh { Dot, Circ(f64), Rect(f64, f64) }
+struct Cell { s: Sh, w: i32 }
+fn area(s: &Sh) -> f64 { match s { Sh::Dot => { return 0.0; } Sh::Circ(r) => { return 3.0 * *r * *r; } Sh::Rect(a, b) => { return *a * *b; } } }
+fn main() -> i32 {
+    let mut a = Array::<Cell, 1>::new(8);
+    for i in 0..8 {
+        let s = i % 3 == 0 ? Sh::Dot : (i % 3 == 1 ? Sh::Circ(i as f64) : Sh::Rect(i as f64, 2.0));
+        a[i] = Cell { s: s, w: i as i32 };
+    }
+    unsafe {
+        let p = &a[2] as *Cell;
+        let v = View::<Cell, 1>::from_raw(p, 5);
+        let mut t = 0.0;
+        for i in 0..v.len() { t += area(&v[i].s) * v[i].w as f64; }
+        let w = v[1..4];
+        printf("%g %d %g\n", t, w.len() as i32, area(&w[1].s));
+    }
+    return 0;
+}
+// stdout: 250 3 48

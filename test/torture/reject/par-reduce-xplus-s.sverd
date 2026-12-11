@@ -1,0 +1,7 @@
+// s = x + s is not an update of +
+// error: in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...'
+fn main() -> i32 {
+    let mut s: isize = 0;
+    reduce(+: s) for i in 0..4 { s = i + s; }
+    return 0;
+}

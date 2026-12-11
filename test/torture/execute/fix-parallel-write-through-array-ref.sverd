@@ -1,0 +1,9 @@
+// An element of an array reached through a reference is written in a parallel loop like any element.
+// An element write `a[i] = i` is allowed for a local `Array` and for a `View<mut>` (plan 3.13 "Un element d'un Array ou d'une View"),
+// but refused for `a: &mut Array<..>`, the usual way to hand an array to a function; same for `&mut a[i]`.
+fn f(a: &mut Array<isize, 1>) { parallel for i in 0..4 { a[i] = i; } }
+fn main() -> i32 {
+    let mut a = Array::<isize, 1>::new(4);
+    f(&mut a);
+    return a[3] as i32 - 3;
+}

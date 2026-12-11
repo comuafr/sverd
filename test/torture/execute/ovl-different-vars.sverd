@@ -1,0 +1,23 @@
+// Offsets in different variables, equal or not at run time: overlap forward, backward, exact, none (3.6 D19)
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn check(p: isize, q: isize, n: isize) -> bool {
+  let mut a = Array::<i64, 1>::new(24);
+  let mut m = Array::<i64, 1>::new(24);
+  let mut t = Array::<i64, 1>::new(24);
+  for i in 0..24 { a[i] = (i * 5 % 7) as i64 + i as i64; m[i] = a[i]; }
+  a[p..p + n] = a[q..q + n] * 2 + a[p..p + n];
+  for k in 0..n { t[k] = m[q + k] * 2 + m[p + k]; }
+  for k in 0..n { m[p + k] = t[k]; }
+  for i in 0..24 { if a[i] != m[i] { return false; } }
+  a[q + 1..q + 1 + n] -= a[p..p + n] - a[q..q + n];
+  for k in 0..n { t[k] = m[p + k] - m[q + k]; }
+  for k in 0..n { m[q + 1 + k] -= t[k]; }
+  for i in 0..24 { if a[i] != m[i] { return false; } }
+  return true;
+}
+fn main() -> i32 {
+  for p in 0..8 { for q in 0..8 { for n in 0..9 {
+    if !check(id(p), id(q), id(n)) { return 1; }
+  } } }
+  return 0;
+}

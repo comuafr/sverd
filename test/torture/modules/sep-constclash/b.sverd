@@ -1,0 +1,8 @@
+const N: f64 = 0.5;
+const M: isize = 5;
+const LIM: i32 = 7;
+pub const PB: f64 = N * 4.0;
+pub struct Line { c: [M]f64 }
+pub fn scaledb<T>(x: T) -> f64 where T: Copy { return N * 10.0 + LIM as f64; }
+pub const fn cfb() -> f64 { return N * 2.0; }
+[[inline]] pub fn ib() -> f64 { return N + M as f64; }

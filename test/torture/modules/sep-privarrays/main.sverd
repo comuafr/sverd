@@ -1,0 +1,16 @@
+// Arrays and views of private structs (same name P, different layouts, in two modules) passed to, cloned and returned by generics of a third module, instantiated in main which cannot name P.
+import g;
+import m1;
+import m2;
+fn main() -> i32 {
+    let h1 = mk1();
+    let h2 = mk2();
+    if count(h1.arr) != 3 || count(h2.arr) != 2 { return 1; }
+    if first(h1.arr).a != 0 || first(h2.arr).b != 0.25 { return 2; }
+    let d1 = dup(&h1.arr);
+    let d2 = dup(&h2.arr);
+    if d1[2].a != 10 || d2[1].a != 1.0 || d2[1].b != 0.25 { return 3; }
+    let p = pick(&d1[1], &d1[2], false);
+    if p.a != 10 { return 4; }
+    return 0;
+}

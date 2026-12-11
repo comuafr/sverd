@@ -1,0 +1,19 @@
+// Two modules each with a private struct P (different layouts) instantiating Box<P> from a third; Box<i32> instantiated in both; a local variable named like an imported function.
+import box;
+import m1;
+import m2;
+struct P { s: i32, t: i32, u: i32 }
+fn helper() -> i32 { return 3; }
+fn main() -> i32 {
+    if run1() != 10 + 200 + 1 { return 1; }
+    if run2() != 1.5 + 2.5 + 300.0 + 2.0 { return 2; }
+    if same1() != 5 || same2() != 106 { return 3; }
+    let mut b = mk(P { s: 1, t: 2, u: 3 });
+    bump(&mut b); bump(&mut b); bump(&mut b);
+    let q = get(&b);
+    if q.s + q.t + q.u != 6 || size_tag(&b) != 400 { return 4; }
+    let get = 7i32;
+    let mk = get + helper();
+    if mk != 10 { return 5; }
+    return 0;
+}

@@ -1,0 +1,10 @@
+// A view stored in an Option declared outside a loop, of an array declared in the loop, is refused at the use after the loop (borrow roots x Option x loops).
+fn main() -> i32 {
+    let mut keep: Option<View<i32, 1>> = Option::None;
+    for i in 0..2 {
+        let b = Array::<i32, 1>::new(3);
+        keep = Option::Some(b[..]);
+    }
+    match keep { Option::Some(v) => { return v[0]; } Option::None => { return 1; } }
+}
+// error: went out of scope

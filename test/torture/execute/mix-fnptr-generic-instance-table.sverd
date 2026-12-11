@@ -1,0 +1,22 @@
+// Function pointers to non-generic functions that call generic instances, stored in a fixed array inside a struct, picked by a match and called on views (function pointers x generics x arrays x match).
+fn id<T>(x: T) -> T where T: Copy { return x; }
+fn first<T>(v: View<T, 1>) -> T where T: Copy { return v[0]; }
+fn last<T>(v: View<T, 1>) -> T where T: Copy { return v[v.len() - 1]; }
+fn dbl(x: i32) -> i32 { return id(x) * 2; }
+fn same(x: i32) -> i32 { return id::<i32>(x); }
+fn fi(v: View<i32, 1>) -> i32 { return first(v); }
+fn la(v: View<i32, 1>) -> i32 { return last::<i32>(v); }
+struct Pick { name: i32, f: fn(View<i32, 1>) -> i32 }
+enum Which { A, B, C }
+fn table(w: Which) -> fn(i32) -> i32 {
+    match w { Which::A => { return same; } Which::B => { return dbl; } Which::C => { return same; } }
+}
+fn main() -> i32 {
+    let picks: [2]Pick = [Pick { name: 1, f: fi }, Pick { name: 2, f: la }];
+    let mut a = Array::<i32, 1>::new(4);
+    for i in 0..4 { a[i] = 7 + i as i32; }
+    if (picks[0].f)(a) != 7 || (picks[1].f)(a) != 10 || (picks[1].f)(a[1..3]) != 9 { return 1; }
+    let fs: [3]fn(i32) -> i32 = [table(Which::A), table(Which::B), table(Which::C)];
+    if fs[0](5) != 5 || fs[1](5) != 10 || fs[2](5) != 5 { return 2; }
+    return 0;
+}
