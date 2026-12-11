@@ -855,6 +855,21 @@ class CodeGenFunction {
     storeView(Dest, V, loadDesc(Src, D, 0, "data"), Extents, Strides);
   }
 
+  /// `View::<T, R>::from_raw(p, n0, ...)`: the elements are laid out as
+  /// those of an array, the stride of a dimension being the product of
+  /// the extents before it.
+  void emitViewFromRaw(const hir::ViewFromRawExpr *E, Address Dest) {
+    llvm::Value *Data = emitScalar(E->Ptr);
+    llvm::SmallVector<llvm::Value *, 4> Extents, Strides;
+    llvm::Value *Stride = B.getInt64(1);
+    for (const hir::Expr *X : E->Extents) {
+      Extents.push_back(emitScalar(X));
+      Strides.push_back(Stride);
+      Stride = B.CreateNSWMul(Stride, Extents.back());
+    }
+    storeView(Dest, cast<ViewType>(E->Ty), Data, Extents, Strides);
+  }
+
   void emitViewOf(const hir::ViewOfExpr *E, Address Dest) {
     emitWholeView(emitPlace(E->Array), cast<HeapArrayType>(E->Array->Ty),
                   cast<ViewType>(E->Ty), Dest);
@@ -1485,6 +1500,9 @@ class CodeGenFunction {
       return;
     case hir::Expr::EK_ViewOf:
       emitViewOf(cast<hir::ViewOfExpr>(E), Dest);
+      return;
+    case hir::Expr::EK_ViewFromRaw:
+      emitViewFromRaw(cast<hir::ViewFromRawExpr>(E), Dest);
       return;
     case hir::Expr::EK_Subview:
       emitSubview(cast<hir::SubviewExpr>(E), Dest);

@@ -1,0 +1,37 @@
+// RUN: %sverdc --verify %s
+
+// `View::<T, R>::from_raw(p, n0, ...)` (plan §3.6): a view of memory
+// behind a raw pointer, in `unsafe`.
+
+fn ok(p: *mut f64, q: *f64, n: isize) {
+  unsafe {
+    let a = View::<mut f64, 1>::from_raw(p, n);
+    let b: View<f64, 1> = View::<f64, 1>::from_raw(q, n);
+    // A read-only view of what can be written.
+    let c = View::<f64, 2>::from_raw(p, n, 2);
+    let d = View::<f64, 1, Strided>::from_raw(q, n);
+  }
+}
+fn generic<T>(p: *T, n: isize) -> View<T, 1> {
+  unsafe { return View::<T, 1>::from_raw(p, n); }
+}
+
+fn errors(p: *mut f64, q: *f64, r: &f64, i: *i32, n: isize) {
+  let a = View::<f64, 1>::from_raw(q, n); // expected-error {{making a view from a raw pointer requires an 'unsafe' block}}
+  unsafe {
+    let b = View::<mut f64, 1>::from_raw(q, n); // expected-error {{expected '*mut f64', found '*f64'}}
+    let c = View::<f64, 1>::from_raw(i, n); // expected-error {{expected '*f64', found '*i32'}}
+    let d = View::<f64, 1>::from_raw(r, n); // expected-error {{expected '*f64', found '&f64'}}
+    let e = View::<f64, 2>::from_raw(q, n); // expected-error {{'from_raw' of 'View<f64, 2>' expects a pointer and 2 extents, 2 arguments given}}
+    let f = View::<f64, 1>::from_raw(q); // expected-error {{'from_raw' of 'View<f64, 1>' expects a pointer and 1 extent, 1 argument given}}
+    let g = View::<f64, 1>::from_raw(); // expected-error {{'from_raw' of 'View<f64, 1>' expects a pointer and 1 extent, 0 arguments given}}
+    let h = View::<f64, 1>::from_raw(q, -1); // expected-error {{extent -1 is negative}}
+    let j = View::<f64, 1>::from_raw(q, 1.5); // expected-error {{expected 'isize', found 'f64'}}
+    let k = View::<f64, 1>::new(n); // expected-error {{no function 'new' in 'View<f64, 1>'; a view is made from an array, or from a raw pointer by 'from_raw'}}
+    let l = Array::<f64, 1>::from_raw(p, n); // expected-error {{expected 'isize', found '*mut f64'}} expected-error {{no function 'from_raw' in 'Array<f64, 1>'; an array is created by 'new'}}
+  }
+}
+const fn in_const(p: *f64) -> isize { // expected-error {{a parameter of type '*f64' is not supported in a const fn}}
+  unsafe { let v = View::<f64, 1>::from_raw(p, 1); } // expected-error {{an 'unsafe' block is not allowed in a const fn}} expected-error {{a value of type '*f64' is not supported in a const fn}} expected-error {{'from_raw' is not supported in a const fn}}
+  return 0;
+}

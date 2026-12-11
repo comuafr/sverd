@@ -1,0 +1,36 @@
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t
+// RUN: %t | %FileCheck %s --check-prefix=OK
+// RUN: %not --crash %t 1 2>&1 | %FileCheck %s --check-prefix=BOUNDS
+// RUN: %not --crash %t 1 2 2>&1 | %FileCheck %s --check-prefix=ALIAS
+
+// A view made from a raw pointer (plan §3.6) has the debug checks of any
+// view: its bounds are the extents given, and two of them passed to a
+// function must not overlap.
+
+extern "C" {
+  fn printf(fmt: *u8, ...) -> i32;
+  fn malloc(n: usize) -> *mut void;
+}
+
+fn copy(a: View<mut f64, 1>, b: View<f64, 1>) {
+  for i in 0..a.len() { a[i] = b[i]; }
+}
+
+pub extern "C" fn main(argc: i32, argv: *[8]*u8) -> i32 {
+  unsafe {
+    let p = malloc(16 * 8) as *mut f64;
+    let q = (p as usize + 64) as *mut f64;
+    let v = View::<mut f64, 1>::from_raw(p, 8);
+    // BOUNDS: panic: index 8 is out of bounds for extent 8
+    if argc == 2 { v[8] = 1.0; }
+    // ALIAS: panic: parameters 'a' and 'b' overlap, against the aliasing contract
+    if argc == 3 {
+      copy(View::<mut f64, 1>::from_raw(p, 8), View::<f64, 1>::from_raw(p, 8));
+    }
+    // Two halves of the block.
+    copy(View::<mut f64, 1>::from_raw(p, 8), View::<f64, 1>::from_raw(q, 8));
+    // OK: done
+    printf("done\n");
+  }
+  return 0;
+}

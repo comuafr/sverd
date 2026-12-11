@@ -308,6 +308,13 @@ class Lowering {
         Extents.push_back(lowerValue(A));
       return Ctx.make<hir::ArrayNewExpr>(std::move(Extents), C->Ty, Loc);
     }
+    if (C->Builtin == BuiltinFn::ViewFromRaw) {
+      std::vector<hir::Expr *> Extents;
+      for (const Expr *A : llvm::ArrayRef(C->Args).drop_front())
+        Extents.push_back(lowerValue(A));
+      return Ctx.make<hir::ViewFromRawExpr>(lowerValue(C->Args[0]),
+                                            std::move(Extents), C->Ty, Loc);
+    }
     const Expr *Recv = cast<FieldExpr>(C->Callee)->Base;
     if (C->Builtin == BuiltinFn::View || C->Builtin == BuiltinFn::ViewMut)
       return lowerView(Recv, C->Ty);

@@ -622,6 +622,7 @@ class Evaluator {
     case Expr::EK_ArrayNew:
     case Expr::EK_ArrayClone:
     case Expr::EK_ViewOf:
+    case Expr::EK_ViewFromRaw:
     case Expr::EK_Subview:
     case Expr::EK_Split:
     case Expr::EK_Extent:

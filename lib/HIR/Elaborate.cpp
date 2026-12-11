@@ -943,6 +943,10 @@ class Elaborator {
     case Expr::EK_ViewOf:
       place(cast<ViewOfExpr>(E)->Array);
       return;
+    case Expr::EK_ViewFromRaw:
+      value(cast<ViewFromRawExpr>(E)->Ptr);
+      values(cast<ViewFromRawExpr>(E)->Extents);
+      return;
     case Expr::EK_Subview:
       container(cast<SubviewExpr>(E)->Base);
       for (const SubviewExpr::Dim &D : cast<SubviewExpr>(E)->Dims)

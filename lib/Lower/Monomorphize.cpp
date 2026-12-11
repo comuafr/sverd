@@ -289,6 +289,10 @@ class Cloner {
     case hir::Expr::EK_ViewOf:
       return Ctx.make<hir::ViewOfExpr>(expr(cast<hir::ViewOfExpr>(E)->Array),
                                        ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_ViewFromRaw:
+      return Ctx.make<hir::ViewFromRawExpr>(
+          expr(cast<hir::ViewFromRawExpr>(E)->Ptr),
+          exprs(cast<hir::ViewFromRawExpr>(E)->Extents), ty(E->Ty, Loc), Loc);
     case hir::Expr::EK_Subview: {
       const auto *S = cast<hir::SubviewExpr>(E);
       std::vector<hir::SubviewExpr::Dim> Dims;

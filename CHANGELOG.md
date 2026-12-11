@@ -522,3 +522,23 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Régression assumée** : deux génériques identiques jusqu'à leur condition (`where N > 0` écrit deux fois) ne sont plus une « redefinition » à la déclaration ; chaque appel est ambigu. Comparer deux conditions demande qu'elles soient déjà vérifiées, ce qui n'est pas le cas à la déclaration.
 - **Notes d'ambiguïté** : elles montrent la signature (« candidate: fn(&T) -> i32 ») et pointent la déclaration, mais ne répètent pas la clause `where` qui distingue les candidats.
 - **Hors du tour** : opérateurs génériques (toujours « not supported yet », donc pas de surcharge d'opérateur par contraintes), fonction générique surchargée prise comme valeur.
+
+### Tour 28
+
+**Demandé** : « oui, pousse et ajoute la vue sur pointeur brut » (ce qui manque pour écrire des noyaux appelés depuis C, en vue d'un fork de RAJAPerf).
+
+**Fait** :
+- Commit du tour 27 (surcharge par contraintes) poussé sur `origin/main`.
+- **`View::<T, R>::from_raw(p, n0, ...)`** (§3.6) : une vue sur la mémoire désignée par un pointeur brut, dans `unsafe`. `*T` pour une vue en lecture, `*mut T` exigé pour `View<mut T, R>`, un extent `isize` par dimension ; rangement d'un `Array` (`ColMajor`, strides calculés), `Strided` accepté. Vaut dans un générique (`View::<T, 1>::from_raw(p, n)`).
+- Nouveau nœud HIR `ViewFromRawExpr` ; la vue n'a pas de racine pour les garde-fous de §3.4.
+- **Noyau appelé depuis C** : `pub extern "C" fn sverd_triad(a: *mut f64, b: *f64, c: *f64, alpha: f64, n: isize)` fait trois vues et appelle une fonction Sverd ordinaire. À `-O2` la boucle est vectorisée sans contrôle de chevauchement à l'exécution (les vues en paramètre sont `noalias`), et le symbole est celui de C.
+- En debug, les contrôles habituels s'appliquent : bornes sur les extents donnés, `-fcheck-alias` à l'entrée de la fonction qui reçoit deux vues du même bloc.
+- Tests : `test/sema/view-from-raw.sverd`, `test/exec/view-from-raw.sverd`, `test/exec/view-from-raw-checks.sverd`, `test/codegen/view-from-raw.sverd`. 102 tests passent, aussi avec le compilateur sous ASan ; fuzzing sous ASan sur ces tests et ceux des pointeurs : 1800 exécutions, aucun crash.
+- Documentation : §3.6, §13 point 19, `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **Hors plan, décidé seul dans le détail** (§13, point 19) : l'auteur a demandé la fonctionnalité, mais le nom `from_raw`, la forme `View::<T, R>::from_raw(p, extents...)` et l'absence de racine sont mes choix.
+- **Aucun contrôle sur ce que le programme promet** : pointeur nul, extent négatif calculé à l'exécution, durée de vie de la mémoire. Un extent négatif écrit en littéral est refusé à la compilation.
+- **Pas de forme avec strides** : un sous-bloc d'une matrice Fortran (`lda` différent du premier extent) ne se décrit pas encore ; il faut partir du bloc entier et prendre une sous-vue.
+- **`noalias` seulement en paramètre** : deux vues locales faites par `from_raw` dans la même fonction ne sont pas supposées disjointes ; LLVM insère alors son contrôle à l'exécution. Pour le contrat d'alias, le noyau doit passer ses vues à une fonction.
+- **Un `*T` ne s'indexe toujours pas** : `p[i]` reste refusé ; la vue est le seul accès indexé.

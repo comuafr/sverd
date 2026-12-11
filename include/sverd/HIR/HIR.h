@@ -77,6 +77,7 @@ public:
     EK_ArrayNew,
     EK_ArrayClone,
     EK_ViewOf,
+    EK_ViewFromRaw,
     EK_Subview,
     EK_Split,
     EK_Extent,
@@ -420,6 +421,21 @@ public:
   ViewOfExpr(Expr *Array, Type *ViewTy, SourceLoc Loc)
       : Expr(EK_ViewOf, ViewTy, Loc), Array(Array) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_ViewOf; }
+};
+
+/// `View::<T, R>::from_raw(p, n0, ...)`: the view of the elements that
+/// start at the raw pointer `Ptr`, with these extents, laid out as those
+/// of an array (plan §3.6). It has no root: the guardrails know nothing
+/// of the memory it designates.
+class ViewFromRawExpr : public Expr {
+public:
+  Expr *Ptr;
+  std::vector<Expr *> Extents;
+  ViewFromRawExpr(Expr *Ptr, std::vector<Expr *> Extents, Type *ViewTy,
+                  SourceLoc Loc)
+      : Expr(EK_ViewFromRaw, ViewTy, Loc), Ptr(Ptr),
+        Extents(std::move(Extents)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_ViewFromRaw; }
 };
 
 /// `x[i, lo..hi, ..]`: the view of the elements selected (plan §3.6).

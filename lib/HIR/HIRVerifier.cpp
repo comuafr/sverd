@@ -124,6 +124,21 @@ class Verifier {
         fail(E->Loc, "view of something else than a matching array");
       break;
     }
+    case hir::Expr::EK_ViewFromRaw: {
+      const auto *V = cast<ViewFromRawExpr>(E);
+      const auto *VT = dyn_cast<ViewType>(E->Ty);
+      const auto *PT = dyn_cast<PointerType>(V->Ptr->Ty);
+      value(V->Ptr);
+      if (!VT || !PT || PT->getPointee() != VT->getElement() ||
+          VT->getRank() != V->Extents.size() || (VT->isMut() && !PT->isMut()))
+        fail(E->Loc, "view of something else than a matching pointer");
+      for (const hir::Expr *X : V->Extents) {
+        value(X);
+        if (!isISize(X->Ty))
+          fail(E->Loc, "extent is not an isize");
+      }
+      break;
+    }
     case hir::Expr::EK_Subview: {
       const auto *Sv = cast<SubviewExpr>(E);
       const DescriptorType *D = container(Sv->Base);

@@ -75,6 +75,15 @@ public:
       expr(cast<ViewOfExpr>(E)->Array);
       OS << ')';
       break;
+    case hir::Expr::EK_ViewFromRaw:
+      OS << E->Ty->str() << "::from_raw(";
+      expr(cast<ViewFromRawExpr>(E)->Ptr);
+      for (const hir::Expr *X : cast<ViewFromRawExpr>(E)->Extents) {
+        OS << ", ";
+        expr(X);
+      }
+      OS << ')';
+      break;
     case hir::Expr::EK_Subview: {
       const auto *Sv = cast<SubviewExpr>(E);
       OS << (Sv->Checked ? "subview-checked(" : "subview(");

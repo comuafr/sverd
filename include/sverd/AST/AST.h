@@ -287,12 +287,13 @@ enum class BuiltinFn {
   Math,
   Clone, // clone(&x), when the program has no `clone` for the type
   // The operations of `Array` and `View` (plan §3.6).
-  ArrayNew, // Array::<T, R>::new(n0, ...)
-  Len,      // x.len()
-  Extent,   // x.extent(d)
-  View,     // x.view()
-  ViewMut,  // x.view_mut()
-  SplitAt,  // x.split_at(k)
+  ArrayNew,    // Array::<T, R>::new(n0, ...)
+  ViewFromRaw, // View::<T, R>::from_raw(p, n0, ...)
+  Len,         // x.len()
+  Extent,      // x.extent(d)
+  View,        // x.view()
+  ViewMut,     // x.view_mut()
+  SplitAt,     // x.split_at(k)
 };
 
 /// The functions of `math` (plan §11), known to the compiler: they map to

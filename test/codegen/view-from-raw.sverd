@@ -1,0 +1,31 @@
+// A kernel for a C caller (plan §3.6): the pointers become views, which a
+// function takes as `noalias` parameters. At -O2 the loop is vectorised
+// without a runtime overlap check, and the exported symbol is that of C.
+//
+// RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --implicit-check-not=memcheck --implicit-check-not=found.conflict
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s --check-prefix=O0
+// RUN: %sverdc --emit-llvm -O2 %s | %opt -passes=verify -disable-output
+
+fn triad(a: View<mut f64, 1>, b: View<f64, 1>, c: View<f64, 1>, alpha: f64) {
+  for i in 0..a.len() { a[i] = b[i] + alpha * c[i]; }
+}
+
+pub extern "C" fn sverd_triad(a: *mut f64, b: *f64, c: *f64, alpha: f64, n: isize) {
+  unsafe {
+    triad(View::<mut f64, 1>::from_raw(a, n), View::<f64, 1>::from_raw(b, n),
+          View::<f64, 1>::from_raw(c, n), alpha);
+  }
+}
+
+// CHECK: define void @sverd_triad(ptr {{.*}}%a, ptr {{.*}}%b, ptr {{.*}}%c, double %alpha, i64 %n)
+// CHECK: vector.body:
+// CHECK: load <{{[0-9]+}} x double>
+// CHECK: store <{{[0-9]+}} x double>
+
+// The view of rank 2 keeps the stride of its second dimension, the first
+// extent.
+pub extern "C" fn sverd_at(p: *f64, m: isize, n: isize, i: isize, j: isize) -> f64 {
+  unsafe { return View::<f64, 2>::from_raw(p, m, n)[i, j]; }
+}
+// O0-LABEL: define double @sverd_at(
+// O0: mul nsw i64 1, %{{.*}}

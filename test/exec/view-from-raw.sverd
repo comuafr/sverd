@@ -1,0 +1,73 @@
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=HIR
+
+// `View::<T, R>::from_raw(p, n0, ...)` (plan §3.6): memory that comes from
+// C, seen as a view: indexed, cut in sub-views, passed to any function.
+
+extern "C" {
+  fn printf(fmt: *u8, ...) -> i32;
+  fn malloc(n: usize) -> *mut void;
+  fn free(p: *mut void);
+}
+
+fn triad(a: View<mut f64, 1>, b: View<f64, 1>, c: View<f64, 1>, alpha: f64) {
+  for i in 0..a.len() { a[i] = b[i] + alpha * c[i]; }
+}
+fn sum<T>(v: View<T, 1>, zero: T) -> T where T: Copy, T: Add {
+  let mut s = zero;
+  for i in 0..v.len() { s = s + v[i]; }
+  return s;
+}
+concept Add<T> { fn operator+(a: T, b: T) -> T; }
+fn of<T>(p: *T, n: isize) -> View<T, 1> {
+  unsafe { return View::<T, 1>::from_raw(p, n); }
+}
+
+// What a C caller would call.
+pub extern "C" fn c_triad(a: *mut f64, b: *f64, c: *f64, alpha: f64, n: isize) {
+  unsafe {
+    triad(View::<mut f64, 1>::from_raw(a, n), View::<f64, 1>::from_raw(b, n),
+          View::<f64, 1>::from_raw(c, n), alpha);
+  }
+}
+
+fn main() -> i32 {
+  unsafe {
+    let n = 6;
+    let buf = malloc(3 * 6 * 8) as *mut f64;
+    let all = View::<mut f64, 2>::from_raw(buf, n, 3);
+    // Column-major, as an array: the first index runs fastest.
+    for j in 0..3 { for i in 0..n { all[i, j] = (10 * j + i) as f64; } }
+    // CHECK: 6 3 1 25 12
+    printf("%d %d %g %g %g\n", all.extent(0) as i32, all.extent(1) as i32,
+           *((buf as usize + 8) as *f64), all[5, 2], *((buf as usize + 8 * 8) as *f64));
+
+    // Three columns of the same block, which do not overlap.
+    let at = [buf](j: isize) -> *mut f64 {
+      unsafe { return (buf as usize + (j * 6 * 8) as usize) as *mut f64; }
+    };
+    c_triad(at(0), at(1), at(2), 0.5, n);
+    // CHECK-NEXT: 20 27.5
+    printf("%g %g\n", all[0, 0], all[5, 0]);
+
+    // Sub-views, and a generic.
+    let col = all[.., 1];
+    let row = all[2, ..];
+    // CHECK-NEXT: 75 34 6 135
+    printf("%g %g %d %g\n", sum(col, 0.0), row[1] + row[2], of(at(2), n).len() as i32,
+           sum(of(at(2), n), 0.0));
+
+    let ints = malloc(4 * 4) as *mut i32;
+    let iv = View::<mut i32, 1>::from_raw(ints, 4);
+    for i in 0..4 { iv[i] = (i + 1) as i32; }
+    // CHECK-NEXT: 10
+    printf("%d\n", sum(View::<i32, 1>::from_raw(ints, 4), 0i32));
+    free(ints as *mut void);
+    free(buf as *mut void);
+  }
+  return 0;
+}
+
+// HIR: View<mut f64, 2>::from_raw(copy buf, copy n, 3isize)
+// HIR: View<i32, 1>::from_raw(

@@ -4037,16 +4037,60 @@ Type *Sema::checkIndirectCall(CallExpr *E, Type *CalleeTy) {
 /// `Array::<T, R>::new(n0, ...)`: one extent per dimension.
 Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
   Type *T = resolveType(Path->QualRepr);
-  for (Expr *A : E->Args)
-    expectType(A, Ctx.getISize());
+  auto *V = dyn_cast<ViewType>(T);
+  // `View::<T, R>::from_raw(p, n0, ...)`: the view of memory that the
+  // program vouches for, as that of a C caller (plan §3.6).
+  bool FromRaw = V && Path->Name == "from_raw";
+  Type *PtrTy = nullptr;
+  for (size_t I = 0; I != E->Args.size(); ++I) {
+    if (FromRaw && I == 0)
+      PtrTy = check(E->Args[0], nullptr);
+    else
+      expectType(E->Args[I], Ctx.getISize());
+  }
   if (T->isError())
     return T;
+  if (FromRaw) {
+    requireUnsafe(E->Loc, "making a view from a raw pointer");
+    if (inConst()) {
+      Diags.error(E->Loc,
+                  Twine("'from_raw' is not supported in ") + constContext());
+      return Ctx.getError();
+    }
+    if (E->Args.size() != 1 + V->getRank()) {
+      Diags.error(E->Loc, "'from_raw' of " + quote(T) +
+                              " expects a pointer and " + Twine(V->getRank()) +
+                              (V->getRank() == 1 ? " extent, " : " extents, ") +
+                              Twine(E->Args.size()) +
+                              (E->Args.size() == 1 ? " argument given"
+                                                   : " arguments given"));
+      return Ctx.getError();
+    }
+    if (PtrTy->isError())
+      return PtrTy;
+    auto *P = dyn_cast<PointerType>(PtrTy);
+    if (!P || P->getPointee() != V->getElement() ||
+        (V->isMut() && !P->isMut())) {
+      Diags.error(E->Args[0]->Loc,
+                  "expected " +
+                      quote(Ctx.getPointer(V->getElement(), V->isMut())) +
+                      ", found " + quote(PtrTy));
+      return Ctx.getError();
+    }
+    for (Expr *Arg : llvm::ArrayRef(E->Args).drop_front())
+      if (auto C = evalConstInt(Arg); C && *C < 0)
+        Diags.error(Arg->Loc, "extent " + Twine(*C) + " is negative");
+    E->Builtin = BuiltinFn::ViewFromRaw;
+    return T;
+  }
   auto *A = dyn_cast<HeapArrayType>(T);
   if (!A || Path->Name != "new") {
-    Diags.error(Path->NameLoc, "no function '" + Path->Name + "' in " +
-                                   quote(T) +
-                                   (A ? "; an array is created by 'new'"
-                                      : "; a view is made from an array"));
+    Diags.error(Path->NameLoc,
+                "no function '" + Path->Name + "' in " + quote(T) +
+                    (A   ? "; an array is created by 'new'"
+                     : V ? "; a view is made from an array, or from a raw "
+                           "pointer by 'from_raw'"
+                         : "; a view is made from an array"));
     return Ctx.getError();
   }
   if (E->Args.size() != A->getRank()) {
