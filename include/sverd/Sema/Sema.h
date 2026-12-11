@@ -113,6 +113,10 @@ class Sema {
   /// coherence).
   std::map<std::pair<const ConceptDecl *, const Type *>, ConceptImplDecl *>
       ConceptImpls;
+  /// The concept being declared: its requirements see its associated
+  /// types and those of the concepts it requires.
+  ConceptDecl *CurConcept = nullptr;
+  Type *resolveAssoc(const TypeRepr *T);
   void conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
                       bool &Copy) const;
   void bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc);

@@ -31,8 +31,19 @@ concept NoParam { fn f(x: i32); }
 concept NoArg<T> requires Copy { fn f(x: T); }
 // CHECK: errors.sverd:[[@LINE-1]]:32: error: expected the argument of the concept, as in 'Copy<T>'
 concept Assoc<T> { type Scalar; let x = 1; }
-// CHECK: errors.sverd:[[@LINE-1]]:20: error: an associated type is not supported yet
-// CHECK: errors.sverd:[[@LINE-2]]:33: error: expected 'fn' in a concept
+// CHECK: errors.sverd:[[@LINE-1]]:33: error: expected 'fn' or 'type' in a concept
+concept AssocIs<T> { type Scalar = f64; }
+// CHECK: errors.sverd:[[@LINE-1]]:34: error: a concept declares an associated type, 'type Scalar;'; an impl says which it is
+concept AssocBound<T> { type Scalar: Zero; }
+// CHECK: errors.sverd:[[@LINE-1]]:36: error: a constraint on an associated type other than 'Copy' is not supported yet
+impl Assoc<bool> for bool { type Scalar; }
+// CHECK: errors.sverd:[[@LINE-1]]:40: error: an impl says which type it is: 'type Scalar = ...;'
+impl bool { type Scalar = f64; }
+// CHECK: errors.sverd:[[@LINE-1]]:13: error: an associated type belongs to the impl of a concept, 'impl Concept<X> for X'
+fn assoc_bound<T>(x: T) where T: Assoc, T::Scalar: Zero { }
+// CHECK: errors.sverd:[[@LINE-1]]:41: error: a constraint on an associated type is not supported yet
+fn qualified(x: T::Scalar::More) { }
+// CHECK: errors.sverd:[[@LINE-1]]:26: error: a qualified type is not supported yet
 
 impl<T> Zero<Pair<T>> for Pair<T> { }
 // CHECK: errors.sverd:[[@LINE-1]]:23: error: a generic impl of a concept is not supported yet

@@ -301,11 +301,39 @@ void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
     return;
   }
   while (!at(TK::RBrace) && !at(TK::Eof)) {
+    if (at(TK::KwType)) {
+      // `type Real;`: an associated type.
+      consume();
+      Token AName = tok();
+      if (!expect(TK::Identifier, "as the name of the associated type")) {
+        skipToStmtEnd();
+        continue;
+      }
+      // `type Real: Copy;` is the one constraint there is.
+      bool IsCopy = false;
+      if (at(TK::Colon) && peek().is(TK::Identifier) && peek().Text == "Copy" &&
+          !peek(2).is(TK::Less)) {
+        consume();
+        consume();
+        IsCopy = true;
+      }
+      if (at(TK::Eq) || at(TK::Colon)) {
+        Diags.error(tok().Loc,
+                    at(TK::Eq)
+                        ? "a concept declares an associated type, 'type " +
+                              AName.Text + ";'; an impl says which it is"
+                        : "a constraint on an associated type other than "
+                          "'Copy' is not supported yet");
+        skipToStmtEnd();
+        continue;
+      }
+      if (!expect(TK::Semi, "after the associated type"))
+        skipToStmtEnd();
+      C->AssocTypes.push_back({AName.Loc, AName.Text, IsCopy});
+      continue;
+    }
     if (!at(TK::KwFn)) {
-      if (at(TK::KwType))
-        unsupported("an associated type");
-      else
-        Diags.error(tok().Loc, "expected 'fn' in a concept");
+      Diags.error(tok().Loc, "expected 'fn' or 'type' in a concept");
       skipToStmtEnd();
       continue;
     }
@@ -349,15 +377,39 @@ void Parser::parseImpl(TranslationUnit &TU) {
     return;
   }
   while (!at(TK::RBrace) && !at(TK::Eof)) {
+    if (at(TK::KwType)) {
+      // `type Real = f64;`: an associated type of the concept.
+      SourceLoc TypeLoc = consume().Loc;
+      Token AName = tok();
+      if (!OfConcept) {
+        Diags.error(TypeLoc, "an associated type belongs to the impl of a "
+                             "concept, 'impl Concept<X> for X'");
+        skipToStmtEnd();
+        continue;
+      }
+      if (!expect(TK::Identifier, "as the name of the associated type")) {
+        skipToStmtEnd();
+        continue;
+      }
+      if (!tryConsume(TK::Eq)) {
+        Diags.error(tok().Loc, "an impl says which type it is: 'type " +
+                                   AName.Text + " = ...;'");
+        skipToStmtEnd();
+        continue;
+      }
+      TypeRepr *Given = parseType();
+      if (!expect(TK::Semi, "after the associated type"))
+        skipToStmtEnd();
+      OfConcept->AssocTypes.push_back({AName.Loc, AName.Text, Given});
+      continue;
+    }
     Attributes Attrs = parseAttributes();
     bool IsPub = tryConsume(TK::KwPub);
     bool IsConst = at(TK::KwConst) && peek().is(TK::KwFn);
     if (IsConst)
       consume();
     if (!at(TK::KwFn)) {
-      if (at(TK::KwType))
-        unsupported("an associated type");
-      else if (at(TK::KwConst))
+      if (at(TK::KwConst))
         unsupported("a constant in an impl block");
       else
         Diags.error(tok().Loc, "expected 'fn' in impl block");
@@ -733,6 +785,13 @@ std::vector<WherePredicate> Parser::parseWhere() {
   do {
     WherePredicate P;
     P.Loc = tok().Loc;
+    if (at(TK::Identifier) && peek().is(TK::ColonColon) &&
+        peek(2).is(TK::Identifier) && peek(3).is(TK::Colon)) {
+      unsupported("a constraint on an associated type");
+      Pos += 4;
+      parseType();
+      continue;
+    }
     if (at(TK::Identifier) && peek().is(TK::Colon)) {
       P.Param = consume().Text;
       consume(); // :
@@ -811,6 +870,14 @@ TypeRepr *Parser::parseType() {
     if (at(TK::Less)) {
       T->K = TypeRepr::Instance;
       T->Args = parseTypeArgs();
+    }
+    if (at(TK::ColonColon) && T->K == TypeRepr::Named &&
+        peek().is(TK::Identifier)) {
+      // `T::Real`: an associated type (plan §3.9).
+      consume();
+      T->K = TypeRepr::Assoc;
+      T->MemberLoc = tok().Loc;
+      T->Member = consume().Text;
     }
     if (at(TK::ColonColon))
       unsupported("a qualified type");

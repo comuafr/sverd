@@ -78,7 +78,9 @@ struct TypeRepr {
     Generic,
     Instance,
     Function,
-    Value
+    Value,
+    /// `T::Real`: Name is the type parameter, Member the associated type.
+    Assoc
   };
   Kind K;
   SourceLoc Loc;
@@ -93,6 +95,8 @@ struct TypeRepr {
   unsigned NumArgs = 0;
   // Function: `fn(A, B) -> C`; Inner is the result, null for none.
   std::vector<TypeRepr *> Params;
+  llvm::StringRef Member; // Assoc
+  SourceLoc MemberLoc;
   // Instance: Name is the struct, these are its arguments.
   std::vector<TypeRepr *> Args;
 
@@ -844,6 +848,16 @@ public:
   /// The functions and operators required, declarations without a body
   /// whose types mention the parameter of the concept.
   std::vector<FunctionDecl *> Requirements;
+  /// `type Real;`: a type that each type satisfying the concept names in
+  /// its impl, `T::Real` in the requirements and in a generic.
+  struct Associated {
+    SourceLoc Loc;
+    llvm::StringRef Name;
+    /// `type Real: Copy;`: only a type whose values are copied (plan
+    /// §3.5), so a value of type `T::Real` is.
+    bool IsCopy = false;
+  };
+  std::vector<Associated> AssocTypes;
   /// Set by Sema: the declaration has an error or uses what is not
   /// supported yet; a constraint with it says nothing more.
   bool Unsupported = false;
@@ -861,6 +875,13 @@ public:
   TypeRepr *ConceptRepr;
   TypeRepr *ForRepr;
   std::vector<FunctionDecl *> Functions;
+  /// `type Real = f64;`: an associated type of the concept, for this type.
+  struct Associated {
+    SourceLoc Loc;
+    llvm::StringRef Name;
+    TypeRepr *Repr;
+  };
+  std::vector<Associated> AssocTypes;
   /// Set by Sema; null when the impl has an error.
   ConceptDecl *Concept = nullptr;
   Type *ForTy = nullptr;

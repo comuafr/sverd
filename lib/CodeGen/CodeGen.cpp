@@ -166,6 +166,7 @@ public:
       return ST;
     }
     case Type::TK_TypeParam:
+    case Type::TK_Assoc:
     case Type::TK_ConstInt:
     case Type::TK_ConstExpr:
     case Type::TK_Error:

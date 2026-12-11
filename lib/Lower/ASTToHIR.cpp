@@ -105,6 +105,13 @@ void sverd::mangleType(const Type *T, std::string &Out) {
     // In the name of a generic, which its instances complete.
     Out += 'T' + std::to_string(cast<TypeParamType>(T)->getIndex()) + '_';
     return;
+  case Type::TK_Assoc: {
+    // As a type parameter, in the name of a generic only.
+    const auto *A = cast<AssocType>(T);
+    Out += 'A' + std::to_string(A->getBase()->getIndex()) + '_' +
+           std::to_string(A->getName().size()) + A->getName().str();
+    return;
+  }
   case Type::TK_Error:
     Out += '?';
     return;

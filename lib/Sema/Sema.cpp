@@ -117,6 +117,8 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
   case TypeRepr::Value:
     Diags.error(T->Loc, "expected a type, not a value");
     return Ctx.getError();
+  case TypeRepr::Assoc:
+    return resolveAssoc(T);
   case TypeRepr::Named: {
     if (auto It = TypeScope.find(T->Name); It != TypeScope.end()) {
       if (!It->second->isValueParam())
@@ -193,6 +195,52 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
     return Ctx.getFunction(std::move(Params), Result, /*Variadic=*/false);
   }
   }
+  return Ctx.getError();
+}
+
+/// `T::Real`: the associated type `Real` of a concept that constrains the
+/// type parameter `T`, or of one it requires (plan §3.9).
+Type *Sema::resolveAssoc(const TypeRepr *T) {
+  auto It = TypeScope.find(T->Name);
+  if (It == TypeScope.end() || It->second->isValueParam()) {
+    if (It != TypeScope.end())
+      Diags.error(T->Loc, "'" + T->Name + "' is a value parameter, not a type");
+    else if (lookupNamedType(T->Name))
+      Diags.error(T->Loc, "the associated type of a type that is not a type "
+                          "parameter is not supported yet");
+    else
+      Diags.error(T->Loc, "unknown type '" + T->Name + "'");
+    return Ctx.getError();
+  }
+  TypeParamType *TP = It->second;
+  std::vector<ConceptDecl *> All;
+  bool Ignored = false;
+  if (CurConcept && CurConcept->Generics[0].Ty == TP)
+    conceptClosure(CurConcept, All, Ignored);
+  for (const ConstraintEnv::Bound &B : Env.concepts(TP))
+    conceptClosure(B.Concept, All, Ignored);
+  AssocType *Found = nullptr;
+  const ConceptDecl *In = nullptr;
+  for (ConceptDecl *C : All)
+    for (size_t I = 0; I != C->AssocTypes.size(); ++I) {
+      if (C->AssocTypes[I].Name != T->Member)
+        continue;
+      if (Found) {
+        Diags.error(T->MemberLoc,
+                    "'" + T->Name + "::" + T->Member + "' is ambiguous: '" +
+                        In->Name + "' and '" + C->Name +
+                        "' both have an associated type '" + T->Member + "'");
+        return Ctx.getError();
+      }
+      Found = Ctx.getAssoc(TP, C, I, C->AssocTypes[I].Name);
+      In = C;
+    }
+  if (Found)
+    return Found;
+  Diags.error(T->MemberLoc,
+              "no associated type '" + T->Member + "' among what " +
+                  (All.empty() ? "'" + T->Name + "', which has no concept, has"
+                               : "the concepts of '" + T->Name + "' declare"));
   return Ctx.getError();
 }
 
@@ -397,7 +445,8 @@ Type *Sema::lookupNamedType(llvm::StringRef Name) const {
 static bool isUserOperand(Type *T) {
   T = stripReferences(T);
   // A type parameter has the operators its concepts require.
-  return T->isAggregate() || T->isEnum() || isa<TypeParamType>(T);
+  return T->isAggregate() || T->isEnum() || isa<TypeParamType>(T) ||
+         isa<AssocType>(T);
 }
 
 /// Whether the language itself gives \p Op to two operands of type \p T.
@@ -1756,15 +1805,17 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
   // A type parameter has the operators its concepts require, and no other.
   if (slotsNamed(Name, nullptr, false).empty())
     for (const Expr *A : Args)
-      if (auto *TP = A->Ty ? dyn_cast<TypeParamType>(stripReferences(A->Ty))
-                           : nullptr) {
+      if (Type *T = A->Ty ? stripReferences(A->Ty) : nullptr;
+          T && (isa<TypeParamType>(T) || isa<AssocType>(T))) {
         if (!Diagnose)
           return nullptr;
-        Diags.error(Loc, "operator '" + Op + "' does not apply to " +
-                             quote(TP) +
-                             (Env.concepts(TP).empty()
-                                  ? ""
-                                  : ": none of its concepts requires it"));
+        auto *AT = dyn_cast<AssocType>(T);
+        auto *TP = AT ? AT->getBase() : cast<TypeParamType>(T);
+        Diags.error(Loc, "operator '" + Op + "' does not apply to " + quote(T) +
+                             (Env.concepts(TP).empty() ? ""
+                              : AT ? ": none of the concepts of " + quote(TP) +
+                                         " requires it"
+                                   : ": none of its concepts requires it"));
         return Ctx.getError();
       }
   if (Candidates.empty()) {
@@ -2305,7 +2356,18 @@ void Sema::declareConcepts(TranslationUnit &TU) {
     if (C->Unsupported)
       continue;
     enterGenerics(C->Generics);
+    CurConcept = C;
     llvm::StringRef Self = C->Generics[0].Name;
+    for (size_t I = 0; I != C->AssocTypes.size(); ++I)
+      for (size_t J = 0; J != I; ++J)
+        if (C->AssocTypes[J].Name == C->AssocTypes[I].Name) {
+          Diags.error(C->AssocTypes[I].Loc, "the associated type '" +
+                                                C->AssocTypes[I].Name +
+                                                "' is already in the concept");
+          Diags.note(C->AssocTypes[J].Loc, "previous one is here");
+          C->Unsupported = true;
+          break;
+        }
     for (ConceptDecl::Required &R : C->Requires) {
       if (R.Args.size() != 1 || R.Args[0]->K != TypeRepr::Named ||
           R.Args[0]->Name != Self) {
@@ -2362,6 +2424,7 @@ void Sema::declareConcepts(TranslationUnit &TU) {
           Diags.note(C->Requirements[J]->Loc, "previous one is here");
         }
     }
+    CurConcept = nullptr;
     TypeScope.clear();
   }
   // A concept cannot require itself.
@@ -2437,6 +2500,62 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     }
     I->Concept = C;
     I->Given.assign(C->Requirements.size(), nullptr);
+    // The associated types: each one of the concept, once.
+    std::vector<Type *> Assoc(C->AssocTypes.size(), nullptr);
+    bool Ok = true;
+    for (const ConceptImplDecl::Associated &A : I->AssocTypes) {
+      Type *Ty = resolveType(A.Repr);
+      size_t At = 0;
+      while (At != Assoc.size() && C->AssocTypes[At].Name != A.Name)
+        ++At;
+      if (At == Assoc.size()) {
+        Diags.error(A.Loc, "'" + A.Name + "' is not an associated type of '" +
+                               C->Name + "'");
+        Ok = false;
+      } else if (Assoc[At]) {
+        Diags.error(A.Loc, "the associated type '" + A.Name +
+                               "' is already in the impl");
+        Ok = false;
+      } else {
+        Assoc[At] = Ty;
+        if (Ty->isError()) {
+          Ok = false;
+        } else if (Ty->hasBorrow()) {
+          Diags.error(A.Repr->Loc, "an associated type cannot hold a "
+                                   "reference or a view");
+          Ok = false;
+        } else if (C->AssocTypes[At].IsCopy && Ty->isMoveOnly()) {
+          Diags.error(A.Repr->Loc, "'" + C->Name + "' declares '" + A.Name +
+                                       "' as 'Copy', and a value of type " +
+                                       quote(Ty) + " is moved");
+          Diags.note(C->AssocTypes[At].Loc, "declared here");
+          Ok = false;
+        }
+      }
+    }
+    for (size_t At = 0; At != Assoc.size(); ++At)
+      if (!Assoc[At]) {
+        Diags.error(I->Loc, "the impl lacks 'type " + C->AssocTypes[At].Name +
+                                " = ...;', which '" + C->Name + "' declares");
+        Diags.note(C->AssocTypes[At].Loc, "declared here");
+        Ok = false;
+      }
+    if (!Ok) {
+      // Said: a use of the concept with this type says no more than that.
+      Unsatisfied[{C, I->ForTy}] = {"the impl of '" + C->Name.str() + "' for " +
+                                        quote(I->ForTy) + " has an error",
+                                    I->Loc};
+      I->Concept = nullptr;
+      continue;
+    }
+    Ctx.AssocTypes[{C, I->ForTy}] = std::move(Assoc);
+  }
+  // The functions, once every associated type is known: a requirement may
+  // mention those of a concept that this one requires.
+  for (ConceptImplDecl *I : TU.ConceptImpls) {
+    ConceptDecl *C = I->Concept;
+    if (!C)
+      continue;
     TypeMap Map;
     Map[C->Generics[0].Ty] = I->ForTy;
     for (FunctionDecl *F : I->Functions) {
@@ -2636,6 +2755,14 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
   Map[C->Generics[0].Ty] = X;
   std::vector<Witness> Found;
   auto Explicit = ConceptImpls.find({C, X});
+  // Only an impl says which the associated types are.
+  if (!C->AssocTypes.empty() && Explicit == ConceptImpls.end())
+    return Fail("'" + C->Name.str() + "' has the associated type '" +
+                    C->AssocTypes[0].Name.str() +
+                    "': a type satisfies it with an impl that gives it, "
+                    "'impl " +
+                    C->Name.str() + "<" + X->str() + "> for " + X->str() + "'",
+                C->AssocTypes[0].Loc);
   for (const FunctionDecl *R : C->Requirements) {
     // What `impl Concept<X> for X` gives comes first.
     if (Explicit != ConceptImpls.end())
@@ -3026,6 +3153,9 @@ bool Sema::unify(Type *P, Type *A, Deduction &D) {
         return false;
     return true;
   }
+  case Type::TK_Assoc:
+    // Tells nothing of the parameter: compared once it is known.
+    return true;
   default:
     return false;
   }
@@ -3211,6 +3341,11 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
         Diags.note(E->Loc, "a type parameter is 'Copy' with a constraint such "
                            "as 'where " +
                                D.Bound[I]->str() + ": Copy'");
+      else if (isa<AssocType>(D.Bound[I]))
+        Diags.note(E->Loc, "an associated type is 'Copy' when its concept "
+                           "declares it so: 'type " +
+                               cast<AssocType>(D.Bound[I])->getName() +
+                               ": Copy;'");
       else
         Diags.note(E->Loc, "a value of this type is moved: the type has a "
                            "destructor, or holds a value that has one");
@@ -3936,9 +4071,11 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
 /// `clone` for the type: a copy of a value that is copied, a new `Array`
 /// with the same elements (plan §3.5). Null when the call is not that.
 Type *Sema::checkBuiltinClone(CallExpr *E) {
+  unsigned Before = Diags.getNumErrors();
   Type *ArgTy = check(E->Args[0], nullptr);
-  if (ArgTy->isError())
-    return ArgTy;
+  // An argument with an error is not checked again as that of a function.
+  if (ArgTy->isError() || Diags.getNumErrors() != Before)
+    return Ctx.getError();
   auto *R = dyn_cast<ReferenceType>(ArgTy);
   if (!R)
     return nullptr;

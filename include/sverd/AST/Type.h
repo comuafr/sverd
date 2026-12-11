@@ -19,6 +19,7 @@ namespace sverd {
 
 class StructDecl;
 class EnumDecl;
+class ConceptDecl;
 
 class Type {
 public:
@@ -34,6 +35,9 @@ public:
     TK_Function,
     /// Abstract type parameter of a generic (plan §3.9).
     TK_TypeParam,
+    /// `T::Real`: the associated type a concept of a type parameter
+    /// declares (plan §3.9).
+    TK_Assoc,
     /// A value in the place of a generic argument or of an array size: an
     /// integer, or an expression on value parameters (plan §3.9).
     TK_ConstInt,
@@ -295,6 +299,31 @@ public:
   /// Position among the parameters of the declaration.
   unsigned getIndex() const { return Index; }
   static bool classof(const Type *T) { return T->getKind() == TK_TypeParam; }
+};
+
+/// `T::Real`: the type that the impl of a concept gives under the name
+/// `Real` for the type `T` stands for (plan §3.9). Nothing is known of it
+/// in the body of a generic but that it holds no reference nor view; an
+/// instance has the type itself.
+class AssocType : public Type {
+  TypeParamType *Base;
+  const ConceptDecl *Concept;
+  unsigned Index;
+  llvm::StringRef Name;
+
+public:
+  AssocType(TypeParamType *Base, const ConceptDecl *Concept, unsigned Index,
+            llvm::StringRef Name)
+      : Type(TK_Assoc), Base(Base), Concept(Concept), Index(Index), Name(Name) {
+  }
+  TypeParamType *getBase() const { return Base; }
+  /// The concept that declares it, and its position there.
+  const ConceptDecl *getConcept() const { return Concept; }
+  unsigned getIndex() const { return Index; }
+  llvm::StringRef getName() const { return Name; }
+  /// Declared `type Name: Copy;`.
+  bool isCopy() const;
+  static bool classof(const Type *T) { return T->getKind() == TK_Assoc; }
 };
 
 /// An `isize` known at compile time, as a generic argument or as the size

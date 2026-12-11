@@ -22,6 +22,19 @@ pub concept Numeric<T> requires Copy<T>, Zero<T> {
 // CHECK-NEXT: )
 concept Empty<T> { }
 
+// Associated types: declared in the concept, given by the impl, used as
+// `T::Real`.
+// CHECK: (concept Scalar<T>
+// CHECK-NEXT:   (type Real: Copy)
+// CHECK-NEXT:   (type Buf)
+// CHECK-NEXT:   (fn abs (x: T) -> T::Real)
+// CHECK-NEXT: )
+concept Scalar<T> {
+  type Real: Copy;
+  type Buf;
+  fn abs(x: T) -> T::Real;
+}
+
 // `impl Concept<X> for X`: what the type lacks to satisfy the concept.
 // CHECK: (impl Zero<f64> for f64
 // CHECK-NEXT:   (fn zero () -> f64
@@ -34,7 +47,24 @@ concept Empty<T> { }
 impl Zero<f64> for f64 { fn zero() -> f64 { return 0.0; } }
 impl Empty<[2]f64> for [2]f64 { }
 
+// The impl gives the associated types.
+// CHECK: (impl Scalar<f32> for f32
+// CHECK-NEXT:   (type Real = f32)
+// CHECK-NEXT:   (type Buf = Array<f32, 1>)
+// CHECK-NEXT:   (fn abs (x: f32) -> f32
+impl Scalar<f32> for f32 {
+  type Real = f32;
+  type Buf = Array<f32, 1>;
+  fn abs(x: f32) -> f32 { return x; }
+}
+
 // CHECK: (fn dot<T, N: isize> (a: &[N]T, b: &[N]T) -> T where T: Numeric
 fn dot<T, N: isize>(a: &[N]T, b: &[N]T) -> T where T: Numeric {
   return T::zero();
+}
+
+// CHECK: (fn norm<T> (x: T, b: &[2]T::Buf) -> T::Real where T: Scalar
+fn norm<T>(x: T, b: &[2]T::Buf) -> T::Real where T: Scalar {
+  let r: T::Real = abs(x);
+  return r;
 }

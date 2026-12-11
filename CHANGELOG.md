@@ -476,3 +476,28 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Forme d'appel** : `clone(&x)` seulement ; ni `x.clone()` (l'appel par méthode ne prend pas de référence implicite), ni `clone` d'une vue.
 - Sans `clone` pour le type, le message est générique (« no 'clone' for these arguments ») ; s'il existe un `clone` pour un autre type, c'est l'erreur de type ordinaire (« expected '&Own', found '&Buf' »).
 - `sverd_array_alloc` a été réorganisé dans le runtime (partie commune avec `sverd_array_clone`) : même comportement, la mémoire reste mise à zéro.
+
+## 2026-12-11
+
+### Tour 26
+
+**Demandé** : « oui, pousse et démarre les types associés » (fin du morceau 3 de l'étape 4 de M3).
+
+**Fait** :
+- Commit `dcebfff` (tour 25) poussé sur `origin/main`.
+- **Types associés** (§3.9) : `type Real;` dans un concept, `type Real = f64;` dans chaque `impl Concept<X> for X`, `T::Real` dans les exigences (y compris celles d'un concept qui requiert le premier) et partout dans un générique où `T` porte le concept : signature, corps, `Box<T::Real>`, `[2]T::Id`, `View<T::Real, 1>`.
+- **Nouveau type `AssocType`** (paramètre, concept, rang) : abstrait à la définition, remplacé par `ASTContext::substitute` à l'instance, ou par le type associé d'un autre paramètre quand un générique en appelle un autre. Aucun changement dans le HIR, l'élaboration ni la monomorphisation.
+- **Seul un `impl` donne les types associés** : un concept qui en a n'est pas satisfait structurellement. L'`impl` peut ne donner que les types, les fonctions étant alors cherchées comme d'habitude.
+- **`type Real: Copy;`** : un type associé déclaré ainsi se copie dans un corps générique, et l'`impl` ne peut donner qu'un type qui se copie. Sans cette déclaration, une valeur de type `T::Real` est déplacée, et un type associé qui possède (`Array<f64, 1>`, struct à destructeur) est détruit une fois.
+- Diagnostics : type associé inconnu, ambigu entre deux concepts, manquant, en double ou étranger dans un `impl`, type qui contient un emprunt, type move-only pour un `Copy`, opérateur sur `T::Real`, `T::Real` passé à une contrainte `Copy` ou à un concept.
+- Corrigé en passant : `clone(&f(x))` signalait deux fois « cannot take the address of a temporary value », puis une troisième erreur.
+- Tests : `test/sema/concepts-assoc.sverd`, `test/sema/concepts-assoc-moves.sverd`, `test/exec/concepts-assoc.sverd`, compléments dans `test/parse/concepts.sverd` et `test/parse/errors.sverd`. 96 tests passent, aussi avec le compilateur sous ASan ; fuzzing sous ASan sur les programmes à concepts et à types associés : 6800 exécutions, aucun crash.
+- Documentation : §3.9 (types associés), §13 point 18, `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **Décision prise seul, à trancher par l'auteur** (§13, point 18) : la forme `type Real: Copy;`. Le plan ne prévoit que `type Scalar;`. Sans elle, le code numérique ne s'écrit pas (`y * r` puis `re(y) + r` déplace `r`). L'alternative est la contrainte au site d'usage, `where T::Real: Copy`.
+- **Aucune autre contrainte sur un type associé** : `type Real: Numeric;` et `where T::Real: Numeric` sont « not supported yet ». Dans un corps générique, on ne peut donc pas écrire `abs(x) + abs(y)` : il faut que le concept de `T` exige lui-même l'opération (`fn add(a: T::Real, b: T::Real) -> T::Real`). `T::Real` ne peut pas non plus être passé à un générique contraint par un concept.
+- **`f64::Real`** (type associé d'un type qui n'est pas un paramètre) : « not supported yet ».
+- **`T::nom()` ou `nom(...)`** : une exigence dont un paramètre est de type `T::Real` s'appelle `from(r)`, pas `T::from(r)`. La règle existante (« aucun paramètre ne mentionne `T` ») compte `T::Real` comme une mention de `T`.
+- **Un type associé ne contient ni référence ni vue** : même règle provisoire que pour le type lui-même (§13, point 17).
+- Les limites du tour 25 restent : fonctions d'un `impl` de concept invisibles hors du concept (`tag(&q)` hors générique ne trouve pas le `tag` de l'`impl`), pas d'`impl` générique, règle de l'orphelin sans objet avant les modules.

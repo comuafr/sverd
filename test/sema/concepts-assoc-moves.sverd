@@ -1,0 +1,34 @@
+// RUN: %sverdc --verify %s
+
+// A value of an associated type is moved unless its concept declares the
+// type `Copy` (plan §3.5, §3.9), and it holds no reference nor view.
+
+concept Shape<T> {
+  type Id;
+  type Len: Copy;
+  fn tag(x: &T) -> T::Id;
+  fn len(x: &T) -> T::Len;
+  fn same(a: &T::Id, b: &T::Id) -> bool;
+}
+
+fn moved<T>(x: &T) -> T::Id where T: Shape {
+  let i = tag(x);
+  let j = i; // expected-note {{moved here}}
+  let n = len(x);
+  let m = n;
+  let k = n;
+  return i; // expected-error {{use of 'i' after it was moved}}
+}
+fn from_field<T>(p: &[2]T::Id) -> T::Id where T: Shape {
+  return p[0]; // expected-error {{cannot move a value of type 'T::Id' out of an array element}}
+}
+// Returning it is returning a value that borrows nothing.
+fn local<T>(x: T) -> T::Id where T: Shape {
+  return tag(&x);
+}
+fn fine<T>(x: &T, p: &[2]T::Len) -> bool where T: Shape {
+  let a = tag(x);
+  let b = tag(x);
+  let l = p[1];
+  return same(&a, &b);
+}

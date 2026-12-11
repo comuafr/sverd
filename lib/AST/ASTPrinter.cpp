@@ -105,6 +105,9 @@ public:
     case TypeRepr::Named:
       OS << T->Name;
       return;
+    case TypeRepr::Assoc:
+      OS << T->Name << "::" << T->Member;
+      return;
     case TypeRepr::Array:
       OS << "[";
       inlineExpr(T->Size);
@@ -466,6 +469,8 @@ public:
       typeArgs(C->Requires[I].Args);
     }
     OS << '\n';
+    for (const ConceptDecl::Associated &A : C->AssocTypes)
+      OS << "  (type " << A.Name << (A.IsCopy ? ": Copy" : "") << ")\n";
     for (const FunctionDecl *F : C->Requirements) {
       OS << "  ";
       function(F);
@@ -480,6 +485,11 @@ public:
     type(I->ForRepr);
     OS << '\n';
     Nest N(*this);
+    for (const ConceptImplDecl::Associated &A : I->AssocTypes) {
+      OS << "  (type " << A.Name << " = ";
+      type(A.Repr);
+      OS << ")\n";
+    }
     for (const FunctionDecl *F : I->Functions) {
       OS << "  ";
       function(F);

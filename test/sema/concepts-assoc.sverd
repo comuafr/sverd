@@ -1,0 +1,111 @@
+// RUN: %sverdc --verify %s
+
+// Associated types (plan §3.9): `type Real;` in a concept, `type Real =
+// f64;` in each impl, `T::Real` in the requirements and in a generic.
+
+struct Cx { re: f64, im: f64 }
+struct Q { v: f64 }
+struct Tag { id: i32 }
+fn drop(t: &mut Tag) { }
+
+concept Scalar<T> requires Copy<T> {
+  type Real: Copy; // expected-note 2 {{declared here}} expected-note {{'Scalar' has the associated type 'Real': a type satisfies it with an impl that gives it, 'impl Scalar<Q> for Q'}}
+  fn abs(x: T) -> T::Real; // expected-note {{required: 'abs(u8) -> u8'}} expected-note {{there is no 'abs(u8) -> u8'}}
+  fn scale(x: T, s: T::Real) -> T;
+}
+concept Shape<T> {
+  type Id;
+  fn tag(x: &T) -> T::Id;
+}
+// A concept sees the associated types of those it requires.
+concept Normed<T> requires Scalar<T> {
+  fn unit() -> T::Real; // expected-note {{there is no 'unit() -> f32' in an impl of 'f32'}}
+  fn far(x: T, r: T::Real) -> bool;
+}
+
+impl Scalar<Cx> for Cx {
+  type Real = f64;
+  fn abs(x: Cx) -> f64 { return x.re; }
+  fn scale(x: Cx, s: f64) -> Cx { return Cx { re: x.re * s, im: x.im * s }; }
+}
+impl Normed<Cx> for Cx {
+  fn unit() -> f64 { return 1.0; }
+  fn far(x: Cx, r: f64) -> bool { return x.re > r; }
+}
+// The impl may give the types only: the functions are found as usual,
+// here the free function and the operator of the language.
+fn abs(x: f32) -> f32 { return x; }
+fn scale(x: f32, s: f32) -> f32 { return x * s; }
+impl Scalar<f32> for f32 { type Real = f32; }
+impl Shape<Q> for Q {
+  type Id = Tag;
+  fn tag(x: &Q) -> Tag { return Tag { id: 1 }; }
+}
+
+fn norm<T>(x: T) -> T::Real where T: Scalar { // expected-note 3 {{the constraint is here}}
+  let r: T::Real = abs(x);
+  let again = r;
+  return r;
+}
+fn twice<U>(x: U, s: U::Real) -> U::Real where U: Normed { // expected-note {{the constraint is here}}
+  let y = scale(scale(x, s), U::unit());
+  if far(y, s) { return s; }
+  return norm(y);
+}
+fn first<T>(v: View<T, 1>, s: View<T::Real, 1>) -> T where T: Scalar {
+  return scale(v[0], s[0]);
+}
+
+fn ok() {
+  let z = Cx { re: 3.0, im: 4.0 };
+  let a: f64 = norm(z);
+  let b: f32 = norm(1.5f32);
+  let c: f64 = twice(z, 2.0);
+  let d: f64 = norm::<Cx>(z);
+}
+
+// Declarations.
+concept Dup<T> { type A; type A; } // expected-error {{the associated type 'A' is already in the concept}} expected-note {{previous one is here}}
+concept Sub<T> requires Scalar<T> { fn h(x: T) -> T::Nope; } // expected-error {{no associated type 'Nope' among what the concepts of 'T' declare}}
+concept Out<T> { fn f(x: T) -> U::X; fn k(x: T) -> f64::Real; } // expected-error {{unknown type 'U'}} expected-error {{the associated type of a type that is not a type parameter is not supported yet}}
+concept Two<T> { type Real; fn g(x: T) -> T::Real; }
+fn amb<T>(x: T) -> T::Real where T: Scalar, T: Two { return abs(x); } // expected-error {{'T::Real' is ambiguous: 'Scalar' and 'Two' both have an associated type 'Real'}}
+fn none<T>(x: T) -> T::Real { return x; } // expected-error {{no associated type 'Real' among what 'T', which has no concept, has}}
+fn val<N: isize>() -> N::Real { } // expected-error {{'N' is a value parameter, not a type}}
+struct Holds<T> { r: T::Real } // expected-error {{no associated type 'Real' among what 'T', which has no concept, has}}
+
+// Impls.
+impl Scalar<f64> for f64 { } // expected-error {{the impl lacks 'type Real = ...;', which 'Scalar' declares}} expected-note {{the impl of 'Scalar' for 'f64' has an error}}
+impl Scalar<i32> for i32 { type Real = &i32; } // expected-error {{an associated type cannot hold a reference or a view}}
+impl Scalar<i64> for i64 { type Real = i64; type Real = i32; type Imag = i64; } // expected-error {{the associated type 'Real' is already in the impl}} expected-error {{'Imag' is not an associated type of 'Scalar'}}
+impl Scalar<u8> for u8 { // expected-error {{with this impl, 'u8' still does not satisfy 'Scalar'}}
+  type Real = u8;
+  fn abs(x: u8) -> f64 { return 0.0; } // expected-error {{'abs' does not have the signature 'Scalar' requires}}
+  fn scale(x: u8, s: u8) -> u8 { return x; }
+}
+impl Shape<Cx> for Cx {
+  type Id = Unknown; // expected-error {{unknown type 'Unknown'}}
+  fn tag(x: &Cx) -> i32 { return 0; }
+}
+impl Scalar<bool> for bool { type Real = Array<f64, 1>; } // expected-error {{'Scalar' declares 'Real' as 'Copy', and a value of type 'Array<f64, 1>' is moved}}
+
+// Uses.
+fn uses<T>(x: T, y: T) -> T::Real where T: Scalar {
+  let a = abs(x);
+  let c: T::Real = 1.0; // expected-error {{expected 'T::Real', found 'f64'}}
+  let d: f64 = a; // expected-error {{expected 'f64', found 'T::Real'}}
+  let n = norm(a); // expected-error {{'T::Real' does not satisfy 'T: Scalar', which 'norm' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet}}
+  let e = a as f64; // expected-error {{cannot cast 'T::Real' to 'f64'}}
+  return a + abs(y); // expected-error {{operator '+' does not apply to 'T::Real': none of the concepts of 'T' requires it}}
+}
+fn dup<V>(v: V) -> V where V: Copy { return v; } // expected-note {{the constraint is here}}
+fn id_of<T>(x: &T) where T: Shape {
+  let i = dup(tag(x)); // expected-error {{'T::Id' does not satisfy 'V: Copy', which 'dup' requires}} expected-note {{an associated type is 'Copy' when its concept declares it so: 'type Id: Copy;'}}
+}
+fn calls() {
+  let q = Q { v: 1.0 };
+  let a = norm(q); // expected-error {{'Q' does not satisfy 'T: Scalar', which 'norm' requires}}
+  let b = norm(2.0); // expected-error {{'f64' does not satisfy 'T: Scalar', which 'norm' requires}}
+  let c: i32 = norm(1.5f32); // expected-error {{expected 'i32', found 'f32'}}
+  let d = twice(1.5f32, 1.0f32); // expected-error {{'f32' does not satisfy 'U: Normed', which 'twice' requires}}
+}

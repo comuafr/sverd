@@ -53,6 +53,14 @@ ArrayType *ASTContext::getArrayOfSize(Type *Element, Type *Size) {
   return T;
 }
 
+AssocType *ASTContext::getAssoc(TypeParamType *Base, const ConceptDecl *C,
+                                unsigned Index, llvm::StringRef Name) {
+  AssocType *&T = Assocs[{Base, C, Index}];
+  if (!T)
+    T = make<AssocType>(Base, C, Index, Name);
+  return T;
+}
+
 ConstIntType *ASTContext::getConstInt(int64_t V) {
   ConstIntType *&T = ConstInts[V];
   if (!T)
@@ -214,6 +222,20 @@ Type *ASTContext::substitute(Type *T, const TypeMap &Map) {
     auto It = Map.find(llvm::cast<TypeParamType>(T));
     return It == Map.end() ? T : It->second;
   }
+  case Type::TK_Assoc: {
+    // Of another type parameter, the same associated type; of a type,
+    // what its impl of the concept says.
+    auto *A = llvm::cast<AssocType>(T);
+    auto It = Map.find(A->getBase());
+    if (It == Map.end())
+      return T;
+    if (auto *TP = llvm::dyn_cast<TypeParamType>(It->second))
+      return getAssoc(TP, A->getConcept(), A->getIndex(), A->getName());
+    auto Given = AssocTypes.find({A->getConcept(), It->second});
+    if (Given == AssocTypes.end() || A->getIndex() >= Given->second.size())
+      return getError();
+    return Given->second[A->getIndex()];
+  }
   case Type::TK_ConstExpr: {
     auto *X = llvm::cast<ConstExprType>(T);
     return getConstExpr(X->getOp(), substitute(X->getLHS(), Map),
@@ -275,6 +297,7 @@ static std::string findInvalid(const Type *T, std::set<const Type *> &Seen) {
   case Type::TK_Enum:
   case Type::TK_Error:
   case Type::TK_TypeParam:
+  case Type::TK_Assoc:
   case Type::TK_ConstInt:
     return "";
   case Type::TK_ConstExpr: {

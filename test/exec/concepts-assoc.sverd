@@ -1,0 +1,150 @@
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=HIR
+
+// Associated types (plan §3.9): each impl of a concept names them, and an
+// instance of a generic has the types themselves.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Cx { re: f64, im: f64 }
+struct Box<U> { v: U }
+
+concept Field<T> requires Copy<T> {
+  type Real: Copy;
+  fn re(x: T) -> T::Real;
+  fn from(r: T::Real) -> T;
+  fn lift(r: T::Real, x: T) -> T;
+  fn operator*(x: T, r: T::Real) -> T;
+  fn one() -> T::Real;
+}
+impl Field<Cx> for Cx {
+  type Real = f64;
+  fn re(x: Cx) -> f64 { return x.re; }
+  fn from(r: f64) -> Cx { return Cx { re: r, im: 0.0 }; }
+  fn lift(r: f64, x: Cx) -> Cx { return Cx { re: r + x.re, im: x.im }; }
+  fn operator*(x: Cx, r: f64) -> Cx {
+    return Cx { re: x.re * r, im: x.im * r };
+  }
+  fn one() -> f64 { return 1.0; }
+}
+// `*` is the operator of the language: `f32 * f32`.
+impl Field<f32> for f32 {
+  type Real = f32;
+  fn re(x: f32) -> f32 { return x; }
+  fn from(r: f32) -> f32 { return r; }
+  fn lift(r: f32, x: f32) -> f32 { return r + x; }
+  fn one() -> f32 { return 1.0; }
+}
+
+fn add<T>(x: T, r: T::Real) -> T where T: Field { return lift(r, x); }
+fn wrap<T>(x: T) -> Box<T::Real> where T: Field {
+  return Box::<T::Real> { v: re(x) };
+}
+// A generic that calls others: `U::Real` is their `T::Real`.
+fn outer<U>(x: U, r: U::Real) -> U::Real where U: Field {
+  let y = add(x, r);
+  let z = y * r;
+  let b: Box<U::Real> = wrap(z);
+  let w = lift(U::one(), from(b.v));
+  return re(w);
+}
+fn pick<T>(v: View<T, 1>, rs: View<T::Real, 1>) -> T::Real where T: Field {
+  return re(v[0] * rs[1]);
+}
+
+// An associated type that owns: moved, and destroyed once.
+struct Tag { id: i32 }
+fn drop(t: &mut Tag) { unsafe { printf("drop %d\n", t.id); } }
+struct Pair<A, B> { a: A, b: B }
+struct Sq { n: isize }
+
+concept Shape<T> {
+  type Buf;
+  type Id;
+  fn make(x: &T) -> T::Buf;
+  fn total(b: &T::Buf) -> f64;
+  fn tag(x: &T) -> T::Id;
+}
+concept Named<T> requires Shape<T> {
+  fn show(i: &T::Id);
+  fn both(x: &T) -> Pair<T::Id, T::Buf>;
+}
+impl Shape<Sq> for Sq {
+  type Buf = Array<f64, 1>;
+  type Id = Tag;
+  fn make(x: &Sq) -> Array<f64, 1> {
+    let mut a = Array::<f64, 1>::new(x.n);
+    for i in 0..x.n { a[i] = (i + 1) as f64; }
+    return a;
+  }
+  fn total(b: &Array<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..b.len() { s += b[i]; }
+    return s;
+  }
+  fn tag(x: &Sq) -> Tag { return Tag { id: x.n as i32 }; }
+}
+impl Named<Sq> for Sq {
+  fn show(i: &Tag) { unsafe { printf("tag %d\n", i.id); } }
+  fn both(x: &Sq) -> Pair<Tag, Array<f64, 1>> {
+    let mut b = Array::<f64, 1>::new(2);
+    b[1] = 0.5;
+    return Pair::<Tag, Array<f64, 1>> { a: Tag { id: 99 }, b: b };
+  }
+}
+fn keep<T>(x: &T) -> T::Buf where T: Shape {
+  let b = make(x);
+  let unused = make(x);
+  let t = tag(x);
+  return b;
+}
+fn pass<T>(b: T::Buf, x: &T) -> f64 where T: Shape { return total(&b); }
+fn all<T>(x: &T) -> f64 where T: Named {
+  let i: T::Id = tag(x);
+  show(&i);
+  let p = both(x);
+  show(&p.a);
+  let two: [2]T::Id = [tag(x), tag(x)];
+  return pass::<T>(keep(x), x) + total(&p.b);
+}
+
+fn main() -> i32 {
+  let z = Cx { re: 1.0, im: 2.0 };
+  let a = add(z, 2.5);
+  let b: f32 = add(1.0f32, 2.0f32);
+  let c = outer(z, 3.0);
+  let d = outer::<f32>(2.0f32, 0.5f32);
+  let mut zs = Array::<Cx, 1>::new(2);
+  zs[0] = z;
+  let mut rs = Array::<f64, 1>::new(2);
+  rs[1] = 20.0;
+  // CHECK: 3.5 3 13 2.25 20
+  unsafe { printf("%g %g %g %g %g\n", a.re, b as f64, c, d as f64, pick(zs, rs)); }
+
+  let s = Sq { n: 4 };
+  // CHECK-NEXT: drop 4
+  // CHECK-NEXT: 10
+  unsafe { printf("%g\n", pass::<Sq>(keep(&s), &s)); }
+  // CHECK-NEXT: tag 4
+  // CHECK-NEXT: tag 99
+  // CHECK-NEXT: drop 4
+  // CHECK-NEXT: drop 4
+  // CHECK-NEXT: drop 4
+  // CHECK-NEXT: drop 99
+  // CHECK-NEXT: drop 4
+  // CHECK-NEXT: 10.5
+  unsafe { printf("%g\n", all(&s)); }
+  return 0;
+}
+
+// No associated type is left in an instance, and a slot is the function
+// of the impl or the operator.
+// HIR-NOT: ::Real
+// HIR-NOT: ::Buf
+// HIR-NOT: ::Id
+// HIR-DAG: fn _Sv{{.*}}5outer{{.*}}(x: Cx, r: f64) -> f64 {
+// HIR-DAG: fn _Sv{{.*}}5outer{{.*}}(x: f32, r: f32) -> f32 {
+// HIR-DAG: fn _Sv{{.*}}4wrap{{.*}}(x: Cx) -> Box<f64> {
+// HIR-DAG: fn _Sv{{.*}}4keep{{.*}}(x: &Sq) -> Array<f64, 1> {
+// HIR-DAG: fn _Sv{{.*}}4pick{{.*}}(v: View<Cx, 1>, rs: View<f64, 1>) -> f64 {

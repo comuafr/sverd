@@ -68,8 +68,13 @@ bool Type::isMoveOnly() const {
     return S->getDecl()->IsMoveOnly;
   if (const auto *P = dyn_cast<TypeParamType>(this))
     return !P->isValueParam() && !P->isCopy();
+  // An associated type is, unless the concept declares it `Copy`.
+  if (const auto *A = dyn_cast<AssocType>(this))
+    return !A->isCopy();
   return K == TK_HeapArray;
 }
+
+bool AssocType::isCopy() const { return Concept->AssocTypes[Index].IsCopy; }
 
 bool Type::isValue() const {
   if (const auto *P = dyn_cast<TypeParamType>(this))
@@ -85,6 +90,7 @@ bool Type::isDependent() const {
   case TK_ConstInt:
     return false;
   case TK_TypeParam:
+  case TK_Assoc:
     return true;
   case TK_ConstExpr: {
     const auto *X = cast<ConstExprType>(this);
@@ -215,6 +221,9 @@ std::string Type::str() const {
   }
   case TK_TypeParam:
     return cast<TypeParamType>(this)->getName().str();
+  case TK_Assoc:
+    return cast<AssocType>(this)->getBase()->getName().str() +
+           "::" + cast<AssocType>(this)->getName().str();
   case TK_Error:
     return "<error>";
   }
