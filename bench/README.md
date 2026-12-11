@@ -45,7 +45,7 @@ Chaque kernel est dans `kernels/<nom>/`, avec la même interface C (`harness/ker
 | 3f, 3g, Fortran | `fortran.f90` | flang et gfortran, `-O3 -march=native` |
 | 3f+, 3g+, Fortran fast-math | `fortran.f90` | flang `-O3 -ffast-math`, gfortran `-Ofast` |
 | 4, IR annoté à la main | `sverd.ll` | `opt -O3 -mcpu=native -vector-library=LIBMVEC`, puis `llc -O3` |
-| S, Sverd par `sverdc` | `<nom>.sverd` | `sverdc -O3 -march=native -c`, après les substitutions de `SVERD_GAPS` (`run.py`) |
+| S, Sverd par `sverdc` | `<nom>.sverd` | `sverdc -O3 -march=native -fveclib=libmvec -c`, après les substitutions de `SVERD_GAPS` (`run.py`) |
 | 5p, plafond par Polly | `expert.cpp` | variante 2, plus `-mllvm -polly` |
 | 5h, plafond à la main | `tiled.cpp` | comme la variante 2 (`dgemm` et `stencil` seulement) |
 
@@ -84,4 +84,4 @@ Les sommes de contrôle de toutes les variantes sont comparées (tolérance rela
 
 ### Variante S
 
-Le fichier `.sverd` de chaque kernel est compilé par `sverdc` tel qu'il est. Ce qu'il ne sait pas encore compiler est remplacé avant, par la table `SVERD_GAPS` de `run.py` : `parallel for` et `reduce(...) for` deviennent `for`, `[[pure]]` est retiré, `p.offset(n)` devient un calcul d'adresse. Le concept `Numeric`, qui viendra de `core`, est ajouté en tête (`SVERD_CORE`). Chaque ligne retirée de cette table est une étape de M4. La source adaptée, l'IR optimisé et la liste des substitutions faites sont dans `build/vS/` (`.sverd`, `.opt.ll`, `.remarks`).
+Le fichier `.sverd` de chaque kernel est compilé par `sverdc` tel qu'il est. Ce qu'il ne sait pas encore compiler est remplacé avant, par la table `SVERD_GAPS` de `run.py` : `parallel for` devient `for`, `[[pure]]` est retiré, `p.offset(n)` devient un calcul d'adresse. Le concept `Numeric`, qui viendra de `core`, est ajouté en tête (`SVERD_CORE`). Chaque ligne retirée de cette table est une étape de M4. La source adaptée, l'IR optimisé et la liste des substitutions faites sont dans `build/vS/` (`.sverd`, `.opt.ll`, `.remarks`).

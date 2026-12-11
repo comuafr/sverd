@@ -128,7 +128,7 @@ def build_sverdc(src, obj, log):
     adapted = obj.with_suffix(".sverd")
     adapted.write_text(text)
     log.write_text("\n".join(used) + "\n")
-    flags = ["-O3", "-march=native"]
+    flags = ["-O3", "-march=native", "-fveclib=libmvec"]
     run([str(SVERDC), *flags, "-c", str(adapted), "-o", str(obj)])
     r = run([str(SVERDC), *flags, "--emit-llvm", str(adapted), "-o", "-"])
     obj.with_suffix(".opt.ll").write_text(r.stdout)
@@ -151,8 +151,8 @@ VARIANTS = [
      build_gfortran(["-Ofast", "-march=native"])),
     ("4", "LLVM IR annoté à la main (cible de `sverdc`), `opt -O3` puis `llc`",
      "sverd.ll", build_ir),
-    ("S", "Sverd compilé par `sverdc -O3 -march=native`, sans ce qu'il ne "
-     "sait pas encore faire (`parallel for`, `reduce`, `[[pure]]`, `-fveclib`)",
+    ("S", "Sverd compilé par `sverdc -O3 -march=native -fveclib=libmvec`, "
+     "sans ce qu'il ne sait pas encore faire (`parallel for`, `[[pure]]`)",
      None, build_sverdc),
     ("5p", "plafond : source de (2) avec Polly", "expert.cpp",
      build_clang(EXPERT + ["-mllvm", "-polly"])),
@@ -192,7 +192,7 @@ def build(kernels, variants):
                 sys.exit(f"build failed: {vid} {k}\n{e.stderr}")
             objs[k] = obj
         exe = d / "bench"
-        rt = [str(SVERDC.parent / "libsverd_rt.a")] if vid == "S" else []
+        rt = [str(SVERDC.parent / "libsverd_rt.a"), "-lmvec"] if vid == "S" else []
         run([CLANGXX, str(driver), *map(str, objs.values()), *rt, "-lm", "-o",
              str(exe)])
         built[vid] = (exe, objs)

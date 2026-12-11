@@ -824,7 +824,7 @@ source ─► Lexer ─► Parser ─► AST
 - Un module IR par unité de compilation. Vérification systématique du HIR (vérificateur maison) et de l'IR (`verifyModule`) en mode debug du compilateur.
 - Le driver construit le pipeline avec `llvm::PassBuilder` (`buildPerModuleDefaultPipeline`), avec des *extension points* pour insérer des passes spécifiques plus tard. Pour la liaison : appel à `clang` ou `lld`.
 - **Cible** : `-march=` / `-mcpu=` (défaut : base générique de la cible ; `native` disponible), traduits en attributs de fonction `target-cpu`, `target-features`, `tune-cpu`. Sans eux, LLVM ne génère pas d'AVX ni de SVE.
-- **Maths vectorielles** : `-fveclib=` (libmvec, SVML, ArmPL, SLEEF, Accelerate) configure `TargetLibraryInfo`. Sans cela, les boucles qui appellent `exp`, `log`, `sin` ne vectorisent pas.
+- **Maths vectorielles** : `-fveclib=` (libmvec, SVML, ArmPL, SLEEF, Accelerate) configure `TargetLibraryInfo`. Sans cela, les boucles qui appellent `exp`, `log`, `sin` ne vectorisent pas. En place : `-fveclib=none|libmvec|SVML|AMDLIBM|SLEEF|ArmPL|MASSV|Accelerate|Darwin_libsystem_m`, `none` par défaut. Avec `libmvec`, l'édition de liens ajoute `-lmvec` ; les autres bibliothèques ne font pas partie du système et sont à lier par l'utilisateur.
 - Autres options : `-ffp-contract=`, `-fcheck-alias`, `-fno-noalias`, `-Wtemporary`, `--emit-hir`, `--emit-llvm`.
 
 ### 6.3 HIR, l'IR intermédiaire (D23)

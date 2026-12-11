@@ -1,0 +1,24 @@
+// RUN: %sverdc -O3 -march=x86-64-v3 -fveclib=libmvec %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 %s -o %t.none && %t.none | %FileCheck %s
+
+// A program compiled with `-fveclib=libmvec` links with the library and
+// gives the values of the scalar functions, to the last digits.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn main() -> i32 {
+  let mut x = Array::<f64, 1>::new(64);
+  for i in 0..64 { x[i] = (i as f64) / 16.0; }
+  let mut e = 0.0;
+  let mut l = 0.0;
+  let mut s = 0.0;
+  reduce(+: e, l, s) for i in 0..x.len() {
+    e += exp(x[i]);
+    l += log(x[i] + 1.0);
+    s += sin(x[i]) + cos(x[i]);
+  }
+  unsafe { printf("%.9g %.9g %.9g\n", e, l, s); }
+  return 0;
+}
+
+// CHECK: 831.0504{{[0-9]+}} 63.9461{{[0-9]+}} 15.5500{{[0-9]+}}

@@ -8,8 +8,10 @@
 #include "sverd/Parse/Parser.h"
 #include "sverd/Sema/Sema.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/ADT/StringSwitch.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/LegacyPassManager.h"
+#include "llvm/IR/SystemLibraries.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Passes/PassBuilder.h"
@@ -37,6 +39,9 @@ struct Options {
   std::string March;
   bool Verify = false;
   bool Prelude = true;
+  /// `-fveclib=`: where the vector variants of `exp`, `log`, `sin`... are
+  /// (plan §6.2).
+  llvm::VectorLibrary VecLib = llvm::VectorLibrary::NoLibrary;
   /// -1: follow the optimisation level (on at -O0).
   int Checks = -1;
   LowerOptions Lower;
@@ -107,6 +112,10 @@ const char *const Usage =
     "  -march=<cpu>        target CPU; 'native' for this machine (default:\n"
     "                      the generic baseline of the target)\n"
     "  -ffp-contract=on|off  allow fused multiply-add (default: on)\n"
+    "  -fveclib=<lib>      vector math library, so that a loop calling exp,\n"
+    "                      log, sin... vectorises: none (default), libmvec,\n"
+    "                      SVML, AMDLIBM, SLEEF, ArmPL, MASSV, Accelerate,\n"
+    "                      Darwin_libsystem_m\n"
     "  -fchecks, -fno-checks  debug checks: array bounds, integer overflow,\n"
     "                      division by zero (default: on at -O0 only)\n"
     "  -fno-prelude        do not declare 'Option', 'Result' and their\n"
@@ -157,6 +166,22 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.OptLevel = A[2] - '0';
     } else if (A.consume_front("-march=") || A.consume_front("-mcpu=")) {
       O.March = A.str();
+    } else if (A.consume_front("-fveclib=")) {
+      using VL = llvm::VectorLibrary;
+      auto Lib = llvm::StringSwitch<std::optional<VL>>(A)
+                     .Case("none", VL::NoLibrary)
+                     .Case("libmvec", VL::LIBMVEC)
+                     .Case("SVML", VL::SVML)
+                     .Case("AMDLIBM", VL::AMDLIBM)
+                     .Case("SLEEF", VL::SLEEFGNUABI)
+                     .Case("ArmPL", VL::ArmPL)
+                     .Case("MASSV", VL::MASSV)
+                     .Case("Accelerate", VL::Accelerate)
+                     .Case("Darwin_libsystem_m", VL::DarwinLibSystemM)
+                     .Default(std::nullopt);
+      if (!Lib)
+        return Fail("unknown vector library '" + A + "' in -fveclib=");
+      O.VecLib = *Lib;
     } else if (A == "-ffp-contract=on" || A == "-ffp-contract=off") {
       O.CG.FPContract = A.ends_with("on");
     } else if (A == "-g") {
@@ -314,13 +339,14 @@ std::unique_ptr<llvm::TargetMachine> createTargetMachine(Options &O) {
                              llvm::Reloc::PIC_, std::nullopt, Level));
 }
 
-void optimize(llvm::Module &M, llvm::TargetMachine &TM, unsigned OptLevel) {
+void optimize(llvm::Module &M, llvm::TargetMachine &TM, unsigned OptLevel,
+              llvm::VectorLibrary VecLib) {
   llvm::PassBuilder PB(&TM);
   llvm::LoopAnalysisManager LAM;
   llvm::FunctionAnalysisManager FAM;
   llvm::CGSCCAnalysisManager CGAM;
   llvm::ModuleAnalysisManager MAM;
-  llvm::TargetLibraryInfoImpl TLII(TM.getTargetTriple());
+  llvm::TargetLibraryInfoImpl TLII(TM.getTargetTriple(), VecLib);
   FAM.registerPass([&] { return llvm::TargetLibraryAnalysis(TLII); });
   PB.registerModuleAnalyses(MAM);
   PB.registerCGSCCAnalyses(CGAM);
@@ -342,7 +368,7 @@ void optimize(llvm::Module &M, llvm::TargetMachine &TM, unsigned OptLevel) {
 }
 
 bool emitFile(llvm::Module &M, llvm::TargetMachine &TM, StringRef Path,
-              llvm::CodeGenFileType Type) {
+              llvm::CodeGenFileType Type, llvm::VectorLibrary VecLib) {
   std::error_code EC;
   llvm::ToolOutputFile Out(Path, EC, llvm::sys::fs::OF_None);
   if (EC) {
@@ -351,6 +377,9 @@ bool emitFile(llvm::Module &M, llvm::TargetMachine &TM, StringRef Path,
     return false;
   }
   llvm::legacy::PassManager PM;
+  // The back end replaces what is left of the vector intrinsics.
+  PM.add(new llvm::TargetLibraryInfoWrapperPass(
+      llvm::TargetLibraryInfoImpl(TM.getTargetTriple(), VecLib)));
   if (TM.addPassesToEmitFile(PM, Out.os(), nullptr, Type)) {
     llvm::errs() << "sverdc: error: the target cannot emit this file type\n";
     return false;
@@ -393,7 +422,8 @@ std::string findRuntime(const char *Argv0) {
   return "";
 }
 
-int link(StringRef Object, StringRef Output, const char *Argv0) {
+int link(StringRef Object, StringRef Output, const char *Argv0,
+         llvm::VectorLibrary VecLib) {
   std::string Runtime = findRuntime(Argv0);
   if (Runtime.empty()) {
     llvm::errs() << "sverdc: error: runtime library libsverd_rt.a not found "
@@ -412,7 +442,11 @@ int link(StringRef Object, StringRef Output, const char *Argv0) {
     llvm::errs() << "sverdc: error: no C compiler found to link with\n";
     return 1;
   }
-  std::vector<StringRef> Args = {Linker, Object, Runtime, "-o", Output, "-lm"};
+  std::vector<StringRef> Args = {Linker, Object, Runtime, "-o", Output};
+  // The other libraries are not part of the system: the user links them.
+  if (VecLib == llvm::VectorLibrary::LIBMVEC)
+    Args.push_back("-lmvec");
+  Args.push_back("-lm");
   std::string Error;
   int RC =
       llvm::sys::ExecuteAndWait(Linker, Args, std::nullopt, {}, 0, 0, &Error);
@@ -496,7 +530,7 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
         << "sverdc: internal error: invalid LLVM IR; please report it\n";
     return 3;
   }
-  optimize(*M, *TM, O.OptLevel);
+  optimize(*M, *TM, O.OptLevel, O.VecLib);
 
   switch (O.Act) {
   case Action::EmitLLVM:
@@ -515,7 +549,8 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
     }
     return emitFile(*M, *TM, Out,
                     Asm ? llvm::CodeGenFileType::AssemblyFile
-                        : llvm::CodeGenFileType::ObjectFile)
+                        : llvm::CodeGenFileType::ObjectFile,
+                    O.VecLib)
                ? 0
                : 1;
   }
@@ -528,8 +563,9 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
       return 1;
     }
     int RC = 1;
-    if (emitFile(*M, *TM, Object, llvm::CodeGenFileType::ObjectFile))
-      RC = link(Object, O.Output.empty() ? "a.out" : O.Output, Argv[0]);
+    if (emitFile(*M, *TM, Object, llvm::CodeGenFileType::ObjectFile, O.VecLib))
+      RC = link(Object, O.Output.empty() ? "a.out" : O.Output, Argv[0],
+                O.VecLib);
     llvm::sys::fs::remove(Object);
     return RC;
   }

@@ -689,3 +689,23 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Type utilisateur** : `reduce(+: q)` sur un struct qui a `operator+` est accepté et ne change rien au code.
 - **`parallel`** reste refusé (« not supported yet ») ; `parallel reduce(...) for` aussi.
 - La cible de 90 % n'est pas encore atteinte (87 %).
+
+### Tour 36
+
+**Demandé** : « go » (pousser le commit de `reduce` ; j'ai enchaîné sur `-fveclib`, annoncé comme la suite).
+
+**Fait** :
+- Commit de `reduce` poussé sur `origin/main`.
+- **`-fveclib=<lib>`** : `none` (défaut), `libmvec`, `SVML`, `AMDLIBM`, `SLEEF`, `ArmPL`, `MASSV`, `Accelerate`, `Darwin_libsystem_m`. La bibliothèque est donnée à `TargetLibraryInfo` pour l'optimiseur et pour le back end ; avec `libmvec`, l'édition de liens ajoute `-lmvec`. Un nom inconnu est une erreur.
+- **Critère 4 de M4** : la somme de `exp(x[i])` vectorise avec `-fveclib=libmvec` (`test/codegen/veclib.sverd`), et pas sans.
+- **Critère 1 de M4** : la variante S du banc d'essai, compilée avec `-fveclib=libmvec`, fait **100 %** de l'IR oracle (87 % avant), pour une cible de 90 %. Les onze kernels sont entre 0,96 et 1,02 ; les sommes de contrôle concordent.
+- Tests : `test/codegen/veclib.sverd`, `test/exec/veclib.sverd`. 134 tests passent, aussi sous ASan.
+- Documentation : `docs/PLAN.md` (§6.2), `bench/ANALYSE.md`, `bench/README.md`, `bench/RESULTS.md` régénéré, `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **« go » ne demandait explicitement que le push.** `-fveclib` a été fait dans la foulée parce que c'était la suite annoncée ; le commit est local.
+- **Pas de contrôle de la cible** : `-fveclib=libmvec` sur une cible qui n'a pas cette bibliothèque est accepté et ne vectorise simplement rien. Clang, lui, refuse.
+- **Seule `libmvec` est liée automatiquement** ; les autres bibliothèques sont à fournir à l'édition de liens.
+- Les deux tests supposent une machine x86-64 avec glibc, comme `test/codegen/reduce.sverd` ; la suite n'a pas de mécanisme pour les sauter ailleurs.
+- Une première mesure complète (99 %) a été écrasée par une exécution partielle de vérification sur `transpose` ; la mesure committée est une seconde exécution complète.
+- Pas de fuzzing dans ce tour : le changement ne touche que les options du pilote.

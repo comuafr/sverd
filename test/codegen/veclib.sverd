@@ -1,0 +1,24 @@
+// RUN: %sverdc --emit-llvm -O3 -march=x86-64-v3 -fveclib=libmvec %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O3 -march=x86-64-v3 %s | %FileCheck %s --check-prefix=NONE
+// RUN: %sverdc -S -O3 -march=x86-64-v3 -fveclib=libmvec %s -o - | %FileCheck %s --check-prefix=ASM
+// RUN: %not %sverdc -fveclib=nope %s 2>&1 | %FileCheck %s --check-prefix=ERR
+
+// `-fveclib` (plan §6.2, M4 criterion 4): the sum of `exp(x[i])` vectorises
+// with the vector `exp` of the library, and not without it.
+
+pub fn expsum(x: View<f64, 1>) -> f64 {
+  let mut s = 0.0;
+  reduce(+: s) for i in 0..x.len() {
+    s += exp(x[i]);
+  }
+  return s;
+}
+
+// CHECK: call contract <4 x double> @_ZGVdN4v_exp(<4 x double>
+// CHECK: fadd reassoc nsz contract <4 x double>
+// Without the library the sum is still vectorised, around scalar calls.
+// NONE-NOT: _ZGV
+// NONE: call contract double @llvm.exp.f64
+// NONE-NOT: _ZGV
+// ASM: _ZGVdN4v_exp
+// ERR: sverdc: error: unknown vector library 'nope' in -fveclib=

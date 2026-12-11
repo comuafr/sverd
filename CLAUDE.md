@@ -10,7 +10,7 @@ cmake --build build                                            # compilateur : b
 cmake --build build --target check-sverd                       # tous les tests
 lit-23 -v test/sema/types.sverd                                # un seul test
 clang-format-23 -i <fichiers>                                  # avant de committer du C++
-bench/run.py                                                   # suite de performance M-1
+bench/run.py                                                   # suite de performance M-1, et le code de sverdc (variante S)
 ```
 
 Les outils LLVM portent le suffixe `-23` sur cette machine. L'API de LLVM 23 diffère par endroits des versions plus anciennes (`BasicBlock::hasTerminator`, `Triple` au lieu de chaînes, `BranchInst` déprécié) : vérifier dans `/usr/lib/llvm-23/include` plutôt que de mémoire.

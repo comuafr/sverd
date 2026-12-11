@@ -71,3 +71,11 @@ La variante S compile les fichiers `.sverd` avec `sverdc` tel qu'il est à la fi
 - `dot`, `norm`, `integrate` et `nbody` sont à 1,00 dans les deux tailles : la réduction vectorise comme dans l'IR oracle, y compris dans `dot<T>` instancié pour `f64` et à travers la closure d'`integrate`.
 - Dix kernels sur onze sont entre 0,99 et 1,04.
 - Il reste `expsum` (0,21 à 0,22) : la somme vectorise, mais `exp` reste un appel scalaire sans `-fveclib`. À parité sur `expsum`, la moyenne serait à 100 %.
+
+### Après `-fveclib` (2026-12-11)
+
+La variante S est compilée avec `-fveclib=libmvec`. La mesure passe de 87 % à **100 %** de (4) : le critère 1 de M4 (90 %) est atteint.
+
+- `expsum` passe de 0,21 à 0,97 en cache et 0,99 hors cache : la boucle appelle le `exp` vectoriel de la libmvec (`_ZGVdN4v_exp`).
+- Les onze kernels sont entre 0,96 et 1,02 dans les deux tailles. Les écarts de quelques pour cent changent de kernel d'une exécution à l'autre : c'est le bruit de la machine, pas une différence de code.
+- Ce résultat est obtenu sans `parallel for` ni `[[pure]]`, que `SVERD_GAPS` remplace encore. Ils sont dus pour d'autres critères, pas pour celui-ci.
