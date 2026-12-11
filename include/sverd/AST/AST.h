@@ -276,6 +276,9 @@ public:
   enum ArrayKind { AK_None, AK_Forward, AK_Backward, AK_Temporary };
   ArrayKind Array = AK_None;
   unsigned ArrayDim = 0;
+  /// `v => w`: the view `v` designates what `w` does from now on; no
+  /// element is copied (plan §3.6, D36).
+  bool Rebind = false;
   AssignExpr(SourceLoc Loc, Expr *LHS, Expr *RHS)
       : Expr(EK_Assign, Loc), HasOp(false), Op(BinaryOp::Add), LHS(LHS),
         RHS(RHS) {}

@@ -1,0 +1,46 @@
+// RUN: %sverdc --verify -Warray-copy %s
+
+// `v => w` (plan §3.6, D36): the view `v` designates what `w` does; `v = w`
+// copies the elements, which `-Warray-copy` points out.
+
+struct Holder { v: View<f64, 1> }
+
+fn f(x: View<mut f64, 1>, y: View<f64, 1>, n: isize, h: &mut Holder) { // expected-note {{declared here}}
+    let a: Array<f64, 1> = Array::<f64, 1>::new(3);
+    let mut b: Array<f64, 1> = Array::<f64, 1>::new(3);
+    let mut v: View<f64, 1> = y;
+    let c: View<f64, 1> = y; // expected-note {{declared here}}
+    let mut m: View<mut f64, 1> = x;
+
+    // Accepted: a view of the same type, a mutable view for a read-only one,
+    // the view of an array, a section, a field.
+    v => y;
+    v => x;
+    v => a.view();
+    v => a[0..2];
+    h.v => y;
+    m => b[..];
+
+    // Refused.
+    b => a; // expected-error {{'=>' changes what a view designates: the left-hand side is a 'Array<f64, 1>'}}
+    n => 3; // expected-error {{'=>' changes what a view designates: the left-hand side is a 'isize'}}
+    c => y; // expected-error {{cannot assign to 'c', which is not declared 'mut'}}
+    x => m; // expected-error {{cannot assign to 'x', a parameter}}
+    v => 1.0; // expected-error {{expected 'View<f64, 1>', found 'f64'}}
+    m => y; // expected-error {{expected 'View<mut f64, 1>', found 'View<f64, 1>'}}
+    v[..] => y; // expected-error {{cannot assign to an expression that is not a place}}
+    v => y + y; // expected-error {{operator '+' is not defined for 'View<f64, 1>' and 'View<f64, 1>'}}
+
+    // Copies of elements.
+    m = y; // expected-warning {{this assignment copies every element of the right-hand side}} expected-note {{write the left-hand side with '[..]' to say so, or use '=>' for the view to designate the same elements}}
+    b = a; // expected-warning {{this assignment copies every element of the right-hand side}} expected-note {{write the left-hand side with '[..]' to say so}}
+    m = a[0..3]; // expected-warning {{this assignment copies every element of the right-hand side}} expected-note {{write the left-hand side with '[..]' to say so, or use '=>' for the view to designate the same elements}}
+    // Said, or not a copy of one array: no warning.
+    m[..] = y;
+    m = 2.0 * y;
+    m = 0.0;
+    m += y;
+    b = Array::<f64, 1>::new(3);
+}
+
+pub fn main() -> i32 { return 0; }

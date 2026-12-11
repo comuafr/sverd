@@ -163,9 +163,10 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D30 | Contrainte d'un type associé | Écrite dans le concept (`type Real: Copy, Numeric;`), vérifiée sur chaque `impl` ; pas de contrainte au site d'usage (§3.9 ; §13, point 18) | DÉCIDÉ |
 | D31 | Vue sur un pointeur brut | `View::<T, R>::from_raw(p, n0, ...)` dans `unsafe`, sans racine pour les garde-fous, contrôlée en debug (§3.6 ; §13, point 19) | DÉCIDÉ |
 | D32 | Types somme | Variantes à charges positionnelles, construction qualifiée (`Option::Some(x)`), étiquette `u8` et zone commune, `Option<&T>` en un pointeur, `match` instruction à motifs plats et exhaustivité vérifiée, `try` sans conversion d'erreur (§3.12 ; §13, point 9) | DÉCIDÉ |
-| D33 | Affectation d'un tableau ou d'une vue | Toujours sur les éléments, `c = b` compris ; un `Array` prend par déplacement le résultat d'un appel ; une vue ne se réaffecte pas (§3.6) | DÉCIDÉ (Fortran) |
+| D33 | Affectation d'un tableau ou d'une vue | Toujours sur les éléments, `c = b` et `x = 0.0` compris ; un `Array` prend par déplacement le résultat d'un appel ; `p = q` exige les mêmes extents (§3.6) | DÉCIDÉ (Fortran) |
 | D34 | Limites d'une fonction `[[pure]]` | Ni bloc `unsafe`, ni destruction d'une valeur dont le type a un `drop` (§3.16) | DÉCIDÉ |
 | D35 | Localité d'un `parallel for` | Une écriture à travers une référence ou un champ d'une variable déclarée hors de la boucle est refusée, comme sur la variable (§3.13) | DÉCIDÉ |
+| D36 | Réaffectation d'une vue | `v => w` : la vue désigne autre chose, aucun élément n'est copié ; `-Warray-copy` signale la copie de `a = b` (§3.6 ; §13, point 20) | DÉCIDÉ (Fortran) |
 
 ---
 
@@ -281,8 +282,9 @@ Règles :
   - **Précisions** (mises en œuvre) :
     - **Une affectation dont le membre gauche est un tableau ou une vue porte toujours sur les éléments** (D33), comme en Fortran : `x[1..n] = ...`, `c = a + 2.0 * b`, `x += y`, et aussi `c = b`, qui copie les éléments de `b` dans ceux de `c` sans changer ce que `c` désigne. Les extents doivent être les mêmes (contrôle debug) ; `c` doit permettre l'écriture (`View<mut T, R>`, ou un `Array` déclaré `mut`).
       - Seule exception : un `Array` qui reçoit le résultat d'un appel (`p = make(n)`) le prend par déplacement, avec ses extents, comme un `allocatable` de Fortran réalloué à l'affectation.
-      - Conséquence : une variable de vue ne se réaffecte pas. Ce qu'une vue désigne ne change qu'avec la valeur qui la contient (`h = Holder { v: a[..] }`). Une syntaxe de réaffectation, à la `=>` de Fortran, n'existe pas encore (§13, point 20).
-    - **Membre droit** : des tableaux ou des vues du rang et du type d'élément du membre gauche, des scalaires, les opérateurs `+ - * /`, le moins unaire et les fonctions de `math`, appliqués élément par élément. Un scalaire seul remplit le membre gauche (`x[..] = 0.0`). Les opérandes sont évalués une fois, avant la boucle.
+      - **Réaffectation d'une vue** (D36) : `v => w` fait désigner à `v` ce que `w` désigne, sans copier d'élément, comme l'affectation de pointeur de Fortran. Le membre gauche est une place de type vue (une variable `mut`, un champ, `*r`) ; le membre droit, une vue du même type, ou `View<mut T, R>` pour une `View<T, R>`. Les garde-fous de §3.4 s'y appliquent. Sur un `Array`, `=>` est une erreur.
+      - **`-Warray-copy`** : signale `a = b` quand le membre droit est un tableau ou une vue tels quels (pas `a[..] = b`, ni `a = 2.0 * b`), pour qui attendrait de `=` qu'il partage les données, comme en Python ou en C#.
+    - **Membre droit** : des tableaux ou des vues du rang et du type d'élément du membre gauche, des scalaires, les opérateurs `+ - * /`, le moins unaire et les fonctions de `math`, appliqués élément par élément. Un scalaire seul remplit le membre gauche (`x = 0.0`, `x[..] = 0.0`). Les opérandes sont évalués une fois, avant la boucle.
     - **Éléments** : types numériques seulement pour l'instant.
     - **Ordre de parcours** : le compilateur compare le membre gauche à chaque tableau du membre droit.
       - Deux variables différentes ne se chevauchent pas si chacune est un paramètre (contrat de §3.4) ou un `Array` : parcours dans l'ordre.
@@ -659,7 +661,7 @@ binding       = IDENT | "_" ;
 
 (* ===== expressions ===== *)
 expr          = assign ;
-assign        = ternary [ ASSIGN_OP assign ] ;
+assign        = ternary [ ( ASSIGN_OP | "=>" ) assign ] ;
 ternary       = binary [ "?" expr ":" ternary ] ;
 binary        = unary { BINOP unary } ;       (* précédence ci-dessous *)
 unary         = ( "-" | "!" | "~" | "*" | "&" [ "mut" ] | "try" ) unary | postfix ;
@@ -1204,7 +1206,7 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 17. **Concepts et emprunts** : **tranché le 2026-12-11 : un type qui contient une référence ou une vue ne satisfait aucun concept déclaré** (D29, §3.9). Les garde-fous de §3.4 restent vérifiés à la définition. Écartées : une contrainte séparée à écrire dans chaque générique (`T: Value`), et le report des erreurs de garde-fous à l'instance. Si un concept sur un type à vues devient nécessaire, la voie retenue est une marque sur le concept qui autorise les emprunts, pas une contrainte de plus sur les génériques numériques.
 18. **Contrainte d'un type associé** : **tranché le 2026-12-11 : dans le concept** (D30, §3.9), `type Real: Copy, Numeric;`, vérifiée sur chaque `impl`. Écartée : la contrainte au site d'usage (`where T::Real: Numeric`), qui se répéterait dans chaque fonction alors qu'elle fait partie du contrat du concept.
 19. **Vue sur un pointeur brut** : **tranché le 2026-12-11 : `View::<T, R>::from_raw(p, n0, ...)`** (D31, §3.6), dans `unsafe`, sans racine, avec contrôle debug du pointeur nul et des extents négatifs. La forme avec strides (`lda`) est renvoyée à M6.
-20. **Réaffectation d'une vue** : depuis D33, `v = w` copie des éléments, et rien ne change ce qu'une variable de vue désigne. Faut-il une syntaxe, à la `=>` de Fortran ? Les garde-fous de §3.4 sur le stockage d'une vue restent en place pour les structs qui en contiennent.
+20. **Réaffectation d'une vue** : **tranché le 2026-12-11 : `v => w`** (D36, §3.6), à la manière de l'affectation de pointeur de Fortran, avec `-Warray-copy` pour signaler la copie de `a = b`. Le choix du symbole `=>` reste modifiable.
 
 ---
 

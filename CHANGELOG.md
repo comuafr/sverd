@@ -813,3 +813,21 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Éléments non numériques** : `c = b` sur un tableau de structs, qui déplaçait ou réaffectait avant, est maintenant « not supported yet » comme les autres affectations de tableaux.
 - **`v = w` entre deux vues locales passe par un temporaire** (analyse de chevauchement prudente), signalé par `-Wtemporary`.
 - Unroll-and-jam placé en M7 (transformations de nids), choix du jalon pris seul.
+
+### Tour 42
+
+**Demandé** : « oui, il faut une syntaxe de reaffectation et un warning optionnel en debug sur la deep copy a = b (tableaux) sans ça les users de python / c# etc vont croire que c'est une move de references; p = make(n) : impeccable; p = q très bien, x = 0.0 -> accepté ».
+
+**Fait** :
+- **`v => w`** (D36) : réaffecte une vue sans copier d'élément. Membre gauche : une place de type vue (variable `mut`, champ, `*r`). Refusé sur un `Array` ou un scalaire. Les garde-fous de §3.4 s'appliquent comme avant D33 : `test/sema/provenance.sverd` retrouve ses cas d'origine, écrits avec `=>`.
+- **`-Warray-copy`** : avertit quand `a = b` copie tous les éléments d'un tableau ou d'une vue pris tels quels, avec une note qui propose `a[..] = b`, et `=>` pour une vue.
+- **`x = 0.0` accepté** : un scalaire remplit un tableau ou une vue entiers, à tout rang.
+- `p = make(n)` (déplacement) et `p = q` (mêmes extents exigés) : confirmés, inscrits dans D33.
+- Tests : `test/sema/rebind.sverd`, `test/exec/rebind.sverd` ; `test/sema/array-assign.sverd` et `provenance.sverd` ajustés. 151 tests passent, aussi sous ASan ; fuzzing sous ASan : 4200 exécutions, aucun crash.
+- Documentation : `docs/PLAN.md` (D33, D36, §3.6, grammaire, §13 point 20), `CLAUDE.md`.
+
+**Écarts** :
+- **Symbole `=>` choisi seul**, d'après Fortran ; l'auteur a demandé une syntaxe sans la nommer. `=>` sert déjà aux bras de `match`, sans ambiguïté à l'analyse.
+- **L'avertissement est une option (`-Warray-copy`), pas lié au mode debug.** La demande disait « optionnel en debug » ; un avertissement qui dépendrait du niveau d'optimisation n'existe nulle part ailleurs dans `sverdc`. À revoir si l'auteur voulait qu'il soit actif d'office à `-O0`.
+- **`v => a` avec `a` un `Array` est refusé** : il faut `v => a[..]` ou `v => a.view()`, comme pour un `let`.
+- Le commit du tour 41 n'était pas poussé : le « oui » de la demande portait sur la syntaxe, pas sur le push.

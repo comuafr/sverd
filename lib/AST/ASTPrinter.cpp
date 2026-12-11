@@ -291,7 +291,7 @@ public:
       OS << "assign ";
       if (A->HasOp)
         OS << getSpelling(A->Op);
-      OS << '=';
+      OS << (A->Rebind ? "=>" : "=");
       expr(A->LHS);
       expr(A->RHS);
       break;

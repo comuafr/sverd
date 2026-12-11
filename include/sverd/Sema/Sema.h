@@ -307,6 +307,8 @@ public:
   Sema(ASTContext &Ctx, DiagnosticEngine &Diags);
   /// `-Wtemporary`: tell each array assignment that needs a temporary.
   bool WarnTemporary = false;
+  /// `-Warray-copy`: `a = b` between arrays copies every element.
+  bool WarnArrayCopy = false;
 
   /// Checks the whole unit. Returns false if errors were reported.
   bool check(TranslationUnit &TU);

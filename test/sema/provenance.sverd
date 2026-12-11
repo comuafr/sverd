@@ -62,13 +62,10 @@ fn element(g: &mut Grid) -> &mut f64 {
     return &mut g.a[0];
 }
 
-// `v = w` copies elements (plan §3.6): what a view designates changes
-// only with the value that holds it.
-
-fn store(out: &mut Holder, v: View<f64, 1>) {
+fn store(out: &mut View<f64, 1>, v: View<f64, 1>) {
     let a = Array::<f64, 1>::new(3);
-    *out = Holder { v: v };
-    *out = Holder { v: a.view() }; // expected-error {{cannot store a value that refers to the local variable 'a' in memory that outlives it}}
+    *out => v;
+    *out => a.view();             // expected-error {{cannot store a view of the local variable 'a' in memory that outlives it}}
 }
 
 // Rule 3.
@@ -106,15 +103,15 @@ fn through_a_reference(g: &mut Grid) {
 
 fn after_scope() {
     let b = Array::<f64, 1>::new(3);
-    let mut outer = Holder { v: b.view() };
+    let mut outer = b.view();
     {
         let inner = Array::<f64, 1>::new(3);
-        outer = Holder { v: inner.view() };
-        sum(outer.v);
+        outer => inner.view();
+        sum(outer);
     }
-    sum(outer.v);                 // expected-error {{use of 'outer' after 'inner', which it refers to, went out of scope}}
-    outer = Holder { v: b.view() }; // a new value: valid again
-    sum(outer.v);
+    sum(outer);                   // expected-error {{use of 'outer' after 'inner', which it refers to, went out of scope}}
+    outer => b.view();            // a new value: valid again
+    sum(outer);
 }
 
 fn on_some_paths(c: bool) {
@@ -126,11 +123,11 @@ fn on_some_paths(c: bool) {
 
 fn around_a_loop(n: isize) {
     let keep = Array::<f64, 1>::new(3);
-    let mut v = Holder { v: keep.view() };
+    let mut v = keep.view();
     for i in 0..n {
-        sum(v.v);                 // expected-error {{use of 'v' after 'tmp', which it refers to, went out of scope}}
+        sum(v);                   // expected-error {{use of 'v' after 'tmp', which it refers to, went out of scope}}
         let tmp = Array::<f64, 1>::new(3);
-        v = Holder { v: tmp.view() };
+        v => tmp.view();
     }
 }
 

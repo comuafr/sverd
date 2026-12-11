@@ -1,0 +1,62 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-ast %s | %FileCheck %s --check-prefix=AST
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s --check-prefix=HIR
+
+// `v => w` (plan §3.6, D36): the view takes another target, and no element
+// moves; `v = w` copies the elements; `x = 0.0` gives a value to each.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Holder { v: View<f64, 1> }
+
+fn sum(v: View<f64, 1>) -> f64 {
+    let mut s: f64 = 0.0;
+    for i in 0..v.len() { s += v[i]; }
+    return s;
+}
+
+// AST: (assign =>
+// HIR-LABEL: fn {{.*}}6retake
+// HIR-NOT: for
+// HIR: v = copy w;
+fn retake(w: View<f64, 1>) -> f64 {
+    let mut v: View<f64, 1> = w[0..1];
+    v => w;
+    return sum(v);
+}
+
+pub fn main() -> i32 {
+    let mut a: Array<f64, 1> = Array::<f64, 1>::new(4);
+    let mut b: Array<f64, 1> = Array::<f64, 1>::new(6);
+    a = 1.0;
+    b = 2.0;
+
+    let mut v: View<f64, 1> = a[..];
+    // CHECK: 4
+    unsafe { printf("%g\n", sum(v)); }
+    v => b[..];
+    // CHECK: 12 4
+    unsafe { printf("%g %g\n", sum(v), sum(a)); }
+    v => a[1..3];
+    // CHECK: 2 2
+    unsafe { printf("%g %d\n", sum(v), v.len() as i32); }
+
+    let mut h: Holder = Holder { v: a[..] };
+    h.v => b[0..2];
+    // CHECK: 4 4
+    unsafe { printf("%g %g\n", sum(h.v), retake(a)); }
+
+    // With `=`, the elements: `w` still designates `a`.
+    let w: View<mut f64, 1> = a[..];
+    w = b[0..4];
+    // CHECK: 2 8
+    unsafe { printf("%g %g\n", a[3], sum(a)); }
+
+    let mut m: Array<f64, 2> = Array::<f64, 2>::new(2, 3);
+    m = 3.0;
+    m[.., 1] = 0.5;
+    // CHECK: 3 0.5 3
+    unsafe { printf("%g %g %g\n", m[1, 0], m[0, 1], m[1, 2]); }
+    return 0;
+}

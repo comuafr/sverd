@@ -1356,6 +1356,13 @@ Expr *Parser::parseExpr() {
   Expr *LHS = parseTernary();
   bool HasOp;
   BinaryOp Op = BinaryOp::Add;
+  // `v => w`: a view takes another target (plan §3.6).
+  if (at(TK::FatArrow)) {
+    SourceLoc Loc = consume().Loc;
+    auto *A = Ctx.make<AssignExpr>(Loc, LHS, parseExpr());
+    A->Rebind = true;
+    return A;
+  }
   if (!getAssignOp(tok().Kind, HasOp, Op))
     return LHS;
   SourceLoc Loc = consume().Loc;

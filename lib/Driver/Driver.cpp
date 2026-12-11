@@ -40,6 +40,7 @@ struct Options {
   bool Verify = false;
   bool Prelude = true;
   bool WarnTemporary = false;
+  bool WarnArrayCopy = false;
   /// `-fveclib=`: where the vector variants of `exp`, `log`, `sin`... are
   /// (plan §6.2).
   llvm::VectorLibrary VecLib = llvm::VectorLibrary::NoLibrary;
@@ -120,6 +121,7 @@ const char *const Usage =
     "  -fchecks, -fno-checks  debug checks: array bounds, integer overflow,\n"
     "                      division by zero (default: on at -O0 only)\n"
     "  -Wtemporary         warn when an array assignment needs a temporary\n"
+    "  -Warray-copy        warn when 'a = b' copies every element of an array\n"
     "  -fno-prelude        do not declare 'Option', 'Result' and their\n"
     "                      functions\n"
     "  -fcheck-alias       check at run time, on entry to each function,\n"
@@ -194,6 +196,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.Checks = A == "-fchecks";
     } else if (A == "-Wtemporary") {
       O.WarnTemporary = true;
+    } else if (A == "-Warray-copy") {
+      O.WarnArrayCopy = true;
     } else if (A == "-fno-prelude") {
       O.Prelude = false;
     } else if (A == "-fcheck-alias") {
@@ -503,6 +507,7 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
   if (!Diags.hasErrors()) {
     Sema S(Ctx, Diags);
     S.WarnTemporary = O.WarnTemporary;
+    S.WarnArrayCopy = O.WarnArrayCopy;
     S.check(TU);
   }
   // Moves are checked on the HIR, where the destructions are inserted too.

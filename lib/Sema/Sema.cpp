@@ -3072,12 +3072,16 @@ Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
   Elementwise.Elem = nullptr;
   if (RT->isError())
     return Ctx.getVoid();
-  if (!IsSection && !A->HasOp && !Any) {
-    // `x = 0.0` is not written: `x[..] = 0.0` is.
-    Diags.error(A->RHS->Loc, "expected " + quote(LT) + ", found " + quote(RT) +
-                                 "; to give this value to every element, "
-                                 "write the left-hand side with '[..]'");
-    return Ctx.getVoid();
+  // `a = b` reads like the assignment of a reference in other languages.
+  if (WarnArrayCopy && !IsSection && !A->HasOp &&
+      ignoreParens(A->RHS)->Elementwise) {
+    Diags.warning(A->Loc, "this assignment copies every element of the "
+                          "right-hand side");
+    Diags.note(A->Loc, isa<ViewType>(LT)
+                           ? "write the left-hand side with '[..]' to say "
+                             "so, or use '=>' for the view to designate "
+                             "the same elements"
+                           : "write the left-hand side with '[..]' to say so");
   }
   if (RT != Elem) {
     Diags.error(A->RHS->Loc, "expected " + quote(Elem) +
@@ -3104,10 +3108,18 @@ Type *Sema::checkAssign(AssignExpr *A) {
   }
   // The elements, one by one: a section on the left, or an operation on
   // arrays on the right.
+  // `v => w`: the view itself is assigned, not its elements.
+  if (A->Rebind && !LT->isError() && !isa<ViewType>(LT)) {
+    check(A->RHS, nullptr);
+    Diags.error(A->Loc, "'=>' changes what a view designates: the left-hand "
+                        "side is a " +
+                            quote(LT));
+    return Ctx.getVoid();
+  }
   // An array a call has just made is moved into an `Array`, which takes
   // its extents, as an allocatable does in Fortran.
-  bool Moves = isa<HeapArrayType>(LT) && !A->HasOp &&
-               isa<CallExpr>(ignoreParens(A->RHS));
+  bool Moves = A->Rebind || isa<HeapArrayType>(LT) && !A->HasOp &&
+                                isa<CallExpr>(ignoreParens(A->RHS));
   if (isa<DescriptorType>(LT) && !Moves)
     return checkArrayAssign(A, LT, IsSection);
   bool Writable =

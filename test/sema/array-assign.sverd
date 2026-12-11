@@ -31,8 +31,8 @@ fn f(x: View<mut f64, 1>, y: View<f64, 1>, a: View<mut f64, 2>, k: View<mut i32,
   a[1..n, 1..n] = a[0..n-1, 0..n-1] + a[1..n, 0..n-1] + a[0..n-1, 1..n]; // expected-warning {{this array assignment goes through a temporary: this operand may overlap the left-hand side}}
   let v = x[0..2];
   x[1..3] = v; // expected-warning {{this array assignment goes through a temporary: this operand may overlap the left-hand side}}
+  x = 0.0;
   // Errors.
-  x = 0.0; // expected-error {{expected 'View<mut f64, 1>', found 'f64'; to give this value to every element, write the left-hand side with '[..]'}}
   y = x; // expected-error {{cannot assign to the elements of a 'View<f64, 1>'; it needs a 'View<mut f64, 1>'}}
   a = x; // expected-error {{expected an array or a view of rank 2 of 'f64', as the left-hand side, found 'View<mut f64, 1>'}}
   // Plain assignment copies the elements too.
