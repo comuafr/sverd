@@ -673,7 +673,7 @@ public:
   /// for, its witness (plan §3.9).
   const ConceptDecl *SlotConcept = nullptr;
   unsigned SlotIndex = 0;
-  TypeParamType *SlotSelf = nullptr;
+  Type *SlotSelf = nullptr;
   /// The `impl Concept<X> for X` block the function is in, if any.
   ConceptImplDecl *ConceptImpl = nullptr;
   /// Set by Sema: the conditions of the `where` clause are checked.
@@ -857,6 +857,15 @@ public:
     /// `type Real: Copy;`: only a type whose values are copied (plan
     /// §3.5), so a value of type `T::Real` is.
     bool IsCopy = false;
+    /// `type Real: Numeric, Ordered;`: the concepts the type must
+    /// satisfy; `T::Real` has what they require.
+    struct Bound {
+      SourceLoc Loc;
+      llvm::StringRef Name;
+      /// Set by Sema.
+      ConceptDecl *Concept = nullptr;
+    };
+    std::vector<Bound> Bounds;
   };
   std::vector<Associated> AssocTypes;
   /// Set by Sema: the declaration has an error or uses what is not

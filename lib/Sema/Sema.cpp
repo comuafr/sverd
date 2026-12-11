@@ -1824,8 +1824,8 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
         auto *TP = AT ? AT->getBase() : cast<TypeParamType>(T);
         Diags.error(Loc, "operator '" + Op + "' does not apply to " + quote(T) +
                              (Env.concepts(TP).empty() ? ""
-                              : AT ? ": none of the concepts of " + quote(TP) +
-                                         " requires it"
+                              : AT ? ": no concept in the declaration of "
+                                     "the associated type requires it"
                                    : ": none of its concepts requires it"));
         return Ctx.getError();
       }
@@ -2463,6 +2463,39 @@ void Sema::declareConcepts(TranslationUnit &TU) {
   };
   for (ConceptDecl *C : TU.Concepts)
     Visit(Visit, C);
+  // What an associated type must satisfy: concepts without associated
+  // types of their own, so that `T::Real` has all it needs to be used.
+  for (ConceptDecl *C : TU.Concepts)
+    for (ConceptDecl::Associated &A : C->AssocTypes)
+      for (ConceptDecl::Associated::Bound &B : A.Bounds) {
+        auto It = Concepts.find(B.Name);
+        if (It == Concepts.end()) {
+          Diags.error(B.Loc, "unknown concept '" + B.Name + "'");
+          C->Unsupported = true;
+          continue;
+        }
+        if (It->second->Unsupported) {
+          C->Unsupported = true;
+          continue;
+        }
+        std::vector<ConceptDecl *> All;
+        bool Copy = false;
+        conceptClosure(It->second, All, Copy);
+        const ConceptDecl *Has = nullptr;
+        for (const ConceptDecl *D : All)
+          if (!D->AssocTypes.empty() && !Has)
+            Has = D;
+        if (Has) {
+          Diags.error(B.Loc, "constraining an associated type with '" +
+                                 Has->Name +
+                                 "', a concept that has associated types "
+                                 "itself, is not supported yet");
+          C->Unsupported = true;
+          continue;
+        }
+        B.Concept = It->second;
+        A.IsCopy |= Copy;
+      }
 }
 
 /// `impl Concept<X> for X { ... }` (plan §3.9): each function of the block
@@ -2660,8 +2693,74 @@ void Sema::bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc) {
   for (ConceptDecl *D : All) {
     if (llvm::is_contained(Before, D))
       continue;
+    makeSlots(Self, Self, D, Loc);
+    // `T::Real` has what the concepts of `type Real: ...;` require.
+    for (size_t I = 0; I != D->AssocTypes.size(); ++I) {
+      std::vector<ConceptDecl *> Of;
+      bool AlsoCopy = false;
+      for (const ConceptDecl::Associated::Bound &B : D->AssocTypes[I].Bounds)
+        if (B.Concept)
+          conceptClosure(B.Concept, Of, AlsoCopy);
+      for (ConceptDecl *E : Of)
+        makeSlots(Self, Ctx.getAssoc(Self, D, I, D->AssocTypes[I].Name), E,
+                  Loc);
+    }
+  }
+}
+
+/// The slots of the concept \p D for the type \p Self, the type parameter
+/// \p Owner or one of its associated types.
+void Sema::makeSlots(TypeParamType *Owner, Type *Self, ConceptDecl *D,
+                     SourceLoc Loc) {
+  {
+    // What stands for the parameter of the concept: `substitute` only
+    // maps a parameter to a parameter or to a concrete type, and the
+    // concepts here have no associated type when Self is one.
+    auto Subst = [&](Type *T, auto &&Rec) -> Type * {
+      if (T == D->Generics[0].Ty)
+        return Self;
+      if (isa<TypeParamType>(Self) || !T->isDependent())
+        return T;
+      if (auto *R = dyn_cast<ReferenceType>(T))
+        return Ctx.getReference(Rec(R->getPointee(), Rec), R->isMut());
+      if (auto *P = dyn_cast<PointerType>(T))
+        return Ctx.getPointer(Rec(P->getPointee(), Rec), P->isMut());
+      if (auto *A = dyn_cast<ArrayType>(T))
+        return Ctx.getArrayOfSize(Rec(A->getElement(), Rec), A->getSizeValue());
+      if (auto *H = dyn_cast<HeapArrayType>(T))
+        return Ctx.getHeapArray(Rec(H->getElement(), Rec), H->getRank());
+      if (auto *V = dyn_cast<ViewType>(T))
+        return Ctx.getView(Rec(V->getElement(), Rec), V->isMut(), V->getRank(),
+                           V->getLayout());
+      if (auto *F = dyn_cast<FunctionType>(T)) {
+        std::vector<Type *> Ps;
+        for (Type *P : F->getParams())
+          Ps.push_back(Rec(P, Rec));
+        return Ctx.getFunction(std::move(Ps), Rec(F->getResult(), Rec),
+                               F->isVariadic());
+      }
+      if (auto *S = dyn_cast<StructType>(T)) {
+        const StructDecl *SD = S->getDecl();
+        if (SD->SplitOf)
+          return Ctx.getSplit(cast<ViewType>(Rec(SD->SplitOf, Rec)));
+        std::vector<Type *> Args;
+        for (Type *A : SD->TypeArgs)
+          Args.push_back(Rec(A, Rec));
+        return Ctx
+            .getStructInstance(SD->GenericOf ? SD->GenericOf
+                                             : const_cast<StructDecl *>(SD),
+                               std::move(Args))
+            ->Ty;
+      }
+      return T;
+    };
     TypeMap Map;
-    Map[D->Generics[0].Ty] = Self;
+    if (auto *TP = dyn_cast<TypeParamType>(Self))
+      Map[D->Generics[0].Ty] = TP;
+    auto Apply = [&](Type *T) {
+      return isa<TypeParamType>(Self) ? Ctx.substitute(T, Map)
+                                      : Subst(T, Subst);
+    };
     for (size_t I = 0; I != D->Requirements.size(); ++I) {
       const FunctionDecl *R = D->Requirements[I];
       // What `Clone` requires is declared nowhere: the constraint stands
@@ -2672,17 +2771,17 @@ void Sema::bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc) {
       for (const VarDecl *P : R->Params) {
         auto *V = Ctx.make<VarDecl>(P->Loc, P->Name, P->TyRepr, nullptr);
         V->IsParam = true;
-        V->Ty = Ctx.substitute(P->Ty, Map);
+        V->Ty = Apply(P->Ty);
         S->Params.push_back(V);
       }
       S->RetRepr = R->RetRepr;
       S->Body = nullptr;
-      S->Ty = cast<FunctionType>(Ctx.substitute(R->Ty, Map));
+      S->Ty = cast<FunctionType>(Apply(R->Ty));
       S->SlotConcept = D;
       S->SlotIndex = I;
       S->SlotSelf = Self;
       Unit->Slots.push_back(S);
-      Env.addSlot(Self, S);
+      Env.addSlot(Owner, S);
     }
   }
 }
@@ -2697,7 +2796,7 @@ std::vector<FunctionDecl *> Sema::slotsNamed(llvm::StringRef Name,
     if (Of && TP != Of)
       continue;
     for (FunctionDecl *S : Env.slots(TP))
-      if (S->Name == Name &&
+      if (S->Name == Name && (!Of || S->SlotSelf == Of) &&
           isAssociated(S->SlotConcept->Requirements[S->SlotIndex]) ==
               Associated)
         Result.push_back(S);
@@ -2724,6 +2823,21 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
     Why = "a type parameter satisfies a concept with a constraint such as "
           "'where " +
           X->str() + ": " + C->Name.str() + "'";
+    return false;
+  }
+  if (auto *AT = dyn_cast<AssocType>(X)) {
+    // By what its declaration says: `type Real: Numeric;`.
+    std::vector<ConceptDecl *> Has;
+    bool Copy = false;
+    for (const ConceptDecl::Associated::Bound &B :
+         AT->getConcept()->AssocTypes[AT->getIndex()].Bounds)
+      if (B.Concept)
+        conceptClosure(B.Concept, Has, Copy);
+    if (llvm::is_contained(Has, C))
+      return true;
+    Why = "an associated type satisfies a concept when its declaration says "
+          "so: 'type " +
+          AT->getName().str() + ": " + C->Name.str() + ";'";
     return false;
   }
   if (X->isDependent()) {
@@ -2774,6 +2888,23 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
                     "'impl " +
                     C->Name.str() + "<" + X->str() + "> for " + X->str() + "'",
                 C->AssocTypes[0].Loc);
+  // Each associated type satisfies what its declaration asks.
+  if (Explicit != ConceptImpls.end())
+    if (auto Given = Ctx.AssocTypes.find({C, X}); Given != Ctx.AssocTypes.end())
+      for (size_t I = 0; I != C->AssocTypes.size(); ++I)
+        for (const ConceptDecl::Associated::Bound &B :
+             C->AssocTypes[I].Bounds) {
+          std::string Inner;
+          SourceLoc InnerLoc = B.Loc;
+          if (!B.Concept ||
+              satisfies(Given->second[I], B.Concept, Inner, InnerLoc))
+            continue;
+          return Fail("'" + C->AssocTypes[I].Name.str() + "' is " +
+                          quote(Given->second[I]) +
+                          ", which does not satisfy '" + B.Name.str() +
+                          "': " + Inner,
+                      B.Loc);
+        }
   for (const FunctionDecl *R : C->Requirements) {
     // What `impl Concept<X> for X` gives comes first.
     if (Explicit != ConceptImpls.end())

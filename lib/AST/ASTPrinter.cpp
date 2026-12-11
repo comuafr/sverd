@@ -469,8 +469,19 @@ public:
       typeArgs(C->Requires[I].Args);
     }
     OS << '\n';
-    for (const ConceptDecl::Associated &A : C->AssocTypes)
-      OS << "  (type " << A.Name << (A.IsCopy ? ": Copy" : "") << ")\n";
+    for (const ConceptDecl::Associated &A : C->AssocTypes) {
+      OS << "  (type " << A.Name;
+      const char *Sep = ": ";
+      if (A.IsCopy) {
+        OS << Sep << "Copy";
+        Sep = ", ";
+      }
+      for (const ConceptDecl::Associated::Bound &B : A.Bounds) {
+        OS << Sep << B.Name;
+        Sep = ", ";
+      }
+      OS << ")\n";
+    }
     for (const FunctionDecl *F : C->Requirements) {
       OS << "  ";
       function(F);

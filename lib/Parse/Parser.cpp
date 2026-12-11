@@ -309,27 +309,44 @@ void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
         skipToStmtEnd();
         continue;
       }
-      // `type Real: Copy;` is the one constraint there is.
-      bool IsCopy = false;
-      if (at(TK::Colon) && peek().is(TK::Identifier) && peek().Text == "Copy" &&
-          !peek(2).is(TK::Less)) {
-        consume();
-        consume();
-        IsCopy = true;
+      // `type Real: Copy, Numeric;`: what the type must satisfy.
+      ConceptDecl::Associated A;
+      A.Loc = AName.Loc;
+      A.Name = AName.Text;
+      bool Ok = true;
+      if (tryConsume(TK::Colon)) {
+        do {
+          Token Bound = tok();
+          if (!expect(TK::Identifier, "as the concept the associated type "
+                                      "satisfies")) {
+            Ok = false;
+            break;
+          }
+          if (at(TK::Less)) {
+            Diags.error(tok().Loc, "the constraint of an associated type is "
+                                   "the name of a concept: 'type " +
+                                       AName.Text + ": " + Bound.Text + ";'");
+            Ok = false;
+            break;
+          }
+          if (Bound.Text == "Copy")
+            A.IsCopy = true;
+          else
+            A.Bounds.push_back({Bound.Loc, Bound.Text});
+        } while (tryConsume(TK::Comma));
       }
-      if (at(TK::Eq) || at(TK::Colon)) {
-        Diags.error(tok().Loc,
-                    at(TK::Eq)
-                        ? "a concept declares an associated type, 'type " +
-                              AName.Text + ";'; an impl says which it is"
-                        : "a constraint on an associated type other than "
-                          "'Copy' is not supported yet");
+      if (Ok && at(TK::Eq)) {
+        Diags.error(tok().Loc, "a concept declares an associated type, 'type " +
+                                   AName.Text + ";'; an impl says which it is");
+        Ok = false;
+      }
+      if (!Ok) {
         skipToStmtEnd();
         continue;
       }
       if (!expect(TK::Semi, "after the associated type"))
         skipToStmtEnd();
-      C->AssocTypes.push_back({AName.Loc, AName.Text, IsCopy});
+      C->AssocTypes.push_back(A);
       continue;
     }
     if (!at(TK::KwFn)) {
@@ -787,7 +804,9 @@ std::vector<WherePredicate> Parser::parseWhere() {
     P.Loc = tok().Loc;
     if (at(TK::Identifier) && peek().is(TK::ColonColon) &&
         peek(2).is(TK::Identifier) && peek(3).is(TK::Colon)) {
-      unsupported("a constraint on an associated type");
+      Diags.error(tok().Loc, "an associated type is constrained where its "
+                             "concept declares it: 'type " +
+                                 peek(2).Text + ": ...;'");
       Pos += 4;
       parseType();
       continue;

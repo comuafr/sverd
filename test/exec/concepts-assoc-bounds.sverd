@@ -1,0 +1,49 @@
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=HIR
+
+// `type Real: Numeric;` (plan §3.9): in a generic, `T::Real` has the
+// operators and functions of the concept, and is passed to a generic that
+// asks for it. In an instance they are those of the type the impl names.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Zero<T> { fn zero() -> T; }
+concept Numeric<T> requires Copy<T> {
+  fn operator+(a: T, b: T) -> T;
+  fn operator*(a: T, b: T) -> T;
+  fn half(a: T) -> T;
+}
+concept Scalar<T> requires Copy<T> {
+  type Real: Numeric;
+  fn abs2(x: T) -> T::Real;
+}
+struct Cx { re: f64, im: f64 }
+fn half(a: f64) -> f64 { return a / 2.0; }
+fn half(a: f32) -> f32 { return a / 2.0f32; }
+impl Scalar<Cx> for Cx { type Real = f64; fn abs2(x: Cx) -> f64 { return x.re * x.re + x.im * x.im; } }
+impl Scalar<f32> for f32 { type Real = f32; fn abs2(x: f32) -> f32 { return x * x; } }
+fn twice<V>(v: V) -> V where V: Numeric { return v + v; }
+fn mean2<T>(x: T, y: T) -> T::Real where T: Scalar {
+  let s = abs2(x) + abs2(y);
+  let t = s * s;
+  return twice(half(s)) + half(t) * abs2(x);
+}
+fn sum<T>(v: View<T, 1>, first: T::Real) -> T::Real where T: Scalar {
+  let mut acc = first;
+  for i in 0..v.len() { acc = acc + abs2(v[i]); }
+  return acc;
+}
+fn main() -> i32 {
+  let a = Cx { re: 1.0, im: 2.0 };
+  let b = Cx { re: 0.0, im: 1.0 };
+  let mut zs = Array::<Cx, 1>::new(2);
+  zs[0] = a; zs[1] = b;
+  // CHECK: 96 17.5 6.5
+  unsafe { printf("%g %g %g\n", mean2(a, b), mean2(1.0f32, 2.0f32) as f64, sum(zs, 0.5)); }
+  return 0;
+}
+
+// HIR-NOT: ::Real
+// HIR-DAG: fn _Sv{{.*}}5mean2{{.*}}(x: Cx, y: Cx) -> f64 {
+// HIR-DAG: fn _Sv{{.*}}5twice{{.*}}(v: f64) -> f64 {
+// HIR-DAG: fn _Sv{{.*}}5twice{{.*}}(v: f32) -> f32 {

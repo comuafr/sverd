@@ -312,8 +312,8 @@ class Lowering {
       std::vector<hir::Expr *> Extents;
       for (const Expr *A : llvm::ArrayRef(C->Args).drop_front())
         Extents.push_back(lowerValue(A));
-      return Ctx.make<hir::ViewFromRawExpr>(lowerValue(C->Args[0]),
-                                            std::move(Extents), C->Ty, Loc);
+      return Ctx.make<hir::ViewFromRawExpr>(
+          lowerValue(C->Args[0]), std::move(Extents), Opts.Checks, C->Ty, Loc);
     }
     const Expr *Recv = cast<FieldExpr>(C->Callee)->Base;
     if (C->Builtin == BuiltinFn::View || C->Builtin == BuiltinFn::ViewMut)
@@ -897,9 +897,9 @@ public:
       F->Name = FD->Name;
       F->Ty = FD->Ty;
       F->Loc = FD->Loc;
-      F->Symbol = (FD->SlotConcept->Name + "<" + FD->SlotSelf->getName() +
-                   ">::" + FD->Name)
-                      .str();
+      F->Symbol =
+          (FD->SlotConcept->Name + "<" + FD->SlotSelf->str() + ">::" + FD->Name)
+              .str();
       F->SlotConcept = FD->SlotConcept;
       F->SlotIndex = FD->SlotIndex;
       F->SlotSelf = FD->SlotSelf;

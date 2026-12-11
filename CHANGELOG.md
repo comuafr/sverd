@@ -542,3 +542,25 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Pas de forme avec strides** : un sous-bloc d'une matrice Fortran (`lda` différent du premier extent) ne se décrit pas encore ; il faut partir du bloc entier et prendre une sous-vue.
 - **`noalias` seulement en paramètre** : deux vues locales faites par `from_raw` dans la même fonction ne sont pas supposées disjointes ; LLVM insère alors son contrôle à l'exécution. Pour le contrat d'alias, le noyau doit passer ses vues à une fonction.
 - **Un `*T` ne s'indexe toujours pas** : `p[i]` reste refusé ; la vue est le seul accès indexé.
+
+### Tour 29
+
+**Demandé** : « ok pour tes recommandations sur 17, 18 et 19, applique-les » (et, à part, pousser le fork de RAJAPerf avec les noyaux Sverd).
+
+**Fait** :
+- **Point 17 tranché** (D29) : un type qui contient une référence ou une vue ne satisfait aucun concept déclaré. La règle était déjà en place ; elle passe de PROPOSITION à DÉCIDÉ dans le plan. Aucun changement de code.
+- **Point 18 tranché** (D30) : les contraintes d'un type associé s'écrivent dans le concept. `type Real: Copy;` est confirmé, et **`type Real: Numeric;`** (une liste de concepts, avec ou sans `Copy`) est mis en œuvre :
+  - dans un générique, `T::Real` a les opérateurs et les fonctions de ces concepts (`abs2(x) + abs2(y)`), et se passe à un générique qui les demande ;
+  - chaque `impl` est vérifié : le type donné doit satisfaire chaque contrainte, sinon l'erreur la nomme (« 'Len' is 'i32', which does not satisfy 'Num': there is no 'halve(i32) -> i32' ») ;
+  - un concept qui requiert `Copy` rend le type associé `Copy` ;
+  - `where T::Real: Numeric` reste refusé, avec un message qui renvoie au concept.
+- **Point 19 tranché** (D31) : `View::<T, R>::from_raw` garde son nom et sa forme, et reçoit un **contrôle debug** : `panic` sur un extent négatif, et sur un pointeur nul quand la vue a des éléments (un pointeur nul avec un extent à 0 est accepté).
+- Tests : `test/exec/concepts-assoc-bounds.sverd`, compléments dans `test/sema/concepts-assoc.sverd`, `test/parse/concepts.sverd`, `test/parse/errors.sverd`, `test/exec/view-from-raw-checks.sverd`. 103 tests passent, aussi avec le compilateur sous ASan ; fuzzing sous ASan sur les types associés et `from_raw` : 2500 exécutions, aucun crash.
+- Documentation : table §2 (D29, D30, D31), §3.6, §3.9, §13 points 17 à 19, `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **Un concept qui a lui-même des types associés ne peut pas contraindre un type associé** (`type Real: Scalar;`) : « not supported yet ». Il faudrait des types associés de types associés (`T::Real::Real`).
+- **`T::Real::zero()`** : une exigence du concept d'un type associé qui ne prend aucun paramètre de ce type ne peut pas être appelée, faute de syntaxe. Les opérateurs et les fonctions qui prennent une valeur du type fonctionnent.
+- **Forme de la liste** : `type Real: Copy, Numeric;`, avec des virgules comme après `requires`. C'est mon choix de syntaxe ; la recommandation ne le précisait pas.
+- **Forme avec strides de `from_raw`** : renvoyée à M6, comme recommandé. `p[i]` sur un `*T` : non fait, la vue reste le seul accès indexé.
+- Le pilote RAJAPerf est hors de ce dépôt (fork `comuafr/RAJAPerf`, branche `sverd-pilot`).

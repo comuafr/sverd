@@ -865,8 +865,18 @@ class CodeGenFunction {
     for (const hir::Expr *X : E->Extents) {
       Extents.push_back(emitScalar(X));
       Strides.push_back(Stride);
+      if (E->Checked)
+        emitCheck(B.CreateICmpSGE(Extents.back(), B.getInt64(0)),
+                  "an extent of a view made from a raw pointer is negative",
+                  X->Loc);
       Stride = B.CreateNSWMul(Stride, Extents.back());
     }
+    // After the loop, the stride is the number of elements.
+    if (E->Checked)
+      emitCheck(B.CreateOr(B.CreateIsNotNull(Data),
+                           B.CreateICmpEQ(Stride, B.getInt64(0))),
+                "a view with elements is made from a null pointer",
+                E->Ptr->Loc);
     storeView(Dest, cast<ViewType>(E->Ty), Data, Extents, Strides);
   }
 

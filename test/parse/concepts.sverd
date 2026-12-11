@@ -26,12 +26,12 @@ concept Empty<T> { }
 // `T::Real`.
 // CHECK: (concept Scalar<T>
 // CHECK-NEXT:   (type Real: Copy)
-// CHECK-NEXT:   (type Buf)
+// CHECK-NEXT:   (type Buf: Copy, Zero, Empty)
 // CHECK-NEXT:   (fn abs (x: T) -> T::Real)
 // CHECK-NEXT: )
 concept Scalar<T> {
   type Real: Copy;
-  type Buf;
+  type Buf: Zero, Copy, Empty;
   fn abs(x: T) -> T::Real;
 }
 

@@ -2,6 +2,8 @@
 // RUN: %t | %FileCheck %s --check-prefix=OK
 // RUN: %not --crash %t 1 2>&1 | %FileCheck %s --check-prefix=BOUNDS
 // RUN: %not --crash %t 1 2 2>&1 | %FileCheck %s --check-prefix=ALIAS
+// RUN: %not --crash %t 1 2 3 2>&1 | %FileCheck %s --check-prefix=NEGATIVE
+// RUN: %not --crash %t 1 2 3 4 2>&1 | %FileCheck %s --check-prefix=NULL
 
 // A view made from a raw pointer (plan §3.6) has the debug checks of any
 // view: its bounds are the extents given, and two of them passed to a
@@ -27,6 +29,13 @@ pub extern "C" fn main(argc: i32, argv: *[8]*u8) -> i32 {
     if argc == 3 {
       copy(View::<mut f64, 1>::from_raw(p, 8), View::<f64, 1>::from_raw(p, 8));
     }
+    // NEGATIVE: panic: an extent of a view made from a raw pointer is negative
+    if argc == 4 { let w = View::<f64, 2>::from_raw(p, 2, 2 - argc as isize); }
+    // NULL: panic: a view with elements is made from a null pointer
+    let null = 0usize as *f64;
+    if argc == 5 { let w = View::<f64, 1>::from_raw(null, 8); }
+    // Without elements, a null pointer is what C gives.
+    let empty = View::<f64, 2>::from_raw(null, 4, 0);
     // Two halves of the block.
     copy(View::<mut f64, 1>::from_raw(p, 8), View::<f64, 1>::from_raw(q, 8));
     // OK: done

@@ -431,10 +431,13 @@ class ViewFromRawExpr : public Expr {
 public:
   Expr *Ptr;
   std::vector<Expr *> Extents;
-  ViewFromRawExpr(Expr *Ptr, std::vector<Expr *> Extents, Type *ViewTy,
-                  SourceLoc Loc)
+  /// Debug check: no extent is negative, and the pointer is not null
+  /// unless the view has no element.
+  bool Checked;
+  ViewFromRawExpr(Expr *Ptr, std::vector<Expr *> Extents, bool Checked,
+                  Type *ViewTy, SourceLoc Loc)
       : Expr(EK_ViewFromRaw, ViewTy, Loc), Ptr(Ptr),
-        Extents(std::move(Extents)) {}
+        Extents(std::move(Extents)), Checked(Checked) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_ViewFromRaw; }
 };
 
@@ -667,7 +670,7 @@ public:
   /// of the type SlotSelf stands for (plan §3.9).
   const ConceptDecl *SlotConcept = nullptr;
   unsigned SlotIndex = 0;
-  TypeParamType *SlotSelf = nullptr;
+  Type *SlotSelf = nullptr;
   SourceLoc Loc;
 };
 

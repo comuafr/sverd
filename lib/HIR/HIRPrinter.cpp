@@ -76,7 +76,9 @@ public:
       OS << ')';
       break;
     case hir::Expr::EK_ViewFromRaw:
-      OS << E->Ty->str() << "::from_raw(";
+      OS << E->Ty->str()
+         << (cast<ViewFromRawExpr>(E)->Checked ? "::from_raw-checked("
+                                               : "::from_raw(");
       expr(cast<ViewFromRawExpr>(E)->Ptr);
       for (const hir::Expr *X : cast<ViewFromRawExpr>(E)->Extents) {
         OS << ", ";

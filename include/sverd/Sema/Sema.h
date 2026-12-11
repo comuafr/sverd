@@ -121,6 +121,8 @@ class Sema {
   void conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
                       bool &Copy) const;
   void bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc);
+  void makeSlots(TypeParamType *Owner, Type *Self, ConceptDecl *D,
+                 SourceLoc Loc);
   std::vector<FunctionDecl *> slotsNamed(llvm::StringRef Name,
                                          const TypeParamType *Of,
                                          bool Associated) const;

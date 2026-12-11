@@ -94,9 +94,9 @@ fn uses<T>(x: T, y: T) -> T::Real where T: Scalar {
   let a = abs(x);
   let c: T::Real = 1.0; // expected-error {{expected 'T::Real', found 'f64'}}
   let d: f64 = a; // expected-error {{expected 'f64', found 'T::Real'}}
-  let n = norm(a); // expected-error {{'T::Real' does not satisfy 'T: Scalar', which 'norm' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet}}
+  let n = norm(a); // expected-error {{'T::Real' does not satisfy 'T: Scalar', which 'norm' requires}} expected-note {{an associated type satisfies a concept when its declaration says so: 'type Real: Scalar;'}}
   let e = a as f64; // expected-error {{cannot cast 'T::Real' to 'f64'}}
-  return a + abs(y); // expected-error {{operator '+' does not apply to 'T::Real': none of the concepts of 'T' requires it}}
+  return a + abs(y); // expected-error {{operator '+' does not apply to 'T::Real': no concept in the declaration of the associated type requires it}}
 }
 fn dup<V>(v: V) -> V where V: Copy { return v; } // expected-note {{the constraint is here}}
 fn id_of<T>(x: &T) where T: Shape {
@@ -109,3 +109,46 @@ fn calls() {
   let c: i32 = norm(1.5f32); // expected-error {{expected 'i32', found 'f32'}}
   let d = twice(1.5f32, 1.0f32); // expected-error {{'f32' does not satisfy 'U: Normed', which 'twice' requires}}
 }
+
+// What an associated type must satisfy: `type Real: Numeric;`. `T::Real`
+// then has what the concept requires, and the impl is checked.
+concept Num<T> requires Copy<T> {
+  fn operator+(a: T, b: T) -> T;
+  fn halve(a: T) -> T;
+}
+concept Ord<T> { fn operator<(a: T, b: T) -> bool; }
+concept Measured<T> requires Copy<T> {
+  type Len: Num, Ord; // expected-note {{'Len' is 'i32', which does not satisfy 'Num': there is no 'halve(i32) -> i32'}}
+  type Tag;
+  fn len(x: T) -> T::Len;
+  fn tag(x: T) -> T::Tag;
+}
+fn halve(a: f64) -> f64 { return a / 2.0; }
+impl Measured<Cx> for Cx {
+  type Len = f64;
+  type Tag = Tag;
+  fn len(x: Cx) -> f64 { return x.re; }
+  fn tag(x: Cx) -> Tag { return Tag { id: 0 }; }
+}
+fn double<V>(v: V) -> V where V: Num { return v + v; } // expected-note {{the constraint is here}}
+fn longer<T>(x: T, y: T) -> T::Len where T: Measured {
+  let a = len(x);
+  let b = halve(len(y)) + a;
+  if a < b { return double(b); }
+  return a + a;
+}
+fn bounds_ok() { let l: f64 = longer(Cx { re: 1.0, im: 0.0 }, Cx { re: 2.0, im: 0.0 }); }
+
+fn bounds_errors<T>(x: T, y: T) where T: Measured {
+  let a = len(x) - len(y); // expected-error {{operator '-' does not apply to 'T::Len': no concept in the declaration of the associated type requires it}}
+  let t = double(tag(x)); // expected-error {{'T::Tag' does not satisfy 'V: Copy', which 'double' requires}} expected-note {{an associated type is 'Copy' when its concept declares it so: 'type Tag: Copy;'}}
+  let z = T::halve(len(x)); // expected-error {{no function 'halve' among what the concepts of 'T' require of the type}}
+}
+impl Measured<Q> for Q { // expected-error {{with this impl, 'Q' still does not satisfy 'Measured'}}
+  type Len = i32;
+  type Tag = Tag;
+  fn len(x: Q) -> i32 { return 0; }
+  fn tag(x: Q) -> Tag { return Tag { id: 0 }; }
+}
+concept Unknown<T> { type A: Nope; } // expected-error {{unknown concept 'Nope'}}
+concept Nested<T> { type A: Scalar; } // expected-error {{constraining an associated type with 'Scalar', a concept that has associated types itself, is not supported yet}}
