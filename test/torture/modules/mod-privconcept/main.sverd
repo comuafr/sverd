@@ -1,0 +1,12 @@
+// A private concept used in the where clause of a public generic (satisfied structurally and by impl, inside the module), and a public concept whose impl is private.
+import pc;
+struct Mine { v: i32 }
+impl Open<Mine> for Mine { fn ov(x: &Mine) -> i32 { return x.v - 1; } }
+fn main() -> i32 {
+    let a = Item { v: 3 };
+    let b = Other { v: 4 };
+    let m = Mine { v: 10 };
+    if probe(&a) != 15 || probe(&b) != 1004 { return 1; }
+    if probe2(&a) != 7 || probe2(&m) != 10 { return 2; }
+    return 0;
+}

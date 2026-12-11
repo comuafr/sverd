@@ -1,0 +1,33 @@
+// An unsuffixed float literal takes f32 from its context (operand, parameter, field, array, generic argument), else f64.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct P { x: f32, y: f64 }
+fn idg<T>(x: T) -> T where T: Copy { return x; }
+fn takes(x: f32) -> f32 { return x; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    let a: f32 = idf(0.1);
+    let b = a * 0.1;
+    let c = 2.0 * a;
+    let d = [2.0f32, 0.1];
+    let e = takes(0.1) + idg(1.0f32);
+    let p = P { x: 0.1, y: 0.1 };
+    let g = idg::<f32>(0.1);
+    let h = idg(0.1);
+    let arr: [3]f32 = [0.1; 3];
+    let mut t = 0.1;
+    t = a as f64;
+    // f32 values, widened to compare exactly
+    if (b as f64) != 0.01000000071 * 1.0 && (b as f64) < 0.0100000007 { return 1; }
+    if (c as f64) != 0.20000000298023224 { return 2; }
+    if (d[1] as f64) != 0.10000000149011612 { return 3; }
+    if (e as f64) != 1.100000001490116 && (e as f64) != 1.1000000238418579 { return 4; }
+    if (p.x as f64) != 0.10000000149011612 || p.y != 0.1 { return 5; }
+    if (g as f64) != 0.10000000149011612 { return 6; }
+    if h != 0.1 { return 7; }
+    if (arr[2] as f64) != 0.10000000149011612 { return 8; }
+    if t != 0.10000000149011612 { return 9; }
+    if (b as f64) != ((a * idf(0.1)) as f64) { return 10; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

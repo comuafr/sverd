@@ -1,0 +1,9 @@
+pub struct Pt { x: i32, y: i32 }
+pub enum Dir { N, S(i32), E(Pt) }
+pub const ORIGIN: i32 = 11;
+pub fn mk(x: i32, y: i32) -> Pt { return Pt { x: x, y: y }; }
+pub fn id<T>(x: T) -> T where T: Copy { return x; }
+impl Pt { pub fn sum(p: &Pt) -> i32 { return p.x + p.y; } pub fn zero() -> Pt { return Pt { x: 0, y: 0 }; } }
+pub concept Sz<T> { fn sz(x: &T) -> i32; }
+impl Sz<Pt> for Pt { fn sz(x: &Pt) -> i32 { return 2; } }
+pub fn f() -> i32 { return 1; }

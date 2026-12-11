@@ -1,0 +1,48 @@
+// Count destructions through a raw pointer: every value is destroyed exactly once on every path.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct C { p: *mut i32 }
+fn drop(c: &mut C) { unsafe { *c.p = *c.p + 1; } }
+fn mk(p: *mut i32) -> C { return C { p: p }; }
+fn eat(c: C) { }
+fn pass(c: C) -> C { return c; }
+fn cond(p: *mut i32, f: bool) { let a = mk(p); if f { eat(a); } }
+fn early(p: *mut i32, n: i32) -> i32 {
+    let a = mk(p);
+    if n == 0 { return 1; }
+    let b = mk(p);
+    if n == 1 { return 2; }
+    let c = pass(mk(p));
+    return 3;
+}
+fn lp(p: *mut i32) {
+    for i in 0..10 {
+        let a = mk(p);
+        if i == 3 { continue; }
+        let b = mk(p);
+        if i == 7 { break; }
+        eat(mk(p));
+    }
+}
+fn main() -> i32 {
+    let mut n: i32 = 0;
+    let p = &mut n as *mut i32;
+    unsafe {
+        cond(p, true); if n != 1 { return 1; }
+        cond(p, false); if n != 2 { return 2; }
+        early(p, 0); if n != 3 { return 3; }
+        early(p, 1); if n != 5 { return 4; }
+        early(p, 2); if n != 8 { return 5; }
+        lp(p);
+        // i=0..2: 3 each (a, b, temp) =9 ; i=3: 1 ; i=4..6: 9 ; i=7: 2 => 21
+        if n != 29 { return 6; }
+        mk(p);
+        if n != 30 { return 7; }
+        let mut m = mk(p);
+        m = mk(p);
+        if n != 31 { return 8; }
+        m = mk(p);
+        if n != 32 { return 9; }
+    }
+    if n != 33 { return 10; }
+    return 0;
+}

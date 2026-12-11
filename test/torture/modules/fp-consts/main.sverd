@@ -1,0 +1,18 @@
+// Float constants, const fns and generics exported across modules, f32 and f64.
+import fpmath;
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    if INF != id(1.0) / id(0.0) { return 1; }
+    if !(1.0 / NEG_ZERO < 0.0) { return 2; }
+    if 1.0 + HALF_ULP_ONE != 1.0 { return 3; }
+    if TINY == 0.0f32 || TINY * 0.5f32 != 0.0f32 { return 4; }
+    if SUBNORMAL_F32_AS_F64 != 1.401298464324817e-45 { return 5; }
+    if !isnan(NAN) || isnan(INF) { return 6; }
+    if MID != 1.5 || lerp(id(1.0), id(3.0), id(0.25)) != MID { return 7; }
+    if CL != 5.0f32 { return 8; }
+    let a: [3]f64 = [twice(0.5); 3];
+    if a[2] != 0.5 { return 9; }
+    if twice(TINY) != TINY { return 10; }
+    if recip(id(-0.0)) != -INF { return 11; }
+    return 0;
+}

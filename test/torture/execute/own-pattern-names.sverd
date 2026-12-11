@@ -1,0 +1,31 @@
+// Names: a variant with the name of a struct, bindings that shadow variables, functions and the subject, same names in several arms.
+struct Circle { r: f64 }
+enum Shape { Circle(Circle), Square(f64), Rect(f64, f64) }
+enum Other { Circle, Square(i32) }
+fn area(x: f64) -> f64 { return x * 2.0; }
+fn describe(s: Shape) -> f64 {
+    let x = 100.0;
+    match s {
+        Shape::Circle(s) => { return s.r + x; }
+        Shape::Square(x) => { return x; }
+        Shape::Rect(x, area) => { return x * area; }
+    }
+}
+fn f(o: Other) -> i32 {
+    match o { Other::Circle => { return 1; } Other::Square(o) => { return o; } }
+}
+fn main() -> i32 {
+    if describe(Shape::Circle(Circle { r: 1.0 })) != 101.0 { return 1; }
+    if describe(Shape::Square(3.0)) != 3.0 { return 2; }
+    if describe(Shape::Rect(3.0, 4.0)) != 12.0 { return 3; }
+    if f(Other::Circle) != 1 || f(Other::Square(9)) != 9 { return 4; }
+    let s = Shape::Square(2.0);
+    let t = 5.0;
+    match s {
+        Shape::Square(t) => { if t != 2.0 { return 5; } let u = t; { let t = u + 1.0; if t != 3.0 { return 6; } } }
+        _ => { return 7; }
+    }
+    if t != 5.0 { return 8; }
+    if area(1.0) != 2.0 { return 9; }
+    return 0;
+}

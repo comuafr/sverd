@@ -1,0 +1,5 @@
+// Mutually recursive generics on a run-time count, instanced at f64 and bool; terminates (plan §3.9).
+fn ev<T>(x: T, n: isize) -> bool where T: Copy { if n == 0 { return true; } return od(x, n - 1); }
+fn od<T>(x: T, n: isize) -> bool where T: Copy { if n == 0 { return false; } return ev(x, n - 1); }
+[[noinline]] fn p(n: isize) -> isize { return n; }
+fn main() -> i32 { if !ev(1.5, p(10)) { return 1; } if ev(true, p(7)) { return 2; } return 0; }

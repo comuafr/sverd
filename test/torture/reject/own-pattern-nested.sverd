@@ -1,0 +1,4 @@
+// Nested patterns are not in the language.
+// error: expected ')' to close the pattern
+enum E { A, B(i32), C(i32, i32) }
+fn main() -> i32 { let e = E::A; match e { E::B(E::A) => {} _ => {} } return 0; }

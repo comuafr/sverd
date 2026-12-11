@@ -1,0 +1,59 @@
+// reduce over integer types: wrapping unsigned sums, signed min/max at the extremes, bitwise and, xor (plan 3.13).
+[[noinline]] fn fill(a: View<mut i32, 1>) {
+    for i in 0..a.extent(0) { a[i] = ((i * 7919) % 2001) as i32 - 1000; }
+}
+[[noinline]] fn usum(a: View<i32, 1>) -> u8 {
+    let mut s: u8 = 0;
+    reduce(+: s) for i in 0..a.extent(0) { s += (a[i] as u8); }
+    return s;
+}
+[[noinline]] fn umul(a: View<i32, 1>) -> u32 {
+    let mut p: u32 = 1;
+    reduce(*: p) for i in 0..a.extent(0) { p *= (a[i] | 1) as u32; }
+    return p;
+}
+[[noinline]] fn lo(a: View<i32, 1>) -> i32 {
+    let mut m: i32 = 2147483647;
+    reduce(min: m) for i in 0..a.extent(0) { m = min(m, a[i]); }
+    return m;
+}
+[[noinline]] fn hi(a: View<i32, 1>) -> i32 {
+    let mut m: i32 = -2147483647 - 1;
+    reduce(max: m) for i in 0..a.extent(0) { m = max(m, a[i]); }
+    return m;
+}
+[[noinline]] fn band(a: View<i32, 1>) -> i32 {
+    let mut m: i32 = -1;
+    reduce(&: m) for i in 0..a.extent(0) { m &= a[i] | 0x0F0; }
+    return m;
+}
+[[noinline]] fn bxor(a: View<i32, 1>) -> i32 {
+    let mut m: i32 = 0;
+    reduce(^: m) for i in 0..a.extent(0) { m ^= a[i]; }
+    return m;
+}
+[[noinline]] fn empty(a: View<i32, 1>) -> i32 {
+    let mut m: i32 = 12345;
+    reduce(+: m) for i in 0..0 { m += a[i]; }
+    return m;
+}
+
+fn main() -> i32 {
+    let n: isize = 777;
+    let mut a = Array::<i32, 1>::new(n);
+    fill(a);
+    let mut s: u8 = 0; let mut p: u32 = 1; let mut l: i32 = 2147483647; let mut h: i32 = -2147483647 - 1;
+    let mut b: i32 = -1; let mut x: i32 = 0;
+    for i in 0..n {
+        s += a[i] as u8; p *= (a[i] | 1) as u32;
+        l = min(l, a[i]); h = max(h, a[i]); b &= a[i] | 0x0F0; x ^= a[i];
+    }
+    if usum(a) != s { return 1; }
+    if umul(a) != p { return 2; }
+    if lo(a) != l || l != -1000 { return 3; }
+    if hi(a) != h || h != 1000 { return 4; }
+    if band(a) != b { return 5; }
+    if bxor(a) != x { return 6; }
+    if empty(a) != 12345 { return 7; }
+    return 0;
+}

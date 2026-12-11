@@ -1,0 +1,3 @@
+// An integer match without a wildcard.
+// error: needs a '_' arm
+fn main() -> i32 { let n: u8 = 3u8; match n { 0u8 => {} 1u8 => {} } return 0; }

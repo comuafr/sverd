@@ -1,0 +1,23 @@
+// Arrays that own a struct with drop: destroyed once each, in reverse order, also on early return (3.5)
+// stdout: H2;d2;H1;d1;
+// stdout: H2;d2;H1;d1;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Tok { id: i32 }
+fn drop(t: &mut Tok) { unsafe { printf("d%d;", t.id); } }
+struct Holder { a: Array<i32, 1>, t: Tok }
+fn drop(h: &mut Holder) { unsafe { printf("H%d;", h.t.id); } }
+[[noinline]] fn early(flag: bool) -> i32 {
+  let a = Array::<i32, 1>::new(3);
+  let h = Holder { a: Array::<i32, 1>::new(0), t: Tok { id: 1 } };
+  let g = Holder { a: Array::<i32, 1>::new(2), t: Tok { id: 2 } };
+  if flag { return a.len() as i32 + h.a.len() as i32 + g.a.len() as i32; }
+  return 100;
+}
+fn main() -> i32 {
+  let r = early(true);
+  unsafe { printf("\n"); }
+  let q = early(false);
+  unsafe { printf("\n"); }
+  if r != 5 || q != 100 { return 1; }
+  return 0;
+}

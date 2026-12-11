@@ -1,0 +1,22 @@
+// Option<a::Node> and Option<b::Node> (and Result), two private types of the same name in instances of the prelude enums; qualified calls pick the module, inference carries the types.
+import a;
+import b;
+fn pass<T>(x: T) -> T { return x; }
+fn main() -> i32 {
+    let oa = pass(a::mk(4));
+    let ob = pass(b::mk(4));
+    let na = a::mk(-1);
+    let nb = b::mk(-1);
+    if a::val(&oa) != 4 || b::val(&ob) != 7 || a::val(&na) != -1 || b::val(&nb) != -2 { return 1; }
+    let ra = a::res(2);
+    let rb = b::res(3);
+    let ea = a::res(-5);
+    if !is_ok(&ra) || !is_ok(&rb) || !is_err(&ea) { return 2; }
+    let t = a::tree(9);
+    return 0;
+}
+// stdout: drop a 9
+// stdout: drop b 3
+// stdout: drop a 2
+// stdout: drop b 4.5
+// stdout: drop a 4

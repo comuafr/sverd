@@ -1,0 +1,15 @@
+// multi-index for is a nest (3.13): break/continue act on the innermost loop; the inner bound is re-read at each outer iteration.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    for j in 0..3, i in 0..3 { if i == 1 { break; } unsafe { printf("%ld%ld,", j, i); } }
+    unsafe { printf("\n"); }
+    for j in 0..3, i in 0..3 { if i == 1 { continue; } unsafe { printf("%ld%ld,", j, i); } }
+    unsafe { printf("\n"); }
+    let mut n: isize = 3;
+    for j in 0..n, i in 0..n { n = 2; unsafe { printf("%ld%ld,", j, i); } }
+    unsafe { printf("\n"); }
+    return 0;
+}
+// stdout: 00,10,20,
+// stdout: 00,02,10,12,20,22,
+// stdout: 00,01,02,10,11,20,21,

@@ -1,0 +1,19 @@
+// Lambdas created in main (with different captures) handed to generics of another module that store, call and compose them; lambdas inside exported and inline functions; lambda to fn pointer.
+import cl;
+fn main() -> i32 {
+    let k = 10i32;
+    let l1 = [k](x: i32) -> i32 { return x + k; };
+    let l2 = [](x: i32) -> i32 { return x * 2; };
+    let c1 = mkcb(l1, 1);
+    let c2 = mkcb(l2, 2);
+    if run(&c1, 5) != 16 || run(&c2, 5) != 12 { return 1; }
+    if twice(&l1, 0) != 20 || twice(&l2, 3) != 12 { return 2; }
+    if counter(5) != 8 { return 3; }
+    if compose(&l1, &l2, 1) != 22 || compose(&l2, &l1, 1) != 12 { return 4; }
+    if fnp(l2, 8) != 16 { return 5; }
+    if inl(3, 2) != 18 { return 6; }
+    let m = 100i32;
+    let l3 = [&m](x: i32) -> i32 { return x + *m; };
+    if twice(&l3, 1) != 201 { return 7; }
+    return 0;
+}

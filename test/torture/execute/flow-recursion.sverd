@@ -1,0 +1,21 @@
+// mutual recursion, deep-but-bounded recursion, recursion with aggregates.
+struct Pair { a: i64, b: i64 }
+fn is_even(n: i64) -> bool { if n == 0 { return true; } return is_odd(n - 1); }
+fn is_odd(n: i64) -> bool { if n == 0 { return false; } return is_even(n - 1); }
+fn sumto(n: i64) -> i64 { if n == 0 { return 0; } return n + sumto(n - 1); }
+fn fibp(n: i32) -> Pair { if n == 0 { return Pair { a: 0, b: 1 }; } let p = fibp(n - 1); return Pair { a: p.b, b: p.a + p.b }; }
+fn ack(m: i64, n: i64) -> i64 {
+    if m == 0 { return n + 1; }
+    if n == 0 { return ack(m - 1, 1); }
+    return ack(m - 1, ack(m, n - 1));
+}
+fn main() -> i32 {
+    if !is_even(1000) { return 1; }
+    if is_odd(1000) { return 2; }
+    if !is_odd(777) { return 3; }
+    if sumto(10000) != 50005000 { return 4; }
+    if fibp(50).a != 12586269025 { return 5; }
+    if ack(2, 3) != 9 { return 6; }
+    if ack(3, 3) != 61 { return 7; }
+    return 0;
+}

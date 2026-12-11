@@ -875,3 +875,29 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **D12 s'applique moins** en compilation séparée : les fonctions privées qui pourraient être témoins d'un concept, ou qu'un corps de l'interface nomme, sont externes. Le choix se fait sur les noms, donc par excès.
 - **Limites** : une erreur ou un panic dans un générique importé cite le fichier `.sverdi` ; pas de verrou si deux compilations partagent le dossier ; modules compilés l'un après l'autre, pas en parallèle ; `-c` avec `--build-dir` ne produit que l'objet du fichier donné.
 - Critères de M5 restants : `import c` et les structs C par valeur (morceaux 3 et 4).
+
+### Tour 45
+
+**Demandé** : « Pousse. Ensuite le langage arrive à un niveau de maturité qui demande plus de test. Fais en plus, et une suite à la gcc-torture où tu spawnes des sous agents sonnet qui vont chercher les trucs les plus obscurs. Fais ça toute la nuit on verra demain pour les fonctionnalités nouvelles. »
+
+**Fait** :
+- Commit du tour 44 poussé sur `origin/main`.
+- **Suite de torture** (`test/torture/`, format de test `torture_format.py`, sans lignes `RUN`) : `execute/` compile chaque programme avec sept jeux d'options (`-O0`, `-O0 -fno-checks`, `-O1`, `-O2`, `-O2 -fchecks -g`, `-O3`, `-O3 -march=native`) et exige le statut 0 et la même sortie partout ; `modules/` fait de même avec et sans `--build-dir` ; `reject/` exige un refus avec le statut 1 et le bon message.
+- **Première vague, huit agents Sonnet**, un par thème : entiers, flottants, flot de contrôle, structs/enums/ownership, tableaux et vues, génériques et concepts, modules, programmes invalides. Le dépôt passe de 159 à 713 tests.
+- **Bogues trouvés par les agents et corrigés**, chacun avec un test `fix-*` :
+  - plantage du compilateur sur une expression, un bloc ou un type imbriqué des milliers de fois : limite d'imbrication, erreur propre ;
+  - littéral entier `2^64` à `2^64 + 3` accepté et replié ; `0x` et `0b` sans chiffre acceptés ; flottant trop grand accepté comme infini ; littéral `f32` arrondi deux fois ;
+  - boucle `for` dont la plage déborde `isize` : nombre de tours différent selon le niveau d'optimisation ; maintenant un panic avec les contrôles debug ;
+  - conversion flottant vers entier hors plage sans contrôle debug, alors que §3.10 la liste parmi les panics ;
+  - enum à charge de plus de 256 variantes : l'étiquette tenait sur un octet, la variante 256 se lisait comme la 0 ; refusé pour l'instant ;
+  - champs d'un littéral de struct évalués dans l'ordre de la déclaration, pas dans l'ordre écrit ;
+  - `size([9, 9, 9, 9])` vers un paramètre `[N]i32` refusé ;
+  - modules : choix non déterministe entre deux témoins structurels, l'un dans le module du type, l'autre dans celui du concept (maintenant une erreur) ; `geo::Pt { ... }` refusé ; une fonction C déclarée avec deux signatures dans deux modules donnait une erreur interne ; `[[export_name("x")]]` à côté d'un `extern "C" { fn x(); }` ne se liait pas ; `--build-dir` prenait pour à jour un objet tronqué ou une interface modifiée ;
+  - diagnostics : programme sans `main` (erreur du linker), `struct Array`, `[[inline]] [[noinline]]`, `T: A + B`, `import` sans `;`, message de recouvrement sur une valeur générique, « as the left-hand side ».
+- **Deux générateurs aléatoires hors dépôt**, avec un modèle Python du résultat : arithmétique non signée (4000 programmes) et affectations de tableaux qui se recouvrent (3000 programmes), à cinq jeux d'options. Aucun écart.
+- Documentation : `docs/PLAN.md` (D39, précisions §3.11 et §3.13, §13 point 22), `README.md`, `CLAUDE.md`, `test/torture/README.md`.
+
+**Écarts** :
+- **Décisions prises seul** : D39 (ordre d'évaluation, en PROPOSITION) ; plage de boucle trop longue et conversion hors plage traitées comme un débordement (panic en debug, indéfini sinon) ; limites d'imbrication (400 niveaux, 2000 opérateurs à la suite).
+- **Signalé, non corrigé** : la contraction FMA traverse les instructions (§13, point 22 : le plan se contredit, à trancher) ; `let f = e; match e { _ => {} }` accepté après un move ; `Option<&i32>` accepté comme champ de struct alors que `&i32` ne l'est pas ; `unwrap_or(Option::None, x)` ne déduit pas `T` ; `x as f32 < y` lu comme des arguments génériques ; `[1.0, 2.0f32]` refusé ; un tableau local de taille démesurée plante à l'exécution sans diagnostic ; plusieurs cascades d'erreurs après une première erreur juste ; `1__0` et `1_` acceptés ; `import` accepté après une déclaration.
+- Les tests des agents ont été relus par échantillon, pas un par un.

@@ -1,0 +1,4 @@
+// `Array` and `View` are types of the language.
+// error: 'View' is a builtin type
+enum View { A, B }
+fn main() -> i32 { return 0; }

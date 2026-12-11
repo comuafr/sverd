@@ -1,0 +1,56 @@
+// Float sections of 2-D arrays (row, column, block) through reduce, strided loops and elementwise assignment.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn colsum(a: View<f32, 1>) -> f32 {
+    let mut s = 0.0f32;
+    reduce(+: s) for i in 0..a.len() { s += a[i]; }
+    return s;
+}
+[[noinline]] fn rowsum(a: View<f32, 1, Strided>) -> f32 {
+    let mut s = 0.0f32;
+    reduce(+: s) for i in 0..a.len() { s += a[i]; }
+    return s;
+}
+[[noinline]] fn blocksum(a: View<f64, 2>) -> f64 {
+    let mut s = 0.0;
+    reduce(+: s) for j in 0..a.extent(1), i in 0..a.extent(0) { s += a[i, j]; }
+    return s;
+}
+[[noinline]] fn every3(a: View<mut f64, 1>) {
+    for i in 0..a.len() step 3 { a[i] = a[i] * -1.0 + 0.5; }
+}
+fn main() -> i32 {
+    let m = 7;
+    let n = 5;
+    let mut a = Array::<f32, 2>::new(m, n);
+    let mut b = Array::<f64, 2>::new(m, n);
+    for j in 0..n, i in 0..m {
+        a[i, j] = ((i + 2 * j) as f32) * 0.5f32;
+        b[i, j] = ((i * j) as f64) - 3.0;
+    }
+    // column j of a: sum_i (i + 2j)/2 = (21 + 14 j)/2
+    for j in 0..n {
+        if colsum(a[.., j]) != ((21 + 14 * j) as f32) * 0.5f32 { return 1; }
+    }
+    // a row is a strided view
+    for i in 0..m {
+        let mut e = 0.0f32;
+        for j in 0..n { e += ((i + 2 * j) as f32) * 0.5f32; }
+        if rowsum(a[i, ..]) != e { return 2; }
+    }
+    // block sum: i in 2..5, j in 1..4: sum (i*j - 3)
+    let mut e = 0.0;
+    for j in 1..4, i in 2..5 { e += ((i * j) as f64) - 3.0; }
+    if blocksum(b[2..5, 1..4]) != e { return 3; }
+    if blocksum(b[3..3, 1..4]) != 0.0 { return 4; }          // empty block
+    // strided loop on a column and on a row
+    every3(b[.., 2]);
+    for i in 0..m {
+        let old = ((i * 2) as f64) - 3.0;
+        let mut want = old;
+        if i % 3 == 0 { want = -old + 0.5; }
+        if b[i, 2] != want { return 5; }
+    }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

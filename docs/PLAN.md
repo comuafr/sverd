@@ -169,6 +169,7 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D36 | Réaffectation d'une vue | `v => w` : la vue désigne autre chose, aucun élément n'est copié ; `-Warray-copy` signale la copie de `a = b` (§3.6 ; §13, point 20) | DÉCIDÉ (Fortran) |
 | D37 | Cohérence entre modules | Un type satisfait un concept de la même façon dans tout le programme : un `impl Concept<X> for X`, comme une fonction qui sert de témoin structurel, est dans le module du concept ou dans celui du type ; le destructeur d'un struct est dans son module (§3.14 ; précise D27) | PROPOSITION |
 | D38 | Compilation séparée | `--build-dir` : un objet et une interface par module ; l'interface est le source du module sans les corps que les autres modules n'utilisent pas ; recompilation sur changement du source ou d'une interface importée (§3.14 ; §13, point 21) | PROPOSITION |
+| D39 | Ordre d'évaluation | De gauche à droite, dans l'ordre écrit : opérandes, arguments, champs d'un littéral de struct (pas l'ordre de la déclaration). Dans `a[i] = v`, `v` est calculé avant `i` | PROPOSITION |
 
 ---
 
@@ -432,6 +433,7 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
 
 - Sémantique IEEE stricte par défaut.
 - **Contraction FMA** autorisée à l'intérieur d'une expression (flag `contract`), comme Clang et les compilateurs Fortran : DÉCIDÉ (Fortran). Conséquence assumée : les résultats peuvent différer bit à bit entre une cible avec FMA et une cible sans. `-ffp-contract=off` la désactive.
+- **Précisions** (mises en œuvre) : un littéral `f32` est le `f32` le plus proche de ce qui est écrit, sans passer par un `f64` ; un littéral qu'aucune valeur du type ne représente est une erreur. La conversion d'un flottant vers un entier qui ne le contient pas (NaN compris) est un panic avec les contrôles debug et n'est pas définie sans eux, comme un débordement d'entier signé ; à la compilation c'est une erreur (§3.10).
 - `reduce(+: s) for ...` accorde `reassoc` et `nsz` **aux seules opérations de cette réduction** (cf. §3.13).
 - `reduce(min: m)` et `reduce(max: m)` sur des flottants : résultat non spécifié en présence d'un NaN, comme `MINVAL` et `MAXVAL` en Fortran. Le lowering exact est choisi en M-1 pour que la réduction vectorise.
 - Attribut `[[fastmath]]` sur une fonction ou un bloc pour un contrôle plus large. Jamais global par défaut. Le respect des parenthèses dans ces portées (règle Fortran) est OUVERT (§13).
@@ -501,6 +503,8 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
     - `min` et `max` flottants : `llvm.minnum` et `llvm.maxnum` avec `nsz` (un NaN est ignoré, le signe d'un zéro n'est pas dit), ce qui correspond au texte de §3.11. L'autre choix (`nnan`, plus court, mais un NaN devient un comportement indéfini) reste OUVERT (§13, point 7).
 - **Threads** : OpenMP uniquement, via `OpenMPIRBuilder` (M7). Pas de runtime à tâches natif.
 - Pas de modèle de mémoire concurrent ni d'atomiques en v1 (intrinsics en v2).
+
+- **Précision** : une boucle dont la plage est plus longue que ce qu'un `isize` compte (`hi - lo` déborde) est un panic avec les contrôles debug et n'est pas définie sans eux.
 
 ### 3.14 Modules et visibilité
 
@@ -1227,6 +1231,7 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 19. **Vue sur un pointeur brut** : **tranché le 2026-12-11 : `View::<T, R>::from_raw(p, n0, ...)`** (D31, §3.6), dans `unsafe`, sans racine, avec contrôle debug du pointeur nul et des extents négatifs. La forme avec strides (`lda`) est renvoyée à M6.
 20. **Réaffectation d'une vue** : **tranché le 2026-12-11 : `v => w`** (D36, §3.6), à la manière de l'affectation de pointeur de Fortran, avec `-Warray-copy` pour signaler la copie de `a = b`. Le choix du symbole `=>` reste modifiable.
 21. **Forme de l'interface d'un module** (ouvert, M5) : le plan annonce des interfaces sérialisées avec le HIR des génériques. Le morceau 2 écrit une interface textuelle, le source du module réduit à ce que les autres modules utilisent, que l'importeur analyse de nouveau (D38). (a) garder cette forme : simple, lisible, sans format binaire à faire évoluer ; l'analyse des corps de génériques est refaite par chaque importeur. (b) sérialiser types et HIR : plus rapide sur de gros modules, mais un format à maintenir, à stabiliser en M7 (`.sverdi`). À trancher avec des mesures sur un programme de taille réelle. De même le mode par défaut : aujourd'hui un seul objet sans option, la compilation séparée avec `--build-dir`.
+22. **Portée de la contraction FMA** (ouvert) : §3.11 dit « à l'intérieur d'une expression » et aussi « flag `contract`, comme les compilateurs Fortran ». Le compilateur met le flag `contract` sur chaque opération : LLVM fusionne donc aussi `let t = a * b; return t - c;`, comme gfortran, ce que Clang ne fait pas par défaut. Trouvé par la suite de torture. (a) garder (Fortran) et corriger la phrase ; (b) se limiter à l'expression avec `llvm.fmuladd`, comme Clang.
 
 ---
 

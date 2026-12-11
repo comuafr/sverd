@@ -1,0 +1,8 @@
+// A view rebound in a loop body to a per-iteration array
+// error: went out of scope
+fn main() -> i32 {
+  let a = Array::<f64, 1>::new(3);
+  let mut v: View<f64, 1> = a[..];
+  for i in 0..2 { let b = Array::<f64, 1>::new(3); v => b[..]; }
+  return v[0] as i32;
+}

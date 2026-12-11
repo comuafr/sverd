@@ -1,0 +1,12 @@
+// Moving out of a reference.
+// error: cannot move a value of type 'B' out of a reference
+extern "C" { fn free(p: *mut void); }
+struct B { p: *mut void }
+fn drop(b: &mut B) { unsafe { free(b.p); } }
+fn mk() -> B { unsafe { return B { p: 0usize as *mut void }; } }
+fn eat(b: B) { }
+fn look(b: &B) -> bool { return true; }
+enum E { A, One(B) }
+struct W { b: B, n: i32 }
+fn f(r: &B) { let b = *r; }
+fn main() -> i32 { return 0; }

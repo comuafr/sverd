@@ -1,0 +1,11 @@
+// A function exported under a name and an extern "C" declaration of that
+// name in the same program are one function.
+extern "C" { fn sverd_answer() -> i32; }
+[[export_name("sverd_answer")]] pub fn answer() -> i32 { return 42; }
+fn main() -> i32 {
+    let mut v: i32 = 0;
+    unsafe { v = sverd_answer(); }
+    if v != 42 { return 1; }
+    if answer() != 42 { return 2; }
+    return 0;
+}

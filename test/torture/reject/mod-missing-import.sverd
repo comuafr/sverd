@@ -1,0 +1,4 @@
+// An import of a module that does not exist.
+import no_such_module_here;
+fn main() -> i32 { return 0; }
+// error: cannot find the module 'no_such_module_here'

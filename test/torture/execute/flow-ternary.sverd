@@ -1,0 +1,24 @@
+// conditional expression: lazy branches, nesting, right associativity, mixed with && ||.
+fn t(c: &mut i32, tag: i32) -> i32 { *c = *c * 10 + tag; return tag; }
+fn main() -> i32 {
+    let mut c: i32 = 0;
+    let a = true ? t(&mut c, 1) : t(&mut c, 2);
+    if a != 1 || c != 1 { return 1; }
+    c = 0;
+    let b = false ? t(&mut c, 1) : t(&mut c, 2);
+    if b != 2 || c != 2 { return 2; }
+    let n: i32 = 5;
+    let k = n < 3 ? 10 : n < 6 ? 20 : 30;
+    if k != 20 { return 3; }
+    let k2 = n < 3 ? 10 : (n < 6 ? 20 : 30);
+    if k2 != k { return 4; }
+    let m = n > 1 && n < 9 ? n * 2 : -n;
+    if m != 10 { return 5; }
+    let f = n == 5 ? 1.5 : 2.5;
+    if f != 1.5 { return 6; }
+    // ternary as a call argument and as an index
+    let arr: [3]i32 = [7, 8, 9];
+    if arr[n > 4 ? 2 : 0] != 9 { return 7; }
+    if arr[n > 9 ? 2 : 1] != 8 { return 8; }
+    return 0;
+}

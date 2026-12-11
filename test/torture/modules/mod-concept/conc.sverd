@@ -1,0 +1,16 @@
+pub concept Area<T> { fn area(x: &T) -> f64; }
+pub concept Field<T> requires Copy<T> {
+  type Real: Copy;
+  fn re(x: T) -> T::Real;
+  fn from(r: T::Real) -> T;
+}
+pub fn total<T>(xs: View<T, 1>) -> f64 where T: Area {
+    let mut s = 0.0;
+    for i in 0..xs.len() { s += area(&xs[i]); }
+    return s;
+}
+pub fn roundtrip<T>(x: T) -> T where T: Field { return from(re(x)); }
+pub fn twice_re<T>(x: T) -> T::Real where T: Field { return re(roundtrip(x)); }
+pub struct Unit { w: f64 }
+impl Area<Unit> for Unit { fn area(x: &Unit) -> f64 { return x.w; } }
+impl Field<f64> for f64 { type Real = f64; fn re(x: f64) -> f64 { return x; } fn from(r: f64) -> f64 { return r; } }

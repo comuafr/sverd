@@ -1,0 +1,5 @@
+// The result of a call has the roots of all its view arguments (3.4)
+// error: cannot return a view of the local variable 'b'
+fn pick(a: View<f64, 1>, b: View<f64, 1>) -> View<f64, 1> { return a; }
+fn f(a: View<f64, 1>) -> View<f64, 1> { let b = Array::<f64, 1>::new(3); return pick(a, b[..]); }
+fn main() -> i32 { return 0; }

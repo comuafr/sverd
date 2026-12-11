@@ -33,6 +33,8 @@ cmake --build build
 cmake --build build --target check-sverd     # lit + FileCheck
 ```
 
+Les tests sont dans `test/` : un dossier par étage du compilateur, et `test/torture/`, une suite à la manière de `gcc.c-torture` (petits programmes qui se vérifient eux-mêmes, compilés avec sept jeux d'options, et programmes invalides qui doivent être refusés proprement).
+
 ## Utiliser
 
 ```bash

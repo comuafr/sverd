@@ -1,0 +1,107 @@
+// Generated: 25 random overlapping rank 2 block assignments against a copy-first scalar model (3.6 D19)
+[[noinline]] fn init(a: View<mut i64, 2>, s: i64) { for j in 0..a.extent(1), i in 0..a.extent(0) { a[i, j] = s + (i * 7 + j * 3 + i * j) as i64; } }
+[[noinline]] fn same(a: View<i64, 2>, b: View<i64, 2>) -> bool { for j in 0..a.extent(1), i in 0..a.extent(0) { if a[i, j] != b[i, j] { return false; } } return true; }
+[[noinline]] fn c0(a: View<mut i64, 2>, b: View<i64, 2>) { a[5..8, 1..3] += a[4..7, 0..2] * a[1..4, 6..8] * a[1..4, 0..2]; }
+[[noinline]] fn mc0(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..2, i in 0..3 { tmp[i, j] = ac[4+i, 0+j] * ac[1+i, 6+j] * ac[1+i, 0+j]; } for j in 0..2, i in 0..3 { ac[5+i, 1+j] += tmp[i, j]; } }
+[[noinline]] fn c1(a: View<mut i64, 2>, b: View<i64, 2>) { a[2..4, 6..7] = a[2..4, 3..4]; }
+[[noinline]] fn mc1(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..1, i in 0..2 { tmp[i, j] = ac[2+i, 3+j]; } for j in 0..1, i in 0..2 { ac[2+i, 6+j] = tmp[i, j]; } }
+[[noinline]] fn c2(a: View<mut i64, 2>, b: View<i64, 2>) { a[0..6, 3..4] += b[3..9, 4..5] * a[1..7, 4..5]; }
+[[noinline]] fn mc2(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..1, i in 0..6 { tmp[i, j] = bc[3+i, 4+j] * ac[1+i, 4+j]; } for j in 0..1, i in 0..6 { ac[0+i, 3+j] += tmp[i, j]; } }
+[[noinline]] fn c3(a: View<mut i64, 2>, b: View<i64, 2>) { a[0..6, 4..8] -= a[3..9, 0..4] - a[2..8, 5..9]; }
+[[noinline]] fn mc3(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..4, i in 0..6 { tmp[i, j] = ac[3+i, 0+j] - ac[2+i, 5+j]; } for j in 0..4, i in 0..6 { ac[0+i, 4+j] -= tmp[i, j]; } }
+[[noinline]] fn c4(a: View<mut i64, 2>, b: View<i64, 2>) { a[2..6, 1..2] *= a[3..7, 6..7]; }
+[[noinline]] fn mc4(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..1, i in 0..4 { tmp[i, j] = ac[3+i, 6+j]; } for j in 0..1, i in 0..4 { ac[2+i, 1+j] *= tmp[i, j]; } }
+[[noinline]] fn c5(a: View<mut i64, 2>, b: View<i64, 2>) { a[4..8, 3..6] += a[5..9, 3..6]; }
+[[noinline]] fn mc5(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..3, i in 0..4 { tmp[i, j] = ac[5+i, 3+j]; } for j in 0..3, i in 0..4 { ac[4+i, 3+j] += tmp[i, j]; } }
+[[noinline]] fn c6(a: View<mut i64, 2>, b: View<i64, 2>) { a[3..7, 8..9] = a[2..6, 6..7] + a[1..5, 1..2]; }
+[[noinline]] fn mc6(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..1, i in 0..4 { tmp[i, j] = ac[2+i, 6+j] + ac[1+i, 1+j]; } for j in 0..1, i in 0..4 { ac[3+i, 8+j] = tmp[i, j]; } }
+[[noinline]] fn c7(a: View<mut i64, 2>, b: View<i64, 2>) { a[2..4, 4..5] -= a[5..7, 8..9]; }
+[[noinline]] fn mc7(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..1, i in 0..2 { tmp[i, j] = ac[5+i, 8+j]; } for j in 0..1, i in 0..2 { ac[2+i, 4+j] -= tmp[i, j]; } }
+[[noinline]] fn c8(a: View<mut i64, 2>, b: View<i64, 2>) { a[3..9, 6..7] = a[0..6, 1..2] + a[2..8, 0..1]; }
+[[noinline]] fn mc8(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..1, i in 0..6 { tmp[i, j] = ac[0+i, 1+j] + ac[2+i, 0+j]; } for j in 0..1, i in 0..6 { ac[3+i, 6+j] = tmp[i, j]; } }
+[[noinline]] fn c9(a: View<mut i64, 2>, b: View<i64, 2>) { a[4..9, 1..2] = 3; }
+[[noinline]] fn mc9(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..1, i in 0..5 { tmp[i, j] = 3; } for j in 0..1, i in 0..5 { ac[4+i, 1+j] = tmp[i, j]; } }
+[[noinline]] fn c10(a: View<mut i64, 2>, b: View<i64, 2>) { a[3..7, 7..8] = 1 + a[5..9, 8..9]; }
+[[noinline]] fn mc10(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..1, i in 0..4 { tmp[i, j] = 1 + ac[5+i, 8+j]; } for j in 0..1, i in 0..4 { ac[3+i, 7+j] = tmp[i, j]; } }
+[[noinline]] fn c11(a: View<mut i64, 2>, b: View<i64, 2>) { a[4..9, 6..9] = a[2..7, 2..5] - a[4..9, 6..9] * a[1..6, 6..9]; }
+[[noinline]] fn mc11(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..3, i in 0..5 { tmp[i, j] = ac[2+i, 2+j] - ac[4+i, 6+j] * ac[1+i, 6+j]; } for j in 0..3, i in 0..5 { ac[4+i, 6+j] = tmp[i, j]; } }
+[[noinline]] fn c12(a: View<mut i64, 2>, b: View<i64, 2>) { a[0..4, 6..9] += b[4..8, 3..6] + a[0..4, 0..3]; }
+[[noinline]] fn mc12(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..3, i in 0..4 { tmp[i, j] = bc[4+i, 3+j] + ac[0+i, 0+j]; } for j in 0..3, i in 0..4 { ac[0+i, 6+j] += tmp[i, j]; } }
+[[noinline]] fn c13(a: View<mut i64, 2>, b: View<i64, 2>) { a[0..2, 5..9] += a[6..8, 1..5] - b[5..7, 5..9]; }
+[[noinline]] fn mc13(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..4, i in 0..2 { tmp[i, j] = ac[6+i, 1+j] - bc[5+i, 5+j]; } for j in 0..4, i in 0..2 { ac[0+i, 5+j] += tmp[i, j]; } }
+[[noinline]] fn c14(a: View<mut i64, 2>, b: View<i64, 2>) { a[2..3, 0..6] = b[7..8, 2..8]; }
+[[noinline]] fn mc14(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..6, i in 0..1 { tmp[i, j] = bc[7+i, 2+j]; } for j in 0..6, i in 0..1 { ac[2+i, 0+j] = tmp[i, j]; } }
+[[noinline]] fn c15(a: View<mut i64, 2>, b: View<i64, 2>) { a[1..3, 2..3] = a[0..2, 3..4] - a[5..7, 8..9]; }
+[[noinline]] fn mc15(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..1, i in 0..2 { tmp[i, j] = ac[0+i, 3+j] - ac[5+i, 8+j]; } for j in 0..1, i in 0..2 { ac[1+i, 2+j] = tmp[i, j]; } }
+[[noinline]] fn c16(a: View<mut i64, 2>, b: View<i64, 2>) { a[3..9, 1..4] = a[3..9, 4..7] + a[1..7, 3..6] + a[3..9, 4..7]; }
+[[noinline]] fn mc16(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..3, i in 0..6 { tmp[i, j] = ac[3+i, 4+j] + ac[1+i, 3+j] + ac[3+i, 4+j]; } for j in 0..3, i in 0..6 { ac[3+i, 1+j] = tmp[i, j]; } }
+[[noinline]] fn c17(a: View<mut i64, 2>, b: View<i64, 2>) { a[8..9, 0..5] -= a[8..9, 2..7] - b[8..9, 4..9]; }
+[[noinline]] fn mc17(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..5, i in 0..1 { tmp[i, j] = ac[8+i, 2+j] - bc[8+i, 4+j]; } for j in 0..5, i in 0..1 { ac[8+i, 0+j] -= tmp[i, j]; } }
+[[noinline]] fn c18(a: View<mut i64, 2>, b: View<i64, 2>) { a[6..8, 3..7] = 2 + 3; }
+[[noinline]] fn mc18(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..4, i in 0..2 { tmp[i, j] = 2 + 3; } for j in 0..4, i in 0..2 { ac[6+i, 3+j] = tmp[i, j]; } }
+[[noinline]] fn c19(a: View<mut i64, 2>, b: View<i64, 2>) { a[1..7, 1..7] += a[3..9, 1..7] * 4; }
+[[noinline]] fn mc19(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..6, i in 0..6 { tmp[i, j] = ac[3+i, 1+j] * 4; } for j in 0..6, i in 0..6 { ac[1+i, 1+j] += tmp[i, j]; } }
+[[noinline]] fn c20(a: View<mut i64, 2>, b: View<i64, 2>) { a[1..3, 2..5] -= a[0..2, 2..5]; }
+[[noinline]] fn mc20(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..3, i in 0..2 { tmp[i, j] = ac[0+i, 2+j]; } for j in 0..3, i in 0..2 { ac[1+i, 2+j] -= tmp[i, j]; } }
+[[noinline]] fn c21(a: View<mut i64, 2>, b: View<i64, 2>) { a[1..6, 1..2] -= 2 * a[2..7, 2..3]; }
+[[noinline]] fn mc21(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..1, i in 0..5 { tmp[i, j] = 2 * ac[2+i, 2+j]; } for j in 0..1, i in 0..5 { ac[1+i, 1+j] -= tmp[i, j]; } }
+[[noinline]] fn c22(a: View<mut i64, 2>, b: View<i64, 2>) { a[2..8, 6..9] -= a[2..8, 5..8] + a[1..7, 2..5] + a[3..9, 4..7]; }
+[[noinline]] fn mc22(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..3, i in 0..6 { tmp[i, j] = ac[2+i, 5+j] + ac[1+i, 2+j] + ac[3+i, 4+j]; } for j in 0..3, i in 0..6 { ac[2+i, 6+j] -= tmp[i, j]; } }
+[[noinline]] fn c23(a: View<mut i64, 2>, b: View<i64, 2>) { a[0..1, 3..5] *= a[4..5, 2..4] + a[4..5, 0..2]; }
+[[noinline]] fn mc23(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..2, i in 0..1 { tmp[i, j] = ac[4+i, 2+j] + ac[4+i, 0+j]; } for j in 0..2, i in 0..1 { ac[0+i, 3+j] *= tmp[i, j]; } }
+[[noinline]] fn c24(a: View<mut i64, 2>, b: View<i64, 2>) { a[3..5, 0..5] = b[6..8, 2..7] * a[3..5, 1..6] * b[2..4, 0..5]; }
+[[noinline]] fn mc24(ac: View<mut i64, 2>, bc: View<i64, 2>, tmp: View<mut i64, 2>) { for j in 0..5, i in 0..2 { tmp[i, j] = bc[6+i, 2+j] * ac[3+i, 1+j] * bc[2+i, 0+j]; } for j in 0..5, i in 0..2 { ac[3+i, 0+j] = tmp[i, j]; } }
+fn main() -> i32 {
+  let mut a = Array::<i64, 2>::new(9, 9); let mut b = Array::<i64, 2>::new(9, 9); let mut ac = Array::<i64, 2>::new(9, 9); let mut tmp = Array::<i64, 2>::new(9, 9);
+  init(a, 0); init(ac, 0); init(b, 5);
+  c0(a, b); mc0(ac, b, tmp); if !same(a, ac) { return 1; }
+  init(a, 13); init(ac, 13); init(b, 5);
+  c1(a, b); mc1(ac, b, tmp); if !same(a, ac) { return 2; }
+  init(a, 26); init(ac, 26); init(b, 5);
+  c2(a, b); mc2(ac, b, tmp); if !same(a, ac) { return 3; }
+  init(a, 39); init(ac, 39); init(b, 5);
+  c3(a, b); mc3(ac, b, tmp); if !same(a, ac) { return 4; }
+  init(a, 52); init(ac, 52); init(b, 5);
+  c4(a, b); mc4(ac, b, tmp); if !same(a, ac) { return 5; }
+  init(a, 65); init(ac, 65); init(b, 5);
+  c5(a, b); mc5(ac, b, tmp); if !same(a, ac) { return 6; }
+  init(a, 78); init(ac, 78); init(b, 5);
+  c6(a, b); mc6(ac, b, tmp); if !same(a, ac) { return 7; }
+  init(a, 91); init(ac, 91); init(b, 5);
+  c7(a, b); mc7(ac, b, tmp); if !same(a, ac) { return 8; }
+  init(a, 104); init(ac, 104); init(b, 5);
+  c8(a, b); mc8(ac, b, tmp); if !same(a, ac) { return 9; }
+  init(a, 117); init(ac, 117); init(b, 5);
+  c9(a, b); mc9(ac, b, tmp); if !same(a, ac) { return 10; }
+  init(a, 130); init(ac, 130); init(b, 5);
+  c10(a, b); mc10(ac, b, tmp); if !same(a, ac) { return 11; }
+  init(a, 143); init(ac, 143); init(b, 5);
+  c11(a, b); mc11(ac, b, tmp); if !same(a, ac) { return 12; }
+  init(a, 156); init(ac, 156); init(b, 5);
+  c12(a, b); mc12(ac, b, tmp); if !same(a, ac) { return 13; }
+  init(a, 169); init(ac, 169); init(b, 5);
+  c13(a, b); mc13(ac, b, tmp); if !same(a, ac) { return 14; }
+  init(a, 182); init(ac, 182); init(b, 5);
+  c14(a, b); mc14(ac, b, tmp); if !same(a, ac) { return 15; }
+  init(a, 195); init(ac, 195); init(b, 5);
+  c15(a, b); mc15(ac, b, tmp); if !same(a, ac) { return 16; }
+  init(a, 208); init(ac, 208); init(b, 5);
+  c16(a, b); mc16(ac, b, tmp); if !same(a, ac) { return 17; }
+  init(a, 221); init(ac, 221); init(b, 5);
+  c17(a, b); mc17(ac, b, tmp); if !same(a, ac) { return 18; }
+  init(a, 234); init(ac, 234); init(b, 5);
+  c18(a, b); mc18(ac, b, tmp); if !same(a, ac) { return 19; }
+  init(a, 247); init(ac, 247); init(b, 5);
+  c19(a, b); mc19(ac, b, tmp); if !same(a, ac) { return 20; }
+  init(a, 260); init(ac, 260); init(b, 5);
+  c20(a, b); mc20(ac, b, tmp); if !same(a, ac) { return 21; }
+  init(a, 273); init(ac, 273); init(b, 5);
+  c21(a, b); mc21(ac, b, tmp); if !same(a, ac) { return 22; }
+  init(a, 286); init(ac, 286); init(b, 5);
+  c22(a, b); mc22(ac, b, tmp); if !same(a, ac) { return 23; }
+  init(a, 299); init(ac, 299); init(b, 5);
+  c23(a, b); mc23(ac, b, tmp); if !same(a, ac) { return 24; }
+  init(a, 312); init(ac, 312); init(b, 5);
+  c24(a, b); mc24(ac, b, tmp); if !same(a, ac) { return 25; }
+  return 0;
+}

@@ -1,0 +1,48 @@
+// Exact int<->float conversions, f32<->f64, boundaries of the exact integer range (plan 3.11).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn i64v(x: i64) -> i64 { return x; }
+[[noinline]] fn f64v(x: f64) -> f64 { return x; }
+[[noinline]] fn f32v(x: f32) -> f32 { return x; }
+[[noinline]] fn u8v(x: u8) -> u8 { return x; }
+[[noinline]] fn u64v(x: u64) -> u64 { return x; }
+fn main() -> i32 {
+    let big: i64 = i64v(9007199254740992);        // 2^53
+    if (big as f64) as i64 != big { return 1; }
+    if ((big + 1) as f64) != (big as f64) { return 2; }   // 2^53+1 rounds to even
+    if ((big + 3) as f64) as i64 != big + 4 { return 3; }
+    let m: i64 = i64v(16777216);                  // 2^24
+    if (m as f32) as i64 != m { return 4; }
+    if ((m + 1) as f32) as i64 != m { return 5; }
+    if ((m + 3) as f32) as i64 != m + 4 { return 6; }
+    if (u8v(255) as f32) != 255.0f32 { return 7; }
+    if (u8v(255) as f64) != 255.0 { return 8; }
+    let hi: u64 = u64v(18446744073709551615);
+    if (hi as f64) != 18446744073709551616.0 { return 9; }
+    let neg: i64 = i64v(-9223372036854775807) - 1;
+    if (neg as f64) != -9223372036854775808.0 { return 10; }
+    if (neg as f64) as i64 != neg { return 11; }
+    // truncation toward zero
+    if f64v(2.9) as i32 != 2 { return 12; }
+    if f64v(-2.9) as i32 != -2 { return 13; }
+    if f64v(-0.9) as i32 != 0 { return 14; }
+    if f64v(255.0) as u8 != 255 { return 15; }
+    if f64v(0.99) as u8 != 0 { return 16; }
+    if f32v(-1.5f32) as i8 != -1 { return 17; }
+    if f64v(2147483647.0) as i32 != 2147483647 { return 18; }
+    if f64v(-2147483648.0) as i32 != -2147483647 - 1 { return 19; }
+    // f64 -> f32 -> f64 rounding
+    let d = f64v(0.1);
+    let s = d as f32;
+    if (s as f64) == d { return 20; }
+    if (s as f64) != 0.10000000149011612 { return 21; }
+    // f32 exactly representable
+    if (f64v(0.5) as f32) as f64 != 0.5 { return 22; }
+    // overflow to infinity going down to f32
+    let o = f64v(1e39) as f32;
+    if !(o > f32v(3.4e38f32)) { return 23; }
+    if (o as f64) != (o as f64) * 1.0 { return 24; }
+    if !((o as f64) > 1e300) { return 25; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

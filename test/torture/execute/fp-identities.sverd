@@ -1,0 +1,54 @@
+// Algebraic identities that are false in IEEE: x+0, 0-x, x*0, x-x, x/x, -(a-b) vs b-a (plan 3.11).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+fn neg(x: f64) -> bool { return 1.0 / x < 0.0; }
+fn main() -> i32 {
+    let nz = id(-0.0);
+    let pz = id(0.0);
+    let inf = id(1.0) / pz;
+    let nan = pz / pz;
+    let m = id(-3.0);
+    // run time
+    if !neg(nz) { return 1; }
+    if neg(nz + 0.0) { return 2; }              // -0 + 0 = +0, so x + 0.0 is not x
+    if !neg(nz - 0.0) { return 3; }             // -0 - 0 = -0
+    if neg(0.0 - pz) { return 4; }              // 0 - 0 = +0, while -pz = -0
+    if !neg(-pz) { return 5; }
+    if !neg(m * 0.0) { return 6; }              // -3 * 0 = -0
+    if neg(m * -0.0) { return 7; }
+    if !neg(pz * m) { return 8; }
+    if (inf - inf) == (inf - inf) { return 9; }
+    if (inf * 0.0) == (inf * 0.0) { return 10; }
+    if (nan * 0.0) == (nan * 0.0) { return 11; }
+    if inf / inf == inf / inf { return 12; }
+    if (m - m) != 0.0 || neg(m - m) { return 13; }          // x - x = +0
+    if neg(inf - inf + 0.0) { return 14; }
+    if id(5.0) / id(5.0) != 1.0 { return 15; }
+    if pz / pz == 1.0 { return 16; }                        // x / x is not 1
+    if inf / inf == 1.0 { return 17; }
+    if nan == nan { return 18; }
+    if (nan + 1.0) == (nan + 1.0) { return 19; }
+    // a - b == -(b - a) holds, a - b == -b + a holds, and 0 - x == -x does not for x = 0
+    if (id(1.5) - id(0.25)) != -(id(0.25) - id(1.5)) { return 20; }
+    // x * 2.0 / 2.0 overflows for large x
+    let big = id(1.0e308);
+    if !(big * 2.0 / 2.0 > 1.0e308) { return 21; }          // inf / 2 = inf
+    if big * (2.0 / 2.0) != big { return 22; }
+    // (x + y) - y is not x
+    if (id(1.0e16) + 1.0) - 1.0e16 != 0.0 { return 23; }
+    if (id(1.0e16) + 3.0) - 1.0e16 != 4.0 { return 24; }
+    // literal operands, same results
+    if !neg(-0.0) { return 25; }
+    if neg(-0.0 + 0.0) { return 26; }
+    if !neg(-3.0 * 0.0) { return 27; }
+    if neg(0.0 - 0.0) { return 28; }
+    if !neg(-(0.0 - 0.0)) { return 29; }
+    if (1.0 / 0.0 - 1.0 / 0.0) == (1.0 / 0.0 - 1.0 / 0.0) { return 30; }
+    if 0.0 / 0.0 == 0.0 / 0.0 { return 31; }
+    if !neg(-0.0 * 1.0) { return 32; }
+    if !neg(-(-(-0.0))) { return 33; }
+    if neg(-(-0.0)) { return 34; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

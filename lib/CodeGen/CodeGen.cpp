@@ -12,6 +12,7 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/SaveAndRestore.h"
+#include <cmath>
 #include <functional>
 #include <map>
 
@@ -1401,9 +1402,25 @@ class CodeGenFunction {
     if (From->isInteger())
       return From->isSignedInteger() ? B.CreateSIToFP(V, ToTy)
                                      : B.CreateUIToFP(V, ToTy);
-    if (To->isInteger())
+    if (To->isInteger()) {
+      if (E->Checked) {
+        // What is kept is the integer part: it is what must fit. NaN
+        // fails both comparisons.
+        bool Signed = To->isSignedInteger();
+        unsigned Bits = ToTy->getIntegerBitWidth();
+        llvm::Value *Whole = B.CreateUnaryIntrinsic(llvm::Intrinsic::trunc, V);
+        double Limit = std::ldexp(1.0, Signed ? Bits - 1 : Bits);
+        llvm::Value *Lo =
+            llvm::ConstantFP::get(V->getType(), Signed ? -Limit : 0.0);
+        llvm::Value *Hi = llvm::ConstantFP::get(V->getType(), Limit);
+        emitCheck(
+            B.CreateAnd(B.CreateFCmpOGE(Whole, Lo), B.CreateFCmpOLT(Whole, Hi)),
+            "the floating-point value does not fit in the integer type",
+            E->Loc);
+      }
       return To->isSignedInteger() ? B.CreateFPToSI(V, ToTy)
                                    : B.CreateFPToUI(V, ToTy);
+    }
     return B.CreateFPCast(V, ToTy);
   }
 
@@ -1695,7 +1712,8 @@ class CodeGenFunction {
       const auto *L = cast<hir::StructLitExpr>(E);
       const StructDecl *D = cast<StructType>(E->Ty)->getDecl();
       llvm::Type *LT = CGM.convertTypeForMem(E->Ty);
-      for (size_t I = 0; I != L->Fields.size(); ++I) {
+      for (size_t K = 0; K != L->Fields.size(); ++K) {
+        size_t I = L->Order.empty() ? K : L->Order[K];
         llvm::Value *P = B.CreateStructGEP(LT, Dest.Ptr, I, D->Fields[I]->Name);
         emitInit(L->Fields[I], {P, CGM.alignOf(D->Fields[I]->Ty)});
       }
@@ -1851,6 +1869,20 @@ class CodeGenFunction {
     // Dist is the distance to cover in the direction of the step, and Mag
     // the magnitude of the step.
     llvm::Value *Dist, *Mag;
+    // The distance between two `isize` may not fit in one: a panic with
+    // the debug checks, as any overflow (plan §7).
+    if (S->CheckRange) {
+      llvm::Value *Up = B.CreateICmpSGT(Step, Zero);
+      llvm::Value *From = B.CreateSelect(Up, Hi, Lo);
+      llvm::Value *To = B.CreateSelect(Up, Lo, Hi);
+      llvm::Value *Sub = B.CreateBinaryIntrinsic(
+          llvm::Intrinsic::ssub_with_overflow, From, To);
+      llvm::Value *Min =
+          llvm::ConstantInt::get(I64, llvm::APInt::getSignedMinValue(64));
+      emitCheck(B.CreateAnd(B.CreateNot(B.CreateExtractValue(Sub, 1)),
+                            B.CreateICmpNE(Step, Min)),
+                "the range of the loop is too long for 'isize'", S->Loc);
+    }
     if (auto *CS = dyn_cast<llvm::ConstantInt>(Step)) {
       bool Up = !CS->isNegative();
       Dist = Up ? B.CreateNSWSub(Hi, Lo) : B.CreateNSWSub(Lo, Hi);

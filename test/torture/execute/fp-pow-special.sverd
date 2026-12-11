@@ -1,0 +1,32 @@
+// pow with constant exponents (0.5, 2, -1, 0, 1) on -0, infinities and NaN: libm special cases, not rewrites (plan 7).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+fn neg(x: f64) -> bool { return 1.0 / x < 0.0; }
+fn main() -> i32 {
+    let z = id(0.0);
+    let nz = -z;
+    let inf = id(1.0) / z;
+    let nan = z / z;
+    // pow(-0, 0.5) = +0 (sqrt(-0) would be -0)
+    if pow(nz, 0.5) != 0.0 || neg(pow(nz, 0.5)) { return 1; }
+    // pow(-inf, 0.5) = +inf (sqrt(-inf) would be NaN)
+    if pow(-inf, 0.5) != inf { return 2; }
+    if pow(nz, 2.0) != 0.0 || neg(pow(nz, 2.0)) { return 3; }
+    if pow(nz, -1.0) != -inf { return 4; }              // odd negative integer
+    if pow(nz, -2.0) != inf { return 5; }
+    if pow(nz, 3.0) != 0.0 || !neg(pow(nz, 3.0)) { return 6; }   // -0 ^ 3 = -0
+    if pow(-inf, 3.0) != -inf || pow(-inf, 2.0) != inf { return 7; }
+    if pow(nan, 0.0) != 1.0 || pow(nan, 1.0) == pow(nan, 1.0) { return 8; }
+    if pow(id(1.0), nan) != 1.0 || pow(id(-1.0), inf) != 1.0 { return 9; }
+    if pow(id(-8.0), 0.5) == pow(id(-8.0), 0.5) { return 10; }     // NaN
+    if pow(id(2.0), -1074.0) != 5e-324 { return 11; }
+    if pow(id(2.0), 1024.0) != inf { return 12; }
+    if pow(id(2.0), 1023.0) != 8.98846567431158e307 { return 13; }
+    if pow(id(10.0), id(-1.0)) != 0.1 && pow(id(10.0), id(-1.0)) != 0.1 * (1.0 + 1.0e-16) { return 14; }
+    if pow(id(0.25), 0.5) != 0.5 { return 15; }
+    if pow(id(5.0), 1.0) != 5.0 || pow(id(5.0), 0.0) != 1.0 { return 16; }
+    if pow(inf, -1.0) != 0.0 || pow(inf, 0.0) != 1.0 { return 17; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

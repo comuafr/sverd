@@ -1,0 +1,9 @@
+pub struct Cb<F> { f: F, n: i32 }
+pub fn mkcb<F>(f: F, n: i32) -> Cb<F> where F: fn(i32) -> i32 { return Cb::<F> { f: f, n: n }; }
+pub fn run<F>(c: &Cb<F>, x: i32) -> i32 where F: fn(i32) -> i32 { return twice1(&c.f, x) + c.n; }
+pub fn twice<F>(f: &F, x: i32) -> i32 where F: fn(i32) -> i32 { return f(f(x)); }
+pub fn counter(start: i32) -> i32 { let mut c = start; let inc = [&mut c]() { *c += 1; }; inc(); inc(); inc(); return c; }
+pub fn compose<F, G>(f: &F, g: &G, x: i32) -> i32 where F: fn(i32) -> i32, G: fn(i32) -> i32 { return g(f(x)); }
+pub fn fnp(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+[[inline]] pub fn inl(k: i32, x: i32) -> i32 { let l = [k](y: i32) -> i32 { return y * k; }; return twice(&l, x); }
+fn twice1<F>(f: &F, x: i32) -> i32 where F: fn(i32) -> i32 { return f(x); }

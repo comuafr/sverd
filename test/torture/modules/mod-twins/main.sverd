@@ -1,0 +1,17 @@
+// Wrap<a::Node> and Wrap<b::Node>: two private types with the same name and different layouts, destructors and witnesses, in instances of one generic struct and one generic function with a concept.
+import w;
+import a;
+import b;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let wa = wrap(a::mk());
+    let wb = wrap(b::mk());
+    unsafe { printf("%d %d\n", get(&wa), get(&wb)); }
+    let na = &wa;
+    unsafe { printf("%d %d\n", size(&wb), na.v.x); }
+    return 0;
+}
+// stdout: 2 204
+// stdout: 1 1
+// stdout: drop b::Node 3.5
+// stdout: drop a::Node 1

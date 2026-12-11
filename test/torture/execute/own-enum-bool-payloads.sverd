@@ -1,0 +1,27 @@
+// Enums whose payloads are bool, arrays of bool, structs of bool and mixed sizes.
+struct Flags { a: bool, b: bool, c: bool }
+enum B { Yes(bool), No(bool, bool), Fl(Flags), Arr([4]bool), Mix(bool, f32, bool, u8) }
+[[noinline]] fn mk(k: i32, v: bool) -> B {
+    if k == 0 { return B::Yes(v); }
+    if k == 1 { return B::No(v, !v); }
+    if k == 2 { return B::Fl(Flags { a: v, b: !v, c: v }); }
+    if k == 3 { return B::Arr([v, !v, v, !v]); }
+    return B::Mix(v, 1.5f32, !v, 7u8);
+}
+fn cnt(b: B) -> i32 {
+    match b {
+        B::Yes(x) => { match x { true => { return 1; } false => { return 10; } } }
+        B::No(x, y) => { return (x as i32) * 100 + (y as i32) * 1000; }
+        B::Fl(f) => { return (f.a as i32) + (f.b as i32) * 2 + (f.c as i32) * 4; }
+        B::Arr(a) => { let mut n: i32 = 0; for i in 0..4 { if a[i] { n += 1; } } return n * 3; }
+        B::Mix(x, f, y, z) => { return (x as i32) + (y as i32) * 2 + z as i32 + f as i32; }
+    }
+}
+fn main() -> i32 {
+    if cnt(mk(0, true)) != 1 || cnt(mk(0, false)) != 10 { return 1; }
+    if cnt(mk(1, true)) != 100 || cnt(mk(1, false)) != 1000 { return 2; }
+    if cnt(mk(2, true)) != 5 || cnt(mk(2, false)) != 2 { return 3; }
+    if cnt(mk(3, true)) != 6 || cnt(mk(3, false)) != 6 { return 4; }
+    if cnt(mk(4, true)) != 9 || cnt(mk(4, false)) != 10 { return 5; }
+    return 0;
+}

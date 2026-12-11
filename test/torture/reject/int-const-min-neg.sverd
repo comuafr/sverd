@@ -1,0 +1,4 @@
+// Negating the minimum value overflows at compile time.
+// error: overflow of 'i64' in '-'
+const A: i64 = -(-9223372036854775807 - 1);
+fn main() -> i32 { return 0; }

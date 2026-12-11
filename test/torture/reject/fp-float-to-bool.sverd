@@ -1,0 +1,7 @@
+// A float does not cast to bool.
+fn main() -> i32 {
+    let x: f64 = 1.0;
+    let b = x as bool;
+    return 0;
+}
+// error: cannot cast 'f64' to 'bool'

@@ -1,0 +1,46 @@
+// Unsigned arithmetic wraps modulo 2^N (plan D11), also in compound assignment and at compile time.
+[[noinline]] fn u8v(x: u8) -> u8 { return x; }
+[[noinline]] fn u16v(x: u16) -> u16 { return x; }
+[[noinline]] fn u32v(x: u32) -> u32 { return x; }
+[[noinline]] fn u64v(x: u64) -> u64 { return x; }
+
+const fn mix(h: u64, x: u64) -> u64 { return (h ^ x) * 1099511628211u64; }
+const fn fnv(n: isize) -> u64 {
+    let mut h: u64 = 14695981039346656037;
+    for i in 0..n { h = mix(h, i as u64); }
+    return h;
+}
+const H: u64 = fnv(10);
+const W8: u8 = 200u8 + 100u8;
+const W16: u16 = 0u16 - 1u16;
+const W32: u32 = 65536u32 * 65536u32 + 7u32;
+
+fn main() -> i32 {
+    if u8v(255) + u8v(1) != 0 || u8v(0) - u8v(1) != 255 || u8v(16) * u8v(16) != 0 { return 1; }
+    if u8v(200) + u8v(100) != 44 { return 2; }
+    if u16v(65535) + u16v(2) != 1 || u16v(0) - u16v(65535) != 1 || u16v(256) * u16v(256) != 0 { return 3; }
+    if u32v(4294967295) + u32v(1) != 0 || u32v(0) - u32v(1) != 4294967295 { return 4; }
+    if u32v(65537) * u32v(65537) != 131073 { return 5; }
+    if u64v(0) - u64v(1) != 0xFFFF_FFFF_FFFF_FFFF || u64v(18446744073709551615) + u64v(2) != 1 { return 6; }
+    if u64v(0x1_0000_0001) * u64v(0x1_0000_0001) != 0x2_0000_0001 { return 7; }
+    let mut a: u8 = u8v(250);
+    a += 10; if a != 4 { return 8; }
+    a -= 5; if a != 255 { return 9; }
+    a *= 3; if a != 253 { return 10; }
+    let mut b: u32 = u32v(1);
+    b -= 2; if b != 4294967295 { return 11; }
+    b *= b; if b != 1 { return 12; }
+    // unsigned comparison is unsigned
+    if !(u8v(255) > u8v(1)) || !(u64v(0xFFFF_FFFF_FFFF_FFFF) > u64v(1)) { return 13; }
+    if !(u32v(0) - u32v(1) > 5) { return 14; }
+    // compile-time wrap equals run-time wrap
+    if W8 != 44 || W16 != 65535 || W32 != 7 { return 15; }
+    let mut h: u64 = 14695981039346656037;
+    for i in 0..10 { h = mix(h, i as u64); }
+    if h != H { return 16; }
+    // loop with unsigned counter that wraps below zero
+    let mut c: u8 = 3; let mut n: i32 = 0;
+    while c != 253 { c -= 1; n += 1; }
+    if n != 6 { return 17; }
+    return 0;
+}

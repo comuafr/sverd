@@ -1,0 +1,6 @@
+// error: expected 'identifier' as variable name
+// an attribute in front of a let.
+fn main() -> i32 {
+    let [[pure]] x = 1;
+    return 0;
+}

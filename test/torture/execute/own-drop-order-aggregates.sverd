@@ -1,0 +1,35 @@
+// Destruction order across arrays of arrays, a struct with a destructor holding an array, enum payloads, match bindings (reverse of binding order) and element replacement.
+// stdout: |
+// stdout: d6;|
+// stdout: |
+// stdout: d24;W;d20;d21;d22;d23;|
+// stdout: W;d30;d31;d32;d33;d5;d8;d7;d1;d2;d3;d4;W;d20;d21;d22;d23;d24;d10;d11;|
+// stdout: |
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn nl() { unsafe { printf("|\n"); } }
+struct W { tag: T, arr: [3]T }
+fn drop(w: &mut W) { unsafe { printf("W;"); } }
+enum E { N, A([2]T), B(W, T) }
+fn build(b: i32) -> E {
+    if b == 0 { return E::N; }
+    if b == 1 { return E::A([mk(10), mk(11)]); }
+    return E::B(W { tag: mk(20), arr: [mk(21), mk(22), mk(23)] }, mk(24));
+}
+fn run() {
+    let e1 = build(1);
+    let e2 = build(2);
+    let e0 = build(0);
+    let grid = [[mk(1), mk(2)], [mk(3), mk(4)]];
+    nl();
+    let mut ar = [mk(5), mk(6), mk(7)];
+    ar[1] = mk(8);
+    nl();
+    let w = W { tag: mk(30), arr: [mk(31), mk(32), mk(33)] };
+    match build(2) { E::B(w2, t) => { nl(); } _ => {} }
+    nl();
+}
+fn run0() -> i32 { run(); nl(); return 0; }
+fn main() -> i32 { let r = run0(); nl(); return r; }

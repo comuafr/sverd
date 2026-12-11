@@ -1,0 +1,19 @@
+// const fn, constants and a struct sized by a constant from another module; used as array sizes here; [[inline]] and [[pure]] functions across modules.
+import cfg;
+[[pure]] fn mypure(x: f64) -> f64 { return pquad(x) + psq(x); }
+const LOC: isize = sq(N) - M;
+fn main() -> i32 {
+    let t = fill();
+    if t.c[9] != 9 { return 1; }
+    let a: [N]i32 = [5; N];
+    let b: [sq(2) + M]f64 = [1.0; 17];
+    if a[N - 1] != 5 { return 2; }
+    if LOC != 100 - 13 { return 3; }
+    if mat(5) != 5 { return 4; }
+    if dbl(20) != 41 { return 5; }
+    if mypure(2.0) != 20.0 { return 6; }
+    if pdiv(6.0, 3.0) != 2.0 { return 7; }
+    let c: [LOC]i8 = [0i8; 87];
+    if c[86] != 0i8 || b[16] != 1.0 { return 8; }
+    return 0;
+}

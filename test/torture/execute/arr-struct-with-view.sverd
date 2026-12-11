@@ -1,0 +1,19 @@
+// A struct holding views: field access, rebinding a field view, passing the struct by value (3.4 rule 4)
+struct Win { lo: View<mut i32, 1>, hi: View<i32, 1>, tag: i32 }
+[[noinline]] fn mix(w: Win) { for i in 0..w.lo.len() { w.lo[i] += w.hi[i] * w.tag; } }
+[[noinline]] fn shift(w: &mut Win, a: View<i32, 1>) { w.hi => a[1..]; }
+fn main() -> i32 {
+  let mut a = Array::<i32, 1>::new(8);
+  let mut b = Array::<i32, 1>::new(8); let mut c = Array::<i32, 1>::new(8);
+  for i in 0..8 { a[i] = i as i32; b[i] = 10; c[i] = 100 + i as i32; }
+  let mut w = Win { lo: b[0..4], hi: a[0..4], tag: 2 };
+  mix(w);
+  if b[3] != 16 || b[4] != 10 { return 1; }
+  shift(&mut w, c);
+  mix(w);
+  
+  if b[0] != 212 { return 2; }
+  if b[3] != 224 { return 3; }
+  if w.hi.len() != 7 { return 4; }
+  return 0;
+}

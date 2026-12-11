@@ -1,0 +1,4 @@
+// A view used after its array was replaced (3.4 rule 3 extended)
+// error: was assigned
+fn make() -> Array<f64, 1> { return Array::<f64, 1>::new(2); }
+fn main() -> i32 { let mut a = make(); let v = a.view(); a = make(); let x = v[0]; return 0; }

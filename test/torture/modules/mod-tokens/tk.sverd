@@ -1,0 +1,22 @@
+pub fn kitchen<T>(x: T, seed: i64) -> i64 where T: Copy {
+    let mut a: i64 = seed;
+    a <<= 3; a >>= 1; a |= 1; a &= 0xFF; a ^= 0b1010; a += 5; a -= 2; a *= 3; a /= 2; a %= 1000;
+    let b: i64 = (a << 2) >> 1 | (a & 7) ^ 3;
+    let mut s: i64 = 0;
+    for i in 0..=4 { s += i as i64; }
+    for i in 10..0 step -3 { s += i as i64; }
+    for i in 0..10 step 4 { s += i as i64 * 100; }
+    let mut c = 2i64; if a > 3 && b != 0 || !(a == b) { c = 1; }
+    let neg = -a + -(b) - -3;
+    let f = (a as f64) * 0.5 + 1e1 - 2.5e0;
+    let t: bool = a >= 0 && b <= 1000000 && a < 99999 && b > -1;
+    let mut w = 0i64;
+    let mut k = 0;
+    while k < 3 { k += 1; if k == 2 { continue; } w += k as i64; }
+    while true { w += 1; if w > 10 { break; } }
+    let arr: [4]i64 = [1, 2, 3, 4];
+    let mut z = 0i64;
+    for i in 0..4 { z += arr[i] * arr[3 - i]; }
+    return a + b + s + c + neg + f as i64 + t as i64 + w + z;
+}
+[[inline]] pub fn kinl(x: i64) -> i64 { let m = x as i32; let u = (x as u8) as i64; return (m as i64) + u + (x >> 63) + (~x & 0xF); }

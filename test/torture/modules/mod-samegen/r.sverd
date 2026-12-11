@@ -1,0 +1,4 @@
+import p;
+import q;
+pub fn viap() -> i32 { return p::tw(1i32, 1i32) + 100; }
+pub fn viaq() -> i32 { return q::tw(1i32, 1i32) + 200; }

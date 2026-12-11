@@ -1,0 +1,26 @@
+// Arrays of structs with array fields and of fixed arrays; whole-element copy and field writes (3.6)
+struct P { x: f64, y: f64 }
+struct Cell { id: i32, v: [3]f64 }
+[[noinline]] fn bump(a: View<mut P, 1>) { for i in 0..a.len() { a[i].x += 1.0; a[i].y = a[i].x * 2.0; } }
+fn main() -> i32 {
+  let mut ps = Array::<P, 1>::new(4);
+  for i in 0..4 { ps[i] = P { x: i as f64, y: 0.0 }; }
+  bump(ps);
+  if ps[3].x != 4.0 || ps[3].y != 8.0 || ps[0].y != 2.0 { return 1; }
+  let mut cs = Array::<Cell, 2>::new(2, 3);
+  for j in 0..3, i in 0..2 {
+    cs[i, j] = Cell { id: (i + 10 * j) as i32, v: [1.0, 2.0, 3.0] };
+  }
+  cs[1, 2].v[1] = 20.0;
+  if cs[1, 2].v[1] != 20.0 || cs[0, 2].v[1] != 2.0 { return 2; }
+  let c = cs[1, 2];
+  cs[1, 2].v[0] = 5.0;
+  if c.v[0] != 1.0 || cs[1, 2].v[0] != 5.0 { return 3; }
+  let mut fa = Array::<[2]i32, 1>::new(3);
+  for i in 0..3 { fa[i] = [i as i32, 10 + i as i32]; }
+  fa[1][0] = 77;
+  if fa[1][0] != 77 || fa[2][1] != 12 || fa[0][1] != 10 { return 4; }
+  let row = cs[0, ..];
+  if row[2].id != 20 { return 5; }
+  return 0;
+}

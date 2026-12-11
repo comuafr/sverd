@@ -1,0 +1,8 @@
+// A float is not an index.
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(4);
+    let k: f64 = 1.0;
+    let x = a[k];
+    return 0;
+}
+// error: expected 'isize', found 'f64'

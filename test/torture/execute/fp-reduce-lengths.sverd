@@ -1,0 +1,50 @@
+// reduce(+), reduce(min), reduce(max) on lengths around the vector width, exact values (plan 3.13).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn fill(a: View<mut f64, 1>) {
+    for i in 0..a.len() { a[i] = ((i * 7) % 11) as f64 - 5.0; }
+}
+[[noinline]] fn sum(a: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    reduce(+: s) for i in 0..a.len() { s += a[i]; }
+    return s;
+}
+[[noinline]] fn lo(a: View<f64, 1>) -> f64 {
+    let mut m = 1000.0;
+    reduce(min: m) for i in 0..a.len() { m = min(m, a[i]); }
+    return m;
+}
+[[noinline]] fn hi(a: View<f64, 1>) -> f64 {
+    let mut m = -1000.0;
+    reduce(max: m) for i in 0..a.len() { m = max(m, a[i]); }
+    return m;
+}
+[[noinline]] fn prod2(a: View<f64, 1>) -> f64 {
+    let mut p = 1.0;
+    reduce(*: p) for i in 0..a.len() { if a[i] > 0.0 { p *= 2.0; } }
+    return p;
+}
+fn check(n: isize) -> i32 {
+    let mut a = Array::<f64, 1>::new(n);
+    fill(a);
+    let mut es = 0.0; let mut el = 1000.0; let mut eh = -1000.0; let mut ep = 1.0;
+    for i in 0..n {
+        let v = ((i * 7) % 11) as f64 - 5.0;
+        es += v; if v < el { el = v; } if v > eh { eh = v; }
+        if v > 0.0 { ep *= 2.0; }
+    }
+    if sum(a) != es { return 1; }
+    if lo(a) != el { return 2; }
+    if hi(a) != eh { return 3; }
+    if prod2(a) != ep { return 4; }
+    return 0;
+}
+fn main() -> i32 {
+    let lens = [0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 33, 100];
+    for k in 0..15 {
+        let r = check(lens[k]);
+        if r != 0 { unsafe { printf("len %d check %d\n", lens[k] as i32, r); } return 10 + r; }
+    }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

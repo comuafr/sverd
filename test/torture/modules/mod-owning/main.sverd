@@ -1,0 +1,23 @@
+// Structs, generic structs and enums that own Arrays, defined in another module: construction, moves, drop of the owned storage (run under the sanitizer by hand), Option of an owner.
+import buf;
+struct Pt { x: f64, y: f64 }
+fn main() -> i32 {
+    let b = make(5);
+    if total(&b) != 30.0 { return 1; }
+    let g = grow(b);
+    if total(&g) != 130.0 || g.n != 7 { return 2; }
+    let bx = boxed(3, Pt { x: 1.5, y: 2.5 });
+    if first(&bx).y != 2.5 { return 3; }
+    let bi = boxed(2, 9i32);
+    if first(&bi) != 9 { return 4; }
+    let s0 = slot(0);
+    if weigh(&s0) != 0.0 { return 5; }
+    let s1 = slot(1);
+    let s2 = slot(2);
+    if weigh(&s1) != 4.0 || weigh(&s2) != 16.0 { return 6; }
+    let m = maybe(3);
+    match m { Option::Some(x) => { if total(&x) != 5.0 { return 7; } } Option::None => { return 8; } }
+    let n = maybe(-1);
+    match n { Option::Some(x) => { return 9; } Option::None => { } }
+    return 0;
+}

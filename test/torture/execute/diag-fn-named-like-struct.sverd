@@ -1,0 +1,18 @@
+// A function may have the name of a struct (constructor idiom); a local variable and a field may carry that name too.
+struct Vec2 { x: i32, y: i32 }
+fn Vec2(x: i32, y: i32) -> Vec2 { return Vec2 { x: x, y: y }; }
+fn add(a: Vec2, b: Vec2) -> Vec2 { return Vec2(a.x + b.x, a.y + b.y); }
+struct Wrap { Vec2: Vec2, add: i32 }
+[[noinline]] fn seven() -> i32 { return 7; }
+fn main() -> i32 {
+    let a = Vec2(1, seven());
+    let b = Vec2(10, 20);
+    let c = add(a, b);
+    if c.x != 11 { return 1; }
+    if c.y != 27 { return 2; }
+    let w = Wrap { Vec2: c, add: 5 };
+    if w.Vec2.y + w.add != 32 { return 3; }
+    let Vec2 = Vec2(3, 4);
+    if Vec2.x * Vec2.y != 12 { return 4; }
+    return 0;
+}

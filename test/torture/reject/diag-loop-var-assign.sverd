@@ -1,0 +1,6 @@
+// error: cannot assign to 'i', a loop variable
+// assignment to a loop variable.
+fn main() -> i32 {
+    for i in 0..3 { i = 2; }
+    return 0;
+}

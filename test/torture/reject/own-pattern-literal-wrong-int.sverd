@@ -1,0 +1,4 @@
+// A literal pattern of another integer type.
+// error: expected 'i32', found 'u8'
+enum E { A, B(i32), C(i32, i32) }
+fn main() -> i32 { let n: i32 = 1; match n { 1u8 => {} _ => {} } return 0; }

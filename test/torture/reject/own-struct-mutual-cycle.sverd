@@ -1,0 +1,5 @@
+// Two structs that contain each other by value.
+// error: contains itself
+struct A { b: B }
+struct B { a: A }
+fn main() -> i32 { return 0; }

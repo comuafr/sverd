@@ -1,0 +1,20 @@
+// unsafe: nested blocks, a block in a branch, a deref of a raw pointer made from a reference, extern call results in expressions.
+extern "C" { fn abs(x: i32) -> i32; fn labs(x: i64) -> i64; }
+[[noinline]] fn neg(x: i32) -> i32 { return 0 - x; }
+fn main() -> i32 {
+    let mut x: i32 = 5;
+    let p: *mut i32 = &mut x as *mut i32;
+    unsafe {
+        *p = neg(7);
+        { *p = *p - 1; }
+        if abs(*p) != 8 { return 1; }
+    }
+    if x != -8 { return 2; }
+    let mut r: i32 = 0;
+    if x < 0 { unsafe { r = abs(x) + abs(neg(2)); } }
+    if r != 10 { return 3; }
+    let l: i64 = unsafe_len(3);
+    if l != 3 { return 4; }
+    return 0;
+}
+fn unsafe_len(n: i64) -> i64 { unsafe { return labs(0 - n); } }

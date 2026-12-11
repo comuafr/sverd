@@ -1,0 +1,21 @@
+// Parsing corner cases: nested generic closers '>>', unary chains, casts followed by comparisons, generic arguments that are themselves generic.
+fn id<T>(x: T) -> T where T: Copy { return x; }
+[[noinline]] fn three() -> i32 { return 3; }
+fn main() -> i32 {
+    let x = three();
+    if (x as i64) < 4 { } else { return 11; }
+    if (x as i64) << 1 != 6 { return 12; }
+    let a = - -x;
+    let b = 1 - -x;
+    let c = !!true;
+    let d: Option<Option<i32>> = Option::Some(Option::Some(1));
+    let e: Result<Option<i32>, i32> = Result::Ok(Option::None);
+    if x as i64 > 2 && x as i64 >= 3 { } else { return 3; }
+    if a != 3 || b != 4 || !c { return 4; }
+    let f = id::<Option<Option<i32>>>(d);
+    match f { Option::Some(g) => { match g { Option::Some(h) => { if h != 1 { return 5; } } Option::None => { return 6; } } } Option::None => { return 7; } }
+    match e { Result::Ok(o) => { match o { Option::Some(q) => { return 8; } Option::None => { } } } Result::Err(z) => { return 9; } }
+    let r = x as i64 as f64 as i32;
+    if r != 3 { return 10; }
+    return 0;
+}

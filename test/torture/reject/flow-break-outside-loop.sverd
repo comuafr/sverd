@@ -1,0 +1,6 @@
+// break outside any loop is refused.
+fn main() -> i32 {
+    if true { break; }
+    return 0;
+}
+// error: break

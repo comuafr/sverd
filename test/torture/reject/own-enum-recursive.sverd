@@ -1,0 +1,4 @@
+// An enum whose payload is itself.
+// error: contains itself
+enum E { Leaf, Node(i32, E) }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,15 @@
+// a value moved just before break, and one moved just before return in an infinite loop, are dropped once (3.5).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("~%d,", t.id); } }
+fn take(t: T) -> i32 { return t.id; }
+fn main() -> i32 {
+    let a = T { id: 1 };
+    let mut s: i32 = 0;
+    for i in 0..5 { s += take(a); break; }
+    let b = T { id: 2 };
+    let mut k: i32 = 0;
+    while true { k += 1; if k == 3 { s += take(b); return s - 3; } }
+    return 0;
+}
+// stdout: ~1,~2,

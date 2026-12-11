@@ -1,0 +1,12 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Hid { v: i32 }
+fn drop(h: &mut Hid) { unsafe { printf("drop Hid %d\n", h.v); } }
+enum Mode { A, B(Hid) }
+pub fn mk(v: i32) -> Hid { return Hid { v: v }; }
+pub fn get(h: &Hid) -> i32 { return h.v; }
+pub fn mode(v: i32) -> Mode { if v > 0 { return Mode::B(Hid { v: v }); } return Mode::A; }
+pub fn mval(m: &Mode) -> i32 { match m { Mode::A => { return -1; } Mode::B(h) => { return h.v; } } }
+pub fn ident<T>(x: T) -> T { return x; }
+struct Pod { v: i32 }
+pub fn pair() -> Array<Pod, 1> { let mut a = Array::<Pod, 1>::new(2); a[0] = Pod { v: 70 }; a[1] = Pod { v: 71 }; return a; }
+pub fn sumarr(a: View<Pod, 1>) -> i32 { let mut s: i32 = 0; for i in 0..a.len() { s += a[i].v; } return s; }

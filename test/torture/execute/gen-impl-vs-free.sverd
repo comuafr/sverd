@@ -1,0 +1,16 @@
+// An explicit impl Concept<X> for X wins inside a generic, while direct calls see the free function (plan §3.9).
+// stdout: 10 20 1 2
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Name<T> { fn name(x: &T) -> i32; }
+struct A { v: i32 }
+struct B { v: i32 }
+fn name(x: &A) -> i32 { return 1; }
+impl Name<A> for A { fn name(x: &A) -> i32 { return 10; } }
+impl Name<B> for B { fn name(x: &B) -> i32 { return 20; } }
+fn name(x: &B) -> i32 { return 2; }
+fn gen<T>(x: &T) -> i32 where T: Name { return name(x); }
+fn main() -> i32 {
+    let a = A { v: 0 }; let b = B { v: 0 };
+    unsafe { printf("%d %d %d %d\n", gen(&a), gen(&b), name(&a), name(&b)); }
+    return 0;
+}

@@ -1,0 +1,69 @@
+// The compile-time interpreter keeps signed zeros, NaN and infinities like run time (plan 3.10).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+const fn neg(x: f64) -> bool { return 1.0 / x < 0.0; }
+const fn isnan(x: f64) -> bool { return x != x; }
+const fn bit(b: bool, k: isize) -> isize { if b { return k; } return 0; }
+
+const fn probe() -> isize {
+    let nz = -0.0;
+    let pz = 0.0;
+    let inf = 1.0 / pz;
+    let nan = pz / pz;
+    let mut r: isize = 0;
+    r += bit(neg(nz), 1);
+    r += bit(!neg(nz + pz), 2);
+    r += bit(neg(nz - pz), 4);
+    r += bit(neg(-3.0 * pz), 8);
+    r += bit(isnan(inf - inf), 16);
+    r += bit(isnan(inf * pz), 32);
+    r += bit(isnan(min(nan, nan)), 64);
+    r += bit(min(nan, 2.0) == 2.0, 128);
+    r += bit(max(2.0, nan) == 2.0, 256);
+    r += bit(neg(sqrt(nz)), 512);
+    r += bit(neg(ceil(-0.5)), 1024);
+    r += bit(floor(-0.5) == -1.0, 2048);
+    r += bit(neg(abs(nz)) == false, 4096);
+    r += bit(neg(fma(nz, 1.0, nz)), 8192);
+    r += bit(!(nan == nan) && nan != nan && !(nan < 1.0) && !(nan >= 1.0), 16384);
+    r += bit(neg(-pz) && !neg(0.0 - pz), 32768);
+    r += bit(inf > 1.0e308 && -inf < -1.0e308, 65536);
+    r += bit(neg(1.0 / -inf), 131072);
+    return r;
+}
+const P: isize = probe();
+
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+fn rt() -> isize {
+    let nz = id(-0.0);
+    let pz = id(0.0);
+    let inf = 1.0 / pz;
+    let nan = pz / pz;
+    let mut r: isize = 0;
+    r += bit(neg(nz), 1);
+    r += bit(!neg(nz + pz), 2);
+    r += bit(neg(nz - pz), 4);
+    r += bit(neg(-3.0 * pz), 8);
+    r += bit(isnan(inf - inf), 16);
+    r += bit(isnan(inf * pz), 32);
+    r += bit(isnan(min(nan, nan)), 64);
+    r += bit(min(nan, 2.0) == 2.0, 128);
+    r += bit(max(2.0, nan) == 2.0, 256);
+    r += bit(neg(sqrt(nz)), 512);
+    r += bit(neg(ceil(-0.5 - pz)), 1024);
+    r += bit(floor(-0.5 + pz) == -1.0, 2048);
+    r += bit(neg(abs(nz)) == false, 4096);
+    r += bit(neg(fma(nz, 1.0, nz)), 8192);
+    r += bit(!(nan == nan) && nan != nan && !(nan < 1.0) && !(nan >= 1.0), 16384);
+    r += bit(neg(-pz) && !neg(0.0 - pz), 32768);
+    r += bit(inf > 1.0e308 && -inf < -1.0e308, 65536);
+    r += bit(neg(1.0 / -inf), 131072);
+    return r;
+}
+fn main() -> i32 {
+    if rt() != P { unsafe { printf("%d %d\n", rt() as i32, P as i32); } return 1; }
+    if P != 262143 { unsafe { printf("%d\n", P as i32); } return 2; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

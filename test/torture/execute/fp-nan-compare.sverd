@@ -1,0 +1,51 @@
+// Every comparison operator with a NaN operand, as a branch and as a value (plan 3.11).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn lt(a: f64, b: f64) -> bool { return a < b; }
+[[noinline]] fn le(a: f64, b: f64) -> bool { return a <= b; }
+[[noinline]] fn gt(a: f64, b: f64) -> bool { return a > b; }
+[[noinline]] fn ge(a: f64, b: f64) -> bool { return a >= b; }
+[[noinline]] fn eq(a: f64, b: f64) -> bool { return a == b; }
+[[noinline]] fn ne(a: f64, b: f64) -> bool { return a != b; }
+[[noinline]] fn not_lt(a: f64, b: f64) -> bool { return !(a < b); }
+fn main() -> i32 {
+    let z = id(0.0);
+    let nan = z / z;
+    let one = id(1.0);
+    if lt(nan, one) || lt(one, nan) || lt(nan, nan) { return 1; }
+    if le(nan, one) || le(one, nan) || le(nan, nan) { return 2; }
+    if gt(nan, one) || gt(one, nan) || gt(nan, nan) { return 3; }
+    if ge(nan, one) || ge(one, nan) || ge(nan, nan) { return 4; }
+    if eq(nan, one) || eq(one, nan) || eq(nan, nan) { return 5; }
+    if !ne(nan, one) || !ne(one, nan) || !ne(nan, nan) { return 6; }
+    if !not_lt(nan, one) || !not_lt(one, nan) { return 7; }
+    // as branches, not through functions
+    let mut c = 0;
+    if nan < one { c += 1; }
+    if nan <= one { c += 2; }
+    if nan > one { c += 4; }
+    if nan >= one { c += 8; }
+    if nan == one { c += 16; }
+    if nan != one { c += 32; }
+    if c != 32 { return 8; }
+    // `!(a < b)` is not `a >= b`
+    if !(nan < one) == (nan >= one) { return 9; }
+    // while loop that must not run
+    let mut n = 0;
+    while nan < one { n += 1; if n > 3 { return 10; } }
+    while nan >= one { n += 1; if n > 3 { return 11; } }
+    // a value
+    let b = nan != nan;
+    if !b { return 12; }
+    if (nan == nan) as i32 != 0 { return 13; }
+    // zero signs and infinity
+    let inf = one / z;
+    let nz = -z;
+    if !(z == nz) || lt(nz, z) || gt(nz, z) { return 14; }
+    if !(inf > id(1.7e308)) || !(-inf < -id(1.7e308)) { return 15; }
+    if inf != inf * inf { return 16; }
+    if !((inf - inf) != (inf - inf)) { return 17; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

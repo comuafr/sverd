@@ -1,0 +1,4 @@
+// Constraints are separated by commas, not by `+`.
+// error: each constraint is written apart: 'T: A, T: B'
+fn f<T>(x: T) -> T where T: Copy + Clone { return x; }
+fn main() -> i32 { return f(0); }

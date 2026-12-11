@@ -1,0 +1,38 @@
+// Lambdas and function pointers over floats: by-copy capture freezes the value, by-ref sees updates, NaN passes through.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+fn apply(f: fn(f64) -> f64, x: f64) -> f64 { return f(x); }
+fn half(x: f64) -> f64 { return x * 0.5; }
+fn applyf(f: fn(f32, f32) -> f32, a: f32, b: f32) -> f32 { return f(a, b); }
+fn addf(a: f32, b: f32) -> f32 { return a + b; }
+fn main() -> i32 {
+    let z = id(0.0);
+    let nan = z / z;
+    let mut k = 2.0;
+    let byval = [k](x: f64) -> f64 { return x * k; };
+    k = 10.0;
+    if byval(3.0) != 6.0 { return 1; }
+    let mut acc = 0.0;
+    let add = [&mut acc](x: f64) { *acc += x; };
+    add(0.5); add(0.25); add(-0.75);
+    if acc != 0.0 || !(1.0 / acc > 0.0) { return 2; }           // 0.5 + 0.25 - 0.75 = +0
+    add(-0.0);
+    if !(1.0 / acc > 0.0) { return 3; }                         // +0 + -0 = +0
+    let mut m = 1.0;
+    let scale = [&mut m](f: f64) { *m = *m * f; };
+    scale(0.5); scale(0.5);
+    if m != 0.25 { return 4; }
+    let res = apply(half, nan);
+    if res == res { return 5; }
+    if apply(half, id(5e-324)) != 0.0 { return 6; }             // subnormal halves to zero (ties to even)
+    if applyf(addf, 16777216.0f32, 1.0f32) != 16777216.0f32 { return 7; }
+    let g: fn(f64) -> f64 = [](x: f64) -> f64 { return -x; };
+    if !(1.0 / g(id(0.0)) < 0.0) { return 8; }
+    let cl = [](a: f32, b: f32) -> f32 { return min(a, b); };
+    if cl(nan as f32, 3.0f32) != 3.0f32 { return 9; }
+    let c3 = [nan](x: f64) -> bool { return x == nan; };
+    if c3(nan) { return 10; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

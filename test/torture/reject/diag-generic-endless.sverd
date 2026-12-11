@@ -1,0 +1,4 @@
+// error: does not end
+// a generic function instantiated with N + 1 forever.
+fn f<N: isize>() -> i32 { return f::<N + 1>(); }
+fn main() -> i32 { return f::<0>(); }

@@ -1,0 +1,20 @@
+// Sections of sections of sections, with rank reduction at each level (3.6)
+[[noinline]] fn show(v: View<i32, 1, Strided>, i: isize) -> i32 { return v[i]; }
+fn main() -> i32 {
+  let mut a = Array::<i32, 3>::new(6, 5, 4);
+  for k in 0..4, j in 0..5, i in 0..6 { a[i, j, k] = (i + 10 * j + 100 * k) as i32; }
+  let b = a[1..5, 1.., ..3];           // 4 x 4 x 3
+  let c = b[1.., 2, 1..];              // 3 x 2
+  let d = c[1, ..];                    // 2
+  let e = d[1..];                      // 1
+  if c.extent(0) != 3 || c.extent(1) != 2 { return 1; }
+  if c[0, 0] != a[2, 3, 1] { return 2; }
+  if d[0] != a[3, 3, 1] || d[1] != a[3, 3, 2] { return 3; }
+  if e.len() != 1 || e[0] != 233 { return 4; }
+  if show(d, 1) != 233 { return 5; }
+  let f = b[.., .., ..][.., .., 2][3, ..];
+  if f.len() != 4 || f[2] != a[4, 3, 2] { return 6; }
+  let g = f[..][1..][1..3];
+  if g.len() != 2 || g[0] != f[2] || g[1] != f[3] { return 7; }
+  return 0;
+}

@@ -1,0 +1,3 @@
+// A radix prefix with underscores only.
+// error: expected digits after '0b'
+fn main() -> i32 { let a: i32 = 0b_; return 0; }

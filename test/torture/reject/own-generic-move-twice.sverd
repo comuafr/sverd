@@ -1,0 +1,11 @@
+// A generic body that does not require Copy cannot use a value twice.
+// error: use of 'x' after it was moved
+extern "C" { fn free(p: *mut void); }
+struct B { p: *mut void }
+fn drop(b: &mut B) { unsafe { free(b.p); } }
+fn mk() -> B { unsafe { return B { p: 0usize as *mut void }; } }
+struct Pair<T> { a: T, b: T }
+fn dup<T>(x: T) -> Pair<T> where T: Copy { return Pair { a: x, b: x }; }
+enum E { N, V(B) }
+fn twice<T>(x: T) -> Pair<T> { return Pair { a: x, b: x }; }
+fn main() -> i32 { return 0; }

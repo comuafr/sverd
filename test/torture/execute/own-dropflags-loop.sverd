@@ -1,0 +1,28 @@
+// Drop flags: a value moved on some iterations, re-initialised, with continue and break; each value destroyed once.
+struct T { p: *mut i32, id: i32 }
+fn drop(t: &mut T) { unsafe { *t.p = *t.p + t.id; } }
+fn eat(t: T) { }
+fn keep(t: T) -> T { return t; }
+fn run(p: *mut i32, n: isize) {
+    let mut cur = T { p: p, id: 1 };
+    for i in 0..n {
+        let r = i % 3;
+        if r == 0 { eat(cur); cur = T { p: p, id: 10 + i as i32 }; }
+        else if r == 1 { cur = keep(cur); continue; }
+        else { let tmp = T { p: p, id: 100 }; if i > 6 { break; } }
+    }
+}
+fn main() -> i32 {
+    let mut n: i32 = 0;
+    let p = &mut n as *mut i32;
+    run(p, 9);
+    // eaten 1, 10, 13; temporaries at i=2,5,8; cur=16 at the end
+    if n != 340 { return 1; }
+    n = 0;
+    run(p, 0);
+    if n != 1 { return 2; }
+    n = 0;
+    run(p, 1);
+    if n != 11 { return 3; }
+    return 0;
+}

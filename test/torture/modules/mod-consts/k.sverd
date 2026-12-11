@@ -1,0 +1,9 @@
+pub struct P { a: i32, b: f64 }
+pub enum E { X, Y, Z }
+pub const TAB: [3]i32 = [10, 20, 30];
+pub const ORG: P = P { a: 1, b: 2.5 };
+pub const EE: E = E::Y;
+const PRIV: i32 = 7;
+pub const PUBD: i32 = PRIV * 2;
+pub fn usepriv<T>(x: T) -> i32 where T: Copy { return PRIV + TAB[1]; }
+pub const B: bool = PUBD > 10;

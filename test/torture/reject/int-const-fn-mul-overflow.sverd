@@ -1,0 +1,5 @@
+// An overflow inside a const fn is reported when the constant is forced.
+// error: overflow of 'i16' in '*'
+const fn sq(x: i16) -> i16 { return x * x; }
+const A: i16 = sq(182);
+fn main() -> i32 { return 0; }

@@ -1,0 +1,7 @@
+// The remainder operator does not apply to floats.
+fn main() -> i32 {
+    let a: f64 = 7.5;
+    let r = a % 2.0;
+    return 0;
+}
+// error: operator '%' does not apply to 'f64'

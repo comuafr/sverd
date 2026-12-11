@@ -1,0 +1,67 @@
+// The compile-time interpreter rounds every f32 operation to f32 and converts ints like the hardware (plan 3.10).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+const fn addf(a: f32, b: f32) -> f32 { return a + b; }
+const fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+const fn divf(a: f32, b: f32) -> f32 { return a / b; }
+const fn chain(a: f32) -> f32 { return ((a + 1.0f32) + 1.0f32) + 1.0f32; }
+const fn i2f(x: i64) -> f32 { return x as f32; }
+const fn i2d(x: i64) -> f64 { return x as f64; }
+const fn u2d(x: u64) -> f64 { return x as f64; }
+const fn u2f(x: u32) -> f32 { return x as f32; }
+const fn widen(x: f32) -> f64 { return x as f64; }
+const fn sq(x: f32) -> f32 { return sqrt(x); }
+const fn nan_lt(a: f64, b: f64) -> i32 {
+    let mut r: i32 = 0;
+    if a < b { r += 1; }
+    if a <= b { r += 2; }
+    if a > b { r += 4; }
+    if a >= b { r += 8; }
+    if a == b { r += 16; }
+    if a != b { r += 32; }
+    return r;
+}
+const fn fmanan(a: f64) -> f64 { return fma(a, 2.0, 1.0); }
+
+const C1: f32 = addf(16777216.0f32, 1.0f32);
+const C2: f32 = chain(16777216.0f32);
+const C3: f32 = divf(1.0f32, 3.0f32);
+const C4: f32 = i2f(16777217);
+const C5: f64 = i2d(9007199254740993);
+const C6: f64 = u2d(18446744073709551615);
+const C7: f32 = u2f(4294967295);
+const C8: f64 = widen(0.1f32);
+const C9: f32 = sq(2.0f32);
+const C10: i32 = nan_lt(0.0 / 0.0, 1.0);
+const C11: i32 = nan_lt(1.0, 1.0);
+const C12: f32 = mulf(1.0e30f32, 1.0e30f32);
+const C13: f64 = fmanan(0.0 / 0.0);
+const C14: f64 = fma(0.1, 10.0, -1.0);
+
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+[[noinline]] fn idd(x: f64) -> f64 { return x; }
+[[noinline]] fn idi(x: i64) -> i64 { return x; }
+[[noinline]] fn idu(x: u64) -> u64 { return x; }
+
+fn main() -> i32 {
+    if C1 != 16777216.0f32 { return 1; }
+    if C2 != 16777216.0f32 { return 2; }
+    if C3 != idf(1.0f32) / idf(3.0f32) { return 3; }
+    if C4 != idi(16777217) as f32 { return 4; }
+    if C4 != 16777216.0f32 { return 5; }
+    if C5 != idi(9007199254740993) as f64 { return 6; }
+    if C5 != 9007199254740992.0 { return 7; }
+    if C6 != idu(18446744073709551615) as f64 { return 8; }
+    if C6 != 18446744073709551616.0 { return 9; }
+    if C7 != 4294967296.0f32 { return 10; }
+    if C8 != 0.100000001490116119384765625 { return 11; }
+    if C9 != sqrt(idf(2.0f32)) { return 12; }
+    if C10 != 32 { return 13; }
+    if C11 != 2 + 8 + 16 { return 14; }
+    if !(C12 > idf(3.4e38f32)) { return 15; }
+    if C13 == C13 { return 16; }
+    if C14 != 5.551115123125783e-17 { return 17; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

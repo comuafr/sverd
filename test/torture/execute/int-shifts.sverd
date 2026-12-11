@@ -1,0 +1,45 @@
+// Shifts by 0 and by width-1, arithmetic right shift of negatives, logical on unsigned, all widths.
+// Both operands of a shift have the same type.
+[[noinline]] fn n8(x: i8) -> i8 { return x; }
+[[noinline]] fn nu8(x: u8) -> u8 { return x; }
+[[noinline]] fn n16(x: i16) -> i16 { return x; }
+[[noinline]] fn nu16(x: u16) -> u16 { return x; }
+[[noinline]] fn n32(x: i32) -> i32 { return x; }
+[[noinline]] fn nu32(x: u32) -> u32 { return x; }
+[[noinline]] fn n64(x: i64) -> i64 { return x; }
+[[noinline]] fn nu64(x: u64) -> u64 { return x; }
+
+fn main() -> i32 {
+    if (nu8(1) << nu8(7)) != 128 { return 1; }
+    if (nu8(1) << nu8(0)) != 1 || (nu8(1) >> nu8(0)) != 1 { return 2; }
+    if (n8(-128) >> n8(7)) != -1 { return 3; }      // arithmetic
+    if (n8(-128) >> n8(0)) != -128 { return 4; }
+    if (n8(1) << n8(7)) != -128 { return 5; }       // shifting into the sign bit
+    if (nu8(128) >> nu8(7)) != 1 { return 6; }
+    if (n16(-32768) >> n16(15)) != -1 || (n16(-32768) >> n16(3)) != -4096 { return 7; }
+    if ((nu16(1) << nu16(15)) >> nu16(15)) != 1 { return 8; }
+    if (n32(-2147483647 - 1) >> n32(31)) != -1 || (n32(-2147483647 - 1) >> n32(1)) != -1073741824 { return 9; }
+    if (n32(1) << n32(31)) != -2147483647 - 1 { return 10; }
+    if (nu32(0xFFFF_FFFF) >> nu32(31)) != 1 { return 11; }
+    if (nu32(0xFFFF_FFFF) << nu32(31)) != 0x8000_0000u32 { return 12; }
+    let c: i64 = -9223372036854775807 - 1;
+    if (n64(c) >> n64(63)) != -1 || (n64(c) >> n64(62)) != -2 { return 13; }
+    if (n64(1) << n64(62)) != 4611686018427387904 { return 14; }
+    if (n64(-1) >> n64(0)) != -1 || (n64(-8) >> n64(1)) != -4 || (n64(-7) >> n64(1)) != -4 { return 15; }
+    let d: u64 = 0xFFFF_FFFF_FFFF_FFFF;
+    if (nu64(d) >> nu64(63)) != 1 || (nu64(d) >> nu64(32)) != 0xFFFF_FFFFu64 { return 16; }
+    if (nu64(1) << nu64(62)) != 4611686018427387904u64 { return 18; }
+    // compound shifts
+    let mut s: u32 = 1;
+    s <<= nu32(31); if s != 0x8000_0000 { return 19; }
+    s >>= nu32(31); if s != 1 { return 20; }
+    let mut t: i32 = -64;
+    t >>= n32(3); if t != -8 { return 21; }
+    t <<= n32(2); if t != -32 { return 22; }
+    // precedence: + binds tighter than <<, & tighter than ==, << tighter than & and |
+    if (1 << 2 + 1) != 8 { return 23; }
+    if (0xF0 >> 4 & 3) != 3 { return 24; }
+    if (3 | 4 << 1) != 11 { return 25; }
+    if (n32(5) & 6 == 4) != true { return 26; }
+    return 0;
+}

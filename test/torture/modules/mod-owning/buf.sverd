@@ -1,0 +1,11 @@
+pub struct Buf { data: Array<f64, 1>, n: isize }
+pub struct Box<T> { items: Array<T, 1> }
+pub enum Slot { Empty, Held(Array<f64, 1>), Pair(Buf, i32) }
+pub fn make(n: isize) -> Buf { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i * i) as f64; } return Buf { data: a, n: n }; }
+pub fn total(b: &Buf) -> f64 { let mut s = 0.0; for i in 0..b.n { s += b.data[i]; } return s; }
+pub fn grow(b: Buf) -> Buf { let m = b.n + 2; let mut a = Array::<f64, 1>::new(m); for i in 0..b.n { a[i] = b.data[i]; } a[m - 1] = 100.0; return Buf { data: a, n: m }; }
+pub fn boxed<T>(n: isize, v: T) -> Box<T> where T: Copy { let mut a = Array::<T, 1>::new(n); for i in 0..n { a[i] = v; } return Box::<T> { items: a }; }
+pub fn first<T>(b: &Box<T>) -> T where T: Copy { return b.items[0]; }
+pub fn slot(k: i32) -> Slot { if k == 0 { return Slot::Empty; } if k == 1 { let mut a = Array::<f64, 1>::new(3); for i in 0..3 { a[i] = (i * i) as f64; } return Slot::Held(a); } let c = make(4); return Slot::Pair(c, k); }
+pub fn weigh(s: &Slot) -> f64 { match s { Slot::Empty => { return 0.0; } Slot::Held(a) => { return a[2]; } Slot::Pair(b, k) => { return total(b) + *k as f64; } } }
+pub fn maybe(n: isize) -> Option<Buf> { if n < 0 { return Option::None; } return Option::Some(make(n)); }

@@ -1,0 +1,7 @@
+// Two impls of one concept for one type (plan §3.9).
+// error: already has an impl for 'A'
+concept Z<T> { fn z() -> T; }
+struct A { v: i32 }
+impl Z<A> for A { fn z() -> A { return A { v: 1 }; } }
+impl Z<A> for A { fn z() -> A { return A { v: 2 }; } }
+fn main() -> i32 { return 0; }

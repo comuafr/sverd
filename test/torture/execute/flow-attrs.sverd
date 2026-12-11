@@ -1,0 +1,15 @@
+// [[inline]], [[noinline]], [[cold]] do not change results; recursion with noinline; cold path untaken.
+[[inline]] fn sq(x: i64) -> i64 { return x * x; }
+[[noinline]] fn cube(x: i64) -> i64 { return x * sq(x); }
+[[cold]] fn fail(code: i32) -> i32 { return code; }
+[[inline]] fn pick(c: bool, a: i64, b: i64) -> i64 { if c { return a; } return b; }
+[[noinline]] fn rec(n: i64) -> i64 { if n <= 0 { return 0; } return sq(n) + rec(n - 1); }
+fn main() -> i32 {
+    if cube(3) != 27 { return fail(1); }
+    if pick(cube(2) > 7, sq(3), 0) != 9 { return fail(2); }
+    if rec(10) != 385 { return fail(3); }
+    let mut s: i64 = 0;
+    for i in 0..10 { s += pick(i % 2 == 0, cube(i as i64), -sq(i as i64)); }
+    if s != (0 + 8 + 64 + 216 + 512) - (1 + 9 + 25 + 49 + 81) { return fail(4); }
+    return 0;
+}

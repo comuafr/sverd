@@ -1,0 +1,5 @@
+// A pattern that names a variant of another enum.
+// error: expected a variant of 'E'
+enum E { A, B }
+enum F { A, B }
+fn main() -> i32 { let e = E::A; match e { F::A => {} _ => {} } return 0; }

@@ -878,6 +878,18 @@ int compile(Options O, const char *Argv0) {
   if (Diags.hasErrors())
     return 1;
 
+  // A program starts somewhere: said here rather than by the linker.
+  if (O.Act == Action::Link && !O.Verify) {
+    bool HasMain = false;
+    for (const FunctionDecl *F : TU.Functions)
+      HasMain |= F->Module == Root && F->Name == "main" && !F->ImplOf;
+    if (!HasMain) {
+      llvm::errs() << "sverdc: error: '" << O.Input
+                   << "' has no 'main' function: nothing to link a program "
+                      "from (use '-c' for an object file)\n";
+      return 1;
+    }
+  }
   if (!hir::verify(HIR, Diags)) {
     llvm::errs() << "sverdc: internal error: invalid HIR; please report it\n";
     return 3;
@@ -1072,8 +1084,15 @@ class Builder {
   bool make(Unit &U, StringRef Source, bool IsRoot) {
     std::string Stamp = inDir(U.Name + ".key");
     std::string Key = keyOf(U, Source);
-    bool Fresh = readFile(Stamp) == Key && llvm::sys::fs::exists(U.Object) &&
-                 (IsRoot || llvm::sys::fs::exists(U.Interface));
+    // The stamp also says what the two files were: one that was cut short
+    // or edited since is made again.
+    auto Made = [&] {
+      return Key + '\n' + hashOf(readFile(U.Object)) + '\n' +
+             (IsRoot ? "" : hashOf(readFile(U.Interface)));
+    };
+    bool Fresh = llvm::sys::fs::exists(U.Object) &&
+                 (IsRoot || llvm::sys::fs::exists(U.Interface)) &&
+                 readFile(Stamp) == Made();
     if (O.Verbose)
       llvm::errs() << "sverdc: " << (Fresh ? "up to date: " : "compiling: ")
                    << U.Name << '\n';
@@ -1091,7 +1110,7 @@ class Builder {
       if (compile(C, Argv0) != 0)
         return false;
       std::error_code EC;
-      llvm::raw_fd_ostream(Stamp, EC) << Key;
+      llvm::raw_fd_ostream(Stamp, EC) << Made();
     }
     if (!IsRoot)
       U.InterfaceHash = hashOf(readFile(U.Interface));

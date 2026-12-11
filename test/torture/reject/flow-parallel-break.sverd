@@ -1,0 +1,6 @@
+// break inside parallel for is refused (3.13).
+fn main() -> i32 {
+    parallel for i in 0..4 { if i == 2 { break; } }
+    return 0;
+}
+// error: break

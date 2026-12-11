@@ -1,0 +1,5 @@
+// try on a Result with a different error type.
+// error: returns the error as it is
+fn g() -> Result<i32, bool> { return Result::Ok(1); }
+fn f() -> Result<i32, i32> { let x = try g(); return Result::Ok(x); }
+fn main() -> i32 { return 0; }

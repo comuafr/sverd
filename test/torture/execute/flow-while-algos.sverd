@@ -1,0 +1,30 @@
+// while with complex conditions, assignment-in-body, nested while with labeled-like flags, loop-carried values.
+[[noinline]] fn id(x: i64) -> i64 { return x; }
+fn collatz(n0: i64) -> i64 {
+    let mut n = n0; let mut steps: i64 = 0;
+    while n != 1 { if n % 2 == 0 { n = n / 2; } else { n = 3 * n + 1; } steps += 1; }
+    return steps;
+}
+fn gcd(a0: i64, b0: i64) -> i64 { let mut a = a0; let mut b = b0; while b != 0 { let t = a % b; a = b; b = t; } return a; }
+fn main() -> i32 {
+    if collatz(id(27)) != 111 { return 1; }
+    if gcd(id(1071), id(462)) != 21 { return 2; }
+    // find first pair (a,b) with a*b == 91, using a flag to leave both loops
+    let mut a: i64 = 1; let mut fa: i64 = 0; let mut fb: i64 = 0; let mut found = false;
+    while a < 20 && !found {
+        let mut b: i64 = a;
+        while b < 20 { if a * b == id(91) { fa = a; fb = b; found = true; break; } b += 1; }
+        a += 1;
+    }
+    if fa != 7 || fb != 13 { return 3; }
+    // while whose body never runs, and one that runs once then breaks
+    let mut z: i64 = 0;
+    while id(0) == 1 { z += 1; }
+    while true { z += 5; break; }
+    if z != 5 { return 4; }
+    // continue in while must re-test the condition
+    let mut i: i64 = 0; let mut c: i64 = 0;
+    while i < 10 { i += 1; if i % 2 == 1 { continue; } c += i; }
+    if c != 30 { return 5; }
+    return 0;
+}

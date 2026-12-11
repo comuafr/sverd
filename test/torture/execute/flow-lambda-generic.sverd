@@ -1,0 +1,12 @@
+// lambda passed to a generic through a fn-pointer parameter, and returned from a function as fn pointer.
+fn map1<T>(x: T, f: fn(T) -> T) -> T where T: Copy { return f(x); }
+fn compose<T>(x: T, f: fn(T) -> T, g: fn(T) -> T) -> T where T: Copy { return g(f(x)); }
+fn make() -> fn(i32) -> i32 { return [](x: i32) -> i32 { return x * 3; }; }
+fn main() -> i32 {
+    if map1::<i32>(4, [](x: i32) -> i32 { return x + 1; }) != 5 { return 1; }
+    if map1(2.5, [](x: f64) -> f64 { return x * 2.0; }) != 5.0 { return 2; }
+    let h = make();
+    if compose::<i32>(2, h, h) != 18 { return 3; }
+    if compose::<i32>(2, h, [](x: i32) -> i32 { return x - 1; }) != 5 { return 4; }
+    return 0;
+}

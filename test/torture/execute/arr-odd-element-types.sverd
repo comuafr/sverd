@@ -1,0 +1,21 @@
+// Arrays of bool, u8, padded structs and zero-sized-looking structs: layout, stride and sections (3.6)
+struct Pad { a: u8, b: f64, c: u8 }
+struct One { x: u8 }
+[[noinline]] fn flip(b: View<mut bool, 1>) { for i in 0..b.len() { b[i] = !b[i]; } }
+[[noinline]] fn bump(p: View<mut Pad, 2>) { for j in 0..p.extent(1), i in 0..p.extent(0) { p[i, j].b += 1.5; p[i, j].a += 1; p[i, j].c = p[i, j].a; } }
+fn main() -> i32 {
+  let mut b = Array::<bool, 1>::new(9);
+  for i in 0..9 { b[i] = i % 3 == 0; }
+  flip(b[2..8]);
+  let e = [true, false, true, false, true, true, false, true, false];
+  for i in 0..9 { let t = e[i]; if b[i] != t { return 1 + i as i32; } }
+  let mut p = Array::<Pad, 2>::new(3, 3);
+  for j in 0..3, i in 0..3 { p[i, j] = Pad { a: (i + j) as u8, b: 0.25, c: 0 }; }
+  bump(p[1.., 1..]);
+  if p[1, 1].b != 1.75 || p[0, 0].b != 0.25 || p[2, 2].a != 5 || p[2, 2].c != 5 || p[0, 2].c != 0 { return 20; }
+  let mut o = Array::<One, 1>::new(33);
+  for i in 0..33 { o[i] = One { x: i as u8 }; }
+  let t = o[3..30];
+  if t[26].x != 29 || t.len() != 27 { return 21; }
+  return 0;
+}

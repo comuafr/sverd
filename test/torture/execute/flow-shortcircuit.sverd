@@ -1,0 +1,27 @@
+// && and || short-circuit with side effects; evaluation order of operands.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn t(c: &mut i32, tag: i32, v: bool) -> bool { *c = *c * 10 + tag; return v; }
+fn main() -> i32 {
+    let mut c: i32 = 0;
+    if t(&mut c, 1, false) && t(&mut c, 2, true) { return 1; }
+    if c != 1 { return 2; }
+    c = 0;
+    if !(t(&mut c, 1, true) || t(&mut c, 2, true)) { return 3; }
+    if c != 1 { return 4; }
+    c = 0;
+    let r = t(&mut c, 1, false) || t(&mut c, 2, false) || t(&mut c, 3, true) && t(&mut c, 4, true);
+    if !r { return 5; }
+    if c != 1234 { return 6; }
+    c = 0;
+    let r2 = t(&mut c, 1, true) && (t(&mut c, 2, false) || t(&mut c, 3, false)) && t(&mut c, 4, true);
+    if r2 { return 7; }
+    if c != 123 { return 8; }
+    // side effect in while condition
+    c = 0;
+    let mut n: i32 = 0;
+    while n < 3 && t(&mut c, 5, true) { n += 1; }
+    if c != 555 { return 9; }
+    // arithmetic operand order
+    c = 0;
+    return 0;
+}

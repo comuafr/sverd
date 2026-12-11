@@ -1,0 +1,13 @@
+// An f32 literal is the f32 nearest to what is written: it does not go
+// through an f64 first. 16777217.000000001 is just above the middle of two
+// f32, and the f64 nearest to it is the middle itself.
+[[noinline]] fn id(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    let a: f32 = 16777217.000000001;
+    let b: f32 = 16777218.0;
+    if id(a) != b { return 1; }
+    if id(16777217.000000001f32) != b { return 2; }
+    let c: f64 = 16777217.000000001;
+    if c as f32 == b { return 3; }
+    return 0;
+}

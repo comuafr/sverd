@@ -1,0 +1,4 @@
+// A view of a local array cannot be returned (3.4 rule 2)
+// error: cannot return a view of the local variable 'a'
+fn f() -> View<f64, 1> { let a = Array::<f64, 1>::new(3); return a.view(); }
+fn main() -> i32 { return 0; }

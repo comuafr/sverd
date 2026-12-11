@@ -1,0 +1,20 @@
+// Overloads by constraint and by type spread over three modules: most constrained wins where the call is written; the choice made in a generic body is kept in every instance.
+import ca;
+import cb;
+struct Q { v: i32 }
+fn a(x: &Q) -> i32 { return 1; }
+fn b(x: &Q) -> i32 { return 2; }
+struct R { v: i32 }
+fn a(x: &R) -> i32 { return 1; }
+pub fn name(x: bool) -> i32 { return 40; }
+fn main() -> i32 {
+    let q = Q { v: 0 };
+    let r = R { v: 0 };
+    let n = 5i32;
+    if pick(&q) != 2 { return 1; }
+    if pick(&r) != 1 { return 2; }
+    if pick(&n) != 0 { return 3; }
+    if via_none(&q) != 0 || via_a(&q) != 1 || via_b(&q) != 2 { return 4; }
+    if name(1i32) != 10 || name(1.5) != 20 || name(7i64) != 30 || name(true) != 40 { return 5; }
+    return 0;
+}

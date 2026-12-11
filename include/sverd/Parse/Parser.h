@@ -19,6 +19,19 @@ class Parser {
   /// Set while parsing a `cond`: a struct literal is not allowed at its top
   /// level, since `if x { ... }` would read as the start of `x { ... }`.
   bool NoStructLit = false;
+  /// How deep the construct being parsed is nested. Past MaxDepth the
+  /// program is refused: the passes after the parser walk the tree as
+  /// deep as it is.
+  enum { MaxDepth = 400, MaxChain = 2000 };
+  unsigned Depth = 0;
+  bool TooDeep = false;
+  struct Nesting {
+    Parser &P;
+    explicit Nesting(Parser &P) : P(P) { ++P.Depth; }
+    ~Nesting() { --P.Depth; }
+  };
+  /// Reports the nesting once and skips to the end of the file.
+  bool tooDeep(bool Is);
   /// Where the item being parsed starts.
   SourceLoc ItemBegin;
   /// Where the token before the current one ends.

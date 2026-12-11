@@ -1,0 +1,39 @@
+// parallel reduce over a rank 2 nest with sections and steps, exact integer results (3.13)
+[[noinline]] fn wsum(a: View<i64, 2>, w: View<i64, 1>) -> i64 {
+  let mut s: i64 = 0;
+  parallel reduce(+: s) for j in 0..a.extent(1), i in 0..a.extent(0) { s += a[i, j] * w[j]; }
+  return s;
+}
+[[noinline]] fn cnt(a: View<i64, 2>) -> i64 {
+  let mut c: i64 = 0;
+  let mut hi: i64 = -1000;
+  parallel reduce(+: c) for j in 0..a.extent(1) step 2, i in 0..a.extent(0) { if a[i, j] % 3 == 0 { c += 1; } }
+  parallel reduce(max: hi) for j in 0..a.extent(1), i in 0..a.extent(0) { hi = max(hi, a[i, j]); }
+  return c * 100000 + hi;
+}
+fn main() -> i32 {
+  let sizes = [1, 2, 3, 8, 9, 17, 33];
+  for p in 0..7 {
+    let m = sizes[p];
+    let n = sizes[6 - p];
+    let mut a = Array::<i64, 2>::new(m, n);
+    let mut w = Array::<i64, 1>::new(n);
+    for j in 0..n { w[j] = (j % 4) as i64 - 1; }
+    for j in 0..n, i in 0..m { a[i, j] = ((i * 13 + j * 7) % 31) as i64; }
+    let mut e: i64 = 0; let mut c: i64 = 0; let mut hi: i64 = -1000;
+    for j in 0..n { for i in 0..m {
+      e += a[i, j] * w[j];
+      if j % 2 == 0 && a[i, j] % 3 == 0 { c += 1; }
+      if a[i, j] > hi { hi = a[i, j]; }
+    } }
+    if wsum(a, w) != e { return 1; }
+    if cnt(a) != c * 100000 + hi { return 2; }
+    if wsum(a[.., ..], w) != e { return 3; }
+    if m > 1 && n > 1 {
+      let mut f: i64 = 0;
+      for j in 1..n { for i in 1..m { f += a[i, j] * w[j]; } }
+      if wsum(a[1.., 1..], w[1..]) != f { return 4; }
+    }
+  }
+  return 0;
+}

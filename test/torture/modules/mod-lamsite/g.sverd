@@ -1,0 +1,2 @@
+pub fn twice<F>(f: &F, x: i32) -> i32 where F: fn(i32) -> i32 { return f(f(x)); }
+pub fn once<F>(f: &F, x: i32) -> i32 where F: fn(i32) -> i32 { return f(x); }

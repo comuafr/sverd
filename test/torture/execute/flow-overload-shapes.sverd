@@ -1,0 +1,28 @@
+// overload selection among views of different rank, refs, mutability, arrays, f32/f64, by-value vs ref.
+struct V { x: f64 }
+fn g(v: View<f64, 1>) -> i32 { return 1; }
+fn g(v: View<f64, 2>) -> i32 { return 2; }
+fn g(v: &V) -> i32 { return 3; }
+fn g(v: &mut V) -> i32 { return 4; }
+fn g(v: *f64) -> i32 { return 5; }
+fn g(v: [3]f64) -> i32 { return 6; }
+fn h(x: f32) -> i32 { return 1; }
+fn h(x: f64) -> i32 { return 2; }
+fn k(x: &V) -> i32 { return 1; }
+fn k(x: V) -> i32 { return 2; }
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(3);
+    let b = Array::<f64, 2>::new(3, 2);
+    let mut v = V { x: 1.0 };
+    let arr: [3]f64 = [1.0, 2.0, 3.0];
+    if g(a) != 1 { return 1; }
+    if g(b) != 2 { return 2; }
+    if g(&v) != 3 { return 3; }
+    if g(&mut v) != 4 { return 4; }
+    if g(arr) != 6 { return 6; }
+    if h(1.0) != 2 { return 7; }
+    if h(1.0 as f32) != 1 { return 8; }
+    if k(v) != 2 { return 9; }
+    if k(&v) != 1 { return 10; }
+    return 0;
+}

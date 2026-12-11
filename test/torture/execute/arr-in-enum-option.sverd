@@ -1,0 +1,33 @@
+// Arrays inside Option, Result and a user enum: moved by match, destroyed on every path (3.5, 3.12)
+enum Buf { Empty, Vec(Array<i32, 1>), Mat(Array<i32, 2>, i32) }
+[[noinline]] fn find(n: isize) -> Option<Array<i32, 1>> {
+  if n < 0 { return Option::None; }
+  let mut a = Array::<i32, 1>::new(n);
+  a = 7;
+  return Option::Some(a);
+}
+[[noinline]] fn total(b: Buf) -> i32 {
+  match b {
+    Buf::Empty => { return 0; }
+    Buf::Vec(a) => { let mut s: i32 = 0; for i in 0..a.len() { s += a[i]; } return s; }
+    Buf::Mat(m, k) => { return m.extent(0) as i32 * m.extent(1) as i32 * k; }
+  }
+}
+[[noinline]] fn pick(i: i32) -> Buf {
+  if i == 0 { return Buf::Empty; }
+  if i == 1 { return Buf::Vec(Array::<i32, 1>::new(3)); }
+  return Buf::Mat(Array::<i32, 2>::new(2, 5), 3);
+}
+fn main() -> i32 {
+  match find(4) { Option::Some(a) => { if a.len() != 4 || a[3] != 7 { return 1; } } Option::None => { return 2; } }
+  match find(-1) { Option::Some(a) => { return 3; } Option::None => {} }
+  match find(0) { Option::Some(a) => { if a.len() != 0 { return 4; } } Option::None => { return 5; } }
+  if total(pick(0)) != 0 { return 6; }
+  if total(pick(2)) != 30 { return 7; }
+  let v = total(pick(1));
+  if v != 0 { return 8; }
+  let mut b = Buf::Vec(Array::<i32, 1>::new(2));
+  b = Buf::Mat(Array::<i32, 2>::new(1, 1), 9);
+  if total(b) != 9 { return 9; }
+  return 0;
+}

@@ -1,0 +1,32 @@
+// Self-assignment of a move-only variable, unwrap_or discarding its default, whole-struct and field replacement.
+// stdout: |
+// stdout: d3;|
+// stdout: |
+// stdout: d5;d6;|
+// stdout: d7;|
+// stdout: |
+// stdout: d9;d8;d4;d2;d1;|
+// stdout: |
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn nl() { unsafe { printf("|\n"); } }
+struct W { a: T, b: T }
+fn run() {
+    let mut a = mk(1);
+    a = a;
+    nl();
+    let o = unwrap_or(Option::Some(mk(2)), mk(3));
+    nl();
+    let p = unwrap_or(Option::<T>::None, mk(4));
+    nl();
+    let mut w = W { a: mk(5), b: mk(6) };
+    w = W { a: mk(7), b: mk(8) };
+    nl();
+    w.a = mk(9);
+    nl();
+    nl();
+}
+fn run0() -> i32 { run(); nl(); return 0; }
+fn main() -> i32 { let r = run0(); nl(); return r; }

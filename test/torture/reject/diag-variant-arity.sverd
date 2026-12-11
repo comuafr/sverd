@@ -1,0 +1,4 @@
+// error: carries 1 value, 2 given
+// wrong number of values for an enum variant.
+enum E { A, B(i32) }
+fn main() -> i32 { let e = E::B(1, 2); return 0; }

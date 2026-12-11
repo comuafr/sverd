@@ -1,0 +1,4 @@
+// 2^63 as a float does not fit in i64.
+// error: out of range
+const A: i64 = 9223372036854775808.0 as i64;
+fn main() -> i32 { return 0; }

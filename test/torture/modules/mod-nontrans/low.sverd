@@ -1,0 +1,4 @@
+pub struct Low { v: i32 }
+pub fn mk() -> Low { return Low { v: 41 }; }
+pub fn val(l: &Low) -> i32 { return l.v; }
+pub const LOWK: i32 = 5;

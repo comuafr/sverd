@@ -1,0 +1,7 @@
+// error: cannot borrow 's' as '&mut' in a 'parallel for'
+// a &mut of an outer variable in a parallel loop.
+fn main() -> i32 {
+    let mut s: i32 = 0;
+    parallel for i in 0..10 { let r = &mut s; }
+    return 0;
+}

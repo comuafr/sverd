@@ -1,0 +1,4 @@
+// A rank 1 array passed where a rank 2 view is expected (3.6)
+// error: expected 'View<f64, 2>', found 'Array<f64, 1>'
+fn f(a: View<f64, 2>) {}
+fn main() -> i32 { let a = Array::<f64, 1>::new(3); f(a); return 0; }

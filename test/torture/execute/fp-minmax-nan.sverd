@@ -1,0 +1,40 @@
+// min/max ignore a NaN operand (llvm.minnum/maxnum, plan 3.11, 7), f64 and f32, scalar and in loops.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn mn(a: f64, b: f64) -> f64 { return min(a, b); }
+[[noinline]] fn mx(a: f64, b: f64) -> f64 { return max(a, b); }
+[[noinline]] fn mnf(a: f32, b: f32) -> f32 { return min(a, b); }
+[[noinline]] fn mxf(a: f32, b: f32) -> f32 { return max(a, b); }
+fn main() -> i32 {
+    let z = id(0.0);
+    let nan = z / z;
+    let inf = id(1.0) / z;
+    if mn(nan, 2.0) != 2.0 { return 1; }
+    if mn(2.0, nan) != 2.0 { return 2; }
+    if mx(nan, 2.0) != 2.0 { return 3; }
+    if mx(2.0, nan) != 2.0 { return 4; }
+    let both = mn(nan, nan);
+    if both == both { return 5; }
+    let both2 = mx(nan, nan);
+    if both2 == both2 { return 6; }
+    if mn(-inf, nan) != -inf { return 7; }
+    if mx(inf, nan) != inf { return 8; }
+    if mn(inf, 3.0) != 3.0 || mx(-inf, 3.0) != 3.0 { return 9; }
+    let fnan = nan as f32;
+    if mnf(fnan, 4.0f32) != 4.0f32 || mxf(4.0f32, fnan) != 4.0f32 { return 10; }
+    // running min/max over an array with NaN holes
+    let mut a = Array::<f64, 1>::new(9);
+    for i in 0..9 { a[i] = (i as f64) - 4.0; }
+    a[2] = nan; a[8] = nan; a[0] = nan;
+    let mut lo = inf;
+    let mut hi = -inf;
+    for i in 0..9 { lo = min(lo, a[i]); hi = max(hi, a[i]); }
+    if lo != -3.0 { return 11; }
+    if hi != 3.0 { return 12; }
+    // clamp composed from both
+    if min(max(id(7.0), 0.0), 5.0) != 5.0 { return 13; }
+    if min(max(nan, 0.0), 5.0) != 0.0 { return 14; }
+    unsafe { printf("%g %g\n", lo, hi); }
+    return 0;
+}
+// stdout: -3 3

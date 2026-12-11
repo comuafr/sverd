@@ -1,0 +1,21 @@
+// closures: owned array captured by move and called in a loop, fn-pointer arg, nested closure capturing a closure by value.
+fn counter() -> i64 { return 0; }
+fn apply_n(f: fn(i64) -> i64, n: isize, x: i64) -> i64 { let mut v = x; for i in 0..n { v = f(v); } return v; }
+fn main() -> i32 {
+    let mut data = Array::<i64, 1>::new(4);
+    for i in 0..4 { data[i] = i as i64 + 1; }
+    let sum = [data](k: isize) -> i64 { let mut s: i64 = 0; for i in 0..data.len() { s += data[i] * (k as i64); } return s; };
+    let mut t: i64 = 0;
+    for k in 0..5 { t += sum(k); }
+    if t != 100 { return 1; }
+    let r = apply_n([](x: i64) -> i64 { return x * 2 + 1; }, 10, 0);
+    if r != 1023 { return 2; }
+    // lambda called recursively through fn pointer param
+    let fact = [](n: isize) -> i64 { let mut r: i64 = 1; for i in 1..=n { r *= i as i64; } return r; };
+    if fact(10) != 3628800 { return 3; }
+    // nested closure capturing outer closure by value
+    let add = [](a: i64, b: i64) -> i64 { return a + b; };
+    let add3 = [add](a: i64) -> i64 { return add(add(a, 1), 2); };
+    if add3(add3(0)) != 6 { return 4; }
+    return 0;
+}

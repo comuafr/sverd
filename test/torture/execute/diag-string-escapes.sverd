@@ -1,0 +1,10 @@
+// Escapes in string literals, printed through printf.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+// stdout: tab[	] quote["] backslash[\] percent[%]
+// stdout: two lines
+// stdout: second
+fn main() -> i32 {
+    unsafe { printf("tab[\t] quote[\"] backslash[\\] percent[%%]\n"); }
+    unsafe { printf("two lines\nsecond\n"); }
+    return 0;
+}

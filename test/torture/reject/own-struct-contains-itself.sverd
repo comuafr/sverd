@@ -1,0 +1,4 @@
+// A struct that contains itself by value has no size.
+// error: contains itself
+struct N { v: i32, next: N }
+fn main() -> i32 { return 0; }

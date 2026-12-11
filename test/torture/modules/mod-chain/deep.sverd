@@ -1,0 +1,6 @@
+pub concept Deepc<T> { fn dval(x: &T) -> i32; }
+pub struct Dd { q: i32 }
+impl Deepc<Dd> for Dd { fn dval(x: &Dd) -> i32 { return secret() + x.q; } }
+fn secret() -> i32 { return 1000; }
+fn inner<T>(x: T, n: i32) -> T where T: Copy { if n <= 0 { return x; } return inner(x, n - 1); }
+pub fn h<T>(x: T, n: i32) -> T where T: Copy { return inner(x, n + secret() - 1000); }

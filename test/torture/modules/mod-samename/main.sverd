@@ -1,0 +1,18 @@
+// Private types, constants and functions with the same name in three modules, and generics instantiated with each module's private Node.
+import a;
+import b;
+struct Node { q: i64 }
+const K: i32 = 30;
+fn helper(n: &Node) -> i32 { return n.q as i32 + K; }
+fn main() -> i32 {
+    if a::fa() != 34 { return 1; }
+    if b::fb() != 26 { return 2; }
+    let n: Node = Node { q: 7 };
+    if helper(&n) != 37 { return 3; }
+    if a::ga(n.q) != 56 { return 4; }
+    if b::gb(1.5) != 30 { return 5; }
+    if a::ga(n.q) + b::gb(n.q) != 86 { return 6; }
+    let m: Node = a::id(n);
+    if m.q != 7 { return 7; }
+    return 0;
+}

@@ -1,0 +1,26 @@
+// match &e binds &T, match &mut e binds &mut T: writes through them reach the subject; the subject stays whole.
+enum S { A(i32, f64), B(i64), C }
+struct Holder { s: S, t: S }
+fn bump(s: &mut S) {
+    match s { S::A(n, x) => { *n += 1; *x *= 2.0; } S::B(k) => { *k -= 1; } S::C => {} }
+}
+fn total(s: &S) -> f64 {
+    match s { S::A(n, x) => { return *n as f64 + *x; } S::B(k) => { return *k as f64; } S::C => { return 0.5; } }
+}
+fn main() -> i32 {
+    let mut h = Holder { s: S::A(1, 1.5), t: S::B(10) };
+    bump(&mut h.s);
+    bump(&mut h.t);
+    bump(&mut h.t);
+    if total(&h.s) != 5.0 || total(&h.t) != 8.0 { return 1; }
+    let mut arr = [S::C, S::A(0, 0.25), S::B(5)];
+    for i in 0..3 { bump(&mut arr[i]); }
+    if total(&arr[0]) != 0.5 || total(&arr[1]) != 1.5 || total(&arr[2]) != 4.0 { return 2; }
+    match &mut arr[1] { S::A(n, _) => { *n = 40; } _ => { return 3; } }
+    match &arr[1] { S::A(n, x) => { if *n != 40 || *x != 0.5 { return 4; } } _ => { return 5; } }
+    // replace the whole variant through a reference
+    let r = &mut arr[2];
+    *r = S::A(7, 7.0);
+    if total(&arr[2]) != 14.0 { return 6; }
+    return 0;
+}

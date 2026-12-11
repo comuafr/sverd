@@ -1,0 +1,19 @@
+// Degenerate modules: empty, imports only, a single constant, an extern block, everything private, a concept alone, an impl alone, an empty struct.
+import nothing;
+import only_imports;
+import only_const;
+import only_extern;
+import all_private;
+import only_concept;
+import impl_only;
+import emptystruct;
+fn use_foo<T>(x: &T) -> i32 where T: Foo { return foo(x); }
+fn main() -> i32 {
+    if ONLY != 12 { return 1; }
+    if myabs(-4) != 4 { return 2; }
+    let s = S { v: 8 };
+    if use_foo(&s) != 8 { return 3; }
+    let e = mke();
+    let u = Un::A;
+    return 0;
+}

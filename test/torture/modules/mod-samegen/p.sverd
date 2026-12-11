@@ -1,0 +1,4 @@
+pub fn conv<T>(x: T) -> T where T: Copy { return x; }
+pub fn tw<T>(x: T, y: T) -> i32 where T: Copy { return 1; }
+pub struct Box<T> { v: T }
+impl<T> Box<T> { pub fn tag(b: &Box<T>) -> i32 { return 11; } pub fn mk(v: T) -> Box<T> { return Box { v: v }; } }

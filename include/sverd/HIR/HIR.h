@@ -266,6 +266,8 @@ public:
 class CastExpr : public Expr {
 public:
   Expr *Sub;
+  /// Debug check that a floating-point value fits in the integer type.
+  bool Checked = false;
   CastExpr(Expr *Sub, Type *Ty, SourceLoc Loc)
       : Expr(EK_Cast, Ty, Loc), Sub(Sub) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Cast; }
@@ -361,8 +363,20 @@ public:
 class StructLitExpr : public Expr {
 public:
   std::vector<Expr *> Fields;
+  /// The fields in the order the literal wrote them, which is the order
+  /// their values are computed in; empty when it is that of the struct.
+  std::vector<unsigned> Order;
   StructLitExpr(std::vector<Expr *> Fields, Type *Ty, SourceLoc Loc)
       : Expr(EK_StructLit, Ty, Loc), Fields(std::move(Fields)) {}
+  /// The values in the order they are computed.
+  std::vector<Expr *> inOrder() const {
+    if (Order.empty())
+      return Fields;
+    std::vector<Expr *> Out;
+    for (unsigned I : Order)
+      Out.push_back(Fields[I]);
+    return Out;
+  }
   static bool classof(const Expr *E) { return E->getKind() == EK_StructLit; }
 };
 
@@ -632,6 +646,8 @@ public:
   bool Inclusive;
   /// Panic if the step is zero (debug check).
   bool CheckStep = false;
+  /// Debug check that the range has a length an `isize` can hold.
+  bool CheckRange = false;
   /// A loop of a `parallel for`: its iterations are independent.
   bool Parallel = false;
   BlockStmt *Body;

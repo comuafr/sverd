@@ -1,0 +1,3 @@
+// Too many indices in a section
+// error: takes 2 indices, 3 given
+fn main() -> i32 { let a = Array::<f64, 2>::new(3, 3); let v = a[.., .., ..]; return 0; }

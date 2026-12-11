@@ -1,0 +1,50 @@
+// Debug checks on values that have no result (plan §3.10, §7): a loop
+// whose range is longer than an `isize` can count, and a floating-point
+// value that does not fit in the integer it is converted to.
+//
+// RUN: %sverdc -O0 %s -o %t
+// RUN: %t 0 x
+// RUN: %not --crash %t 1 2>&1 | %FileCheck %s --check-prefix=RANGE
+// RUN: %not --crash %t 2 2>&1 | %FileCheck %s --check-prefix=STEP
+// RUN: %not --crash %t 3 2>&1 | %FileCheck %s --check-prefix=BIG
+// RUN: %not --crash %t 4 2>&1 | %FileCheck %s --check-prefix=NAN
+// RUN: %not --crash %t 5 2>&1 | %FileCheck %s --check-prefix=NEG
+// RUN: %sverdc -O2 -fchecks %s -o %t.opt
+// RUN: %t.opt 0 x
+// RUN: %not --crash %t.opt 1 2>&1 | %FileCheck %s --check-prefix=RANGE
+// RUN: %not --crash %t.opt 5 2>&1 | %FileCheck %s --check-prefix=NEG
+
+extern "C" { fn atoi(s: *u8) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+
+pub extern "C" fn main(argc: i32, argv: *[8]*u8) -> i32 {
+    let mut which: i32 = 0;
+    unsafe { which = atoi((*argv)[1]); }
+    let big: isize = 6000000000000000000;
+    let mut n: isize = 0;
+    if which == 0 {
+        // What fits is not refused: the longest range, both ways, and the
+        // limits of each conversion.
+        for i in id(-big)..id(0) step id(3000000000000000000) { n += 1; }
+        for i in id(big)..id(0) step id(-3000000000000000000) { n += 1; }
+        if n != 4 { return 1; }
+        if (fd(255.9) as u8) != 255 { return 2; }
+        if (fd(-0.9) as u8) != 0 { return 3; }
+        if (fd(-128.9) as i8) != -128 { return 4; }
+        if (fd(-9223372036854775808.0) as i64) != (-9223372036854775807 - 1) { return 5; }
+        if ((fd(2147483647.0) as f32) as i64) != 2147483648 { return 6; }
+        return 0;
+    }
+    // RANGE: range-checks.sverd:[[@LINE+1]]:{{[0-9]+}}: panic: the range of the loop is too long for 'isize'
+    if which == 1 { for i in id(-big)..id(big) { n += 1; if n > 3 { break; } } }
+    // STEP: range-checks.sverd:[[@LINE+1]]:{{[0-9]+}}: panic: the range of the loop is too long for 'isize'
+    if which == 2 { for i in id(big)..id(-big) step id(-5) { n += 1; if n > 3 { break; } } }
+    // BIG: range-checks.sverd:[[@LINE+1]]:{{[0-9]+}}: panic: the floating-point value does not fit in the integer type
+    if which == 3 { n = fd(1e30) as i64 as isize; }
+    // NAN: range-checks.sverd:[[@LINE+1]]:{{[0-9]+}}: panic: the floating-point value does not fit in the integer type
+    if which == 4 { n = (fd(0.0) / fd(0.0)) as i32 as isize; }
+    // NEG: range-checks.sverd:[[@LINE+1]]:{{[0-9]+}}: panic: the floating-point value does not fit in the integer type
+    if which == 5 { n = (fd(-1.0) as u8) as isize; }
+    return n as i32;
+}

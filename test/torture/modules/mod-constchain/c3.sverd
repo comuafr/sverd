@@ -1,0 +1,3 @@
+import c2;
+pub const V: isize = zz(2) + X;
+pub fn arr() -> isize { let a: [V]i32 = [1; V]; return V; }

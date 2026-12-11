@@ -1,0 +1,9 @@
+// A section of a section keeps the original root
+// error: which it refers to, was moved
+fn main() -> i32 {
+  let a = Array::<f64, 1>::new(3);
+  let v = a[..];
+  let w = v[1..];
+  let c = a;
+  return w[0] as i32;
+}

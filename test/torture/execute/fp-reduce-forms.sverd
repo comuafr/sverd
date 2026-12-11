@@ -1,0 +1,18 @@
+// reduce forms on floats: f32 max, step, negative step, continue, subtraction, several loops (plan 3.13).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn f1(a: View<f32, 1>) -> f32 { let mut m = a[0]; reduce(max: m) for i in 0..a.len() { m = max(m, a[i]); } return m; }
+fn f2(a: View<f64, 1>) -> f64 { let mut m = 0.0; reduce(max: m) for i in 0..a.len() { m = max(m, a[i]); } return m; }
+fn f3(a: View<f64, 1>) -> f64 { let mut s = 10.0; reduce(+: s) for i in 0..a.len() step 2 { s += a[i]; } return s; }
+fn f4(a: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in a.len()-1..-1 step -3 { s += a[i]; } return s; }
+fn f5(a: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in 0..a.len() { if a[i] < 0.0 { continue; } s += a[i]; } return s; }
+fn f6(a: View<f64, 1>) -> f64 { let mut s = 0.0; let mut t = 1.0; reduce(+: s) for i in 0..a.len() { s += a[i] * 2.0; } reduce(*: t) for i in 0..a.len() { t *= 1.0 + a[i] * 0.0; } return s + t; }
+fn f7(a: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in 0..a.len() { s -= a[i]; } return s; }
+fn f8(a: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in 0..a.len() { s += a[i] / 2.0; s += a[i]; } return s; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(10);
+    let mut b = Array::<f32, 1>::new(10);
+    for i in 0..10 { a[i] = (i as f64) - 3.0; b[i] = (i as f32) - 3.0f32; }
+    unsafe { printf("%g %g %g %g %g %g %g %g\n", f1(b) as f64, f2(a), f3(a), f4(a), f5(a), f6(a), f7(a), f8(a)); }
+    return 0;
+}
+// stdout: 6 6 15 6 21 31 -15 22.5

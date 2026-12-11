@@ -1,0 +1,5 @@
+// Out-of-bounds index in const fn.
+// error: out of bounds
+const fn f(n: isize) -> isize { let a = [1,2,3]; return a[n]; }
+const X: isize = f(5);
+fn main() -> i32 { return 0; }

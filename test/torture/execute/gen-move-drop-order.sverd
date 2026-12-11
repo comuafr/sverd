@@ -1,0 +1,24 @@
+// Move-only values through generic functions: moved, never copied, dropped once in reverse declaration order (plan §3.4, §3.9).
+// stdout: drop 3
+// stdout: picked 4
+// stdout: end
+// stdout: drop 5
+// stdout: drop 4
+// stdout: drop 1
+// stdout: drop 2
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Tag { id: i32 }
+fn drop(t: &mut Tag) { unsafe { printf("drop %d\n", t.id); } }
+struct W<T> { a: T, b: T }
+fn mk<T>(a: T, b: T) -> W<T> { return W { a: a, b: b }; }
+fn id<T>(x: T) -> T { return x; }
+fn pick<T>(c: bool, a: T, b: T) -> T { if c { return a; } return b; }
+[[noinline]] fn no() -> bool { return false; }
+fn main() -> i32 {
+    let w = id(id(mk(Tag { id: 1 }, Tag { id: 2 })));
+    let p = pick(no(), Tag { id: 3 }, Tag { id: 4 });
+    unsafe { printf("picked %d\n", p.id); }
+    let _x = id(Tag { id: 5 });
+    unsafe { printf("end\n"); }
+    return 0;
+}

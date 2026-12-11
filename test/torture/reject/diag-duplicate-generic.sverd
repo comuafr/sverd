@@ -1,0 +1,4 @@
+// error: duplicate generic parameter 'T'
+// a generic parameter declared twice.
+fn f<T, T>(a: T) { }
+fn main() -> i32 { return 0; }

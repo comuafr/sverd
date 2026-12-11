@@ -1,0 +1,14 @@
+// Private functions and constants reached from other modules only through a function pointer, a lambda or a const fn inside generic and [[inline]] bodies.
+import r;
+fn main() -> i32 {
+    if viaptr(1i8) != 25 { return 1; }
+    if inl(3) != 27 { return 2; }
+    if inl2(2) != 9 { return 3; }
+    if arr(true) != 10 { return 4; }
+    let f = getptr();
+    if f(4) != 64 { return 5; }
+    if nest(1.5) != 33 { return 6; }
+    if zz(0u8) != 9 { return 7; }
+    if opt(1i16) != 16 { return 8; }
+    return 0;
+}

@@ -1,0 +1,4 @@
+// Unknown variant.
+// error: no variant 'C'
+enum E { A(i32), B }
+fn main() -> i32 { let e = E::C; return 0; }

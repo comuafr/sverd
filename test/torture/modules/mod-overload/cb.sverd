@@ -1,0 +1,6 @@
+import ca;
+pub concept B<T> requires A<T> { fn b(x: &T) -> i32; }
+pub fn pick<T>(x: &T) -> i32 where T: B { return 2; }
+pub fn via_b<T>(x: &T) -> i32 where T: B { return pick(x); }
+pub fn name(x: f64) -> i32 { return 20; }
+pub fn name(x: i64) -> i32 { return 30; }

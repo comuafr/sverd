@@ -1,0 +1,51 @@
+// try inside nested calls and loops: locals destroyed on the early return, in reverse declaration order, once.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d %d\n", t.id); } }
+fn opt(k: isize) -> Option<i32> { if k == 2 { return Option::None; } return Option::Some(k as i32); }
+fn res(k: isize) -> Result<i32, i32> { if k == 3 { return Result::Err(-1); } return Result::Ok(k as i32); }
+fn inner(k: isize) -> Option<i32> {
+    let a = T { id: 100 + k as i32 };
+    let v = try opt(k);
+    return Option::Some(v + 1);
+}
+fn outer(n: isize) -> Result<i32, i32> {
+    let mut sum: i32 = 0;
+    for i in 0..n {
+        let g = T { id: 1 + i as i32 };
+        let x = try res(i);
+        sum += x;
+    }
+    return Result::Ok(sum);
+}
+fn wrap(n: isize) -> Option<i32> {
+    let t = T { id: 6 };
+    let a = try inner(n);
+    return Option::Some(a);
+}
+fn main() -> i32 {
+    unsafe { printf("A\n"); }
+    match outer(3) { Result::Ok(v) => { if v != 3 { return 1; } } Result::Err(_) => { return 2; } }
+    unsafe { printf("B\n"); }
+    match outer(5) { Result::Ok(_) => { return 3; } Result::Err(e) => { if e != -1 { return 4; } } }
+    unsafe { printf("C\n"); }
+    match wrap(2) { Option::Some(_) => { return 5; } Option::None => {} }
+    unsafe { printf("D\n"); }
+    match wrap(1) { Option::Some(v) => { if v != 2 { return 6; } } Option::None => { return 7; } }
+    return 0;
+}
+// stdout: A
+// stdout: d 1
+// stdout: d 2
+// stdout: d 3
+// stdout: B
+// stdout: d 1
+// stdout: d 2
+// stdout: d 3
+// stdout: d 4
+// stdout: C
+// stdout: d 102
+// stdout: d 6
+// stdout: D
+// stdout: d 101
+// stdout: d 6

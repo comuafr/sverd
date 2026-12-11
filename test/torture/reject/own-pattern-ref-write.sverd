@@ -1,0 +1,4 @@
+// match &e binds shared references.
+// error: cannot assign through a '&' reference
+enum E { A(i32) }
+fn main() -> i32 { let e = E::A(1); match &e { E::A(x) => { *x = 3; } } return 0; }

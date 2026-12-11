@@ -1,0 +1,57 @@
+// Elementwise min/max with NaN in every lane position, vectorised: the non-NaN operand wins (plan 7, minnum/maxnum).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn lo64(x: View<f64, 1>, y: View<f64, 1>, o: View<mut f64, 1>) {
+    for i in 0..x.len() { o[i] = min(x[i], y[i]); }
+}
+[[noinline]] fn hi64(x: View<f64, 1>, y: View<f64, 1>, o: View<mut f64, 1>) {
+    for i in 0..x.len() { o[i] = max(x[i], y[i]); }
+}
+[[noinline]] fn lo32(x: View<f32, 1>, y: View<f32, 1>, o: View<mut f32, 1>) {
+    for i in 0..x.len() { o[i] = min(x[i], y[i]); }
+}
+[[noinline]] fn hi32(x: View<f32, 1>, y: View<f32, 1>, o: View<mut f32, 1>) {
+    for i in 0..x.len() { o[i] = max(x[i], y[i]); }
+}
+fn main() -> i32 {
+    let z = id(0.0);
+    let nan = z / z;
+    let n = 33;
+    let mut x = Array::<f64, 1>::new(n);
+    let mut y = Array::<f64, 1>::new(n);
+    let mut o = Array::<f64, 1>::new(n);
+    let mut xf = Array::<f32, 1>::new(n);
+    let mut yf = Array::<f32, 1>::new(n);
+    let mut of = Array::<f32, 1>::new(n);
+    for p in 0..n {
+        for i in 0..n {
+            x[i] = (i as f64) - 10.0; y[i] = 12.0 - (i as f64);
+            xf[i] = x[i] as f32; yf[i] = y[i] as f32;
+        }
+        x[p] = nan; xf[p] = nan as f32;
+        y[(p + 7) % n] = nan; yf[(p + 7) % n] = nan as f32;
+        lo64(x, y, o); lo32(xf, yf, of);
+        for i in 0..n {
+            let xn = i == p; let yn = i == (p + 7) % n;
+            let a = (i as f64) - 10.0; let b = 12.0 - (i as f64);
+            if xn && yn { if o[i] == o[i] || of[i] == of[i] { return 1; } continue; }
+            let mut e = a; if b < a { e = b; }
+            if xn { e = b; }
+            if yn { e = a; }
+            if o[i] != e || (of[i] as f64) != e { return 2; }
+        }
+        hi64(x, y, o); hi32(xf, yf, of);
+        for i in 0..n {
+            let xn = i == p; let yn = i == (p + 7) % n;
+            let a = (i as f64) - 10.0; let b = 12.0 - (i as f64);
+            if xn && yn { if o[i] == o[i] || of[i] == of[i] { return 3; } continue; }
+            let mut e = a; if b > a { e = b; }
+            if xn { e = b; }
+            if yn { e = a; }
+            if o[i] != e || (of[i] as f64) != e { return 4; }
+        }
+    }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

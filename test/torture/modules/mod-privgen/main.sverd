@@ -1,0 +1,14 @@
+// Private generics and public generics with the same name in two modules, instantiated with the same type: instances must not collide.
+import a;
+import b;
+fn conv<T>(x: T) -> T where T: Copy { return x; }
+fn tag() -> i32 { return 300; }
+fn main() -> i32 {
+    if fa(5) != 6 { return 1; }
+    if fb(5) != 45 { return 2; }
+    if conv(7) != 7 { return 3; }
+    if a::pa(1i32) != 1 { return 4; }
+    if b::pb(1i32) != 20 { return 5; }
+    if tag() + a::pa(2.5) + b::pb(2.5) != 321 { return 6; }
+    return 0;
+}

@@ -1,0 +1,42 @@
+// Casts between every width and signedness: truncation, sign and zero extension (plan 3.2).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn s64(x: i64) -> i64 { return x; }
+[[noinline]] fn u64v(x: u64) -> u64 { return x; }
+
+fn main() -> i32 {
+    let m1 = s64(-1);
+    let mx = s64(0x1234_5678_9ABC_DEF0);
+    // narrowing keeps the low bits
+    if (mx as i8) != -16 { return 1; }
+    if (mx as u8) != 240 { return 2; }
+    if (mx as i16) != -8464 { return 3; }   // 0xDEF0
+    if (mx as u16) != 0xDEF0 { return 4; }
+    if (mx as i32) != -1698898192 { return 5; } // 0x9ABCDEF0
+    if (mx as u32) != 0x9ABCDEF0u32 { return 6; }
+    // sign extension from signed, zero extension from unsigned
+    let a: i8 = -2;
+    if (a as i64) != -2 || (a as u64) != 0xFFFF_FFFF_FFFF_FFFEu64 { return 7; }
+    if (a as u8) != 254 || (a as u16) != 65534 || (a as u32) != 4294967294u32 { return 8; }
+    let b: u8 = 200;
+    if (b as i64) != 200 || (b as i8) != -56 || (b as i16) != 200 { return 9; }
+    if (b as i8 as i64) != -56 { return 10; }
+    if (b as i8 as u64) != 0xFFFF_FFFF_FFFF_FFC8u64 { return 11; }
+    let c: u32 = 0x8000_0000;
+    if (c as i32) != -2147483647 - 1 { return 12; }
+    if (c as i64) != 2147483648 { return 13; }
+    if (c as i32 as i64) != -2147483648 { return 14; }
+    if (c as isize) != 2147483648 || (c as usize) != 2147483648 { return 15; }
+    if (m1 as u64) != 0xFFFF_FFFF_FFFF_FFFFu64 { return 16; }
+    if (m1 as usize as isize) != -1 { return 17; }
+    if (u64v(0xFFFF_FFFF_FFFF_FFFF) as i64) != -1 { return 18; }
+    if (m1 as u8 as i8) != -1 { return 19; }
+    if (m1 as u16 as i32) != 65535 { return 20; }
+    // same-width casts are bit reinterpretation
+    let d: i16 = -32768;
+    if (d as u16) != 32768 || (d as u16 as i16) != d { return 21; }
+    // cast binds tighter than binary operators
+    if (m1 as u8 + 1u8) != 0 { return 22; }
+    unsafe { printf("%d %u\n", (-5i32) as u8 as i32, (-5i8) as u32); }
+    return 0;
+}
+// stdout: 251 4294967291

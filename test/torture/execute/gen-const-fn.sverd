@@ -1,0 +1,37 @@
+// const fn with recursion, loops, arrays, structs and enums; constants as sizes; agreement with run time (plan §3.10).
+// stdout: 120 0 3 55 6
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+enum Dir { N, E, S, W }
+struct P { x: isize, y: isize }
+const fn fact(n: isize) -> isize { if n < 2 { return 1; } return n * fact(n - 1); }
+const fn fib(n: isize) -> isize { let mut a = 0; let mut b = 1; for i in 0..n { let t = a + b; a = b; b = t; } return a; }
+const fn walk(n: isize) -> P {
+    let mut p = P { x: 0, y: 0 };
+    let mut d = Dir::N;
+    for i in 0..n {
+        if d == Dir::N { p.y += 1; d = Dir::E; }
+        else if d == Dir::E { p.x += 1; d = Dir::S; }
+        else if d == Dir::S { p.y -= 1; d = Dir::W; }
+        else { p.x -= 1; d = Dir::N; }
+    }
+    return p;
+}
+const fn tab() -> [5]isize { let mut t: [5]isize = [0; 5]; for i in 0..5 { t[i] = i * i; } return t; }
+const A: isize = fact(5);
+const B: isize = 6;
+const B2: isize = B * 2 - 6;
+const T: [5]isize = tab();
+const W: P = walk(7);
+struct Buf { d: [B + 1]u8 }
+fn mkarr<N: isize>() -> [N]isize { return [N; N]; }
+fn main() -> i32 {
+    let b: Buf = Buf { d: [0; 7] };
+    if fact(5) != A { return 1; }
+    if fib(10) != 55 { return 2; }
+    if T[3] != 9 { return 3; }
+    let w = walk(7);
+    if w.x != W.x || w.y != W.y { return 4; }
+    let m = mkarr::<B2 / 2>();
+    unsafe { printf("%ld %ld %ld %ld %ld\n", A, W.y, m[2] + 0 * b.d[0] as isize, fib(10), B); }
+    return 0;
+}

@@ -1,0 +1,4 @@
+// Variant constructor with the wrong arity.
+// error: carries 1 value, 2 given
+enum E { A(i32), B }
+fn main() -> i32 { let e = E::A(1, 2); return 0; }

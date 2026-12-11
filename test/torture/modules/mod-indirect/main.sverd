@@ -1,0 +1,14 @@
+// main imports only mid, never low: it still owns a Tok (destructor of low), a Holder<Tok>, Option<Tok>, passes them through generics and satisfies a concept of low by low's impl.
+import mid;
+fn main() -> i32 {
+    let h = hold(1);
+    let h2 = pass(hold(2));
+    let o = lift();
+    let n = ident_sum(&h) + ident_sum(&h2);
+    if n != 3 + 7 + 6 + 7 { return 1; }
+    let o2 = pass(o);
+    return 0;
+}
+// stdout: drop Tok 50
+// stdout: drop Tok 2
+// stdout: drop Tok 1

@@ -1,0 +1,57 @@
+// A generic over a Numeric concept instantiated at f32, f64 and a complex struct: precision per instance (plan 3.9).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Zero<T> { fn zero() -> T; }
+concept Num<T> requires Copy<T>, Zero<T> {
+    fn operator+(a: T, b: T) -> T;
+    fn operator-(a: T, b: T) -> T;
+    fn operator*(a: T, b: T) -> T;
+    fn operator/(a: T, b: T) -> T;
+    fn operator-(a: T) -> T;
+}
+impl Zero<f64> for f64 { fn zero() -> f64 { return 0.0; } }
+impl Zero<f32> for f32 { fn zero() -> f32 { return 0.0f32; } }
+
+struct Cx { re: f64, im: f64 }
+fn operator+(a: Cx, b: Cx) -> Cx { return Cx { re: a.re + b.re, im: a.im + b.im }; }
+fn operator-(a: Cx, b: Cx) -> Cx { return Cx { re: a.re - b.re, im: a.im - b.im }; }
+fn operator*(a: Cx, b: Cx) -> Cx { return Cx { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }; }
+fn operator/(a: Cx, b: Cx) -> Cx { return Cx { re: a.re / b.re, im: a.im / b.re }; }
+fn operator-(a: Cx) -> Cx { return Cx { re: -a.re, im: -a.im }; }
+impl Zero<Cx> for Cx { fn zero() -> Cx { return Cx { re: 0.0, im: 0.0 }; } }
+
+[[noinline]] fn horner<T>(c: View<T, 1>, x: T) -> T where T: Num {
+    let mut r: T = T::zero();
+    for i in (c.len() - 1)..-1 step -1 { r = r * x + c[i]; }
+    return r;
+}
+fn flip<T>(a: T) -> T where T: Num { return -(a / a) - a * (T::zero() - a); }
+
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+
+fn main() -> i32 {
+    let mut c = Array::<f64, 1>::new(3);
+    c[0] = 1.0; c[1] = -3.0; c[2] = 2.0;            // 2x^2 - 3x + 1
+    if horner(c, 0.5) != 0.0 { return 1; }
+    if horner(c, id(3.0)) != 10.0 { return 2; }
+    let mut cf = Array::<f32, 1>::new(2);
+    cf[0] = 1.0f32; cf[1] = 1.0f32;                  // x + 1
+    if horner(cf, 16777215.0f32) != 16777216.0f32 { return 3; }
+    if horner(cf, 16777216.0f32) != 16777216.0f32 { return 4; }   // 2^24 + 1 rounds in f32
+    let mut cc = Array::<Cx, 1>::new(2);
+    cc[0] = Cx { re: 1.0, im: 0.0 }; cc[1] = Cx { re: 0.0, im: 1.0 };   // i*x + 1
+    let r = horner(cc, Cx { re: 0.0, im: 1.0 });                        // i*i + 1 = 0
+    if r.re != 0.0 || r.im != 0.0 { return 5; }
+    // NaN and infinity flow through the instances
+    let z = id(0.0);
+    let f = flip(z);                                  // -(0/0) - 0*(0-0) = NaN
+    if f == f { return 6; }
+    let g = flip(idf(2.0f32));
+    if g != -1.0f32 + 4.0f32 { return 7; }
+    let h = flip(Cx { re: 2.0, im: 0.0 });
+    if h.re != 3.0 { return 8; }
+    unsafe { printf("%g\n", horner(c, 1.5)); }
+    return 0;
+}
+// stdout: 1

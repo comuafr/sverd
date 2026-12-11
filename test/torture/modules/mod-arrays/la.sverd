@@ -1,0 +1,11 @@
+pub struct Mat { n: isize }
+pub fn ident(n: isize) -> Array<f64, 2> { let mut a = Array::<f64, 2>::new(n, n); for i in 0..n { for j in 0..n { a[i, j] = 0.0; } a[i, i] = 1.0; } return a; }
+pub fn scale(v: View<mut f64, 2>, k: f64) { parallel for i in 0..v.extent(0) { for j in 0..v.extent(1) { v[i, j] = v[i, j] * k; } } }
+pub fn trace(v: View<f64, 2>) -> f64 { let mut s = 0.0; reduce(+: s) for i in 0..v.extent(0) { s += v[i, i]; } return s; }
+pub fn col(v: View<f64, 2>, i: isize) -> View<f64, 1> { return v[.., i]; }
+pub fn fill1<T>(v: View<mut T, 1>, x: T) where T: Copy { for i in 0..v.len() { v[i] = x; } }
+pub fn sum1(v: View<f64, 1>) -> f64 { let mut s = 0.0; for i in 0..v.len() { s += v[i]; } return s; }
+pub fn mk3(a: isize, b: isize, c: isize) -> Array<i32, 3> { let mut r = Array::<i32, 3>::new(a, b, c); for i in 0..a { for j in 0..b { for k in 0..c { r[i, j, k] = (i * 100 + j * 10 + k) as i32; } } } return r; }
+pub fn pass(a: Array<f64, 1>) -> Array<f64, 1> { return a; }
+pub fn empty() -> Array<f64, 1> { return Array::<f64, 1>::new(0); }
+[[pure]] pub fn dot(x: View<f64, 1>, y: View<f64, 1>) -> f64 { let mut s = 0.0; for i in 0..x.len() { s += x[i] * y[i]; } return s; }

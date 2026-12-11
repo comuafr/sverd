@@ -1,0 +1,34 @@
+// Option<&T> and Option<&mut T> (a nullable pointer): from elements and fields, nested in generics, through a loop.
+struct P { a: i32, b: f64 }
+fn find(v: View<i32, 1>, x: i32) -> Option<&i32> {
+    for i in 0..v.len() { if v[i] == x { return Option::Some(&v[i]); } }
+    return Option::None;
+}
+fn findm(v: View<mut i32, 1>, x: i32) -> Option<&mut i32> {
+    for i in 0..v.len() { if v[i] == x { return Option::Some(&mut v[i]); } }
+    return Option::None;
+}
+fn field(p: &P, which: bool) -> Option<&f64> { if which { return Option::Some(&p.b); } return Option::None; }
+fn chain(v: View<i32, 1>, x: i32) -> Option<i32> {
+    let r = try find(v, x);
+    return Option::Some(*r * 2);
+}
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(5);
+    for i in 0..5 { a[i] = i as i32 * 3; }
+    match find(a, 9) { Option::Some(r) => { if *r != 9 { return 1; } } Option::None => { return 2; } }
+    match find(a, 10) { Option::Some(_) => { return 3; } Option::None => {} }
+    match findm(a, 6) { Option::Some(r) => { *r = 100; } Option::None => { return 4; } }
+    if a[2] != 100 { return 5; }
+    let p = P { a: 1, b: 2.5 };
+    let f = field(&p, true);
+    let g = field(&p, false);
+    if !is_some(&f) || !is_none(&g) { return 6; }
+    if *unwrap(f) != 2.5 { return 7; }
+    if unwrap(chain(a, 12)) != 24 { return 8; }
+    let c13 = chain(a, 13); if is_some(&c13) { return 9; }
+    // Option of Option of reference
+    let nested: Option<Option<&i32>> = Option::Some(Option::None);
+    match nested { Option::Some(i) => { if is_some(&i) { return 10; } } Option::None => { return 11; } }
+    return 0;
+}

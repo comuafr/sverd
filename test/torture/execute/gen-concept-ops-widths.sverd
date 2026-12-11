@@ -1,0 +1,31 @@
+// A concept with arithmetic, comparison, unary and static requirements used with i8/i16/i64/f32/f64 (plan §3.9).
+concept Num<T> requires Copy<T> {
+  fn operator+(a: T, b: T) -> T;
+  fn operator-(a: T, b: T) -> T;
+  fn operator*(a: T, b: T) -> T;
+  fn operator<(a: T, b: T) -> bool;
+  fn operator==(a: T, b: T) -> bool;
+  fn operator-(a: T) -> T;
+  fn lit(n: i32) -> T;
+}
+impl i8 { fn lit(n: i32) -> i8 { return n as i8; } }
+impl i16 { fn lit(n: i32) -> i16 { return n as i16; } }
+impl i64 { fn lit(n: i32) -> i64 { return n as i64; } }
+impl f32 { fn lit(n: i32) -> f32 { return n as f32; } }
+impl f64 { fn lit(n: i32) -> f64 { return n as f64; } }
+fn horner<T>(c: [4]T, x: T) -> T where T: Num { return ((c[3] * x + c[2]) * x + c[1]) * x + c[0]; }
+fn mn<T>(a: T, b: T) -> T where T: Num { if a < b { return a; } return b; }
+fn gen<T>() -> T where T: Num {
+  let c: [4]T = [T::lit(1), T::lit(2), T::lit(3), T::lit(4)];
+  let r = horner(c, T::lit(2));
+  if r == T::lit(49) { return mn(r, T::lit(100)); }
+  return -r;
+}
+fn main() -> i32 {
+  if gen::<i8>() != 49i8 { return 1; }
+  if gen::<i16>() != 49i16 { return 2; }
+  if gen::<i64>() != 49i64 { return 3; }
+  if gen::<f32>() != 49.0f32 { return 4; }
+  if gen::<f64>() != 49.0 { return 5; }
+  return 0;
+}

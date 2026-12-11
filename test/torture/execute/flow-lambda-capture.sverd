@@ -1,0 +1,30 @@
+// lambdas capturing by value and by reference; closures called in loops; capture snapshot semantics.
+fn main() -> i32 {
+    let mut n: i64 = 10;
+    let byval = [n](x: i64) -> i64 { return x + n; };
+    let mut total: i64 = 0;
+    let bump = [&mut total](x: i64) { *total += x; };
+    for i in 0..5 {
+        n += 1;
+        bump(byval(i as i64));
+    }
+    if total != 10 * 5 + 10 { return 1; }
+    if n != 15 { return 2; }
+    let see = [&n]() -> i64 { return *n; };
+    n = 99;
+    if see() != 99 { return 3; }
+    // closure created inside a loop captures the loop variable by value
+    let mut s: i64 = 0;
+    for i in 0..4 {
+        let c = [i](x: i64) -> i64 { return x * (i as i64); };
+        s += c(10);
+    }
+    if s != 60 { return 4; }
+    // two closures over the same variable
+    let mut cnt: i64 = 0;
+    let inc = [&mut cnt]() { *cnt += 1; };
+    inc(); inc(); inc();
+    let r = [&cnt]() -> i64 { return *cnt; };
+    if r() != 3 { return 5; }
+    return 0;
+}

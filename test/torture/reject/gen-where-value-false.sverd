@@ -1,0 +1,4 @@
+// Value condition false at the call.
+// error: does not satisfy its 'where' clause, with N = 2
+fn f<N: isize>(a: [N]i32) -> isize where N > 2 { return N; }
+fn main() -> i32 { let a: [2]i32 = [1,2]; let x = f(a); return 0; }

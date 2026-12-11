@@ -163,6 +163,8 @@ class FloatLitExpr : public Expr {
 public:
   double Value;
   llvm::StringRef Suffix;
+  /// The digits as written, without `_` nor suffix.
+  llvm::StringRef Digits;
   FloatLitExpr(SourceLoc Loc, double Value, llvm::StringRef Suffix)
       : Expr(EK_FloatLit, Loc), Value(Value), Suffix(Suffix) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_FloatLit; }
@@ -480,6 +482,8 @@ public:
     Expr *Value;
   };
   llvm::StringRef Name;
+  /// `geom::Point { ... }`: the module, when written.
+  llvm::StringRef Qualifier;
   /// `Pair::<i32, f64> { ... }`: the type arguments, when written.
   std::vector<TypeRepr *> TypeArgs;
   std::vector<FieldInit> Fields;

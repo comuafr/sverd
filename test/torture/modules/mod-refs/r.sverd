@@ -1,0 +1,14 @@
+fn sq(x: i32) -> i32 { return x * x; }
+fn cube(x: i32) -> i32 { return x * sq(x); }
+const fn cc(n: isize) -> isize { return n * 2; }
+const TW: isize = cc(4);
+pub fn viaptr<T>(x: T) -> i32 where T: Copy { let f: fn(i32) -> i32 = sq; return f(5); }
+[[inline]] pub fn inl(x: i32) -> i32 { let f = [](y: i32) -> i32 { return cube(y); }; return f(x); }
+[[inline]] pub fn inl2(x: i32) -> i32 { let g: fn(i32) -> i32 = cube; return g(x) + 1; }
+pub fn arr<T>(x: T) -> isize where T: Copy { let a: [TW]i32 = [1; 8]; return TW + cc(1); }
+pub fn getptr() -> fn(i32) -> i32 { return cube; }
+pub fn nest<T>(x: T) -> i32 where T: Copy { return viaptr(x) + inl(2); }
+pub struct Z { v: i32 }
+fn mkz() -> Z { return Z { v: sq(3) }; }
+pub fn zz<T>(x: T) -> i32 where T: Copy { let z = mkz(); return z.v; }
+pub fn opt<T>(x: T) -> i32 where T: Copy { let o = Option::Some(sq(4)); match o { Option::Some(v) => { return v; } Option::None => { return 0; } } }

@@ -1,0 +1,32 @@
+// A user generic enum instantiated with a move-only type and with a Copy type; generic functions that match on it.
+// stdout: d 1
+// stdout: d 9
+// stdout: got 5
+// stdout: d 3
+// stdout: d 5
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct R { id: i32 }
+fn drop(r: &mut R) { unsafe { printf("d %d\n", r.id); } }
+enum Maybe<T> { Nope, Just(T), Two(T, T) }
+fn first<T>(m: Maybe<T>, d: T) -> T {
+    match m {
+        Maybe::Nope => { return d; }
+        Maybe::Just(x) => { return x; }
+        Maybe::Two(a, _) => { return a; }
+    }
+}
+fn count<T>(m: &Maybe<T>) -> i32 {
+    match m { Maybe::Nope => { return 0; } Maybe::Just(_) => { return 1; } Maybe::Two(_, _) => { return 2; } }
+}
+fn main() -> i32 {
+    let m = Maybe::Two(R { id: 5 }, R { id: 1 });
+    if count(&m) != 2 { return 1; }
+    let r = first(m, R { id: 9 });
+    unsafe { printf("got %d\n", r.id); }
+    let f = Maybe::Just(1.5);
+    let g: Maybe<f64> = Maybe::Nope;
+    if first(f, 0.0) != 1.5 || first(g, 2.5) != 2.5 { return 2; }
+    let k = Maybe::Just(R { id: 3 });
+    if count(&k) != 1 { return 3; }
+    return 0;
+}

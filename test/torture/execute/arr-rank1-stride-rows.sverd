@@ -1,0 +1,16 @@
+// Strided rank 1 views (rows of a column-major matrix) at vectoriser lengths, read and write (3.6)
+[[noinline]] fn rowfill(a: View<mut f64, 2>, i: isize, v: f64) { let r = a[i, ..]; for j in 0..r.len() { r[j] = v + j as f64; } }
+[[noinline]] fn rowsum(a: View<f64, 2>, i: isize) -> f64 { let r = a[i, ..]; let mut s = 0.0; for j in 0..r.len() { s += r[j]; } return s; }
+fn main() -> i32 {
+  let lens = [1, 2, 3, 7, 8, 9, 15, 16, 17, 31, 33];
+  for k in 0..11 {
+    let n = lens[k];
+    let mut a = Array::<f64, 2>::new(3, n);
+    a = -1.0;
+    rowfill(a, 1, 100.0);
+    let want = 100.0 * n as f64 + (n * (n - 1) / 2) as f64;
+    if rowsum(a, 1) != want { return 1; }
+    if rowsum(a, 0) != -(n as f64) || rowsum(a, 2) != -(n as f64) { return 2; }
+  }
+  return 0;
+}

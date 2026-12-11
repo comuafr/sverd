@@ -1,0 +1,39 @@
+// Boundary values of every integer type survive identity arithmetic that does not overflow (plan 3.2).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn i8v(x: i8) -> i8 { return x; }
+[[noinline]] fn i16v(x: i16) -> i16 { return x; }
+[[noinline]] fn i32v(x: i32) -> i32 { return x; }
+[[noinline]] fn i64v(x: i64) -> i64 { return x; }
+[[noinline]] fn u8v(x: u8) -> u8 { return x; }
+[[noinline]] fn u16v(x: u16) -> u16 { return x; }
+[[noinline]] fn u32v(x: u32) -> u32 { return x; }
+[[noinline]] fn u64v(x: u64) -> u64 { return x; }
+
+fn main() -> i32 {
+    let a = i8v(127); let b = i8v(-128);
+    if a + b != -1 { return 1; }
+    if b + a + 1 != 0 { return 2; }
+    if -a != -127 { return 3; }
+    if b / i8v(1) != -128 { return 4; }
+    if b % i8v(-2) != 0 { return 5; }
+    let c = i16v(32767); let d = i16v(-32768);
+    if c + d != -1 || (d + c) - (d + c) != 0 { return 6; }
+    if d / c != -1 || d % c != -1 { return 7; }
+    let e = i32v(2147483647); let f = i32v(-2147483647 - 1);
+    if e + f != -1 || e - 1 + 1 != e { return 8; }
+    if f / e != -1 || f % e != -1 { return 9; }
+    let g = i64v(9223372036854775807); let h = i64v(-9223372036854775807 - 1);
+    if g + h != -1 || h / g != -1 || h % g != -1 { return 10; }
+    if g / i64v(-1) != -g { return 11; }
+    if u8v(255) - u8v(255) != 0 || u8v(255) / u8v(255) != 1 { return 12; }
+    if u16v(65535) % u16v(256) != 255 { return 13; }
+    if u32v(4294967295) / u32v(65536) != 65535 { return 14; }
+    if u64v(18446744073709551615) / u64v(2) != 9223372036854775807 { return 15; }
+    if u64v(18446744073709551615) % u64v(10) != 5 { return 16; }
+    if u64v(18446744073709551615) < u64v(1) { return 17; }
+    if u32v(4294967295) < u32v(0) { return 18; }
+    if !(i32v(-1) < i32v(0)) { return 19; }
+    unsafe { printf("%llu %lld\n", u64v(18446744073709551615), h); }
+    return 0;
+}
+// stdout: 18446744073709551615 -9223372036854775808

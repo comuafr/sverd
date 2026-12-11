@@ -1,0 +1,6 @@
+// An impl function with the wrong signature.
+// error: does not have the signature 'Z' requires
+concept Z<T> { fn z() -> T; }
+struct A { v: i32 }
+impl Z<A> for A { fn z() -> i32 { return 1; } }
+fn main() -> i32 { return 0; }

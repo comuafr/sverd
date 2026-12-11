@@ -1,0 +1,4 @@
+// Two mutable views of one array held in variables (3.4 rule 1)
+// error: may overlap
+fn f(a: View<mut f64, 1>, b: View<mut f64, 1>) {}
+fn main() -> i32 { let mut a = Array::<f64, 1>::new(10); let v = a.view_mut(); let w = a.view_mut(); f(v, w); return 0; }

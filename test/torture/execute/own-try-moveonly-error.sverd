@@ -1,0 +1,45 @@
+// try through three levels and a lambda, with a move-only success value and a move-only error payload: every guard and payload destroyed once, in order.
+// stdout: |
+// stdout: d1005;|
+// stdout: d1004;d4;d5;d2005;18
+// stdout: |
+// stdout: |
+// stdout: d1000;d999;d0;d2000;d901;-1
+// stdout: |
+// stdout: d997;d1997;d903;-3
+// stdout: |
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn nl() { unsafe { printf("|\n"); } }
+struct Er { code: i32, t: T }
+fn src(k: i32) -> Result<T, Er> {
+    if k < 0 { return Result::Err(Er { code: k, t: mk(900 - k) }); }
+    return Result::Ok(mk(k));
+}
+fn mid(k: i32) -> Result<T, Er> {
+    let guard = mk(1000 + k);
+    let v = try src(k);
+    nl();
+    return Result::Ok(v);
+}
+fn top(k: i32) -> Result<i32, Er> {
+    let g = mk(2000 + k);
+    let a = try mid(k);
+    let b = try mid(k - 1);
+    return Result::Ok(a.id + b.id);
+}
+fn lam(k: i32) -> i32 {
+    let f = [k]() -> Result<i32, Er> { let r = try top(k); return Result::Ok(r * 2); };
+    match f() { Result::Ok(v) => { return v; } Result::Err(e) => { return e.code; } }
+}
+fn run0() -> i32 {
+    unsafe { printf("%d\n", lam(5)); }
+    nl();
+    unsafe { printf("%d\n", lam(0)); }
+    nl();
+    unsafe { printf("%d\n", lam(-3)); }
+    return 0;
+}
+fn main() -> i32 { let r = run0(); nl(); return r; }

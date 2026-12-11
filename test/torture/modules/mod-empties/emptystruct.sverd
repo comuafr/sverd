@@ -1,0 +1,3 @@
+pub struct E {}
+pub enum Un { A }
+pub fn mke() -> E { return E {}; }

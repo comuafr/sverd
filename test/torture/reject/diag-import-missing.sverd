@@ -1,0 +1,4 @@
+// error: cannot find the module 'nowhere_at_all'
+// an import of a module that does not exist.
+import nowhere_at_all;
+fn main() -> i32 { return 0; }

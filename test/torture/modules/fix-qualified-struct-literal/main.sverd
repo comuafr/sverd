@@ -1,0 +1,10 @@
+// `geo::Pt { ... }`: a struct literal with the name of its module.
+import geo;
+fn main() -> i32 {
+    let p = geo::Pt { x: 3, y: 4 };
+    let q: geo::Pt = geo::Pt { y: 1, x: 2 };
+    if geo::norm1(&p) != 7 { return 1; }
+    if q.x != 2 { return 2; }
+    if p.x == geo::ZERO { return 3; }
+    return 0;
+}

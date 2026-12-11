@@ -1,0 +1,11 @@
+// Moved inside a while loop, used on the next iteration.
+// error: use of 'a' after it was moved
+extern "C" { fn free(p: *mut void); }
+struct B { p: *mut void }
+fn drop(b: &mut B) { unsafe { free(b.p); } }
+fn mk() -> B { unsafe { return B { p: 0usize as *mut void }; } }
+fn eat(b: B) { }
+fn look(b: &B) -> bool { return true; }
+enum E { A, One(B) }
+struct W { b: B, n: i32 }
+fn main() -> i32 { let a = mk(); let mut i = 0; while i < 3 { eat(a); i += 1; } return 0; }

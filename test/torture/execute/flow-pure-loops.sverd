@@ -1,0 +1,11 @@
+// [[pure]] functions with while, recursion, for with run-time step, combined with [[noinline]]; results equal at every -O.
+[[pure]] fn gcd(a: i64, b: i64) -> i64 { let mut x = a; let mut y = b; while y != 0 { let t = x % y; x = y; y = t; } return x; }
+[[pure]] fn tri(n: i64) -> i64 { if n <= 0 { return 0; } return n + tri(n - 1); }
+[[pure]] fn sumto(n: isize, s: isize) -> isize { let mut t: isize = 0; for i in 0..n step s { t += i; } return t; }
+[[pure]] [[noinline]] fn pw(x: i64, n: isize) -> i64 { let mut r: i64 = 1; for i in 0..n { r *= x; } return r; }
+fn main() -> i32 {
+    let mut a: i64 = 0;
+    for i in 1..20 { a += gcd(48, i as i64) + tri(i as i64) + sumto(i, 3) as i64 + pw(2, i % 5); }
+    if a != 1905 { return 1; }
+    return 0;
+}

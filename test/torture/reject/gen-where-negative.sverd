@@ -1,0 +1,4 @@
+// A negative value hits N > 0.
+// error: N = -1
+fn f<N: isize>() -> isize where N > 0 { return N; }
+fn main() -> i32 { return f::<0 - 1>() as i32; }

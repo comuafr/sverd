@@ -1,0 +1,29 @@
+// Structs of odd shapes passed and returned by value: one byte, mixed alignment, nested, fixed arrays inside.
+struct B1 { b: u8 }
+struct Mix { a: u8, b: i64, c: u8, d: i16, e: f32 }
+struct Arr { x: [3]i32, y: u8 }
+struct Nest { m: Mix, a: Arr, t: B1 }
+struct Big { v: [17]i64, tail: u8 }
+[[noinline]] fn id1(b: B1) -> B1 { return b; }
+[[noinline]] fn bump(m: Mix) -> Mix { return Mix { a: m.a + 1u8, b: m.b * 2, c: m.c, d: m.d - 1i16, e: m.e + 0.5f32 }; }
+[[noinline]] fn mkarr(k: i32) -> Arr { return Arr { x: [k, k + 1, k + 2], y: 7u8 }; }
+[[noinline]] fn nest(n: Nest) -> Nest { return Nest { m: bump(n.m), a: mkarr(n.a.x[2]), t: id1(n.t) }; }
+[[noinline]] fn big(b: Big) -> Big {
+    let mut r = b;
+    for i in 0..17 { r.v[i] = b.v[16 - i]; }
+    r.tail = b.tail + 1u8;
+    return r;
+}
+fn main() -> i32 {
+    let b = id1(B1 { b: 200u8 });
+    if b.b != 200u8 { return 1; }
+    let m = bump(Mix { a: 255u8 - 1u8, b: 1000000000000, c: 9u8, d: 5i16, e: 1.0f32 });
+    if m.a != 255u8 || m.b != 2000000000000 || m.c != 9u8 || m.d != 4i16 || m.e != 1.5f32 { return 2; }
+    let n = nest(Nest { m: m, a: mkarr(10), t: b });
+    if n.a.x[0] != 12 || n.a.x[2] != 14 || n.a.y != 7u8 || n.t.b != 200u8 || n.m.b != 4000000000000 { return 3; }
+    let mut v: [17]i64 = [0; 17];
+    for i in 0..17 { v[i] = i as i64 * 3; }
+    let g = big(Big { v: v, tail: 255u8 - 1u8 });
+    if g.tail != 255u8 || g.v[0] != 48 || g.v[16] != 0 || g.v[5] != 33 { return 4; }
+    return 0;
+}

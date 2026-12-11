@@ -1,0 +1,4 @@
+// A non-mut array passed as View<mut T> (D21)
+// error: needs a mutable array
+fn f(a: View<mut f64, 2>) {}
+fn main() -> i32 { let a = Array::<f64, 2>::new(2, 2); f(a); return 0; }

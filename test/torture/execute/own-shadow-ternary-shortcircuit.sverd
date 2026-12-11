@@ -1,0 +1,38 @@
+// Destruction with shadowing, a ternary of temporaries, short-circuit operators and x = f(x) on a move-only value.
+// stdout: m1;m2;m3;d3;d2;
+// stdout: m4;
+// stdout: m6;d6;m-7;d-7;
+// stdout: m-9;d-9;m10;d10;yes;
+// stdout: m20;d20;
+// stdout: d21;d22;
+// stdout: d23;d4;d1;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { unsafe { printf("m%d;", i); } return T { id: i }; }
+fn ok(t: T) -> bool { return t.id > 0; }
+fn f(t: T) -> T { return T { id: t.id + 1 }; }
+fn nl() { unsafe { printf("\n"); } }
+fn main() -> i32 {
+    // shadowing
+    let a = mk(1);
+    { let a = mk(2); { let a = mk(3); }
+    }
+    nl();
+    // ternary
+    let c = true;
+    let t = c ? mk(4) : mk(5);
+    nl();
+    // short circuit with temporaries
+    if ok(mk(6)) && ok(mk(-7)) && ok(mk(8)) { unsafe { printf("yes;"); } }
+    nl();
+    if ok(mk(-9)) || ok(mk(10)) { unsafe { printf("yes;"); } }
+    nl();
+    // self-reassign through call
+    let mut x = mk(20);
+    x = f(x);
+    nl();
+    x = f(f(x));
+    nl();
+    return 0;
+}

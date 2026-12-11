@@ -12,7 +12,7 @@ fn get(b: &Body) -> f64 {
 
 fn make() -> V { return V { y: 2.0, x: 1.0 }; }
 // Struct literals list their fields in declaration order.
-// CHECK:        return V { x: 1f64, y: 2f64 };
+// CHECK:        return V { y: 2f64, x: 1f64 };
 
 // A temporary used as a place is materialised.
 fn first() -> f64 { return make().x + [1.0, 2.0][1]; }

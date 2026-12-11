@@ -1,0 +1,4 @@
+// A type parameter only in the return type.
+// error: cannot deduce the type parameter 'U'
+fn f<T, U>(x: T) -> U { return x; }
+fn main() -> i32 { let a = f(1); return 0; }

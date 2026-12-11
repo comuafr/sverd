@@ -1,0 +1,28 @@
+// Names reused across namespaces: a variable named like its own function, like a struct and like an enum; shadowing in nested scopes.
+struct Point { x: i32, y: i32 }
+enum Color { Red, Green }
+fn point(p: Point) -> i32 { return p.x + p.y; }
+fn x() -> i32 { return 5; }
+fn Color_(c: Color) -> i32 { return 1; }
+fn main() -> i32 {
+    let x = x();
+    let Point = Point { x: x, y: 2 };
+    let point = point(Point);
+    if point != 7 { return 1; }
+    {
+        let x = x * 2;
+        { let x = x + 1; if x != 11 { return 2; } }
+        if x != 10 { return 2; }
+        {
+            let x = x + point;
+            if x != 17 { return 3; }
+        }
+        if x != 10 { return 4; }
+    }
+    let Color = Color::Green;
+    let mut n = 7;
+    match Color { Color::Red => { n = 0; } Color::Green => { n = 1; } }
+    if n != 1 { return 5; }
+    if x != 5 { return 6; }
+    return 0;
+}

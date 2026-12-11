@@ -1,0 +1,18 @@
+// Clone: witness is the copy for Copy types and a deep copy for arrays (plan §3.9).
+// stdout: 7 3 1
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn dup<T>(x: &T) -> T where T: Clone { return x.clone(); }
+fn dup2<T>(x: &T) -> [2]T where T: Clone, T: Copy { let a = x.clone(); return [a, a]; }
+fn main() -> i32 {
+    let n = 7;
+    let m = dup(&n);
+    let mut a = Array::<i32, 1>::new(3);
+    a[0] = 1; a[1] = 2; a[2] = 3;
+    let mut b = dup(&a);
+    b[0] = 100;
+    if a[0] != 1 || b[0] != 100 || b[2] != 3 { return 1; }
+    let h = 2.5; let two = dup2(&h);
+    if two[1] != 2.5 { return 2; }
+    unsafe { printf("%d %ld %d\n", m, b.len(), a[0]); }
+    return 0;
+}

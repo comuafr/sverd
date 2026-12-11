@@ -1,0 +1,7 @@
+// error: expected the operation of the reduction
+// an operator that is not a reduction.
+fn main() -> i32 {
+    let mut s = 0;
+    reduce(%: s) for i in 0..10 { s += i; }
+    return 0;
+}

@@ -1,0 +1,5 @@
+// A Strided view does not convert to a ColMajor one
+// error: found 'View<f64, 2, Strided>'
+fn f(a: View<f64, 2>) {}
+fn g(a: View<f64, 2, Strided>) { f(a); }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,4 @@
+// A remainder by zero in a constant.
+// error: division by zero
+const A: u8 = 5u8 % 0u8;
+fn main() -> i32 { return 0; }

@@ -1,0 +1,23 @@
+// parallel for, reduce, element-wise array assignment and a 2-D stencil inside functions (generic and not) of another module; integer reduce is exact, f64 uses exactly representable values.
+import lp;
+fn main() -> i32 {
+    let mut x = Array::<i32, 1>::new(100);
+    let mut y = Array::<i32, 1>::new(100);
+    for i in 0..100 { x[i] = i as i32; y[i] = 1; }
+    axpy(3, x, y);
+    if y[99] != 298 || y[0] != 1 { return 1; }
+    if dot(x, y) != 3 * 328350 + 4950 { return 2; }
+    let mut fx = Array::<f64, 1>::new(8);
+    let mut fy = Array::<f64, 1>::new(8);
+    let mut fz = Array::<f64, 1>::new(8);
+    for i in 0..8 { fx[i] = i as f64; fy[i] = 0.5; }
+    elem(fz, fx, fy);
+    if fz[7] != 14.5 { return 3; }
+    if dot(fx, fy) != 14.0 { return 4; }
+    let mut a = Array::<f64, 2>::new(5, 5);
+    let mut b = Array::<f64, 2>::new(5, 5);
+    for j in 0..5, i in 0..5 { b[i, j] = (i * i + j * j) as f64; a[i, j] = 0.0; }
+    stencil(a, b);
+    if a[2, 2] != 4.0 || a[0, 0] != 0.0 { return 5; }
+    return 0;
+}

@@ -1,0 +1,4 @@
+// A literal in a payload position.
+// error: expected 'identifier' as the name of a value
+enum E { A, B(i32), C(i32, i32) }
+fn main() -> i32 { let e = E::A; match e { E::B(1) => {} _ => {} } return 0; }

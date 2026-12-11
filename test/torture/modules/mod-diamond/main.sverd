@@ -1,0 +1,13 @@
+// Diamond of imports: b and c both import d; same-named pub helpers qualified; d is not visible through b.
+import b;
+import c;
+import d;
+fn main() -> i32 {
+    if fb(1) != 101 { return 1; }
+    if fc(1) != 202 { return 2; }
+    if b::helper() != 1 { return 3; }
+    if c::helper() != 2 { return 4; }
+    let k: Cell = id(mk(9));
+    if get(&k) != 9 { return 6; }
+    return 0;
+}

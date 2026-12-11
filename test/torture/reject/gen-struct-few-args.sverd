@@ -1,0 +1,4 @@
+// Too few generic arguments on a struct.
+// error: takes 2 type arguments, 1 given
+struct P<A, B> { a: A, b: B }
+fn main() -> i32 { let a: P<i32> = P { a: 1, b: 2 }; return 0; }

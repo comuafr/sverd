@@ -1,0 +1,10 @@
+concept Hidden<T> { fn hv(x: &T) -> i32; }
+pub struct Item { v: i32 }
+fn hv(x: &Item) -> i32 { return x.v * 5; }
+pub struct Other { v: i32 }
+impl Hidden<Other> for Other { fn hv(x: &Other) -> i32 { return x.v + 1000; } }
+pub fn probe<T>(x: &T) -> i32 where T: Hidden { return hv(x); }
+fn double(x: i32) -> i32 { return x * 2; }
+pub concept Open<T> { fn ov(x: &T) -> i32; }
+impl Open<Item> for Item { fn ov(x: &Item) -> i32 { return double(x.v); } }
+pub fn probe2<T>(x: &T) -> i32 where T: Open { return ov(x) + 1; }

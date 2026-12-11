@@ -1,0 +1,53 @@
+// The same float expression evaluated by the compile-time interpreter and at run time (plan 3.10, 3.11).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+const fn calc(x: f64) -> f64 {
+    let mut s = 0.0;
+    for i in 1..20 { s += x / (i as f64) - floor(x * 0.37) + sqrt(x * (i as f64)); }
+    return s;
+}
+const fn special() -> f64 { return 1.0 / 0.0; }
+const fn nanv() -> f64 { return 0.0 / 0.0; }
+const fn nzero() -> f64 { return -0.0; }
+const fn narrow(x: f64) -> f32 { return x as f32; }
+const fn tr(x: f64) -> i32 { return x as i32; }
+const fn mixed(a: f32, b: f32) -> f32 { return a * b + a / b - 0.1; }
+const fn mm(a: f64, b: f64) -> f64 { return min(a, b) + max(a, b); }
+const fn fl(x: f64) -> f64 { return floor(x) * 1000.0 + ceil(x); }
+
+const A: f64 = calc(3.5);
+const INF: f64 = special();
+const NAN: f64 = nanv();
+const NZ: f64 = nzero();
+const N: f32 = narrow(0.1);
+const T1: i32 = tr(-7.99);
+const MX: f32 = mixed(3.0, 7.0);
+const MM: f64 = mm(nanv(), 2.5);
+const FL: f64 = fl(-2.5);
+const SUB: f64 = 4.9406564584124654e-324 * 0.5;
+const BIGF: f32 = narrow(1e39);
+const ARR: [3]isize = [1, 2, 3];
+const SZ: isize = 3;
+
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+
+fn main() -> i32 {
+    if A != calc(id(3.5)) { return 1; }
+    if INF != id(1.0) / id(0.0) { return 2; }
+    if NAN == NAN { return 3; }
+    if !(1.0 / NZ < 0.0) { return 4; }
+    if N != idf(id(0.1) as f32) { return 5; }
+    if T1 != -7 { return 6; }
+    if MX != mixed(idf(3.0), idf(7.0)) { return 7; }
+    if MM != 5.0 { return 8; }
+    if MM != mm(id(0.0) / id(0.0), id(2.5)) { return 9; }
+    if FL != -3000.0 + -2.0 { return 10; }
+    if SUB != 0.0 { return 11; }
+    if !(BIGF > idf(3.4e38f32)) { return 12; }
+    let x: [SZ]f64 = [1.0; SZ];
+    if x[2] != 1.0 { return 13; }
+    unsafe { printf("%g %g\n", A, MX as f64); }
+    return 0;
+}
+// stdout: 100.417 21.3286

@@ -1,0 +1,6 @@
+import deep;
+pub fn b_c() -> i32 { return 2; }
+pub fn viadeep<T>(x: T) -> T where T: Copy { return h(x, 3); }
+pub fn viaconcept<T>(x: &T) -> i32 where T: Deepc { return dval(x) + 1; }
+pub fn mkd() -> Dd { return Dd { q: 9 }; }
+pub fn fact<T>(n: T) -> T where T: Copy { return h(n, 1); }

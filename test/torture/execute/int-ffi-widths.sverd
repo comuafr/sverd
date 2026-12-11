@@ -1,0 +1,29 @@
+// Integers of several widths through the C ABI: arguments and results are extended correctly.
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn htons(x: u16) -> u16;
+    fn htonl(x: u32) -> u32;
+    fn labs(x: i64) -> i64;
+    fn abs(x: i32) -> i32;
+    fn toupper(c: i32) -> i32;
+}
+[[noinline]] fn nu(x: u16) -> u16 { return x; }
+[[noinline]] fn n8(x: i8) -> i8 { return x; }
+[[noinline]] fn n32(x: u32) -> u32 { return x; }
+
+fn main() -> i32 {
+    unsafe {
+        // byte swapping twice is the identity, whatever the byte order of the host
+        if htons(htons(nu(0x80FF))) != 0x80FF || htons(htons(nu(0xFFFF))) != 0xFFFF { return 1; }
+        if (htons(htons(nu(0x80FF))) as i32) != 33023 { return 2; }
+        if htonl(htonl(n32(0x8000_00FF))) != 0x8000_00FF { return 3; }
+        if (htonl(htonl(n32(0xFFFF_FFFF))) as i64) != 4294967295 { return 4; }
+        if labs(-9223372036854775807) != 9223372036854775807 || labs(5) != 5 { return 5; }
+        if abs(-2147483647) != 2147483647 || abs(0) != 0 { return 6; }
+        if toupper(n8(-1) as i32) != -1 { return 7; }
+        if toupper(97) != 65 { return 8; }
+        printf("%d\n", abs(-7));
+    }
+    return 0;
+}
+// stdout: 7

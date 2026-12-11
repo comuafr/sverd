@@ -570,9 +570,15 @@ class Lowering {
     switch (E->getKind()) {
     case Expr::EK_IntLit:
       return Ctx.make<hir::IntLitExpr>(cast<IntLitExpr>(E)->Value, E->Ty, Loc);
-    case Expr::EK_FloatLit:
-      return Ctx.make<hir::FloatLitExpr>(cast<FloatLitExpr>(E)->Value, E->Ty,
-                                         Loc);
+    case Expr::EK_FloatLit: {
+      // An `f32` literal is the `f32` nearest to what is written, not to
+      // the `f64` nearest to it.
+      const auto *F = cast<FloatLitExpr>(E);
+      double Value = F->Value;
+      if (E->Ty == Ctx.getF32() && !F->Digits.empty())
+        Value = std::strtof(F->Digits.str().c_str(), nullptr);
+      return Ctx.make<hir::FloatLitExpr>(Value, E->Ty, Loc);
+    }
     case Expr::EK_BoolLit:
       return Ctx.make<hir::BoolLitExpr>(cast<BoolLitExpr>(E)->Value, E->Ty,
                                         Loc);
@@ -643,7 +649,13 @@ class Lowering {
       hir::Expr *Sub = lowerValue(cast<CastExpr>(E)->Sub);
       if (Sub->Ty == E->Ty)
         return Sub;
-      return Ctx.make<hir::CastExpr>(Sub, E->Ty, Loc);
+      auto *Cast = Ctx.make<hir::CastExpr>(Sub, E->Ty, Loc);
+      // A float that does not fit in the integer has no value there. In
+      // a generic, the instance says which types they are.
+      Cast->Checked = Opts.Checks &&
+                      (Sub->Ty->isFloat() || Sub->Ty->isDependent()) &&
+                      (E->Ty->isInteger() || E->Ty->isDependent());
+      return Cast;
     }
     case Expr::EK_AddrOf: {
       const auto *A = cast<AddrOfExpr>(E);
@@ -720,11 +732,17 @@ class Lowering {
     case Expr::EK_StructLit: {
       const auto *L = cast<StructLitExpr>(E);
       std::vector<hir::Expr *> Fields(L->Struct->Fields.size());
+      // The values are computed in the order the literal gives them.
+      std::vector<unsigned> Order;
       for (const auto &Init : L->Fields) {
         const FieldDecl *FD = L->Struct->findField(Init.Name);
         Fields[FD->Index] = coerce(lowerValue(Init.Value), FD->Ty);
+        Order.push_back(FD->Index);
       }
-      return Ctx.make<hir::StructLitExpr>(std::move(Fields), E->Ty, Loc);
+      auto *Lit = Ctx.make<hir::StructLitExpr>(std::move(Fields), E->Ty, Loc);
+      if (!std::is_sorted(Order.begin(), Order.end()))
+        Lit->Order = std::move(Order);
+      return Lit;
     }
     case Expr::EK_Assign:
       break; // Sema gives assignments the type void: never a value
@@ -1062,6 +1080,9 @@ class Lowering {
     auto *For =
         Ctx.make<hir::ForStmt>(Var, Lo, Hi, Step, It.Inclusive, Body, F->Loc);
     For->CheckStep = Opts.Checks && !isa<hir::IntLitExpr>(Step);
+    For->CheckRange =
+        Opts.Checks && !(isa<hir::IntLitExpr>(Lo) && isa<hir::IntLitExpr>(Hi) &&
+                         isa<hir::IntLitExpr>(Step));
     For->Parallel = F->IsParallel;
     return For;
   }
@@ -1392,6 +1413,23 @@ public:
         if (S->Drop == FD)
           M.Destructors[S] = F;
       }
+    }
+    // `extern "C" { fn x(); }` next to a function exported as `x`: the
+    // same function.
+    for (const FunctionDecl *FD : TU.Functions) {
+      if (!FD->IsExternC || FD->Body)
+        continue;
+      for (const FunctionDecl *Def : TU.Functions)
+        if (Def->Body && Def->ExportName == FD->Name && Def->Ty == FD->Ty &&
+            !Def->isGeneric() && Functions.at(FD) != Functions.at(Def)) {
+          llvm::erase(M.Functions, Functions.at(FD));
+          for (auto &[Decl, Fn] : Functions)
+            if (Decl != FD && Fn == Functions.at(FD))
+              Fn = Functions.at(Def);
+          Functions[FD] = Functions.at(Def);
+          M.Decls[FD] = Functions.at(Def);
+          break;
+        }
     }
     // The body of a lambda is an internal function. With captures, its
     // first parameter is a reference to the closure.

@@ -1,0 +1,4 @@
+// A where condition must be bool.
+// error: expected 'bool', found 'isize'
+fn f<N: isize>() -> isize where N { return N; }
+fn main() -> i32 { return 0; }

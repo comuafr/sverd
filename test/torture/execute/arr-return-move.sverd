@@ -1,0 +1,29 @@
+// Arrays returned from functions are moved; assignment of a call result takes its extents (3.6 D33)
+struct Box { a: Array<i32, 1>, n: i32 }
+[[noinline]] fn make(n: isize, v: i32) -> Array<i32, 1> { let mut r = Array::<i32, 1>::new(n); r = v; return r; }
+[[noinline]] fn pass(a: Array<i32, 1>) -> Array<i32, 1> { return a; }
+[[noinline]] fn boxed(n: isize) -> Box { return Box { a: make(n, 4), n: n as i32 }; }
+[[noinline]] fn grow(a: Array<i32, 1>) -> Array<i32, 1> {
+  let mut b = Array::<i32, 1>::new(a.len() + 1);
+  b[0..a.len()] = a;
+  b[a.len()] = 1000;
+  return b;
+}
+fn main() -> i32 {
+  let mut p = make(3, 5);
+  if p.len() != 3 || p[2] != 5 { return 1; }
+  p = make(7, 6);
+  if p.len() != 7 || p[6] != 6 { return 2; }
+  p = pass(p);
+  if p.len() != 7 { return 3; }
+  p = grow(p);
+  if p.len() != 8 || p[7] != 1000 || p[0] != 6 { return 4; }
+  let b = boxed(5);
+  if b.a.len() != 5 || b.n != 5 || b.a[4] != 4 { return 5; }
+  let mut q = make(2, 1);
+  q = make(0, 1);
+  if q.len() != 0 { return 6; }
+  q = make(1, 9);
+  if q[0] != 9 { return 7; }
+  return 0;
+}

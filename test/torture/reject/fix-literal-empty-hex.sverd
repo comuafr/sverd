@@ -1,0 +1,3 @@
+// A radix prefix without a digit.
+// error: expected digits after '0x'
+fn main() -> i32 { let a: i32 = 0x; return 0; }

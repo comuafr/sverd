@@ -1,0 +1,3 @@
+// Array size must be constant.
+// error: is a variable
+fn main() -> i32 { let n = 3; let a = [0; n]; return 0; }

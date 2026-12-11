@@ -1,0 +1,24 @@
+// Guardrail 1 exceptions: constant disjoint sections and sections with a common syntactic bound are accepted (3.4)
+[[noinline]] fn cp(dst: View<mut i64, 1>, src: View<i64, 1>) { for i in 0..dst.len() { dst[i] = src[i] * 2; } }
+[[noinline]] fn cp2(dst: View<mut i64, 2>, src: View<i64, 2>) { dst = src + 1; }
+[[noinline]] fn halves(v: View<mut i64, 1>, k: isize) { cp(v[..k], v[k..k + k]); }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(10);
+  for i in 0..10 { a[i] = i as i64; }
+  cp(a[0..5], a[5..10]);
+  for i in 0..5 { if a[i] != 2 * (i + 5) as i64 { return 1; } }
+  for i in 5..10 { if a[i] != i as i64 { return 2; } }
+  for i in 0..10 { a[i] = i as i64; }
+  let k: isize = 4;
+  cp(a[..k], a[k..8]);
+  for i in 0..4 { if a[i] != 2 * (i + 4) as i64 { return 3; } }
+  halves(a, 3);
+  if a[0] != 2 * a[3] { return 4; }
+  let mut m = Array::<i64, 2>::new(4, 6);
+  for j in 0..6, i in 0..4 { m[i, j] = (i + 10 * j) as i64; }
+  cp2(m[.., 0..3], m[.., 3..6]);
+  for j in 0..3, i in 0..4 { if m[i, j] != (i + 10 * (j + 3) + 1) as i64 { return 5; } }
+  cp2(m[0..2, ..], m[2..4, ..]);
+  if m[0, 0] != m[2, 0] + 1 { return 6; }
+  return 0;
+}

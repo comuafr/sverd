@@ -1,0 +1,7 @@
+// error: the reduction variable 't' is not declared 'mut'
+// reduce on an immutable variable.
+fn main() -> i32 {
+    let t: i32 = 0;
+    reduce(+: t) for i in 0..3 { }
+    return 0;
+}

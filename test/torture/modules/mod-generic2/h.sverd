@@ -1,0 +1,6 @@
+import g;
+struct Acc { s: i32 }
+pub fn h1() -> f64 { let a = av(); return sum_with(a, [](x: f64) -> f64 { return x * x; }) + csum(2); }
+pub fn h2() -> i32 { let w = nest(7i32); return unwrap_w(unwrap_w(w)) + use2(1i32, 2.5) as i32; }
+pub fn h3() -> i32 { let a = Acc { s: 5 }; let w = wrap(a); return unwrap_w(w).s + 3; }
+fn av() -> Array<f64, 1> { return mkarr(4, 2.0); }

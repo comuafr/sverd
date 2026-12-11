@@ -1,0 +1,25 @@
+// Integer to float conversion rounds once, to nearest even, at compile time and at run time (no double rounding through f64).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const fn cv(x: i64) -> f32 { return x as f32; }
+const fn cu(x: u64) -> f32 { return x as f32; }
+const fn cd(x: u64) -> f64 { return x as f64; }
+const A: f32 = cv(1152921504606846976 + 68719476736 + 1);
+const B: f32 = cu(1152921504606846976 + 68719476736 + 1);
+const C: f64 = cd(18446744073709551615);
+const D: f32 = cu(18446744073709551615);
+const E: f64 = cd(9007199254740993);
+[[noinline]] fn n(x: i64) -> i64 { return x; }
+[[noinline]] fn nu(x: u64) -> u64 { return x; }
+fn main() -> i32 {
+    let a = n(1152921504606846976 + 68719476736 + 1) as f32;
+    let b = nu(1152921504606846976 + 68719476736 + 1) as f32;
+    unsafe { printf("%.1f %.1f | %.1f %.1f\n", A as f64, a as f64, B as f64, b as f64); }
+    unsafe { printf("%.1f %.1f %.1f\n", C, D as f64, E); }
+    unsafe { printf("%.1f\n", nu(18446744073709551615) as f32 as f64); }
+    unsafe { printf("%.1f\n", nu(9007199254740993) as f64); }
+    return 0;
+}
+// stdout: 1152921642045800448.0 1152921642045800448.0 | 1152921642045800448.0 1152921642045800448.0
+// stdout: 18446744073709551616.0 18446744073709551616.0 9007199254740992.0
+// stdout: 18446744073709551616.0
+// stdout: 9007199254740992.0

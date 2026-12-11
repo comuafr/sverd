@@ -1,0 +1,23 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub struct Guard { id: i32 }
+fn drop(g: &mut Guard) { unsafe { printf("release %d\n", g.id); } }
+pub fn guard(id: i32) -> Guard { return Guard { id: id }; }
+pub enum Fail { Neg, Odd(i32) }
+pub fn check(x: i32) -> Result<i32, Fail> {
+    if x < 0 { return Result::Err(Fail::Neg); }
+    if x % 2 == 1 { return Result::Err(Fail::Odd(x)); }
+    return Result::Ok(x / 2);
+}
+pub fn pipeline(x: i32, y: i32) -> Result<i32, Fail> {
+    let g1 = guard(x);
+    let a = try check(x);
+    let g2 = guard(y);
+    let b = try check(y);
+    return Result::Ok(a + b);
+}
+pub fn first_some(a: Option<i32>, b: Option<i32>) -> Option<i32> {
+    let g = guard(99);
+    let x = try a;
+    let y = try b;
+    return Option::Some(x + y);
+}

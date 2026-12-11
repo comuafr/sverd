@@ -1,0 +1,27 @@
+// match syntax corners: commas after arms, wildcard-only, continue from an arm, match as a loop body.
+enum E { A, B(i32), C(i32, i32) }
+fn f(e: E) -> i32 {
+    let mut r: i32 = 0;
+    match e {
+        E::A => { r = 1; },
+        E::B(x) => { r = x; },
+        E::C(a, _) => { r = a * 100; }
+    }
+    match r { _ => {}, }
+    match r { 1 => {} , _ => { r += 1000; } }
+    return r;
+}
+fn g(n: i32) -> i32 {
+    let mut i: i32 = 0;
+    let mut acc: i32 = 0;
+    while i < n {
+        match i % 3 { 0 => { acc += 1; } 1 => { i += 1; continue; } _ => { acc += 10; } }
+        i += 1;
+    }
+    return acc;
+}
+fn main() -> i32 {
+    if f(E::A) != 1 || f(E::B(7)) != 1007 || f(E::C(2, 3)) != 1200 { return 1; }
+    if g(6) != 22 { return 2; }
+    return 0;
+}

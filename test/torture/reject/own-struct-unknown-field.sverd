@@ -1,0 +1,4 @@
+// A struct literal with an unknown field.
+// error: no field 'z' in struct 'P'
+struct P { x: i32 }
+fn main() -> i32 { let p = P { x: 1, z: 2 }; return p.x; }

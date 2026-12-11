@@ -1,0 +1,3 @@
+// v => w needs a mut variable
+// error: which is not declared 'mut'
+fn main() -> i32 { let a = Array::<f64, 1>::new(3); let v: View<f64, 1> = a[..]; let w: View<f64, 1> = a[..]; v => w; return 0; }

@@ -1,0 +1,3 @@
+// `as i32 < y` is read as the start of type arguments and refused.
+// error: expected '>'
+fn main() -> i32 { let x: i8 = 3; let y: i32 = 10; let a = x as i32 < y; return 0; }

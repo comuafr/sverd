@@ -1,0 +1,31 @@
+// clone of structs that own Arrays, nested, through a generic Clone bound, self-assignment, empty arrays.
+struct Sig { s: Array<f64, 1>, k: i32 }
+fn clone(x: &Sig) -> Sig { return Sig { s: clone(&x.s), k: x.k }; }
+struct Two { a: Sig, b: Sig }
+fn clone(x: &Two) -> Two { return Two { a: clone(&x.a), b: clone(&x.b) }; }
+fn dup<T>(x: &T) -> T where T: Clone { return clone(x); }
+fn fill(s: &mut Sig, v: f64) { for i in 0..s.s.len() { s.s[i] = v + i as f64; } }
+fn sum(s: &Sig) -> f64 { let mut t = 0.0; for i in 0..s.s.len() { t += s.s[i]; } return t; }
+fn main() -> i32 {
+    let mut a = Sig { s: Array::<f64, 1>::new(4), k: 1 };
+    fill(&mut a, 1.0);
+    let mut b = dup(&a);
+    fill(&mut b, 10.0);
+    if sum(&a) != 10.0 || sum(&b) != 46.0 { return 1; }
+    let mut t = Two { a: a, b: b };
+    let t2 = dup(&t);
+    fill(&mut t.a, 0.0);
+    if sum(&t2.a) != 10.0 || sum(&t.a) != 6.0 { return 2; }
+    t = dup(&t2);
+    if sum(&t.b) != 46.0 { return 3; }
+    t = clone(&t);
+    if sum(&t.a) != 10.0 { return 4; }
+    // empty arrays and self-assignment through clone
+    let e = Sig { s: Array::<f64, 1>::new(0), k: 0 };
+    let e2 = dup(&e);
+    if e2.s.len() != 0 || sum(&e2) != 0.0 { return 5; }
+    let mut m = Array::<f64, 2>::new(2, 0);
+    m = clone(&m);
+    if m.extent(0) != 2 || m.extent(1) != 0 { return 6; }
+    return 0;
+}

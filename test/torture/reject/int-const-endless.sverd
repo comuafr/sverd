@@ -1,0 +1,5 @@
+// A const fn that runs too long is refused cleanly, not hung (plan 3.10, limits of the interpreter).
+// error: endless loop
+const fn spin(n: isize) -> isize { let mut s: isize = 0; for i in 0..n { s += i; } return s; }
+const A: isize = spin(100000000);
+fn main() -> i32 { return 0; }

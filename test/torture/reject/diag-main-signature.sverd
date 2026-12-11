@@ -1,0 +1,3 @@
+// error: 'main' must be declared as 'fn main() -> i32'
+// a main with a parameter.
+fn main(x: i32) -> i32 { return 0; }

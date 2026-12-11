@@ -1,0 +1,29 @@
+// exhaustive cross-check of for ranges (exclusive/inclusive, steps -4..4 except 0) against a while-loop model.
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn model(lo: isize, hi: isize, st: isize, incl: bool) -> isize {
+    let mut i = lo; let mut h: isize = 17;
+    while (st > 0 && (i < hi || (incl && i == hi))) || (st < 0 && (i > hi || (incl && i == hi))) {
+        h = h * 31 + i; h = h % 1000003;
+        i += st;
+    }
+    return h;
+}
+fn run(lo: isize, hi: isize, st: isize) -> isize {
+    let mut h: isize = 17;
+    for i in lo..hi step st { h = h * 31 + i; h = h % 1000003; }
+    return h;
+}
+fn runi(lo: isize, hi: isize, st: isize) -> isize {
+    let mut h: isize = 17;
+    for i in lo..=hi step st { h = h * 31 + i; h = h % 1000003; }
+    return h;
+}
+fn main() -> i32 {
+    let mut bad: i32 = 0;
+    for lo in id(-6)..=6, hi in id(-6)..=6, st in id(-4)..=4 {
+        if st == 0 { continue; }
+        if run(lo, hi, st) != model(lo, hi, st, false) { bad += 1; }
+        if runi(lo, hi, st) != model(lo, hi, st, true) { bad += 1; }
+    }
+    return bad;
+}

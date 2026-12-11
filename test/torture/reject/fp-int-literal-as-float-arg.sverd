@@ -1,0 +1,7 @@
+// An integer literal is not a float: no implicit conversion in a call.
+fn half(x: f32) -> f32 { return x * 0.5; }
+fn main() -> i32 {
+    let y = half(3);
+    return 0;
+}
+// error: expected 'f32', found 'isize'

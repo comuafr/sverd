@@ -1,0 +1,5 @@
+// A float to integer conversion out of range is an error in a constant (plan 3.10).
+const fn big() -> i32 { return 3.0e10 as i32; }
+const N: i32 = big();
+fn main() -> i32 { return 0; }
+// error: out of range

@@ -1,0 +1,6 @@
+// error: unterminated string literal
+// a string literal that is never closed.
+fn main() -> i32 {
+    let s = "abc;
+    return 0;
+}

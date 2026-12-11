@@ -1,0 +1,21 @@
+// A concept-constrained generic instantiated at every integer width; wrapping unsigned results and extreme values (plan 3.9).
+concept Numeric<T> { fn operator+(a: T, b: T) -> T; fn operator*(a: T, b: T) -> T; fn operator-(a: T, b: T) -> T; }
+fn horner<T>(c: T, x: T, y: T) -> T where T: Numeric, T: Copy { return (c * x + y) * x - y; }
+fn sum3<T>(a: T, b: T, c: T) -> T where T: Numeric, T: Copy { return a + b + c; }
+fn pick<T>(a: T, b: T, first: bool) -> T where T: Copy { return first ? a : b; }
+
+[[noinline]] fn id<T>(x: T) -> T where T: Copy { return x; }
+
+fn main() -> i32 {
+    if horner(id(2i8), id(3i8), id(4i8)) != 26 { return 1; }
+    if horner(id(2u8), id(200u8), id(100u8)) != 60 { return 2; }  // wraps modulo 256
+    if horner(id(3i16), id(-4i16), id(5i16)) != 23 { return 3; }
+    if sum3(id(127i8), id(-128i8), id(0i8)) != -1 { return 4; }
+    if sum3(id(4294967295u32), id(1u32), id(5u32)) != 5 { return 5; }
+    if sum3(id(9223372036854775807i64), id(-9223372036854775807i64), id(0i64)) != 0 { return 6; }
+    if sum3(id(18446744073709551615u64), id(18446744073709551615u64), id(2u64)) != 0 { return 7; }
+    if sum3(id(1.5), id(2.5), id(3.0)) != 7.0 { return 8; }
+    if pick(id(-128i8), id(127i8), true) != -128 || pick(id(0u16), id(65535u16), false) != 65535 { return 9; }
+    if sum3(id(1isize), id(2isize), id(3isize)) != 6 || sum3(id(1usize), id(2usize), id(3usize)) != 6 { return 10; }
+    return 0;
+}

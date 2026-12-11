@@ -1,0 +1,5 @@
+// A const fn that overflows at compile time.
+// error: overflow of 'i32'
+const fn f(n: i32) -> i32 { return n * 1000000; }
+const X: i32 = f(100000);
+fn main() -> i32 { return X; }

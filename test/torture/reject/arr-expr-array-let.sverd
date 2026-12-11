@@ -1,0 +1,3 @@
+// An array expression outside an assignment is not accepted (3.6)
+// error: is not defined
+fn main() -> i32 { let a = Array::<f64, 1>::new(3); let b = a + a; return 0; }

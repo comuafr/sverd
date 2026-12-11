@@ -1,0 +1,26 @@
+// Arrays and views whose elements are structs and enums: field writes through views, sections, element copies, references to fields of elements.
+struct P { x: f64, y: f64, tag: u8 }
+enum C { Off, Level(i32), Pair(i16, i16) }
+fn shift(v: View<mut P, 1, Strided>, d: f64) { for i in 0..v.len() { v[i].x += d; v[i].tag += 1u8; } }
+fn total(v: View<P, 1, Strided>) -> f64 { let mut t = 0.0; for i in 0..v.len() { t += v[i].x + v[i].y; } return t; }
+fn bump(r: &mut f64) { *r += 100.0; }
+fn lv(v: View<C, 1>, i: isize) -> i32 { match v[i] { C::Off => { return 0; } C::Level(n) => { return n; } C::Pair(a, b) => { return a as i32 * 10 + b as i32; } } }
+fn main() -> i32 {
+    let mut a = Array::<P, 2>::new(3, 4);
+    for i in 0..3 { for j in 0..4 { a[i, j] = P { x: i as f64, y: j as f64, tag: 0u8 }; } }
+    shift(a[1, ..], 0.5);
+    shift(a[.., 2], 10.0);
+    if a[1, 0].x != 1.5 || a[1, 2].x != 11.5 || a[1, 2].tag != 2u8 || a[0, 2].tag != 1u8 || a[0, 0].tag != 0u8 { return 1; }
+    if total(a[2, ..]) != 4.0 * 2.0 + 6.0 + 10.0 { return 2; }
+    bump(&mut a[2, 3].y);
+    let p = a[2, 3];
+    a[2, 3].x = -1.0;
+    if p.y != 103.0 || p.x != 2.0 || a[2, 3].x != -1.0 { return 3; }
+    let mut c = Array::<C, 1>::new(4);
+    c[0] = C::Off; c[1] = C::Level(-7); c[2] = C::Pair(3i16, 4i16); c[3] = C::Level(1);
+    if lv(c, 0) != 0 || lv(c, 1) != -7 || lv(c, 2) != 34 { return 4; }
+    if lv(c[1..], 2) != 1 { return 5; }
+    c[1] = c[3];
+    if lv(c, 1) != 1 { return 6; }
+    return 0;
+}

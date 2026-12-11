@@ -1,0 +1,24 @@
+// Function pointers to functions of another module (private ones too), aggregates by value and as results, mutual recursion, a lambda in an exported function, and a local lambda passed to an imported generic.
+import ops;
+fn twice_loc(x: f64) -> f64 { return 2.0 * x; }
+fn main() -> i32 {
+    let f = pick(true);
+    let g = pick(false);
+    if f(3.0) != 9.0 || g(3.0) != -3.0 { return 1; }
+    let s = get_swap();
+    let v = s(V2 { x: 1.0, y: 2.0 });
+    if v.x != 2.0 || v.y != 1.0 { return 2; }
+    let sw: fn(V2) -> V2 = swap;
+    if sw(v).x != 1.0 { return 3; }
+    let mut b = Big { a: [0.0; 9] };
+    for i in 0..9 { b.a[i] = (i + 1) as f64; }
+    if sum_fn(rev, b) != 901.0 { return 4; }
+    if !rec_even(10) || rec_even(7) { return 5; }
+    if apply(f, 3.0) != 81.0 { return 6; }
+    if apply(twice_loc, 3.0) != 12.0 { return 7; }
+    let k = 4.0;
+    let l = [k](x: f64) -> f64 { return x + k; };
+    if apply(l, 1.0) != 9.0 { return 8; }
+    if mk(3.0) != 7.0 { return 9; }
+    return 0;
+}

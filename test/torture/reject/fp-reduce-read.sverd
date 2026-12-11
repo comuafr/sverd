@@ -1,0 +1,12 @@
+// A reduction variable can only appear in its own update (plan 3.13).
+fn f(a: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    let mut t = 0.0;
+    reduce(+: s) for i in 0..a.len() {
+        s += a[i];
+        t = s;
+    }
+    return s + t;
+}
+fn main() -> i32 { return 0; }
+// error: 's'

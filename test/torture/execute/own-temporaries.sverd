@@ -1,0 +1,22 @@
+// Temporaries: a call result that nobody binds is destroyed at once; the order inside one expression statement.
+// stdout: mk 1
+// stdout: d 1
+// stdout: mk 2
+// stdout: mk 3
+// stdout: sum 5
+// stdout: d 3
+// stdout: d 2
+// stdout: end
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d %d\n", t.id); } }
+fn mk(i: i32) -> T { unsafe { printf("mk %d\n", i); } return T { id: i }; }
+fn val(t: &T) -> i32 { return t.id; }
+fn sum(a: T, b: T) -> i32 { unsafe { printf("sum %d\n", a.id + b.id); } return a.id + b.id; }
+fn main() -> i32 {
+    mk(1);
+    let s = sum(mk(2), mk(3));
+    if s != 5 { return 1; }
+    unsafe { printf("end\n"); }
+    return 0;
+}

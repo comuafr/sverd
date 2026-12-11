@@ -1,0 +1,9 @@
+// Constants (and constants computed from constants) as generic value arguments and array sizes (plan §3.10, §3.9).
+const K: isize = 3;
+const L: isize = K * K;
+struct G<N: isize> { d: [N]i32 }
+fn f<N: isize>() -> isize { return N; }
+fn main() -> i32 {
+    let g: G<L> = G { d: [1; L] };
+    return (f::<L>() + f::<K>() - 12) as i32;
+}

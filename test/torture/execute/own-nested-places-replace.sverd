@@ -1,0 +1,39 @@
+// &mut to a field of an enum payload of a struct in an array; replacing through the reference destroys the old value once.
+// stdout: d1;|
+// stdout: |
+// stdout: d2;|
+// stdout: d51;|
+// stdout: d61;|
+// stdout: |
+// stdout: d3;|
+// stdout: |
+// Places inside places: &mut to a field of an enum payload of a struct in an array; replace through the reference; drop order of replaced values.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn nl() { unsafe { printf("|\n"); } }
+enum Slot { Free, Held(T, i32) }
+struct Cell { s: Slot, tag: i32 }
+fn replace_t(t: &mut T, with: T) { *t = with; }
+fn set_slot(s: &mut Slot, v: Slot) { *s = v; }
+fn bump(s: &mut Slot) { match s { Slot::Held(t, n) => { *n += 1; replace_t(t, mk(50 + *n)); } Slot::Free => {} } }
+fn run() {
+    let mut cells = [Cell { s: Slot::Held(mk(1), 0), tag: 0 }, Cell { s: Slot::Free, tag: 1 }];
+    bump(&mut cells[0].s);
+    nl();
+    bump(&mut cells[1].s);
+    set_slot(&mut cells[1].s, Slot::Held(mk(2), 10));
+    nl();
+    bump(&mut cells[1].s);
+    nl();
+    set_slot(&mut cells[0].s, Slot::Free);
+    nl();
+    let r = &mut cells[1];
+    r.s = Slot::Free;
+    nl();
+    r.s = Slot::Held(mk(3), 0);
+    nl();
+}
+fn run0() -> i32 { run(); nl(); return 0; }
+fn main() -> i32 { let r = run0(); nl(); return r; }

@@ -1,0 +1,10 @@
+// String literals and numeric literals with comment-like and brace-like text, inside generic, inline and const fn bodies of another module (interface round trip).
+import strs;
+fn main() -> i32 { let a = say(1); let b = say2(); let c = cf(1); let d = fl(2); unsafe { printf("%d %d %d %g\n", a, b, c, d); } return 0; }
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+// stdout: a // not a comment
+// stdout: b /* nor this */ c
+// stdout: tab	|quote"|bs\|nl\n
+// stdout: { } [[ ]] ;
+// stdout: x//y
+// stdout: 1 1 1020 1004.25

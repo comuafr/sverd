@@ -1,0 +1,5 @@
+// error: depends on itself
+// two constants defined from each other.
+const A: isize = B;
+const B: isize = A;
+fn main() -> i32 { return 0; }

@@ -1,0 +1,25 @@
+// impl<N: isize> with a method generic in M returning V<N + M>, including zero-length instances (plan §3.9).
+struct V<N: isize> { d: [N]i32 }
+impl<N: isize> V<N> {
+    fn sum(v: &V<N>) -> i32 { let mut s: i32 = 0; for i in 0..N { s += v.d[i]; } return s; }
+    fn cat<M: isize>(a: &V<N>, b: &V<M>) -> V<N + M> {
+        let mut r: V<N + M> = V { d: [0; N + M] };
+        for i in 0..N { r.d[i] = a.d[i]; }
+        for i in 0..M { r.d[N + i] = b.d[i]; }
+        return r;
+    }
+}
+fn main() -> i32 {
+    let za: [0]i32 = [];
+    let a: V<0> = V { d: za };
+    let zb: [3]i32 = [1, 2, 3];
+    let b: V<3> = V { d: zb };
+    let c = V::cat(&a, &b);
+    let d = V::cat(&c, &a);
+    let e = V::cat(&a, &a);
+    if V::sum(&d) != 6 { return 1; }
+    if V::sum(&e) != 0 { return 2; }
+    let f = V::cat(&d, &d);
+    if f.d[5] != 3 || f.d[3] != 1 { return 3; }
+    return 0;
+}

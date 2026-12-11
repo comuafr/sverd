@@ -1,0 +1,74 @@
+// Bit-twiddling algorithms evaluated at compile time and at run time must agree (plan 3.10).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+const fn popcount(x: u64) -> i32 {
+    let mut v = x; let mut c: i32 = 0;
+    while v != 0 { c += (v & 1) as i32; v >>= 1; }
+    return c;
+}
+const fn clz32(x: u32) -> i32 {
+    if x == 0 { return 32; }
+    let mut n: i32 = 0; let mut v = x;
+    while (v & 0x8000_0000) == 0 { v <<= 1; n += 1; }
+    return n;
+}
+const fn rev8(x: u8) -> u8 {
+    let mut r: u8 = 0; let mut v = x;
+    for i in 0..8 { r = (r << 1) | (v & 1); v >>= 1; }
+    return r;
+}
+const fn isqrt(x: u64) -> u64 {
+    if x < 2 { return x; }
+    let mut lo: u64 = 1; let mut hi: u64 = x / 2 + 1;
+    if hi > 4294967295 { hi = 4294967295; }
+    while lo < hi {
+        let mid = lo + (hi - lo + 1) / 2;
+        if mid <= x / mid { lo = mid; } else { hi = mid - 1; }
+    }
+    return lo;
+}
+const fn collatz(n: i64) -> i32 {
+    let mut x = n; let mut s: i32 = 0;
+    while x != 1 { x = x % 2 == 0 ? x / 2 : 3 * x + 1; s += 1; }
+    return s;
+}
+const fn sext(x: u32, bits: u32) -> i32 {
+    let m: u32 = 1u32 << (bits - 1);
+    return ((x ^ m) as i32) - (m as i32);
+}
+const fn gcd(a: i64, b: i64) -> i64 { if b == 0 { return a < 0 ? -a : a; } return gcd(b, a % b); }
+
+const P1: i32 = popcount(0xFFFF_FFFF_FFFF_FFFF);
+const P2: i32 = popcount(0x8000_0000_0000_0001);
+const Z1: i32 = clz32(1);
+const Z2: i32 = clz32(0xFFFF_FFFF);
+const R1: u8 = rev8(0b1100_0001);
+const R2: u8 = rev8(0x0F);
+const Q1: u64 = isqrt(18446744073709551615);
+const Q2: u64 = isqrt(99);
+const K1: i32 = collatz(27);
+const E1: i32 = sext(0xFF, 8);
+const E2: i32 = sext(0x7F, 8);
+const E3: i32 = sext(0x4000_0000, 31);
+const G1: i64 = gcd(-9223372036854775807, 3037000499);
+const G2: i64 = gcd(48, -18);
+
+[[noinline]] fn n64(x: i64) -> i64 { return x; }
+[[noinline]] fn nu(x: u32) -> u32 { return x; }
+[[noinline]] fn nu64(x: u64) -> u64 { return x; }
+[[noinline]] fn nb(x: u8) -> u8 { return x; }
+
+fn main() -> i32 {
+    if P1 != 64 || P1 != popcount(nu64(0xFFFF_FFFF_FFFF_FFFF)) { return 1; }
+    if P2 != 2 || P2 != popcount(nu64(0x8000_0000_0000_0001)) { return 2; }
+    if Z1 != 31 || Z1 != clz32(nu(1)) || Z2 != 0 || clz32(nu(0)) != 32 { return 3; }
+    if R1 != 0x83 || R1 != rev8(nb(0b1100_0001)) || R2 != 0xF0 { return 4; }
+    if Q1 != 4294967295 || Q1 != isqrt(nu64(18446744073709551615)) { return 5; }
+    if Q2 != 9 || isqrt(nu64(1 << 40)) != 1048576 { return 6; }
+    if K1 != 111 || K1 != collatz(n64(27)) { return 7; }
+    if E1 != -1 || E2 != 127 || E3 != -1073741824 { return 8; }
+    if E1 != sext(nu(0xFF), nu(8)) || E3 != sext(nu(0x4000_0000), nu(31)) { return 9; }
+    if G1 != gcd(n64(-9223372036854775807), n64(3037000499)) || G2 != 6 { return 10; }
+    unsafe { printf("%d %d %llu %lld\n", Z1, K1, Q1, G1); }
+    return 0;
+}

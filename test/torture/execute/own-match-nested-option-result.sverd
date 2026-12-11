@@ -1,0 +1,41 @@
+// Option<Result<..>> and Result<Option<..>> built, matched in two steps, and returned; all variants reached.
+enum Err { Bad, Worse }
+fn mk(k: i32) -> Option<Result<i32, Err>> {
+    if k == 0 { return Option::None; }
+    if k == 1 { return Option::Some(Result::Ok(10)); }
+    if k == 2 { return Option::Some(Result::Err(Err::Bad)); }
+    return Option::Some(Result::Err(Err::Worse));
+}
+fn mk2(k: i32) -> Result<Option<f64>, Err> {
+    if k == 0 { return Result::Ok(Option::None); }
+    if k == 1 { return Result::Ok(Option::Some(2.5)); }
+    return Result::Err(Err::Worse);
+}
+fn code(o: Option<Result<i32, Err>>) -> i32 {
+    match o {
+        Option::None => { return 0; }
+        Option::Some(r) => {
+            match r {
+                Result::Ok(v) => { return v; }
+                Result::Err(e) => { match e { Err::Bad => { return -1; } Err::Worse => { return -2; } } }
+            }
+        }
+    }
+}
+fn code2(o: Result<Option<f64>, Err>) -> f64 {
+    match o {
+        Result::Ok(x) => { match x { Option::Some(v) => { return v; } Option::None => { return -1.0; } } }
+        Result::Err(_) => { return -9.0; }
+    }
+}
+fn main() -> i32 {
+    if code(mk(0)) != 0 || code(mk(1)) != 10 || code(mk(2)) != -1 || code(mk(3)) != -2 { return 1; }
+    if code2(mk2(0)) != -1.0 || code2(mk2(1)) != 2.5 || code2(mk2(2)) != -9.0 { return 2; }
+    let o = mk(1);
+    if !is_some(&o) { return 3; }
+    let v = unwrap(unwrap(o));
+    if v != 10 { return 4; }
+    let n: Option<Option<Option<i32>>> = Option::Some(Option::Some(Option::None));
+    match n { Option::Some(a) => { match a { Option::Some(b) => { if is_some(&b) { return 5; } } _ => { return 6; } } } _ => { return 7; } }
+    return 0;
+}

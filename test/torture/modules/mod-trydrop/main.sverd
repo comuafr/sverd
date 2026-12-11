@@ -1,0 +1,38 @@
+// try in functions of another module, with guards (destructors) alive at each early return; the failure value of another module's enum is matched here.
+import tr;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn show(r: Result<i32, Fail>) -> i32 {
+    match r {
+        Result::Ok(v) => { return v; }
+        Result::Err(e) => { match e { Fail::Neg => { return -1; } Fail::Odd(k) => { return -100 - k; } } }
+    }
+}
+fn main() -> i32 {
+    unsafe { printf("A\n"); }
+    let a = show(pipeline(4, 6));
+    unsafe { printf("B %d\n", a); }
+    let b = show(pipeline(4, 7));
+    unsafe { printf("C %d\n", b); }
+    let c = show(pipeline(-4, 7));
+    unsafe { printf("D %d\n", c); }
+    let d = show(pipeline(5, 6));
+    unsafe { printf("E %d\n", d); }
+    let s1 = first_some(Option::Some(1), Option::Some(2));
+    let s2 = first_some(Option::Some(1), Option::None);
+    unsafe { printf("F %d %d\n", unwrap_or(s1, -1), unwrap_or(s2, -1)); }
+    return 0;
+}
+// stdout: A
+// stdout: release 6
+// stdout: release 4
+// stdout: B 5
+// stdout: release 7
+// stdout: release 4
+// stdout: C -107
+// stdout: release -4
+// stdout: D -1
+// stdout: release 5
+// stdout: E -105
+// stdout: release 99
+// stdout: release 99
+// stdout: F 3 -1

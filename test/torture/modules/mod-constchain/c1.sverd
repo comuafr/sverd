@@ -1,0 +1,4 @@
+pub const Y: isize = 3;
+pub const fn tw(n: isize) -> isize { return n * 2; }
+const fn hid(n: isize) -> isize { return n + 100; }
+pub const fn pubhid(n: isize) -> isize { return hid(n) - 100; }

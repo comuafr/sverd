@@ -1,0 +1,4 @@
+// A shift by the type width is refused at compile time.
+// error: shift by 8 is out of range for 'u8'
+const A: u8 = 1u8 << 8u8;
+fn main() -> i32 { return 0; }

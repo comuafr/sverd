@@ -1,0 +1,32 @@
+// Accepted [[pure]] shapes (3.16): local arrays, recursion, loops, a lambda, a generic, a panic path, pure calls.
+[[pure]] fn sq(x: f64) -> f64 { return x * x; }
+[[pure]] fn fact(n: isize) -> isize { if n <= 1 { return 1; } return n * fact(n - 1); }
+[[pure]] fn tri(n: isize) -> isize {
+    let mut t = Array::<isize, 1>::new(n + 1);
+    t[0] = 0;
+    for i in 1..n + 1 { t[i] = t[i - 1] + i; }
+    return t[n];
+}
+[[pure]] fn apply2(x: f64) -> f64 {
+    let k = [](y: f64) -> f64 { return sq(y) + 1.0; };
+    return k(k(x));
+}
+[[pure]] fn ident<T>(x: T) -> T where T: Copy { return x; }
+[[pure]] fn safe_div(a: isize, b: isize) -> isize { if b == 0 { panic("zero"); } return a / b; }
+[[pure]] fn dot(x: View<f64, 1>, y: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..x.len() { s += x[i] * y[i]; }
+    return s;
+}
+[[noinline]] fn three() -> isize { return 3; }
+fn main() -> i32 {
+    if fact(three() + 2) != 120 { return 1; }
+    if tri(three() + 1) != 10 { return 2; }
+    if apply2(1.0) != 5.0 { return 3; }
+    if ident(7) != 7 { return 4; }
+    if safe_div(9, three()) != 3 { return 5; }
+    let mut a = Array::<f64, 1>::new(3);
+    a[..] = 2.0;
+    if dot(a.view(), a.view()) != 12.0 { return 6; }
+    return 0;
+}

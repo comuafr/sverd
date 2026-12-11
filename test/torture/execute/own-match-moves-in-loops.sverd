@@ -1,0 +1,60 @@
+// Moving payloads out of an enum in match arms inside a loop, re-initialising the subject, early return and break from arms, generic identity on move-only.
+// stdout: |
+// stdout: d3;d4;|
+// stdout: d7;|
+// stdout: d9;d8;|
+// stdout: x;d12;d11;after;|
+// stdout: |
+// stdout: d1;|
+// stdout: |
+// stdout: d12;d10;exit;|
+// stdout: d5;d6;d2;d1;|
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+enum S { Free, One(T), Two(T, T) }
+fn nl() { unsafe { printf("|\n"); } }
+fn idg<T>(x: T) -> T { return x; }
+fn swap2<T>(a: T, b: T) -> Option<T> where T: Copy { return Option::Some(b); }
+struct W { t: T, u: T }
+fn early(s: S, k: i32) -> i32 {
+    match s {
+        S::One(a) => { if k == 0 { return a.id; } }
+        S::Two(a, b) => { if k == 1 { return b.id; } unsafe { printf("x;"); } }
+        S::Free => { return -1; }
+    }
+    unsafe { printf("after;"); }
+    return 0;
+}
+fn loopmatch() {
+    let mut cur = S::One(mk(1));
+    for i in 0..4 {
+        match cur {
+            S::One(t) => { cur = S::Two(t, mk(10 + i as i32)); }
+            S::Two(a, b) => { if i == 3 { break; } cur = S::One(b); }
+            S::Free => { cur = S::Free; }
+        }
+        nl();
+    }
+    unsafe { printf("exit;"); }
+}
+fn run0() -> i32 {
+    let a = idg(mk(1));
+    let b = idg(idg(mk(2)));
+    nl();
+    let mut w = W { t: mk(3), u: mk(4) };
+    w.t = mk(5);
+    w.u = mk(6);
+    nl();
+    let r = early(S::One(mk(7)), 0);
+    nl();
+    let r2 = early(S::Two(mk(8), mk(9)), 1);
+    nl();
+    let r3 = early(S::Two(mk(11), mk(12)), 2);
+    nl();
+    loopmatch();
+    nl();
+    return 0;
+}
+fn main() -> i32 { let r = run0(); nl(); return r; }

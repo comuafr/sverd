@@ -1,0 +1,3 @@
+// ~ does not apply to bool (use !).
+// error: does not apply
+fn main() -> i32 { let x = ~true; return 0; }

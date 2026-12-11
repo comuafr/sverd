@@ -1,0 +1,15 @@
+// Comment edge cases: markers inside strings, `//` inside a block comment, `/**/`, a comment right after a token, block comments across lines.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+// stdout: a // not a comment
+// stdout: b /* not a comment */
+fn main() -> i32 {
+    /**/
+    /* // still a block comment */
+    let x/* between */:/* tokens */i32/**/=/**/1/* end */;
+    /* multi
+       line
+       comment */
+    unsafe { printf("a // not a comment\n"); }
+    unsafe { printf("b /* not a comment */\n"); }
+    return x as i32 - 1; // trailing comment without a newline after it
+}

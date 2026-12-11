@@ -1,0 +1,9 @@
+// error: use of 'w' after 'v', which it refers to, was assigned
+// a view whose owner is reassigned.
+fn main() -> i32 {
+    let mut v = Array::<f64, 1>::new(3);
+    let w = v.view();
+    v = Array::<f64, 1>::new(5);
+    let z = w[0];
+    return 0;
+}

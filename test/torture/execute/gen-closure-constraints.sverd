@@ -1,0 +1,15 @@
+// fn(...) constraints satisfied by capturing closures, non-capturing lambdas and function pointers at once (plan §3.9).
+// stdout: 7 7 5 8
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn ap<F, T>(f: F, x: T) -> T where F: fn(T) -> T, T: Copy { return f(f(x)); }
+fn inc(x: i32) -> i32 { return x + 1; }
+fn main() -> i32 {
+    let k: i32 = 3;
+    let r = ap([k](x: i32) -> i32 { return x + k; }, 1i32);
+    let g = ap([](x: f64) -> f64 { return x * 2.0; }, 1.5);
+    let h = ap(inc, 1i32);
+    if g != 6.0 { return 1; }
+    let a = ap([](x: u8) -> u8 { return x / 2u8; }, 28u8);
+    unsafe { printf("%d %d %d %d\n", r, a as i32, h + 2, h + k + 2); }
+    return 0;
+}

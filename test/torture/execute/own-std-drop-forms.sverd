@@ -1,0 +1,39 @@
+// std::drop on variables, enum, struct, temporary and Copy values, inside loops with re-initialisation; a conditionally dropped value is not dropped again.
+// stdout: d1;d2;d3;d4;|
+// stdout: d5;|
+// stdout: d10;|
+// stdout: d11;|
+// stdout: d20;d21;|
+// stdout: d12;|
+// stdout: d5;|
+// stdout: d10;|
+// stdout: d11;|
+// stdout: d20;d21;|
+// stdout: d12;d3;d4;d2;d1;|
+// stdout: |
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn nl() { unsafe { printf("|\n"); } }
+enum E { N, One(T) }
+struct W { a: T, b: T }
+fn run(c: bool) {
+    let a = mk(1);
+    let e = E::One(mk(2));
+    let w = W { a: mk(3), b: mk(4) };
+    if c { std::drop(a); std::drop(e); std::drop(w); nl(); }
+    let mut x = mk(5);
+    for i in 0..3 {
+        std::drop(x);
+        x = mk(10 + i as i32);
+        nl();
+    }
+    std::drop(mk(20));
+    std::drop(E::One(mk(21)));
+    std::drop(5);
+    std::drop(1.5);
+    nl();
+}
+fn run0() -> i32 { run(true); nl(); run(false); nl(); return 0; }
+fn main() -> i32 { let r = run0(); nl(); return r; }

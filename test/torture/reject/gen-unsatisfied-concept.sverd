@@ -1,0 +1,6 @@
+// Struct without the required function.
+// error: 'A' does not satisfy 'T: Z'
+concept Z<T> { fn z() -> T; }
+struct A { v: i32 }
+fn f<T>(x: T) -> T where T: Z { return x; }
+fn main() -> i32 { let a = f(A { v: 1 }); return 0; }

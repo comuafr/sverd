@@ -1,0 +1,9 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn puts(s: *u8) -> i32; }
+pub fn say<T>(x: T) -> T where T: Copy {
+    unsafe { puts("a // not a comment"); puts("b /* nor this */ c"); puts("tab\t|quote\"|bs\\|nl\\n"); puts("{ } [[ ]] ;"); }
+    return x;
+}
+[[inline]] pub fn say2() -> i32 { unsafe { puts("x//y"); } return 1; /* real comment */ }
+pub const fn cf(n: i32) -> i32 { // trailing
+    return n + 0x10 + 1_000 + 0b11; }
+pub fn fl<T>(x: T) -> f64 where T: Copy { return 1e3 + 2.5e-1 + 1.0f64 as f64 + 3f32 as f64; }

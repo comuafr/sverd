@@ -1,0 +1,7 @@
+// sqrt of an integer is refused.
+fn main() -> i32 {
+    let n: i32 = 4;
+    let r = sqrt(n);
+    return 0;
+}
+// error: 'sqrt' expects a floating-point argument

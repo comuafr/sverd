@@ -1,0 +1,28 @@
+// parallel for over rank 2 arrays with sections, results checked exactly (3.13)
+[[noinline]] fn fill(a: View<mut i64, 2>, k: i64) {
+  parallel for j in 0..a.extent(1), i in 0..a.extent(0) { a[i, j] = k * (i + 100 * j) as i64; }
+}
+[[noinline]] fn scale(a: View<mut i64, 1, Strided>, k: i64) { parallel for i in 0..a.len() { a[i] = a[i] * k + 1; } }
+[[noinline]] fn rowsum(a: View<i64, 2>, out: View<mut i64, 1>) {
+  parallel for i in 0..a.extent(0) {
+    let mut s: i64 = 0;
+    for j in 0..a.extent(1) { s += a[i, j]; }
+    out[i] = s;
+  }
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 2>::new(9, 17);
+  fill(a, 3);
+  if a[8, 16] != 3 * (8 + 1600) as i64 || a[0, 0] != 0 || a[1, 0] != 3 { return 1; }
+  fill(a[2..7, 3..], 2);
+  if a[2, 3] != 2 * 0 || a[6, 16] != 2 * (4 + 1300) as i64 { return 2; }
+  if a[1, 3] != 3 * (1 + 300) as i64 || a[7, 3] != 3 * (7 + 300) as i64 { return 3; }
+  scale(a[3, ..], 2);
+  if a[3, 0] != 3 * 2 * 3 as i64 + 1 { return 4; }
+  let mut r = Array::<i64, 1>::new(9);
+  rowsum(a, r);
+  let mut e: i64 = 0;
+  for j in 0..17 { e += a[4, j]; }
+  if r[4] != e { return 5; }
+  return 0;
+}

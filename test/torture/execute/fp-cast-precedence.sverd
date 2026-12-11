@@ -1,0 +1,28 @@
+// Precedence of unary minus, `as` and binary operators on floats and mixed casts.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let x = id(2.5);
+    let y = id(3.5);
+    let n: i32 = 4;
+    if !((x as f32) < (y as f32)) { return 1; }
+    if (n as f64) < y { return 2; }
+    if (-x as f32 as f64) != -2.5 { return 3; }
+    if -n as f64 != -4.0 { return 4; }
+    if x as f32 as f64 * 2.0 != 5.0 { return 5; }
+    if n as f64 / 3.0 != 4.0 / 3.0 { return 6; }
+    if - x * - y != 8.75 { return 7; }
+    if - -x != x { return 8; }
+    if -x - -y != 1.0 { return 9; }
+    if x - -y * 2.0 != 9.5 { return 10; }
+    if (id(-1.5) as i32) != -1 { return 11; }
+    if -id(1.5) as i32 != -1 { return 12; }
+    if (2.9 as i32 + 1) as f64 * 0.5 != 1.5 { return 13; }
+    if (1 + 2) as f64 / 2 as f64 != 1.5 { return 14; }
+    if (x as f32 as f64 as f32 as f64) != x { return 15; }
+    let k = n as f32 as i64 as f64;
+    if k != 4.0 { return 16; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

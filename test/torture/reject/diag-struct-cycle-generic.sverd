@@ -1,0 +1,5 @@
+// error: struct 'W' contains itself
+// a cycle through a generic struct instance.
+struct S<T> { a: T }
+struct W { s: S<W> }
+fn main() -> i32 { return 0; }

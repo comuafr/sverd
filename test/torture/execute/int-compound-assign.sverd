@@ -1,0 +1,40 @@
+// Compound assignments on every integer type, on array elements and fields; the place is evaluated once.
+struct S { a: i8, b: u16, c: i64 }
+[[noinline]] fn bump(c: &mut i32) -> isize { *c += 1; return 1; }
+
+fn main() -> i32 {
+    let mut s = S { a: -100, b: 65000, c: 1 };
+    s.a -= 28; if s.a != -128 { return 1; }
+    s.a += 127; if s.a != -1 { return 2; }
+    s.a *= -127; if s.a != 127 { return 3; }
+    s.b += 536; if s.b != 0 { return 4; }
+    s.b -= 1; if s.b != 65535 { return 5; }
+    s.b >>= 8; if s.b != 255 { return 6; }
+    s.b <<= 8; if s.b != 65280 { return 7; }
+    s.c <<= 62; if s.c != 4611686018427387904 { return 8; }
+    s.c >>= 61; s.c |= 1; s.c ^= 8; s.c &= 0x0F; if s.c != 11 { return 9; }
+    s.c %= 4; s.c *= 13; s.c /= 5; if s.c != 7 { return 10; }
+    // array elements: the index expression has a side effect and runs once
+    let mut counter: i32 = 0;
+    let mut v: [4]i32 = [10, 20, 30, 40];
+    v[bump(&mut counter)] += 5;
+    if counter != 1 || v[1] != 25 { return 11; }
+    v[bump(&mut counter)] <<= 2;
+    if counter != 2 || v[1] != 100 { return 12; }
+    v[bump(&mut counter) + 1] %= 7;
+    if counter != 3 || v[2] != 2 { return 13; }
+    // 2D
+    let mut m: [2][3]u8 = [[250, 1, 2], [3, 4, 5]];
+    m[0][0] += 10; if m[0][0] != 4 { return 14; }
+    m[1][2] -= 6; if m[1][2] != 255 { return 15; }
+    m[1][bump(&mut counter) * 2] ^= 0xFF; if m[1][2] != 0 || counter != 4 { return 16; }
+    // through a reference
+    let r = &mut s;
+    r.c -= 100; r.a /= 3; if s.c != -93 || s.a != 42 { return 17; }
+    // right side sees the old value of the place
+    let mut x: i32 = 5;
+    x += x * 2; if x != 15 { return 18; }
+    x -= x - 3; if x != 3 { return 19; }
+    x <<= x - 1; if x != 12 { return 20; }
+    return 0;
+}

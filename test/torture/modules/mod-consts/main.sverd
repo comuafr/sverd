@@ -1,0 +1,12 @@
+// Public constants of struct, array, enum and bool type, one built from a private constant, a generic using private constants of its module.
+import k;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const MINE: i32 = PUBD + 1;
+fn main() -> i32 {
+  let e = EE;
+  let mut r = 0;
+  match e { E::X => { r = 1; } E::Y => { r = 2; } E::Z => { r = 3; } }
+  unsafe { printf("%d %g %d %d %d %d %d\n", TAB[2], ORG.b, usepriv(1), PUBD, MINE, r, B as i32); }
+  return 0;
+}
+// stdout: 30 2.5 27 14 15 2 1

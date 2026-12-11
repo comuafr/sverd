@@ -1,0 +1,22 @@
+// Raw pointers cast to usize and back; address arithmetic with integers (plan 3.2: usize for FFI and bit manipulation).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn nu(x: usize) -> usize { return x; }
+
+fn main() -> i32 {
+    let s: *u8 = "abcdef";
+    unsafe {
+        let a = s as usize;
+        let b = (a + nu(1)) as *u8;
+        let c = (nu(a) + 5) as *u8;
+        if *b != 98 || *c != 102 { return 1; }
+        if (c as usize) - (b as usize) != 4 { return 2; }
+        // alignment bits of an address are recoverable
+        let low = a & 0;
+        if low != 0 || (a | 0) != a || (a ^ a) != 0 { return 3; }
+        let back = (a & (0xFFFF_FFFF_FFFF_FFFFusize)) as *u8;
+        if *back != 97 { return 4; }
+        printf("%d%d\n", *b as i32 - 90, *c as i32 - 90);
+    }
+    return 0;
+}
+// stdout: 812

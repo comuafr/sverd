@@ -1,0 +1,21 @@
+// Generic enum with owning payloads moved through a generic function; destruction once, at the right place (plan §3.9, §3.12).
+// stdout: flip
+// stdout: drop 5
+// stdout: end
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Tag { id: i32 }
+fn drop(t: &mut Tag) { unsafe { printf("drop %d\n", t.id); } }
+enum Either<L, R> { Left(L), Right(R) }
+fn flip<L, R>(e: Either<L, R>) -> Either<R, L> {
+    unsafe { printf("flip\n"); }
+    match e { Either::Left(l) => { return Either::Right(l); } Either::Right(r) => { return Either::Left(r); } }
+}
+fn main() -> i32 {
+    let e: Either<Tag, Array<f64, 1>> = Either::Left(Tag { id: 5 });
+    {
+        let f = flip(e);
+        match f { Either::Left(l) => { return 1; } Either::Right(r) => { if r.id != 5 { return 2; } } }
+    }
+    unsafe { printf("end\n"); }
+    return 0;
+}

@@ -1,0 +1,4 @@
+// Converting NaN to an integer in a constant is a compile-time error.
+// error: out of range
+const A: i32 = (0.0 / 0.0) as i32;
+fn main() -> i32 { return A; }

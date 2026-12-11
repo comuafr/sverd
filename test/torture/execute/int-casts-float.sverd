@@ -1,0 +1,38 @@
+// Casts between integers, floats and bool, within the defined range (plan 3.2, 3.10).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn f(x: f64) -> f64 { return x; }
+[[noinline]] fn g(x: f32) -> f32 { return x; }
+[[noinline]] fn b(x: bool) -> bool { return x; }
+[[noinline]] fn i(x: i64) -> i64 { return x; }
+
+fn main() -> i32 {
+    if (f(2.9) as i32) != 2 || (f(-2.9) as i32) != -2 { return 1; }   // truncation toward zero
+    if (f(-0.5) as i32) != 0 || (f(0.999999) as u8) != 0 { return 2; }
+    if (f(255.9) as u8) != 255 || (f(-128.5) as i8) != -128 { return 3; }
+    if (f(127.99) as i8) != 127 { return 4; }
+    if (f(4294967295.5) as u32) != 4294967295u32 { return 5; }
+    if (f(-2147483648.0) as i32) != -2147483647 - 1 { return 6; }
+    if (f(2147483647.0) as i32) != 2147483647 { return 7; }
+    if (f(9007199254740992.0) as i64) != 9007199254740992 { return 8; }
+    if (f(18446744073709549568.0) as u64) != 18446744073709549568u64 { return 9; }
+    if (f(-9223372036854775808.0) as i64) != -9223372036854775807 - 1 { return 10; }
+    if (g(16777216.0) as i32) != 16777216 || (g(-1.5) as i32) != -1 { return 11; }
+    // integer to float
+    if (i(-3) as f64) != -3.0 || (i(1 << 53) as f64) != 9007199254740992.0 { return 12; }
+    if ((i(1 << 53) + 1) as f64) != 9007199254740992.0 { return 13; }  // round to even
+    if (i(16777217) as f32) != 16777216.0 { return 14; }
+    if (255u8 as f32) != 255.0 || (-128i8 as f64) != -128.0 { return 15; }
+    if (0xFFFF_FFFFu32 as f64) != 4294967295.0 { return 16; }
+    if (0xFFFF_FFFF_FFFF_FFFFu64 as f64) != 18446744073709551616.0 { return 17; }
+    if (9223372036854775808u64 as f64) != 9223372036854775808.0 { return 18; }
+    // bool
+    if (b(true) as i32) != 1 || (b(false) as i32) != 0 { return 19; }
+    if (b(true) as u8) != 1 || (b(true) as i64 + 1) != 2 { return 20; }
+    if (b(true) as i8 - 2i8) != -1 { return 22; }
+    // f64 <-> f32
+    if (f(0.1) as f32 as f64) == 0.1 { return 23; }
+    if (g(0.5) as f64) != 0.5 { return 24; }
+    unsafe { printf("%d %d\n", f(-7.99) as i32, g(3.99) as u8 as i32); }
+    return 0;
+}
+// stdout: -7 3

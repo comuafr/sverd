@@ -1,0 +1,4 @@
+// error: struct 'S' contains itself
+// a struct that holds an Option of itself by value.
+struct S { next: Option<S> }
+fn main() -> i32 { return 0; }

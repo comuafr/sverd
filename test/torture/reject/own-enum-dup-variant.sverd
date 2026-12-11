@@ -1,0 +1,4 @@
+// Duplicate variant name, one of them with a payload.
+// error: duplicate variant 'A'
+enum E { A(i32), B, A }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,6 @@
+import w;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Node { f: f64, g: f64 }
+fn drop(n: &mut Node) { unsafe { printf("drop b::Node %g\n", n.g); } }
+fn val(n: &Node) -> i32 { return n.f as i32 + 100; }
+pub fn mk() -> Node { return Node { f: 2.0, g: 3.5 }; }

@@ -1,0 +1,4 @@
+// error: attributes on a struct are not supported yet
+// an attribute on a struct.
+[[inline]] struct S { x: i32 }
+fn main() -> i32 { return 0; }

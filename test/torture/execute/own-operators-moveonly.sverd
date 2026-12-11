@@ -1,0 +1,32 @@
+// Operators on a move-only struct: by value (parameters destroyed in the callee) and by reference (temporaries destroyed at once).
+// stdout: |
+// stdout: d2;d1;|
+// stdout: 102 3 -102 107 d4;d3;d5;d7;|
+// stdout: eqd12;d12;d107;d-102;d3;d102;|
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn operator+(a: T, b: T) -> T { return mk(a.id + b.id); }
+fn operator+(a: &T, b: &T) -> T { return mk(a.id * 100 + b.id); }
+fn operator-(a: &T) -> T { return mk(-a.id); }
+fn operator==(a: &T, b: &T) -> bool { return a.id == b.id; }
+fn operator+=(a: &mut T, b: &T) { a.id += b.id; }
+fn nl() { unsafe { printf("|\n"); } }
+fn run() -> i32 {
+    let a = mk(1);
+    let b = mk(2);
+    let c = &a + &b;
+    nl();
+    let d = a + b;
+    nl();
+    let e = -&c;
+    let mut f = mk(5);
+    f += &c;
+    unsafe { printf("%d %d %d ", c.id, d.id, e.id); printf("%d ", f.id); }
+    let g = mk(3) + mk(4) + mk(5);
+    nl();
+    let tw = mk(12); if &g == &tw { unsafe { printf("eq"); } }
+    return 0;
+}
+fn main() -> i32 { let r = run(); nl(); return r; }

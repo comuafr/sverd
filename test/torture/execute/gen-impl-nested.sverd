@@ -1,0 +1,15 @@
+// Nested B<B<B<i32>>> with impl<T> methods, a method generic in U, qualified and method call forms (plan §3.9).
+struct B<T> { v: T }
+impl<T> B<T> {
+    fn new(v: T) -> B<T> { return B { v: v }; }
+    fn get(b: &B<T>) -> &T { return &b.v; }
+    fn map2<U>(b: &B<T>, u: U) -> B<U> where T: Copy, U: Copy { return B { v: u }; }
+}
+fn main() -> i32 {
+    let b = B::new(B::new(B::new(4)));
+    let r = B::get(B::get(B::get(&b)));
+    let c = B::map2(&b, 1.5);
+    let d = B::<i32>::new(3);
+    let e = (&d).get();
+    return (*r - 4) as i32 + *e - 3;
+}

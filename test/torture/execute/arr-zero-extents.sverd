@@ -1,0 +1,29 @@
+// Zero and one extents in any dimension: loops run zero times, assignments and clones are no-ops (3.6)
+[[noinline]] fn total(a: View<f64, 2>) -> f64 { let mut s = 0.0; for j in 0..a.extent(1), i in 0..a.extent(0) { s += a[i, j]; } return s; }
+[[noinline]] fn setall(a: View<mut f64, 2>, v: f64) { a = v; }
+[[noinline]] fn cp(a: View<mut f64, 2>, b: View<f64, 2>) { a = b + 1.0; }
+fn main() -> i32 {
+  let e1 = Array::<f64, 2>::new(0, 5);
+  let e2 = Array::<f64, 2>::new(5, 0);
+  let e3 = Array::<f64, 2>::new(0, 0);
+  if total(e1) != 0.0 || total(e2) != 0.0 || total(e3) != 0.0 { return 1; }
+  if e1.len() != 0 || e2.len() != 0 || e3.len() != 0 { return 2; }
+  if e1.extent(1) != 5 || e2.extent(0) != 5 { return 3; }
+  let mut f1 = Array::<f64, 2>::new(0, 5);
+  let mut f2 = Array::<f64, 2>::new(5, 0);
+  setall(f1, 3.0); setall(f2, 3.0); cp(f1, e1); cp(f2, e2);
+  let mut one = Array::<f64, 2>::new(1, 1);
+  one[0, 0] = 4.0;
+  setall(one, 6.0);
+  if total(one) != 6.0 { return 4; }
+  let mut r = Array::<f64, 2>::new(1, 7);
+  setall(r, 2.0);
+  if total(r) != 14.0 { return 5; }
+  let c = clone(&e1);
+  if c.extent(0) != 0 || c.extent(1) != 5 { return 6; }
+  let z = r[0..0, ..];
+  if z.len() != 0 || total(z) != 0.0 { return 7; }
+  let col = r[.., 3..3];
+  if col.extent(1) != 0 { return 8; }
+  return 0;
+}

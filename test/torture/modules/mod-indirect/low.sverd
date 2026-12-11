@@ -1,0 +1,8 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub struct Tok { id: i32 }
+fn drop(t: &mut Tok) { unsafe { printf("drop Tok %d\n", t.id); } }
+pub fn mk(i: i32) -> Tok { return Tok { id: i }; }
+pub fn ident<T>(x: T) -> T { return x; }
+pub fn ids(t: &Tok) -> i32 { return t.id; }
+pub concept Ident<T> { fn ident_of(x: &T) -> i32; }
+impl Ident<Tok> for Tok { fn ident_of(x: &Tok) -> i32 { return x.id * 3; } }

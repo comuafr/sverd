@@ -1,0 +1,4 @@
+// A pattern that names fewer payloads than the variant has.
+// error: carries 2 values
+enum E { A(i32, i32), B }
+fn main() -> i32 { let e = E::A(1, 2); match e { E::A(x) => {} _ => {} } return 0; }

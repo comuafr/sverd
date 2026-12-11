@@ -1,0 +1,30 @@
+// A left shift that loses high bits is neither an overflow nor an error; compile time and run time agree (plan 3.10).
+const A: i32 = 5 << 30;
+const B: i32 = -5 << 31;
+const C: i8 = 127i8 << 1i8;
+const D: u8 = 0xFFu8 << 4u8;
+const E: i64 = 3 << 63;
+const F: u64 = 0xFFFF_FFFF_FFFF_FFFFu64 << 63u64;
+const G: i16 = -1i16 << 15i16;
+
+[[noinline]] fn n(x: i32) -> i32 { return x; }
+[[noinline]] fn m(x: i8) -> i8 { return x; }
+[[noinline]] fn nu(x: u8) -> u8 { return x; }
+[[noinline]] fn n64(x: i64) -> i64 { return x; }
+[[noinline]] fn nu64(x: u64) -> u64 { return x; }
+[[noinline]] fn n16(x: i16) -> i16 { return x; }
+
+fn main() -> i32 {
+    if A != 1073741824 || A != n(5) << n(30) { return 1; }
+    if B != -2147483647 - 1 || B != n(-5) << n(31) { return 2; }
+    if C != -2 || C != m(127) << m(1) { return 3; }
+    if D != 0xF0 || D != nu(0xFF) << nu(4) { return 4; }
+    if E != -9223372036854775807 - 1 || E != n64(3) << n64(63) { return 5; }
+    if F != 0x8000_0000_0000_0000 || F != nu64(0xFFFF_FFFF_FFFF_FFFF) << nu64(63) { return 6; }
+    if G != -32768 || G != n16(-1) << n16(15) { return 7; }
+    let mut x: u8 = 0x81;
+    x <<= nu(1); if x != 2 { return 8; }
+    let mut y: i8 = 64;
+    y <<= m(1); if y != -128 { return 9; }
+    return 0;
+}

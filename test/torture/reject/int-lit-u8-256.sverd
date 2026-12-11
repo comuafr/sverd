@@ -1,0 +1,3 @@
+// A literal too big for its type.
+// error: integer literal does not fit in 'u8'
+fn main() -> i32 { let x: u8 = 256; return 0; }

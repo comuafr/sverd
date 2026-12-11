@@ -1,0 +1,4 @@
+// Closure signature mismatch.
+// error: does not satisfy 'F: fn(i32) -> i32'
+fn f<F>(g: F) -> i32 where F: fn(i32) -> i32 { return g(1); }
+fn main() -> i32 { return f([](x: f64) -> f64 { return x; }); }

@@ -1,0 +1,3 @@
+// None with nothing to deduce T from.
+// error: cannot deduce the type parameter
+fn main() -> i32 { let o = Option::None; return 0; }

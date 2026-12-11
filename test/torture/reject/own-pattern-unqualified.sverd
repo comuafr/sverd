@@ -1,0 +1,4 @@
+// A variant written without its enum in a pattern.
+// error: names the enum of its variant
+enum E { A, B(i32), C(i32, i32) }
+fn main() -> i32 { let o = Option::Some(1); match o { Some(x) => {} None => {} } return 0; }

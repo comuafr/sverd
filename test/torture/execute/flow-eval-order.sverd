@@ -1,0 +1,19 @@
+// order of evaluation: call arguments left to right, binary operands left to right, index/assign.
+fn t(c: &mut i64, tag: i64) -> i64 { *c = *c * 10 + tag; return tag; }
+fn three(a: i64, b: i64, c: i64) -> i64 { return a * 100 + b * 10 + c; }
+struct P { x: i64, y: i64 }
+fn main() -> i32 {
+    let mut c: i64 = 0;
+    let r = three(t(&mut c, 1), t(&mut c, 2), t(&mut c, 3));
+    if r != 123 || c != 123 { return 1; }
+    c = 0;
+    let s = t(&mut c, 1) - t(&mut c, 2) * t(&mut c, 3);
+    if s != 1 - 6 || c != 123 { return 2; }
+    c = 0;
+    let q = t(&mut c, 1) < t(&mut c, 2) == (t(&mut c, 3) > t(&mut c, 4));
+    if c != 1234 || q { return 5; }
+    c = 0;
+    let z = (t(&mut c, 1) + t(&mut c, 2)) * (t(&mut c, 3) + t(&mut c, 4));
+    if c != 1234 || z != 21 { return 6; }
+    return 0;
+}

@@ -1,0 +1,25 @@
+// function pointers stored in structs and arrays, returned, passed, compared through calls.
+struct Op { f: fn(i64, i64) -> i64, k: i64 }
+fn add(a: i64, b: i64) -> i64 { return a + b; }
+fn sub(a: i64, b: i64) -> i64 { return a - b; }
+fn mul(a: i64, b: i64) -> i64 { return a * b; }
+fn pick(i: i32) -> fn(i64, i64) -> i64 { if i == 0 { return add; } if i == 1 { return sub; } return mul; }
+fn apply(o: Op, x: i64) -> i64 { return (o.f)(x, o.k); }
+fn twice(f: fn(i64, i64) -> i64, x: i64) -> i64 { return f(f(x, x), x); }
+fn mkop(i: i32, k: i64) -> Op { return Op { f: pick(i), k: k }; }
+fn main() -> i32 {
+    let tbl: [3]fn(i64, i64) -> i64 = [add, sub, mul];
+    let mut acc: i64 = 0;
+    for i in 0..3 { acc = acc * 100 + tbl[i](7, 3); }
+    if acc != 10 * 10000 + 4 * 100 + 21 { return 1; }
+    let ops: [3]Op = [mkop(0, 5), mkop(1, 5), mkop(2, 5)];
+    if apply(ops[0], 2) != 7 { return 2; }
+    if apply(ops[1], 2) != -3 { return 3; }
+    if apply(ops[2], 2) != 10 { return 4; }
+    if twice(pick(2), 3) != 27 { return 5; }
+    if pick(1)(pick(0)(1, 2), pick(2)(2, 2)) != -1 { return 6; }
+    let mut g = tbl[0];
+    g = tbl[2];
+    if g(6, 7) != 42 { return 7; }
+    return 0;
+}

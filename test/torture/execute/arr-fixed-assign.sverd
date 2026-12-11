@@ -1,0 +1,26 @@
+// Fixed arrays [N]T: copy by value, whole assignment, nested [M][N]T, passed by value (3.6)
+[[noinline]] fn mod3(a: [3]i32) -> i32 { let mut b = a; b[0] = 100; return b[0] + a[0]; }
+[[noinline]] fn setfirst(a: &mut [3]i32) { a[0] = 42; }
+fn main() -> i32 {
+  let a: [3]i32 = [1, 2, 3];
+  let mut b = a;
+  b[1] = 20;
+  if a[1] != 2 || b[1] != 20 { return 1; }
+  if mod3(a) != 101 || a[0] != 1 { return 2; }
+  setfirst(&mut b);
+  if b[0] != 42 { return 3; }
+  let mut m: [2][3]i32 = [[1, 2, 3], [4, 5, 6]];
+  let n = m;
+  m[1][2] = 60;
+  if n[1][2] != 6 || m[1][2] != 60 { return 4; }
+  let row = m[0];
+  m[0] = m[1];
+  if row[0] != 1 || m[0][0] != 4 { return 5; }
+  b = a;
+  if b[0] != 1 || b[1] != 2 { return 6; }
+  let z: [8]i32 = [7; 8];
+  let mut s: i32 = 0;
+  for i in 0..8 { s += z[i]; }
+  if s != 56 { return 7; }
+  return 0;
+}

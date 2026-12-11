@@ -1,0 +1,6 @@
+pub concept A<T> { fn a(x: &T) -> i32; }
+pub fn pick<T>(x: &T) -> i32 { return 0; }
+pub fn pick<T>(x: &T) -> i32 where T: A { return 1; }
+pub fn via_a<T>(x: &T) -> i32 where T: A { return pick(x); }
+pub fn via_none<T>(x: &T) -> i32 { return pick(x); }
+pub fn name(x: i32) -> i32 { return 10; }

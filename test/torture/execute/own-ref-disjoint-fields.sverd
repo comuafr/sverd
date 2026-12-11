@@ -1,0 +1,23 @@
+// References to distinct fields and constant elements of one struct may share a call (plan 3.4, precisions on rule 1).
+struct In { x: i32, y: i32 }
+struct Out { a: In, b: In, arr: [3]i32 }
+fn two(p: &mut i32, q: &i32) { *p = *q + 100; }
+fn three(p: &mut i32, q: &mut i32) { *p = 1; *q = 2; }
+fn swap2(p: &mut In, q: &mut In) { let t = *p; *p = *q; *q = t; }
+fn main() -> i32 {
+    let mut o = Out { a: In { x: 1, y: 2 }, b: In { x: 3, y: 4 }, arr: [10, 20, 30] };
+    two(&mut o.a.x, &o.a.y);
+    if o.a.x != 102 { return 1; }
+    two(&mut o.a.y, &o.b.x);
+    if o.a.y != 103 { return 2; }
+    two(&mut o.arr[0], &o.arr[1]);
+    if o.arr[0] != 120 { return 3; }
+    two(&mut o.b.y, &o.arr[2]);
+    if o.b.y != 130 { return 4; }
+    three(&mut o.arr[1], &mut o.arr[2]);
+    if o.arr[1] != 1 || o.arr[2] != 2 { return 5; }
+    three(&mut o.a.x, &mut o.a.y);
+    swap2(&mut o.a, &mut o.b);
+    if o.a.x != 3 || o.a.y != 130 || o.b.x != 1 || o.b.y != 2 { return 6; }
+    return 0;
+}

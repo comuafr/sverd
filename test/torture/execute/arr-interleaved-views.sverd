@@ -1,0 +1,21 @@
+// Even and odd strided views of one array: disjoint elements, so legal under the aliasing contract (3.4)
+[[noinline]] fn axpy(y: View<mut i64, 1, Strided>, x: View<i64, 1, Strided>, k: i64) { for i in 0..y.len() { y[i] += k * x[i]; } }
+[[noinline]] fn run(a: View<mut i64, 2>) {
+  let m = a.extent(0);
+  // rows 0,2,4.. as one strided view of a column? use rank 2 rows: a[i, ..] is strided.
+  for i in 0..m - 1 { unsafe { axpy(a[i, ..], a[i + 1, ..], 2); } }
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 2>::new(5, 33);
+  for j in 0..33, i in 0..5 { a[i, j] = (i + 1) as i64 * 1000 + j as i64; }
+  run(a);
+  // row i got (i+1)*1000 + j + 2 * ((i+2)*1000 + j) with row i+1 not yet updated
+  for i in 0..4 {
+    for j in 0..33 {
+      let e = ((i + 1) * 1000 + j) as i64 + 2 * ((i + 2) * 1000 + j) as i64;
+      if a[i, j] != e { return 1; }
+    }
+  }
+  for j in 0..33 { if a[4, j] != 5000 + j as i64 { return 2; } }
+  return 0;
+}

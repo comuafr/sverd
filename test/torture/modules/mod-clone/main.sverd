@@ -1,0 +1,20 @@
+// Clone across modules: the witness is the language's array clone, a plain copy, or a user clone fn of the struct's module, in a generic of another module instantiated here.
+import cc;
+struct P { x: f64 }
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(2, 3);
+    a[1, 2] = 5.0;
+    let mut d = dup(&a);
+    d.a[1, 2] = 9.0;
+    if a[1, 2] != 5.0 || d.b[1, 2] != 5.0 { return 1; }
+    let p0 = P { x: 2.5 };
+    let p = dup(&p0);
+    if p.a.x + p.b.x != 5.0 { return 2; }
+    let s = sig(4);
+    let mut e = dup(&s);
+    setfirst(&mut e.a, 100.0);
+    if sum(&s) != 6.0 || sum(&e.a) != 106.0 || e.a.rate != 11 || sum(&e.b) != 6.0 { return 3; }
+    let c = clone(&s);
+    if c.rate != 11 { return 4; }
+    return 0;
+}

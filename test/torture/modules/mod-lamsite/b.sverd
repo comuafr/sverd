@@ -1,0 +1,3 @@
+import g;
+[[inline]] pub fn ib(x: i32) -> i32 { let l = [](y: i32) -> i32 { return y * 10; }; return twice(&l, x); }
+pub fn pb(x: i32) -> i32 { let l = [](y: i32) -> i32 { return y * 10; }; return twice(&l, x); }

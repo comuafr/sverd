@@ -1,0 +1,4 @@
+// Duplicate field name.
+// error: duplicate field 'x'
+struct A { x: i32, y: i32, x: f64 }
+fn main() -> i32 { return 0; }

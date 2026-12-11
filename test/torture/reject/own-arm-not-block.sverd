@@ -1,0 +1,4 @@
+// An arm whose body is an expression.
+// error: the arm of a match is a block
+enum E { A, B(i32), C(i32, i32) }
+fn main() -> i32 { let e = E::A; match e { E::A => 1, _ => 2 } return 0; }

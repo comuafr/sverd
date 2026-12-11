@@ -1,0 +1,6 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Node { f: f64, s: [3]i8 }
+fn drop(n: &mut Node) { unsafe { printf("drop b %g\n", n.f); } }
+pub fn mk(x: i32) -> Option<Node> { if x < 0 { return Option::None; } return Option::Some(Node { f: x as f64 + 0.5, s: [1i8, 2i8, 3i8] }); }
+pub fn res(x: i32) -> Result<Node, i32> { if x < 0 { return Result::Err(x); } return Result::Ok(Node { f: x as f64, s: [0i8; 3] }); }
+pub fn val(o: &Option<Node>) -> i32 { match o { Option::Some(n) => { return n.f as i32 + n.s[2] as i32; } Option::None => { return -2; } } }

@@ -1,0 +1,11 @@
+// An array literal passed to `[N]i32` takes the element type of the
+// parameter, whether N is deduced or given.
+fn size<N: isize>(a: [N]i32) -> isize { return N; }
+fn sum<N: isize>(a: [N]u8) -> u8 { let mut s: u8 = 0; for i in 0..N { s += a[i]; } return s; }
+fn main() -> i32 {
+    if size([9, 9, 9, 9]) != 4 { return 1; }
+    if size::<3>([1, 2, 3]) != 3 { return 2; }
+    if sum([100, 100, 55]) != 255 { return 3; }
+    if sum([7; 5]) != 35 { return 4; }
+    return 0;
+}

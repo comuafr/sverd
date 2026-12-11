@@ -1,0 +1,7 @@
+pub struct Pair<T> { a: T, b: T }
+pub fn dup<T>(x: &T) -> Pair<T> where T: Clone { return Pair::<T> { a: clone(x), b: clone(x) }; }
+pub struct Signal { samples: Array<f64, 1>, rate: isize }
+pub fn clone(s: &Signal) -> Signal { return Signal { samples: clone(&s.samples), rate: s.rate + 1 }; }
+pub fn sig(n: isize) -> Signal { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = i as f64; } return Signal { samples: a, rate: 10 }; }
+pub fn sum(s: &Signal) -> f64 { let mut t = 0.0; for i in 0..s.samples.len() { t += s.samples[i]; } return t; }
+pub fn setfirst(s: &mut Signal, v: f64) { s.samples[0] = v; }

@@ -1,0 +1,30 @@
+// break, continue and return from inside match arms inside loops.
+enum Cmd { Skip, Stop, Add(i32), Ret(i32) }
+fn run(cs: View<i32, 1>) -> i32 {
+    let mut s: i32 = 0;
+    for i in 0..cs.len() {
+        let c = if_cmd(cs[i]);
+        match c {
+            Cmd::Skip => { continue; }
+            Cmd::Stop => { break; }
+            Cmd::Add(v) => { s += v; }
+            Cmd::Ret(v) => { return s * 1000 + v; }
+        }
+        s += 1;
+    }
+    return s;
+}
+fn if_cmd(x: i32) -> Cmd {
+    if x == 0 { return Cmd::Skip; }
+    if x == 1 { return Cmd::Stop; }
+    if x < 100 { return Cmd::Add(x); }
+    return Cmd::Ret(x - 100);
+}
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(6);
+    a[0] = 5; a[1] = 0; a[2] = 7; a[3] = 1; a[4] = 9; a[5] = 9;
+    if run(a) != 5 + 1 + 7 + 1 { return 1; }
+    a[3] = 103;
+    if run(a) != 14 * 1000 + 3 { return 2; }
+    return 0;
+}

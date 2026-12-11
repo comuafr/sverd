@@ -1,0 +1,3 @@
+// A view used after the move of its array (3.4 rule 3)
+// error: use of 'v' after 'a', which it refers to, was moved
+fn main() -> i32 { let a = Array::<f64, 1>::new(3); let v = a.view(); let b = a; let x = v[0]; return 0; }

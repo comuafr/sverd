@@ -1,0 +1,4 @@
+// Rebinding a view in the caller's memory to a local array (3.4 rule 2 extended)
+// error: outlives it
+fn f(out: &mut View<f64, 1>) { let a = Array::<f64, 1>::new(2); *out => a.view(); }
+fn main() -> i32 { return 0; }

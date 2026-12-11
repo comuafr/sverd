@@ -1,0 +1,4 @@
+// `Array` and `View` are types of the language.
+// error: 'Array' is a builtin type
+struct Array { n: i32 }
+fn main() -> i32 { return 0; }

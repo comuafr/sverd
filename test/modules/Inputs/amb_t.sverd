@@ -1,0 +1,2 @@
+pub struct Sq { s: f64 }
+fn area(x: &Sq) -> f64 { return 200.0; }

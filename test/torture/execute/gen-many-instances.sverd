@@ -1,0 +1,41 @@
+// One generic instantiated with every builtin integer width, floats, bool, struct, enum, array, reference, function pointer (plan §3.9).
+// stdout: ok
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct S { a: i32, b: u8 }
+enum E { X, Y, Z }
+fn twice<T>(x: T) -> [2]T where T: Copy { return [x, x]; }
+fn first<T>(a: [2]T) -> T where T: Copy { return a[0]; }
+fn rt<T>(x: T) -> T where T: Copy { return first(twice(x)); }
+fn inc(x: i32) -> i32 { return x + 1; }
+[[noinline]] fn p8(x: i8) -> i8 { return x; }
+[[noinline]] fn pu64(x: u64) -> u64 { return x; }
+
+fn main() -> i32 {
+    if rt(p8(-128)) != -128i8 { return 1; }
+    if rt(127u8) != 127u8 { return 2; }
+    if rt(-32768i16) != -32768i16 { return 3; }
+    if rt(65535u16) != 65535u16 { return 4; }
+    if rt(-2147483648i32) != -2147483648i32 { return 5; }
+    if rt(4294967295u32) != 4294967295u32 { return 6; }
+    if rt(9223372036854775807i64) != 9223372036854775807i64 { return 7; }
+    if rt(pu64(18446744073709551615u64)) != 18446744073709551615u64 { return 8; }
+    if rt(1.5f32) != 1.5f32 { return 9; }
+    if rt(-2.25) != -2.25 { return 10; }
+    if rt(true) != true { return 11; }
+    let s = rt(S { a: -5, b: 200u8 });
+    if s.a != -5 || s.b != 200u8 { return 12; }
+    if rt(E::Z) != E::Z { return 13; }
+    let arr = rt([1, 2, 3]);
+    if arr[2] != 3 { return 14; }
+    let n = 41;
+    let r = rt(&n);
+    if *r != 41 { return 15; }
+    let f = rt(inc);
+    if f(1) != 2 { return 16; }
+    let c = rt([](x: i32) -> i32 { return x * 2; });
+    if c(4) != 8 { return 17; }
+    let u = rt(1usize);
+    if u != 1usize { return 18; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}

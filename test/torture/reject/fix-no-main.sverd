@@ -1,0 +1,3 @@
+// A program without `main`: said by the compiler, not by the linker.
+// error: has no 'main' function
+fn helper() -> i32 { return 0; }

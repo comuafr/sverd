@@ -1,0 +1,10 @@
+// Values of a type of a module main does not import, handled only through the module in between (inferred types, a generic consumer).
+import mid;
+fn sink<T>(x: T) -> i32 where T: Copy { return 5; }
+fn main() -> i32 {
+    let l = pass();
+    let m = bump(l);
+    let n = mid::bump(m);
+    if sink(n) != 5 { return 1; }
+    return 0;
+}

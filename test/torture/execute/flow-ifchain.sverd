@@ -1,0 +1,24 @@
+// long else-if chains with side-effecting conditions; only one branch runs; nested if with returns.
+fn t(c: &mut i32, tag: i32, v: bool) -> bool { *c = *c * 10 + tag; return v; }
+fn classify(c: &mut i32, x: i32) -> i32 {
+    if t(c, 1, x < 0) { return -1; }
+    else if t(c, 2, x == 0) { return 0; }
+    else if t(c, 3, x < 10) { if x % 2 == 0 { return 2; } else { return 1; } }
+    else if t(c, 4, x < 100) { return 10; }
+    else { return 100; }
+}
+fn main() -> i32 {
+    let mut c: i32 = 0;
+    if classify(&mut c, -5) != -1 || c != 1 { return 1; }
+    c = 0;
+    if classify(&mut c, 0) != 0 || c != 12 { return 2; }
+    c = 0;
+    if classify(&mut c, 4) != 2 || c != 123 { return 3; }
+    c = 0;
+    if classify(&mut c, 7) != 1 || c != 123 { return 4; }
+    c = 0;
+    if classify(&mut c, 50) != 10 || c != 1234 { return 5; }
+    c = 0;
+    if classify(&mut c, 500) != 100 || c != 1234 { return 6; }
+    return 0;
+}

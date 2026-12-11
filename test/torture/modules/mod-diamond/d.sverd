@@ -1,0 +1,5 @@
+pub struct Cell { v: i32 }
+pub fn mk(v: i32) -> Cell { return Cell { v: v }; }
+pub fn get(c: &Cell) -> i32 { return c.v; }
+pub const BASE: i32 = 100;
+pub fn id<T>(x: T) -> T { return x; }

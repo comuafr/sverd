@@ -1,0 +1,11 @@
+// Constants and const fn chained over three modules (one not imported by main), private const fn used through a public one, and results used as array sizes in main.
+import c2;
+import c3;
+fn main() -> i32 {
+    if X != 4 || Z != 10 || W != 5.0 { return 1; }
+    if V != 24 || arr() != 24 { return 2; }
+    let a: [zz(1)]i32 = [2; 10];
+    let b: [V + X]i8 = [1i8; 28];
+    if a[9] != 2 || b[27] != 1i8 { return 3; }
+    return 0;
+}

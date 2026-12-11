@@ -1,0 +1,40 @@
+// while with break/continue at several depths, labels-free, mixed with for.
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    let mut i: isize = 0; let mut s: isize = 0;
+    while i < id(20) {
+        i += 1;
+        if i % 3 == 0 { continue; }
+        if i > 14 { break; }
+        let mut j: isize = 0;
+        while true {
+            j += 1;
+            if j > i { break; }
+            if j % 2 == 0 { continue; }
+            for k in 0..j {
+                if k == 2 { continue; }
+                if k == 4 { break; }
+                s += 1;
+            }
+        }
+    }
+    // reference computed independently
+    let mut r: isize = 0;
+    let mut a: isize = 1;
+    while a <= 14 {
+        if a % 3 != 0 {
+            let mut b: isize = 1;
+            while b <= a {
+                if b % 2 == 1 {
+                    let mut k: isize = 0;
+                    while k < b && k < 4 { if k != 2 { r += 1; } k += 1; }
+                }
+                b += 1;
+            }
+        }
+        a += 1;
+    }
+    if s != r { return 1; }
+    if i != 16 { return 2; }
+    return 0;
+}

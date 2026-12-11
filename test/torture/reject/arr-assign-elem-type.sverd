@@ -1,0 +1,3 @@
+// Array assignment between different element types
+// error: found 'Array<i32, 1>'
+fn main() -> i32 { let mut a = Array::<f64, 1>::new(3); let b = Array::<i32, 1>::new(3); a = b; return 0; }

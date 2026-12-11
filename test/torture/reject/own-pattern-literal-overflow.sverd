@@ -1,0 +1,4 @@
+// A literal pattern out of range for the subject type.
+// error: does not fit in 'u8'
+enum E { A, B(i32), C(i32, i32) }
+fn main() -> i32 { let n: u8 = 1u8; match n { 256 => {} _ => {} } return 0; }

@@ -1,0 +1,44 @@
+// Signed zeros through arithmetic: 1/x reveals the sign (plan 3.11).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    let pz = id(0.0);
+    let nz = id(-0.0);
+    let one = id(1.0);
+    if one / nz != -one / pz { return 1; }
+    if !(one / nz < 0.0) { return 2; }
+    if !(one / (pz + nz) > 0.0) { return 3; }      // +0 + -0 = +0
+    if !(one / (nz + nz) < 0.0) { return 4; }      // -0 + -0 = -0
+    if !(one / (pz - pz) > 0.0) { return 5; }
+    if !(one / (nz - pz) < 0.0) { return 6; }      // -0 - +0 = -0
+    if !(one / (nz * one) < 0.0) { return 7; }
+    if !(one / (nz * -one) > 0.0) { return 8; }
+    if !(one / (pz * -one) < 0.0) { return 9; }
+    if !(one / (nz / id(2.0)) < 0.0) { return 10; }
+    if !(one / (-nz) > 0.0) { return 11; }
+    if !(one / (-pz) < 0.0) { return 12; }
+    if !(one / sqrt(nz) < 0.0) { return 13; }      // sqrt(-0) = -0
+    if !(one / abs(nz) > 0.0) { return 14; }
+    let h = idf(-0.0);
+    if !(1.0f32 / h < 0.0f32) { return 15; }
+    let hd = h as f64;
+    if !(one / hd < 0.0) { return 16; }
+    let back = nz as f32;
+    if !(1.0f32 / back < 0.0f32) { return 17; }
+    // a tiny negative value rounded into f32 underflows to -0
+    let tiny = id(-1e-300);
+    if !(1.0f32 / (tiny as f32) < 0.0f32) { return 18; }
+    // -0.0 literal
+    let lit = -0.0;
+    if !(1.0 / lit < 0.0) { return 19; }
+    let mut x = nz;
+    x += pz;
+    if !(one / x > 0.0) { return 20; }
+    let mut y = nz;
+    y *= one;
+    if !(one / y < 0.0) { return 21; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

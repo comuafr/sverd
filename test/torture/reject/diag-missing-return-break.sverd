@@ -1,0 +1,6 @@
+// error: does not return a value on all paths
+// `while true` with a break can end.
+fn f(x: i32) -> i32 {
+    while true { if x > 0 { break; } }
+}
+fn main() -> i32 { return 0; }

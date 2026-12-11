@@ -1,0 +1,4 @@
+// A pattern that gives a name to a variant without payload.
+// error: carries no value
+enum E { A(i32, i32), B }
+fn main() -> i32 { let e = E::B; match e { E::B(x) => {} _ => {} } return 0; }

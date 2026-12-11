@@ -1,0 +1,64 @@
+// Loops over narrow integer arrays (the vectoriser's favourite): wrapping sums, widening, sign vs zero extension.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+[[noinline]] fn fill8(a: View<mut u8, 1>) {
+    for i in 0..a.extent(0) { a[i] = (i * 37 + 11) as u8; }
+}
+[[noinline]] fn sum_u8(a: View<u8, 1>) -> u8 {
+    let mut s: u8 = 0;
+    for i in 0..a.extent(0) { s += a[i]; }
+    return s;
+}
+[[noinline]] fn sum_wide(a: View<u8, 1>) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..a.extent(0) { s += a[i] as i64; }
+    return s;
+}
+[[noinline]] fn sum_signed(a: View<u8, 1>) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..a.extent(0) { s += (a[i] as i8) as i64; }
+    return s;
+}
+[[noinline]] fn count_gt(a: View<u8, 1>, t: u8) -> isize {
+    let mut c: isize = 0;
+    for i in 0..a.extent(0) { if a[i] > t { c += 1; } }
+    return c;
+}
+[[noinline]] fn count_sgt(a: View<u8, 1>, t: i8) -> isize {
+    let mut c: isize = 0;
+    for i in 0..a.extent(0) { if (a[i] as i8) > t { c += 1; } }
+    return c;
+}
+[[noinline]] fn shifts(a: View<mut u8, 1>) {
+    for i in 0..a.extent(0) { a[i] = (a[i] << 3) | (a[i] >> 5); }
+}
+
+fn main() -> i32 {
+    let n: isize = 1001;
+    let mut a = Array::<u8, 1>::new(n);
+    fill8(a);
+    // reference computed with 64-bit arithmetic
+    let mut ws: i64 = 0; let mut ss: i64 = 0; let mut cg: isize = 0; let mut cs: isize = 0;
+    for i in 0..n {
+        let v = ((i * 37 + 11) % 256);
+        ws += v as i64;
+        ss += (v as i8) as i64;
+        if v > 100 { cg += 1; }
+        if (v as i8) > -20 { cs += 1; }
+    }
+    if sum_wide(a) != ws { return 1; }
+    if sum_signed(a) != ss { return 2; }
+    if sum_u8(a) as i64 != ws % 256 { return 3; }
+    if count_gt(a, 100) != cg { return 4; }
+    if count_sgt(a, -20) != cs { return 5; }
+    shifts(a);
+    let mut ok: i32 = 1;
+    for i in 0..n {
+        let v = ((i * 37 + 11) % 256);
+        let r = ((v << 3) | (v >> 5)) % 256;
+        if a[i] as isize != r { ok = 0; }
+    }
+    if ok == 0 { return 6; }
+    unsafe { printf("%lld %lld %lld\n", ws, ss, cg as i64); }
+    return 0;
+}

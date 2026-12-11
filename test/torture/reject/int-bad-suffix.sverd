@@ -1,0 +1,3 @@
+// An unknown literal suffix.
+// error: invalid integer literal suffix
+fn main() -> i32 { let x = 12u7; return 0; }

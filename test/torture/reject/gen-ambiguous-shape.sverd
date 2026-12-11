@@ -1,0 +1,14 @@
+// Two generics, neither more constrained than the other (no specialisation): ambiguous (plan §3.7).
+// error: ambiguous call to 'a'
+fn a<N: isize>(x: &[N]i32) -> i32 { return 1; }
+fn a<N: isize>(x: &[N]f64) -> i32 { return 2; }
+fn a(x: &[2]f64) -> i32 { return 3; }
+fn a<T>(x: T) -> i32 { return 4; }
+fn main() -> i32 {
+    let p: [3]i32 = [1,2,3]; let q: [3]f64 = [1.0,2.0,3.0]; let r: [2]f64 = [1.0, 2.0];
+    if a(&p) != 1 { return 1; }
+    if a(&q) != 2 { return 2; }
+    if a(&r) != 3 { return 3; }
+    if a(1.5) != 4 { return 4; }
+    return 0;
+}

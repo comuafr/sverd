@@ -1,0 +1,5 @@
+// A program drop on an enum is refused (plan 3.12 point 4).
+// error: destructor
+enum E { A(i32) }
+fn drop(e: &mut E) {}
+fn main() -> i32 { return 0; }

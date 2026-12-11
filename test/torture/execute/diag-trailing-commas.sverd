@@ -1,0 +1,17 @@
+// Trailing commas in parameters, arguments, array literals, struct literals, enum variants and generic arguments.
+struct P { x: i32, y: i32, }
+enum E { A(i32,), B, }
+fn f(a: i32, b: i32,) -> i32 { return a * 10 + b; }
+fn g<T,>(x: T,) -> T where T: Copy { return x; }
+fn main() -> i32 {
+    let p = P { x: 1, y: 2, };
+    let arr = [1, 2, 3,];
+    let e = E::A(4,);
+    let mut s: isize = 0;
+    match e { E::A(v,) => { s = v as isize; } E::B => { } }
+    if f(p.x, p.y,) != 12 { return 1; }
+    if arr[2] != 3 { return 2; }
+    if s != 4 { return 3; }
+    if g::<i32,>(9,) != 9 { return 4; }
+    return 0;
+}

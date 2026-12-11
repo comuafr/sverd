@@ -1,0 +1,10 @@
+// The reduction update keeps the type of the variable: no implicit f32 to f64.
+fn f(a: View<f32, 1>) -> f64 {
+    let mut s = 0.0;
+    reduce(+: s) for i in 0..a.len() {
+        s += a[i];
+    }
+    return s;
+}
+fn main() -> i32 { return 0; }
+// error: operands of '+' have different types

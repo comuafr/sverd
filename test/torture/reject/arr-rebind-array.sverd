@@ -1,0 +1,3 @@
+// => on an Array is an error (D36)
+// error: changes what a view designates
+fn main() -> i32 { let mut a = Array::<f64, 1>::new(3); let b = Array::<f64, 1>::new(3); a => b[..]; return 0; }

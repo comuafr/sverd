@@ -1,0 +1,6 @@
+// error: operator '-' does not apply to 'u8'
+// unary minus on an unsigned literal.
+fn main() -> i32 {
+    let x: u8 = -1;
+    return 0;
+}

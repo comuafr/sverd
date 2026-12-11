@@ -1,0 +1,13 @@
+import cs;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub struct Sq { n: isize }
+pub struct Tag { id: i32 }
+fn drop(t: &mut Tag) { unsafe { printf("drop Tag %d\n", t.id); } }
+impl Shape<Sq> for Sq {
+  type Buf = Array<f64, 1>;
+  type Id = Tag;
+  fn make(x: &Sq) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(x.n); for i in 0..x.n { a[i] = (i + 1) as f64; } return a; }
+  fn total(b: &Array<f64, 1>) -> f64 { let mut s = 0.0; for i in 0..b.len() { s += b[i]; } return s; }
+  fn tag(x: &Sq) -> Tag { return Tag { id: x.n as i32 }; }
+}
+impl Named<Sq> for Sq { fn show(i: &Tag) -> i32 { return i.id * 100; } }

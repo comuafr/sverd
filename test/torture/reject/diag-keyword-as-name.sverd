@@ -1,0 +1,6 @@
+// error: expected 'identifier' as variable name
+// a keyword used as a variable name.
+fn main() -> i32 {
+    let while = 1;
+    return 0;
+}

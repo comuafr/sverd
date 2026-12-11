@@ -1,0 +1,27 @@
+// aggregates through ternary, field access on call results, lambda with while-true and return of a struct.
+struct S { a: i64, b: i64, c: i64 }
+struct W { s: S, k: i32 }
+[[noinline]] fn id(x: i64) -> i64 { return x; }
+fn mk(x: i64) -> S { return S { a: x, b: x + 1, c: x + 2 }; }
+fn pick(c: bool) -> S { return c ? mk(1) : mk(10); }
+fn main() -> i32 {
+    let w = W { s: pick(id(1) == 1), k: 3 };
+    if w.s.c != 3 { return 1; }
+    if pick(false).b != 11 { return 2; }
+    // ternary of struct places
+    let p = mk(5); let q = mk(50);
+    let r = id(0) == 0 ? p : q;
+    if r.a != 5 { return 3; }
+    // loop returning aggregate through lambda
+    let f = [](n: i64) -> S {
+        let mut i: i64 = 0;
+        while true { i += 1; if i * i > n { return mk(i); } }
+        return mk(0);
+    };
+    if f(id(50)).a != 8 { return 4; }
+    let mut t: i64 = 0;
+    let g = [&mut t](i: isize) { *t += i as i64; };
+    for i in 0..5 { g(i); }
+    if t != 10 { return 5; }
+    return 0;
+}

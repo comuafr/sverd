@@ -1,0 +1,4 @@
+// match &mut e needs e to be mut.
+// error: not declared 'mut'
+enum E { A, B(i32), C(i32, i32) }
+fn main() -> i32 { let e = E::B(1); match &mut e { E::B(x) => { *x = 1; } _ => {} } return 0; }

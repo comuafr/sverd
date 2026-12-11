@@ -1,0 +1,13 @@
+// Hex digits that look like a suffix (f32, e3, b, 1e3) stay digits; real suffixes are recognised after them (plan 3.1).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let a = 0x1f32; let b = 0xdeadbeefu32; let c = 0xABi64; let d = 0x1e3; let e = 0b11u8;
+    let f = 0xB1u8; let g = 0xEBu8; let h = 0xFFFF_FFFFu32; let i = 0x7Fi8; let j = 0xDi16;
+    if a as i64 != 7986 || b != 3735928559 || c != 171 || d as i64 != 483 { return 1; }
+    if e != 3 || f != 177 || g != 235 || h != 4294967295 || i != 127 || j != 13 { return 2; }
+    if 1e3 != 1000.0 || 1E3 != 1000.0 || 25e-1 != 2.5 || 1e+2 != 100.0 { return 3; }
+    if 1f32 != 1.0 || 1f64 != 1.0 || 0.5f32 as f64 != 0.5 { return 4; }
+    unsafe { printf("%lld %u\n", a as i64, b); }
+    return 0;
+}
+// stdout: 7986 3735928559

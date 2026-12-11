@@ -1,0 +1,44 @@
+// Comparison operators reached through a concept requirement keep IEEE semantics for NaN and -0 (plan 3.9).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Ord<T> requires Copy<T> {
+    fn operator<(a: T, b: T) -> bool;
+    fn operator<=(a: T, b: T) -> bool;
+    fn operator==(a: T, b: T) -> bool;
+    fn operator!=(a: T, b: T) -> bool;
+}
+[[noinline]] fn flags<T>(a: T, b: T) -> i32 where T: Ord {
+    let mut r: i32 = 0;
+    if a < b { r += 1; }
+    if a <= b { r += 2; }
+    if a == b { r += 4; }
+    if a != b { r += 8; }
+    if b < a { r += 16; }
+    if b <= a { r += 32; }
+    return r;
+}
+[[noinline]] fn first_lt<T>(v: View<T, 1>, x: T) -> isize where T: Ord {
+    for i in 0..v.len() { if v[i] < x { return i; } }
+    return -1;
+}
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    let z = id(0.0);
+    let nan = z / z;
+    if flags(nan, 1.0) != 8 { return 1; }
+    if flags(1.0, nan) != 8 { return 2; }
+    if flags(nan, nan) != 8 { return 3; }
+    if flags(1.0, 2.0) != 11 { return 4; }
+    if flags(-z, z) != 2 + 4 + 32 { return 5; }
+    if flags(idf(1.0f32), idf(1.0f32)) != 2 + 4 + 32 { return 6; }
+    if flags(idf(1.0f32), (nan as f32)) != 8 { return 7; }
+    let mut a = Array::<f64, 1>::new(6);
+    for i in 0..6 { a[i] = 5.0; }
+    a[1] = nan; a[3] = 2.0;
+    if first_lt(a, 4.0) != 3 { return 8; }
+    if first_lt(a, nan) != -1 { return 9; }
+    if first_lt(a, 1.0) != -1 { return 10; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

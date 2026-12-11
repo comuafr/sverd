@@ -1,0 +1,27 @@
+// step that does not divide the length, positive and negative, sum of visited values.
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn sum(a: isize, b: isize, s: isize) -> isize { let mut t: isize = 0; for i in a..b step s { t = t * 3 + i; } return t; }
+fn sumi(a: isize, b: isize, s: isize) -> isize { let mut t: isize = 0; for i in a..=b step s { t = t * 3 + i; } return t; }
+fn main() -> i32 {
+    // 0,4,8 -> ((0*3+0)*3+4)*3+8 = 20
+    if sum(id(0), id(10), id(4)) != 20 { return 1; }
+    // 10,7,4 -> (10*3+7)*3+4 = 115
+    if sum(id(10), id(1), id(-3)) != 115 { return 2; }
+    // inclusive: 0,4,8
+    if sumi(id(0), id(10), id(4)) != 20 { return 3; }
+    // inclusive hits the bound: 0,5,10 -> (0*3+5)*3+10 = 25
+    if sumi(id(0), id(10), id(5)) != 25 { return 4; }
+    // step bigger than range: only start
+    if sum(id(2), id(5), id(100)) != 2 { return 5; }
+    if sum(id(5), id(2), id(-100)) != 5 { return 6; }
+    // wrong direction
+    if sum(id(0), id(5), id(-1)) != 0 { return 7; }
+    if sum(id(5), id(0), id(1)) != 0 { return 8; }
+    // inclusive downward 9,6,3,0 
+    if sumi(id(9), id(0), id(-3)) != ((9*3+6)*3+3)*3 { return 9; }
+    // constant steps
+    let mut c: isize = 0;
+    for i in 0..7 step 3 { c = c * 10 + i; }
+    if c != 36 { return 10; }
+    return 0;
+}

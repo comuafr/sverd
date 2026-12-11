@@ -1,0 +1,4 @@
+// An integer pattern on a bool.
+// error: expected 'bool'
+enum E { A, B(i32), C(i32, i32) }
+fn main() -> i32 { let b = true; match b { 1 => {} _ => {} } return 0; }

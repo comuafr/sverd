@@ -1,0 +1,35 @@
+// A view rebound in a loop to a shrinking window, and a mutable view rebound to a read-only variable (3.6 D36)
+[[noinline]] fn tri(a: View<i64, 1>) -> i64 {
+  let mut v: View<i64, 1> = a[..];
+  let mut s: i64 = 0;
+  let mut k: i64 = 1;
+  while v.len() > 0 { s += v[0] * k; k += 1; v => v[1..]; }
+  return s;
+}
+[[noinline]] fn halve(a: View<mut i64, 1>) {
+  let mut v: View<mut i64, 1> = a[..];
+  while v.len() > 1 {
+    let h = v.len() / 2;
+    v[0] += v[h];
+    v => v[0..h];
+  }
+}
+[[noinline]] fn ro(a: View<mut i64, 1>, b: View<i64, 1>) -> i64 {
+  let mut v: View<i64, 1> = b[..];
+  v => a[..];
+  a[0] = 100;
+  return v[0];
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(5);
+  for i in 0..5 { a[i] = i as i64 + 1; }
+  if tri(a) != 1 + 4 + 9 + 16 + 25 { return 1; }
+  halve(a);
+  // v=[1..5] h=2: a0 = 1 + 3 = 4; v=[0..2] h=1: a0 = 4 + a1 = 6 
+  if a[0] != 6 { return 2; }
+  let mut o = Array::<i64, 1>::new(4); o = 1;
+  if ro(a, o[3..]) != 100 { return 3; }
+  let e = Array::<i64, 1>::new(0);
+  if tri(e) != 0 { return 4; }
+  return 0;
+}

@@ -1,0 +1,8 @@
+// The halves of a split keep the root of the array
+// error: which it refers to, was moved
+fn main() -> i32 {
+  let a = Array::<f64, 1>::new(3);
+  let s = a.split_at(1);
+  let c = a;
+  return s.left[0] as i32;
+}

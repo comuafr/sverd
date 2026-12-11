@@ -1,0 +1,26 @@
+// Literals at the limits of each type, with suffixes, hexadecimal and binary forms.
+[[noinline]] fn id64(x: i64) -> i64 { return x; }
+[[noinline]] fn idu(x: u64) -> u64 { return x; }
+fn main() -> i32 {
+    let a: i32 = -2147483648;
+    let b: i32 = 2147483647;
+    if id64(a as i64) != -2147483648i64 { return 1; }
+    if id64(b as i64) != 2147483647 { return 2; }
+    let c: i64 = -9223372036854775808;
+    let d: i64 = 9223372036854775807;
+    if id64(c) + 1 != -9223372036854775807 { return 3; }
+    if id64(d) - 1 != 9223372036854775806 { return 4; }
+    let e: u64 = 18446744073709551615;
+    if idu(e) != 0xFFFFFFFFFFFFFFFF { return 5; }
+    if idu(e) / 2 != 9223372036854775807 { return 6; }
+    let f: u8 = 255;
+    let g: i8 = -128;
+    if f as i32 != 255 { return 7; }
+    if g as i32 != -128 { return 8; }
+    if 0xFF != 255 { return 9; }
+    if 0b1010 != 10 { return 10; }
+    if 1_000 != 1000 { return 11; }
+    let h: u16 = 65535u16;
+    if h as i32 != 65535 { return 12; }
+    return 0;
+}

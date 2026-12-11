@@ -1,0 +1,33 @@
+// v => w rebinds without copying; v = w copies the elements into what v designates (3.6 D33 D36)
+[[noinline]] fn pick(a: View<mut f64, 1>, b: View<mut f64, 1>, which: i32) -> f64 {
+  let mut v: View<mut f64, 1> = a[..];
+  if which == 1 { v => b[..]; }
+  v[0] = 99.0;
+  return v[0];
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(3);
+  let mut b = Array::<f64, 1>::new(3);
+  a = 1.0; b = 2.0;
+  if pick(a[..], b[..], 0) != 99.0 { return 1; }
+  if a[0] != 99.0 || b[0] != 2.0 { return 2; }
+  if pick(a[..], b[..], 1) != 99.0 { return 3; }
+  if b[0] != 99.0 || a[1] != 1.0 { return 4; }
+  // copy: v keeps designating a
+  let mut v: View<mut f64, 1> = a[..];
+  let w: View<f64, 1> = b[..];
+  b[1] = 7.0;
+  v = w;
+  b[1] = 8.0;
+  if a[1] != 7.0 { return 5; }
+  // rebind after copy: now v designates b
+  v => b[1..3];
+  v[0] = -1.0;
+  if b[1] != -1.0 || a[1] != 7.0 { return 6; }
+  // rebind through a chain of views, then copy through the rebound view
+  let c = a[..];
+  v => a[1..3];
+  v = c[0..2];
+  if a[1] != 99.0 || a[2] != 7.0 { return 7; }
+  return 0;
+}

@@ -1,0 +1,4 @@
+// error: constant evaluation failed: overflow
+// a constant whose value overflows i32.
+const A: i32 = 2147483647 + 1;
+fn main() -> i32 { return 0; }

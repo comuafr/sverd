@@ -1,0 +1,44 @@
+// Enums with move-only payloads: built in a function, matched by value with moves out, replaced in a field and an array element.
+// stdout: none;|
+// stdout: got11;d11;|
+// stdout: d20;got21;d21;|
+// stdout: arr4;got30;d30;|
+// stdout: d20;d21;|
+// stdout: d11;|
+// stdout: d30;d20;d21;d11;|
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+enum S { Free, One(T), Two(T, T), Arr(Array<f64, 1>, T) }
+struct H { s: S, n: i32 }
+fn nl() { unsafe { printf("|\n"); } }
+fn make(k: i32) -> S {
+    if k == 0 { return S::Free; }
+    if k == 1 { return S::One(mk(10 + k)); }
+    if k == 2 { return S::Two(mk(20), mk(21)); }
+    return S::Arr(Array::<f64, 1>::new(4), mk(30));
+}
+fn pick(s: S) -> Option<T> {
+    match s {
+        S::One(a) => { return Option::Some(a); }
+        S::Two(_, b) => { return Option::Some(b); }
+        S::Arr(v, t) => { unsafe { printf("arr%d;", v.len() as i32); } return Option::Some(t); }
+        S::Free => { return Option::None; }
+    }
+}
+fn run() -> i32 {
+    for k in 0..4 {
+        let o = pick(make(k as i32));
+        match o { Option::Some(t) => { unsafe { printf("got%d;", t.id); } } Option::None => { unsafe { printf("none;"); } } }
+        nl();
+    }
+    let mut h = H { s: make(2), n: 0 };
+    h.s = make(1);
+    nl();
+    let mut arr = [make(1), make(2), make(0)];
+    arr[0] = make(3);
+    nl();
+    return 0;
+}
+fn main() -> i32 { let r = run(); nl(); return r; }

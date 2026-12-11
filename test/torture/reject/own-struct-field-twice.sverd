@@ -1,0 +1,4 @@
+// A struct literal that sets a field twice.
+// error: initialized twice
+struct P { x: i32, y: i32 }
+fn main() -> i32 { let p = P { x: 1, y: 2, x: 3 }; return p.x; }

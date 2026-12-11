@@ -1,0 +1,4 @@
+// v = w copies elements, so a read-only v is refused (D33)
+// error: it needs a 'View<mut f64, 1>'
+fn f(v: View<f64, 1>, w: View<f64, 1>) { v = w; }
+fn main() -> i32 { return 0; }

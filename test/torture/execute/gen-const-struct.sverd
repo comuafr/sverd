@@ -1,0 +1,9 @@
+// Nested struct/array const fn results and constants as generic arguments (plan §3.10).
+struct S { a: i32, b: [3]f64 }
+struct T { s: S, c: bool }
+const fn mk(x: i32) -> T { let mut t = T { s: S { a: x, b: [0.5; 3] }, c: true }; t.s.b[1] = 2.0; t.s.a += 1; return t; }
+const X: T = mk(4);
+const Y: isize = if_len(X);
+const fn if_len(t: T) -> isize { return t.s.a as isize; }
+[[noinline]] fn id(x: i32) -> i32 { return x; }
+fn main() -> i32 { let r = mk(id(4)); if r.s.a != X.s.a || r.s.b[1] != X.s.b[1] || r.c != X.c { return 1; } return (Y - 5) as i32; }

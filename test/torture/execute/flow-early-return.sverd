@@ -1,0 +1,23 @@
+// early return from nested loops of all kinds, with owned arrays dropped on the way out.
+[[noinline]] fn find(a: View<i64, 2>, t: i64) -> isize {
+    for j in 0..a.extent(1) {
+        let tmp = Array::<i64, 1>::new(2);
+        let mut k: isize = 0;
+        while k < 1 {
+            for i in 0..a.extent(0) {
+                if a[i, j] == t { return j * 100 + i; }
+            }
+            k += 1;
+        }
+    }
+    return -1;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 2>::new(3, 4);
+    for j in 0..4, i in 0..3 { a[i, j] = (j * 3 + i) as i64; }
+    if find(a, 0) != 0 { return 1; }
+    if find(a, 5) != 102 { return 2; }
+    if find(a, 11) != 302 { return 3; }
+    if find(a, 12) != -1 { return 4; }
+    return 0;
+}

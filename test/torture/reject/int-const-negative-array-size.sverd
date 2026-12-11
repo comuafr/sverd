@@ -1,0 +1,4 @@
+// An array size computed at compile time that is negative.
+// error: array size must be a non-negative
+const N: isize = 3 - 5;
+fn main() -> i32 { let a: [N]i32 = [0; N]; return 0; }

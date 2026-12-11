@@ -1,0 +1,12 @@
+// main imports only a; a imports deep. A generic of a calls a generic of deep (which calls a private recursive generic and private functions), and a concept of deep is satisfied by an impl in deep. Mangling: module a_b with c versus a with b_c.
+import a;
+import a_b;
+fn main() -> i32 {
+    if viadeep(5i64) != 5 { return 1; }
+    if viadeep(2.5) != 2.5 { return 2; }
+    let d = mkd();
+    if viaconcept(&d) != 1010 { return 3; }
+    if a_b::c() * 10 + b_c() != 12 { return 4; }
+    if fact(7i32) != 7 { return 5; }
+    return 0;
+}

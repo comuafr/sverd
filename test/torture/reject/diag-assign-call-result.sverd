@@ -1,0 +1,7 @@
+// error: cannot assign to an expression that is not a place
+// assignment to the result of a call.
+fn f() -> i32 { return 1; }
+fn main() -> i32 {
+    f() = 2;
+    return 0;
+}

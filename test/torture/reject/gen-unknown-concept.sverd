@@ -1,0 +1,4 @@
+// Unknown concept in where.
+// error: unknown concept 'Missing'
+fn f<T>(x: T) -> T where T: Missing { return x; }
+fn main() -> i32 { return 0; }

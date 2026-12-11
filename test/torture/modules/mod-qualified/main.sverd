@@ -1,0 +1,23 @@
+// Qualified names m::f, m::C, m::fn (turbofish), enum variants and impl functions of an imported type, where two imported modules export the same function names (overloads picked by the qualifier).
+import geo;
+import geo2;
+fn main() -> i32 {
+    let p: geo::Pt = geo::mk(3, 4);
+    let q: geo2::Pt2 = geo2::mk(1, 1);
+    let r: geo::Pt = geo::mk(1, 2);
+    let s: geo2::Pt2 = geo2::mk(1, 2);
+    if geo::ORIGIN + geo2::ORIGIN2 != 33 { return 1; }
+    if geo::f() * 10 + geo2::f() != 12 { return 2; }
+    if p.x + r.y != 5 || q.w + s.w != 5.0 { return 3; }
+    let d: geo::Dir = Dir::S(4);
+    let e = Dir::E(r);
+    let mut t: isize = 0;
+    match d { Dir::N => { t += 100; } Dir::S(k) => { t += k as isize; } Dir::E(z) => { t += 1000; } }
+    match e { Dir::N => { t += 100; } Dir::S(k) => { t += k as isize; } Dir::E(z) => { t += z.x as isize * 10; } }
+    if t != 14 { return 4; }
+    if geo::id::<i32>(5) != 5 { return 5; }
+    if Pt::sum(&p) != 7 || Pt::zero().x != 0 { return 6; }
+    let g = geo::id(geo::mk(8, 9));
+    if g.y != 9 { return 8; }
+    return 0;
+}

@@ -1,5 +1,6 @@
 #include "sverd/Sema/Sema.h"
 #include "llvm/Support/SaveAndRestore.h"
+#include <cmath>
 #include <set>
 
 using namespace sverd;
@@ -363,7 +364,7 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
 void Sema::declareEnums(TranslationUnit &TU) {
   for (EnumDecl *E : TU.Enums) {
     ModuleScope InModule(*this, E->Module);
-    if (Ctx.lookupBuiltin(E->Name)) {
+    if (Ctx.lookupBuiltin(E->Name) || E->Name == "Array" || E->Name == "View") {
       Diags.error(E->Loc, "'" + E->Name + "' is a builtin type");
       continue;
     }
@@ -389,6 +390,14 @@ void Sema::declareEnums(TranslationUnit &TU) {
     }
     if (E->Variants.empty())
       Diags.error(E->Loc, "enum '" + E->Name + "' has no variant");
+    // The tag of an enum with payloads is one byte.
+    bool Payloads = false;
+    for (const auto &V : E->Variants)
+      Payloads |= !V.PayloadReprs.empty();
+    if (Payloads && E->Variants.size() > 256)
+      Diags.error(E->Variants[256].Loc,
+                  "an enum whose variants carry values with more than 256 "
+                  "variants is not supported yet");
     std::set<llvm::StringRef> Seen;
     for (const auto &V : E->Variants)
       if (!Seen.insert(V.Name).second)
@@ -399,7 +408,7 @@ void Sema::declareEnums(TranslationUnit &TU) {
 void Sema::declareStructs(TranslationUnit &TU) {
   for (StructDecl *S : TU.Structs) {
     ModuleScope InModule(*this, S->Module);
-    if (Ctx.lookupBuiltin(S->Name)) {
+    if (Ctx.lookupBuiltin(S->Name) || S->Name == "Array" || S->Name == "View") {
       Diags.error(S->Loc, "'" + S->Name + "' is a builtin type");
       continue;
     }
@@ -891,6 +900,21 @@ void Sema::declareFunctions(TranslationUnit &TU) {
         break;
       }
     }
+    // One C function has one signature, whichever module declares it.
+    if (F->IsExternC && !F->Body && !F->Ty->isError()) {
+      auto [Prev, New] = ExternDecls.emplace(F->Name, F);
+      if (!New && Prev->second->Ty != F->Ty &&
+          Prev->second->Module != F->Module) {
+        Diags.error(F->Loc,
+                    "the C function '" + F->Name +
+                        "' is declared with another signature in "
+                        "the module '" +
+                        (Prev->second->Module ? Prev->second->Module->Name
+                                              : "prelude") +
+                        "'");
+        Diags.note(Prev->second->Loc, "the other declaration is here");
+      }
+    }
     Set.push_back(F);
     if (F->ImplOf)
       Methods[F->Name].push_back(F);
@@ -1091,6 +1115,14 @@ const ModuleInfo *Sema::homeOf(const Type *T) {
 bool Sema::mayWitness(const ModuleInfo *M, const Type *X,
                       const ConceptDecl *C) const {
   return !MultiModule || !M || M == homeOf(X) || M == C->Module;
+}
+
+Type *Sema::argumentHint(Type *P) {
+  if (!P->isDependent())
+    return P;
+  if (auto *A = dyn_cast<ArrayType>(P); A && !A->getElement()->isDependent())
+    return P;
+  return nullptr;
 }
 
 void Sema::dropHidden(std::vector<FunctionDecl *> &Fns) const {
@@ -2468,7 +2500,7 @@ Type *Sema::check(Expr *E, Type *Hint) {
       Diags.error(E->Loc, "expected an array or a view of rank " +
                               Twine(Elementwise.Rank) + " of " +
                               quote(Elementwise.Elem) +
-                              ", as the left-hand side, found " + quote(T));
+                              ", like the left-hand side, found " + quote(T));
       return Ctx.getError();
     }
     E->Elementwise = true;
@@ -2756,15 +2788,19 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     return checkIntLit(cast<IntLitExpr>(E), Hint, /*Negated=*/false);
   case Expr::EK_FloatLit: {
     auto *F = cast<FloatLitExpr>(E);
+    Type *T = Hint && Hint->isFloat() ? Hint : Ctx.getF64();
     if (!F->Suffix.empty()) {
-      Type *T = Ctx.lookupBuiltin(F->Suffix);
-      if (T && T->isFloat())
-        return T;
-      Diags.error(E->Loc,
-                  "invalid floating-point literal suffix '" + F->Suffix + "'");
-      return Ctx.getError();
+      T = Ctx.lookupBuiltin(F->Suffix);
+      if (!T || !T->isFloat()) {
+        Diags.error(E->Loc, "invalid floating-point literal suffix '" +
+                                F->Suffix + "'");
+        return Ctx.getError();
+      }
     }
-    return Hint && Hint->isFloat() ? Hint : Ctx.getF64();
+    if (T == Ctx.getF32() && !F->Digits.empty() &&
+        std::isinf(std::strtof(F->Digits.str().c_str(), nullptr)))
+      Diags.error(E->Loc, "float literal is too large for 'f32'");
+    return T;
   }
   case Expr::EK_BoolLit:
     return Ctx.getBool();
@@ -4156,7 +4192,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
       // The functions of the module of the type and of that of the
       // concept, whichever module asks; then those seen from here, to say
       // why one of them does not count.
-      std::set<const ModuleInfo *> Homes = {CurModule};
+      std::vector<const ModuleInfo *> Homes = {CurModule};
       if (MultiModule)
         Homes = {homeOf(X), C->Module, nullptr, CurModule};
       for (const ModuleInfo *Home : Homes) {
@@ -4175,7 +4211,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
     }
     // A type satisfies a concept the same way in every module (plan
     // §3.14): with the functions of its module and of that of the concept.
-    const FunctionDecl *Fn = nullptr, *Elsewhere = nullptr;
+    const FunctionDecl *Fn = nullptr, *Elsewhere = nullptr, *Twice = nullptr;
     for (const FunctionDecl *F : Candidates)
       if (!F->isGeneric() && !F->Unsupported && !F->IsExternC &&
           !F->IsDestructor && F->Ty == Sig) {
@@ -4183,7 +4219,15 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
           Elsewhere = F;
         else if (!Fn)
           Fn = F;
+        else if (F != Fn && F->Module != Fn->Module && F->Module && Fn->Module)
+          Twice = F;
       }
+    if (Twice)
+      return Fail("both the module of the type and that of the concept have "
+                  "a '" +
+                      R->Name.str() + Sig->str().substr(2) +
+                      "': an 'impl' says which one counts",
+                  Twice->Loc);
     // `clone` of a type that has none of its own.
     if (!Fn && C == CloneConcept &&
         (isa<HeapArrayType>(X) || !X->isMoveOnly())) {
@@ -4660,7 +4704,7 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
     if (Classes.back() != LitClass::None)
       continue;
     if (Diagnose && !A->Ty)
-      check(A, P->isDependent() ? nullptr : P);
+      check(A, argumentHint(P));
     if (A->Ty->isError())
       return Fail();
     if (!unify(P, A->Ty, D)) {
@@ -5011,12 +5055,31 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
         check(F.Value, nullptr);
     return Ctx.getError();
   };
-  auto It = Structs.find(L->Name);
-  if (It == Structs.end() || TypeScope.count(L->Name)) {
-    Diags.error(L->Loc, "unknown struct '" + L->Name + "'");
-    return CheckFieldsOnly();
+  StructDecl *S = nullptr;
+  if (!L->Qualifier.empty()) {
+    const ModuleInfo *M = importedModule(L->Qualifier);
+    if (!M) {
+      Diags.error(L->Loc, "'" + L->Qualifier +
+                              "' is not a module imported "
+                              "here");
+      return CheckFieldsOnly();
+    }
+    auto Found = ModuleNames[M].Structs.find(L->Name);
+    if (Found == ModuleNames[M].Structs.end() || Found->second->Module != M ||
+        !Found->second->IsPub) {
+      Diags.error(L->Loc, "the module '" + M->Name + "' exports no struct '" +
+                              L->Name + "'");
+      return CheckFieldsOnly();
+    }
+    S = Found->second;
+  } else {
+    auto It = Structs.find(L->Name);
+    if (It == Structs.end() || TypeScope.count(L->Name)) {
+      Diags.error(L->Loc, "unknown struct '" + L->Name + "'");
+      return CheckFieldsOnly();
+    }
+    S = It->second;
   }
-  StructDecl *S = It->second;
   if (!S->isGeneric() && !L->TypeArgs.empty()) {
     Diags.error(L->Loc, "'" + L->Name +
                             "' is not a generic struct: it takes no type "
@@ -5157,7 +5220,7 @@ EnumDecl *Sema::variantEnum(PathExpr *P, EnumDecl *G, unsigned Index,
       Type *PT = V.Payload[I];
       if (PT->isError() || literalClass(A) != LitClass::None)
         continue;
-      Type *T = check(A, PT->isDependent() ? nullptr : PT);
+      Type *T = check(A, argumentHint(PT));
       AnyError |= T->isError();
       if (!T->isError())
         unify(PT, T, Dd);

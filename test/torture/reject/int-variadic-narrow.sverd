@@ -1,0 +1,4 @@
+// A narrow integer is not passed to a variadic C function without a cast.
+// error: cannot pass 'i8' to a variadic function
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 { let x: i8 = -5; unsafe { printf("%d\n", x); } return 0; }

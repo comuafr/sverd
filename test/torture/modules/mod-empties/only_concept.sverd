@@ -1,0 +1,1 @@
+pub concept Foo<T> { fn foo(x: &T) -> i32; }

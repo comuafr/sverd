@@ -1,0 +1,46 @@
+// Whole-array float expressions with NaN, infinity, signed zeros, overlapping sections (plan 3.6, 3.11).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let z = id(0.0);
+    let nan = z / z;
+    let inf = id(1.0) / z;
+    let mut a = Array::<f64, 1>::new(9);
+    let mut b = Array::<f64, 1>::new(9);
+    let mut c = Array::<f64, 1>::new(9);
+    for i in 0..9 { a[i] = (i as f64) - 4.0; b[i] = 0.5; }
+    a[3] = nan;
+    c = a * 2.0 + b;
+    for i in 0..9 {
+        if i == 3 { if c[i] == c[i] { return 1; } }
+        else if c[i] != ((i as f64) - 4.0) * 2.0 + 0.5 { return 2; }
+    }
+    // fill with a negative zero keeps the sign, also through min/max-free expressions
+    c = -0.0;
+    for i in 0..9 { if !(1.0 / c[i] < 0.0) { return 3; } }
+    c = c + 0.0;
+    for i in 0..9 { if !(1.0 / c[i] > 0.0) { return 4; } }    // -0 + +0 = +0
+    c = -c;
+    for i in 0..9 { if !(1.0 / c[i] < 0.0) { return 5; } }
+    // infinity arithmetic elementwise
+    c = inf;
+    c = c - c;
+    for i in 0..9 { if c[i] == c[i] { return 6; } }
+    // shifted self assignment: right-hand side read before the write (Fortran)
+    for i in 0..9 { a[i] = (i as f64) * 0.25; }
+    a[1..9] = a[0..8] + a[1..9];
+    // a[i] = old a[i-1] + old a[i] = 0.25*(2i-1)
+    if a[0] != 0.0 { return 7; }
+    for i in 1..9 { if a[i] != 0.25 * ((2 * i - 1) as f64) { return 8; } }
+    a[0..8] = a[1..9] * a[1..9];
+    for i in 0..8 {
+        let o = 0.25 * ((2 * (i + 1) - 1) as f64);
+        if a[i] != o * o { return 9; }
+    }
+    // compound functions of whole arrays
+    b = sqrt(b * b) - abs(-b);
+    for i in 0..9 { if b[i] != 0.0 { return 10; } }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

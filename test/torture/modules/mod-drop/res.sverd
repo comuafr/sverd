@@ -1,0 +1,11 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+pub fn mk(id: i32) -> Res { return Res { id: id }; }
+pub fn ident(r: Res) -> Res { return r; }
+pub fn eat(r: Res) { }
+pub struct Holder<T> { a: T, b: Res }
+pub fn hold<T>(a: T, id: i32) -> Holder<T> { return Holder::<T> { a: a, b: Res { id: id } }; }
+pub fn id_of(r: &Res) -> i32 { return r.id; }
+pub enum Slot { Empty, Full(Res) }
+pub fn full(id: i32) -> Slot { return Slot::Full(Res { id: id }); }

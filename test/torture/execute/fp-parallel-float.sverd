@@ -1,0 +1,58 @@
+// parallel for and parallel reduce over f32 and f64 with NaN holes and varying lengths (plan 3.13).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn scale(x: View<f32, 1>, y: View<mut f32, 1>) {
+    parallel for i in 0..x.len() {
+        if x[i] != x[i] { y[i] = -1.0f32; continue; }
+        y[i] = x[i] * 0.5f32 + 0.25f32;
+    }
+}
+[[noinline]] fn total(x: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    parallel reduce(+: s) for i in 0..x.len() {
+        if x[i] != x[i] { continue; }
+        s += x[i];
+    }
+    return s;
+}
+[[noinline]] fn lowest(x: View<f64, 2>) -> f64 {
+    let mut m = 1.0e300;
+    parallel reduce(min: m) for j in 0..x.extent(1), i in 0..x.extent(0) {
+        m = min(m, x[i, j]);
+    }
+    return m;
+}
+fn run(n: isize) -> i32 {
+    let mut x = Array::<f32, 1>::new(n);
+    let mut y = Array::<f32, 1>::new(n);
+    let mut d = Array::<f64, 1>::new(n);
+    let z = (n as f32) - (n as f32);
+    for i in 0..n {
+        x[i] = (i as f32) * 2.0f32; y[i] = 0.0f32; d[i] = (i as f64) * 0.5;
+        if i % 4 == 3 { x[i] = z / z; d[i] = (z / z) as f64; }
+    }
+    scale(x, y);
+    for i in 0..n {
+        if i % 4 == 3 { if y[i] != -1.0f32 { return 1; } }
+        else if y[i] != (i as f32) + 0.25f32 { return 2; }
+    }
+    let mut e = 0.0;
+    for i in 0..n { if i % 4 != 3 { e += 0.5 * (i as f64); } }
+    if total(d) != e { return 3; }
+    if n >= 4 {
+        let mut m = Array::<f64, 2>::new(n, 3);
+        for j in 0..3, i in 0..n { m[i, j] = ((i * 5 + j * 3) % 7) as f64 - 2.0; }
+        m[n - 1, 2] = -8.0;
+        if lowest(m) != -8.0 { return 4; }
+    }
+    return 0;
+}
+fn main() -> i32 {
+    let lens = [0, 1, 3, 4, 7, 8, 9, 17, 33];
+    for k in 0..9 {
+        let r = run(lens[k]);
+        if r != 0 { return r; }
+    }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

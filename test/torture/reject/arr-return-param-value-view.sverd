@@ -1,0 +1,4 @@
+// a.view() on a by-value parameter cannot be returned (3.4)
+// error: cannot return a view of the parameter 'a'
+fn f(a: Array<f64, 1>) -> View<f64, 1> { return a.view(); }
+fn main() -> i32 { return 0; }

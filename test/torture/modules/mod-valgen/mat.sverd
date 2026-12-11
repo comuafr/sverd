@@ -1,0 +1,18 @@
+const K: isize = 2;
+pub struct Matrix<T, M: isize, N: isize> { data: [M * N]T }
+impl<M: isize, N: isize> Matrix<f64, M, N> {
+    pub fn zero() -> Matrix<f64, M, N> { return Matrix { data: [0.0; M * N] }; }
+    pub fn at(m: &Matrix<f64, M, N>, i: isize, j: isize) -> f64 { return m.data[i + j * M]; }
+    pub fn set(m: &mut Matrix<f64, M, N>, i: isize, j: isize, v: f64) { m.data[i + j * M] = v; }
+    fn hid() -> isize { return K; }
+    pub fn khid(m: &Matrix<f64, M, N>) -> isize { return Matrix::<f64, M, N>::hid() + M; }
+}
+pub fn mul<M: isize, J: isize, N: isize>(a: &Matrix<f64, M, J>, b: &Matrix<f64, J, N>) -> Matrix<f64, M, N> {
+    let mut c = Matrix::<f64, M, N>::zero();
+    for j in 0..N, k in 0..J, i in 0..M { (&mut c).set(i, j, (&c).at(i, j) + a.at(i, k) * b.at(k, j)); }
+    return c;
+}
+pub fn fillv<T, N: isize>(x: T) -> [N]T where T: Copy, N > 0 { return [x; N]; }
+pub fn sum<N: isize>(a: &[N]f64) -> f64 { let mut s = 0.0; for i in 0..N { s += a[i]; } return s; }
+pub fn cat<N: isize, M: isize>(a: &[N]f64, b: &[M]f64) -> [N + M]f64 { let mut r: [N + M]f64 = [0.0; N + M]; for i in 0..N { r[i] = a[i]; } for i in 0..M { r[N + i] = b[i]; } return r; }
+pub fn val<N: isize>() -> isize { return N * K; }

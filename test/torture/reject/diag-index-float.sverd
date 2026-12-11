@@ -1,0 +1,7 @@
+// error: expected 'isize', found 'f64'
+// an index of the wrong type on a 2-D array.
+fn main() -> i32 {
+    let a = Array::<f64, 2>::new(3, 3);
+    let x = a[0, 1.0];
+    return 0;
+}

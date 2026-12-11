@@ -9,6 +9,7 @@ cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++-23   # une fois
 cmake --build build                                            # compilateur : build/sverdc
 cmake --build build --target check-sverd                       # tous les tests
 lit-23 -v test/sema/types.sverd                                # un seul test
+lit-23 -q test/torture                                         # la suite de torture seule
 clang-format-23 -i <fichiers>                                  # avant de committer du C++
 bench/run.py                                                   # suite de performance M-1, et le code de sverdc (variante S)
 ```
@@ -36,6 +37,7 @@ Pipeline : `Lex` → `Parse` (AST) → `Sema` (annote l'AST : types, déclaratio
 - `[[pure]]` (§3.16, §7) : `hir::analyzeEffects` (`lib/HIR/Effects.cpp`) tourne après l'élaboration, sur le HIR concret. Elle refuse ce qu'une fonction pure ne peut pas faire (`Function::IsPure`, qu'une lambda hérite de sa fonction dans `Sema`), et calcule pour chaque fonction ses `Effects` (`Function::Fx` : panic, écriture, lecture, retour), contrôles debug et appelés compris. CodeGen n'émet `memory(...)`, `nosync nofree` et `willreturn` que d'après `Fx`, et pour les seules fonctions pures. Ses erreurs sont de la famille de l'élaboration.
 - Le runtime (`runtime/sverd_rt.c`, `libsverd_rt.a` à côté de `sverdc`) est lié à chaque exécutable. Les attributs LLVM de ses déclarations (`readonly captures(none)` sur les extents) sont une promesse sur son code : les deux se changent ensemble.
 - Les erreurs de move et de garde-fous (§3.4) viennent de l'élaboration, qui ne tourne que si `Sema` n'a rien signalé : un test `--verify` ne mélange pas les deux familles d'erreurs.
+- Suite de torture (`test/torture/`, voir son `README.md`) : des programmes sans ligne `RUN`, que le format de `torture_format.py` compile avec sept jeux d'options ; `execute/` rend 0 et écrit la même chose partout, `modules/<cas>/main.sverd` aussi avec `--build-dir`, `reject/` est refusé avec le statut 1 et le texte de ses lignes `// error:`. Un bogue corrigé y laisse un test `fix-*`.
 - Tests : `test/parse` (`--emit-ast`), `test/sema` (`--verify` avec commentaires `// expected-error {{...}}`), `test/hir` (`--emit-hir`), `test/codegen` (`--emit-llvm`), `test/exec` (compile et exécute). Toute fonctionnalité arrive avec ses tests.
 
 ## Conventions

@@ -40,7 +40,7 @@ fn give_twice<F>(f: F) -> f64 where F: fn(f64) -> f64 {
 // one included: what a callable returns may point where the callable does.
 fn fold<F, T>(f: &F, init: T, n: isize) -> T where F: fn(T, isize) -> T {
     if n == 0 { return init; }
-    return fold(f, f(init, n), n - 1); // expected-error {{arguments 1 and 2 may overlap: both refer to 'f' and one of them is mutable}} expected-note {{if they cannot overlap, make the call in an 'unsafe' block}}
+    return fold(f, f(init, n), n - 1); // expected-error {{arguments 1 and 2 may overlap: both refer to 'f' and one of them has a generic type, which may hold a mutable reference}} expected-note {{if they cannot overlap, make the call in an 'unsafe' block}}
 }
 fn from_argument<T>(r: &T) -> T { panic("no value"); }
 fn through<T>(x: T) -> T {

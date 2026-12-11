@@ -1,0 +1,3 @@
+// A bool match missing true.
+// error: no arm for 'true'
+fn main() -> i32 { let n = true; match n { false => {} } return 0; }

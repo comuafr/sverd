@@ -1,0 +1,15 @@
+pub const fn sq(n: isize) -> isize { return n * n; }
+pub const fn fib(n: isize) -> isize { if n < 2 { return n; } return fib(n - 1) + fib(n - 2); }
+const BASE: isize = 3;
+pub const N: isize = sq(BASE) + 1;
+pub const M: isize = fib(7);
+pub const PI2: f64 = 6.25;
+pub const NAME: i32 = 7;
+pub struct Tab { c: [10]i32 }
+pub fn fill() -> Tab { let mut t = Tab { c: [0; 10] }; for i in 0..N { t.c[i] = i as i32; } return t; }
+pub fn mat<T>(x: T) -> T where T: Copy { let a: [M]i32 = [1; M]; return x; }
+[[inline]] pub fn dbl(x: i32) -> i32 { return x * 2 + priv(); }
+fn priv() -> i32 { return 1; }
+[[pure]] pub fn psq(x: f64) -> f64 { return x * x; }
+[[pure]] pub fn pquad(x: f64) -> f64 { return psq(psq(x)); }
+[[pure]] pub fn pdiv(a: f64, b: f64) -> f64 { if b == 0.0 { panic("zero"); } return a / b; }

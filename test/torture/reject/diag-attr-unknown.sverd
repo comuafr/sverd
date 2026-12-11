@@ -1,0 +1,4 @@
+// error: unknown or malformed attribute 'frobnicate'
+// an attribute the compiler does not know.
+[[frobnicate]] fn f() -> i32 { return 0; }
+fn main() -> i32 { return f(); }

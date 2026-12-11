@@ -1,0 +1,9 @@
+// error: cannot write to 's' in a 'parallel for'
+// a write to an outer variable from an inner sequential loop.
+fn main() -> i32 {
+    let mut s = 0;
+    parallel for i in 0..10 {
+        for j in 0..3 { s += j; }
+    }
+    return 0;
+}

@@ -1,0 +1,23 @@
+// Value-parameter expressions in array types and generic arguments: M * N, N + 1, N / 2 (plan §3.9).
+// stdout: 6 7 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Mat<M: isize, N: isize> { d: [M * N]i32 }
+fn flat<M: isize, N: isize>(m: &Mat<M, N>) -> [M * N]i32 { return m.d; }
+fn grow<N: isize>(a: [N]i32) -> [N + 1]i32 {
+    let mut r: [N + 1]i32 = [0; N + 1];
+    for i in 0..N { r[i] = a[i]; }
+    r[N] = N as i32;
+    return r;
+}
+fn half<N: isize>(a: [N]i32) -> isize { return N / 2; }
+fn size<M: isize, N: isize>(a: [M * N]i32) -> isize { return M * N; }
+fn main() -> i32 {
+    let m: Mat<2, 3> = Mat { d: [1, 2, 3, 4, 5, 6] };
+    let f = flat(&m);
+    let z: [4]i32 = [9, 9, 9, 9];
+    let g = grow(grow(grow(z)));
+    if g[4] != 4 || g[5] != 5 || g[6] != 6 { return 1; }
+    if f[5] != 6 { return 2; }
+    unsafe { printf("%ld %ld %ld\n", size::<2, 3>(f), size::<7, 1>(g), half(g)); }
+    return 0;
+}

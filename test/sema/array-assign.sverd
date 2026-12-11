@@ -34,23 +34,23 @@ fn f(x: View<mut f64, 1>, y: View<f64, 1>, a: View<mut f64, 2>, k: View<mut i32,
   x = 0.0;
   // Errors.
   y = x; // expected-error {{cannot assign to the elements of a 'View<f64, 1>'; it needs a 'View<mut f64, 1>'}}
-  a = x; // expected-error {{expected an array or a view of rank 2 of 'f64', as the left-hand side, found 'View<mut f64, 1>'}}
+  a = x; // expected-error {{expected an array or a view of rank 2 of 'f64', like the left-hand side, found 'View<mut f64, 1>'}}
   // Plain assignment copies the elements too.
   x = a[.., 0];
   x = y;
   y[..] = x; // expected-error {{cannot assign to the elements of a 'View<f64, 1>'; it needs a 'View<mut f64, 1>'}}
   y = x + 1.0; // expected-error {{cannot assign to the elements of a 'View<f64, 1>'; it needs a 'View<mut f64, 1>'}}
-  x[..] = a; // expected-error {{expected an array or a view of rank 1 of 'f64', as the left-hand side, found 'View<mut f64, 2>'}}
-  x[..] = k; // expected-error {{expected an array or a view of rank 1 of 'f64', as the left-hand side, found 'View<mut i32, 1>'}}
+  x[..] = a; // expected-error {{expected an array or a view of rank 1 of 'f64', like the left-hand side, found 'View<mut f64, 2>'}}
+  x[..] = k; // expected-error {{expected an array or a view of rank 1 of 'f64', like the left-hand side, found 'View<mut i32, 1>'}}
   x[..] = y + 1; // expected-error {{operands of '+' have different types 'f64' and 'isize'}}
   x[..] = elemental(y); // expected-error {{expected 'f64', found 'View<f64, 1>'}}
   x[..] = y < x; // expected-error {{operator '<' is not defined for 'View<f64, 1>' and 'View<mut f64, 1>'}}
   p[..] = p; // expected-error {{an array assignment of elements of type 'P' is not supported yet; write the loop over the elements}}
   k[..] = 1.5; // expected-error {{expected 'i32', the type of the elements, found 'f64'}}
-  x[..] = y + k; // expected-error {{expected an array or a view of rank 1 of 'f64', as the left-hand side, found 'View<mut i32, 1>'}}
+  x[..] = y + k; // expected-error {{expected an array or a view of rank 1 of 'f64', like the left-hand side, found 'View<mut i32, 1>'}}
   let w = x + y; // expected-error {{operator '+' is not defined for 'View<mut f64, 1>' and 'View<f64, 1>'}}
   x[..] = true; // expected-error {{expected 'f64', the type of the elements, found 'bool'}}
-  x /= a; // expected-error {{expected an array or a view of rank 1 of 'f64', as the left-hand side, found 'View<mut f64, 2>'}}
+  x /= a; // expected-error {{expected an array or a view of rank 1 of 'f64', like the left-hand side, found 'View<mut f64, 2>'}}
 }
 fn g() {
   let fixed = Array::<f64, 1>::new(3); // expected-note {{declared here}}

@@ -1,0 +1,7 @@
+// An impl for B naming A as the argument.
+// error: is 'impl Z<B> for B'
+concept Z<T> { fn z() -> T; }
+struct A { v: i32 }
+struct B { v: i32 }
+impl Z<A> for B { fn z() -> A { return A { v: 1 }; } }
+fn main() -> i32 { return 0; }

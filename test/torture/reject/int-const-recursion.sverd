@@ -1,0 +1,5 @@
+// Unbounded recursion in a const fn is refused cleanly.
+// error: endless recursion
+const fn down(n: isize) -> isize { return down(n + 1) + 1; }
+const A: isize = down(0);
+fn main() -> i32 { return 0; }

@@ -1,0 +1,12 @@
+pub struct V2 { x: f64, y: f64 }
+pub fn operator+(a: V2, b: V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; }
+pub fn operator*(k: f64, a: V2) -> V2 { return V2 { x: k * a.x, y: k * a.y }; }
+pub fn operator==(a: &V2, b: &V2) -> bool { return a.x == b.x && a.y == b.y; }
+pub fn operator-(a: V2) -> V2 { return V2 { x: -a.x, y: -a.y }; }
+pub fn operator-=(a: &mut V2, b: V2) { a.x -= b.x; a.y -= b.y; }
+pub struct Grid { c: [3]i32 }
+pub fn operator[](g: &Grid, i: isize) -> i32 { return g.c[i]; }
+pub fn grid() -> Grid { return Grid { c: [10, 20, 30] }; }
+impl V2 { pub fn len2(v: &V2) -> f64 { return v.x * v.x + v.y * v.y; } pub fn new(x: f64, y: f64) -> V2 { return V2 { x: x, y: y }; } fn hidden() -> i32 { return 1; } }
+pub concept Plus<T> requires Copy<T> { fn operator+(a: T, b: T) -> T; }
+pub fn sum<T>(a: T, b: T) -> T where T: Plus { return a + b; }

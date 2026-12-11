@@ -1,0 +1,19 @@
+// Nested loops that reuse the loop variable name, a let that shadows it in the body, and the same name after the loop.
+fn main() -> i32 {
+    let i = 100;
+    let mut total: isize = 0;
+    for i in 0..4 {
+        for i in 0..3 {
+            total += i;
+        }
+        let i = i * 10;
+        total += i;
+    }
+    // inner: 4 * (0+1+2) = 12 ; outer shadow: 0+10+20+30 = 60
+    if total != 72 { return 1; }
+    if i != 100 { return 2; }
+    let mut n: isize = 0;
+    for i in 0..3 { for i in i..3 { n += 1; } }
+    if n != 6 { return 3; }
+    return 0;
+}

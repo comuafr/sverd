@@ -1,0 +1,38 @@
+// Generic struct nested in itself and in enums, instantiated at many types (plan §3.9).
+// stdout: 1 2 3 4
+struct Pair<A, B> { a: A, b: B }
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+impl<A, B> Pair<A, B> {
+    fn new(a: A, b: B) -> Pair<A, B> { return Pair { a: a, b: b }; }
+    fn swap(p: Pair<A, B>) -> Pair<B, A> where A: Copy, B: Copy { return Pair { a: p.b, b: p.a }; }
+}
+
+[[noinline]] fn pass(x: i32) -> i32 { return x; }
+
+fn depth<T>(x: T) -> Pair<Pair<T, T>, Option<T>> where T: Copy {
+    return Pair { a: Pair { a: x, b: x }, b: Option::Some(x) };
+}
+
+fn main() -> i32 {
+    let p: Pair<Pair<i32, f64>, Option<i32>> =
+        Pair::new(Pair::new(pass(1), 2.0), Option::Some(pass(3)));
+    let mut got: i32 = 0;
+    match p.b { Option::Some(v) => { got = v; } Option::None => { return 1; } }
+    if p.a.b != 2.0 { return 2; }
+    let q = Pair::swap(p.a);
+    if q.a != 2.0 || q.b != 1 { return 3; }
+    let d = depth(pass(4));
+    let mut dv: i32 = 0;
+    match d.b { Option::Some(v) => { dv = v; } Option::None => { return 4; } }
+    let e = depth(true);
+    let mut ev = false;
+    match e.b { Option::Some(v) => { ev = v; } Option::None => { return 5; } }
+    if !ev || !e.a.a { return 6; }
+    let f = depth(7u8);
+    if f.a.b != 7u8 { return 7; }
+    let g = depth(-3i64);
+    if g.a.a != -3i64 { return 8; }
+    unsafe { printf("%d %d %d %d\n", p.a.a, 2, got, d.a.a + dv - 4); }
+    return 0;
+}

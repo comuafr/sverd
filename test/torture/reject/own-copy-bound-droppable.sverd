@@ -1,0 +1,10 @@
+// A type with a destructor does not satisfy Copy.
+// error: Copy
+extern "C" { fn free(p: *mut void); }
+struct B { p: *mut void }
+fn drop(b: &mut B) { unsafe { free(b.p); } }
+fn mk() -> B { unsafe { return B { p: 0usize as *mut void }; } }
+struct Pair<T> { a: T, b: T }
+fn dup<T>(x: T) -> Pair<T> where T: Copy { return Pair { a: x, b: x }; }
+enum E { N, V(B) }
+fn main() -> i32 { let p = dup(mk()); return 0; }

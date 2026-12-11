@@ -1,0 +1,24 @@
+// Empty things that are valid: empty bodies, empty struct, zero-length array, empty ranges, match with only a wildcard, empty blocks.
+struct Unit { }
+fn nothing() { }
+fn nothing2() { { } { { } } }
+fn main() -> i32 {
+    nothing(); nothing2();
+    let u = Unit { };
+    let z: [0]i32 = [];
+    let z2 = [0; 0];
+    let mut c: isize = 0;
+    for i in 0..0 { c += 1; }
+    for i in 5..2 { c += 1; }
+    for i in 3..3 step 2 { c += 1; }
+    while false { c += 1; }
+    if true { } else { }
+    match c { _ => { } }
+    let a = Array::<f64, 1>::new(0);
+    for i in 0..a.len() { c += 1; }
+    if a.len() != 0 { return 1; }
+    if c != 0 { return 2; }
+    let v = a.view();
+    if v.len() != 0 { return 3; }
+    return 0;
+}

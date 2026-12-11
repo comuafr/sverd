@@ -1,0 +1,4 @@
+// error: enum 'E' contains itself
+// an enum whose payload holds the enum by value, inside an array.
+enum E { A([2]E), B }
+fn main() -> i32 { return 0; }

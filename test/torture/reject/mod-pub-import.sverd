@@ -1,0 +1,4 @@
+// pub on an import.
+pub import a;
+fn main() -> i32 { return 0; }
+// error: 'pub' and attributes do not apply to an import

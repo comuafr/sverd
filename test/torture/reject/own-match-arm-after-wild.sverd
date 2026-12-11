@@ -1,0 +1,4 @@
+// An arm after the wildcard.
+// error: never reached
+enum E { A, B }
+fn main() -> i32 { let e = E::A; match e { _ => {} E::A => {} } return 0; }

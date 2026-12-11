@@ -1,0 +1,53 @@
+// Destruction of temporaries in while conditions, ternary arms, short-circuit operands and field replacement of Option payloads.
+// stdout: d0;i1;d1;i2;d2;i3;d3;|
+// stdout: d0;d1;|
+// stdout: d10;d11;|
+// stdout: d20;d21;|
+// stdout: d1;d2;|
+// stdout: |
+// stdout: d40;|
+// stdout: d41;|
+// stdout: d1;|
+// stdout: |
+// stdout: d2;|
+// stdout: d42;d20;|
+// stdout: |
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn live(t: T) -> bool { return t.id < 3; }
+fn nl() { unsafe { printf("|\n"); } }
+fn pick(c: bool) -> i32 { let a = c ? mk(1) : mk(2); return a.id; }
+fn tern(c: bool) -> T { return c ? mk(10) : mk(20); }
+struct Holder { o: Option<T>, n: i32 }
+fn cond_both(c: bool, d: bool) -> i32 {
+    // temporaries created in conditionally evaluated operands
+    if c && live(mk(1)) || d && live(mk(2)) { return 1; }
+    return 0;
+}
+fn run() {
+    let mut i: i32 = 0;
+    while live(mk(i)) { i += 1; unsafe { printf("i%d;", i); } }
+    nl();
+    for a in 0..3 { for b in 0..3 { let x = mk(10 * a as i32 + b as i32); if b == 1 { break; } } nl(); }
+    let x = pick(true);
+    let y = pick(false);
+    nl();
+    let t = tern(false);
+    nl();
+    let mut h = Holder { o: Option::Some(mk(40)), n: 0 };
+    h.o = Option::None;
+    nl();
+    h.o = Option::Some(mk(41));
+    h.o = Option::Some(mk(42));
+    nl();
+    cond_both(true, true);
+    nl();
+    cond_both(false, false);
+    nl();
+    cond_both(false, true);
+    nl();
+}
+fn run0() -> i32 { run(); nl(); return 0; }
+fn main() -> i32 { let r = run0(); nl(); return r; }

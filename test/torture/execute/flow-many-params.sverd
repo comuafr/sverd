@@ -1,0 +1,27 @@
+// twenty parameters of mixed widths and aggregates, directly and through a fn pointer; recursion carrying aggregates; deep recursion.
+struct Q { a: f64, b: f32, c: i8, d: i64, e: bool }
+fn many(a: i8, b: i16, c: i32, d: i64, e: u8, f: u16, g: u32, h: u64, x: f32, y: f64, z: bool, q: Q,
+        a2: i8, b2: i16, c2: i32, d2: i64, x2: f32, y2: f64, z2: bool, q2: Q) -> f64 {
+    let mut s: f64 = (a as f64) + (b as f64) + (c as f64) + (d as f64) + (e as f64) + (f as f64) + (g as f64) + (h as f64);
+    s += (x as f64) + y + (z as i32 as f64) + q.a + (q.b as f64) + (q.c as f64) + (q.d as f64) + (q.e as i32 as f64);
+    s += (a2 as f64) * 2.0 + (b2 as f64) * 2.0 + (c2 as f64) * 2.0 + (d2 as f64) * 2.0 + (x2 as f64) * 2.0 + y2 * 2.0 + (z2 as i32 as f64) * 2.0;
+    s += q2.a * 2.0 + (q2.b as f64) * 2.0 + (q2.c as f64) * 2.0 + (q2.d as f64) * 2.0 + (q2.e as i32 as f64) * 2.0;
+    return s;
+}
+fn rec(n: i32, acc: f64, a: i8, b: i16, c: Q) -> f64 {
+    if n == 0 { return acc + (a as f64) + (b as f64) + c.a; }
+    return rec(n - 1, acc + 1.0, a, b, Q { a: c.a + 0.5, b: c.b, c: c.c, d: c.d, e: !c.e });
+}
+fn depth(n: i64) -> i64 { if n == 0 { return 0; } return 1 + depth(n - 1); }
+fn main() -> i32 {
+    let q = Q { a: 1.5, b: 2.5, c: 3, d: 4, e: true };
+    let q2 = Q { a: 0.5, b: 1.5, c: 2, d: 3, e: true };
+    let r = many(1, 2, 3, 4, 5, 6, 7, 8, 0.5, 1.5, true, q, 1, 2, 3, 4, 0.5, 1.5, true, q2);
+    // first line: 36 + 0.5+1.5+1 +1.5+2.5+3+4+1 = 36+3+12 = 51 ; second: 2*(1+2+3+4+0.5+1.5+1)=26; third: 2*(0.5+1.5+2+3+1)=16
+    if r != 51.0 + 26.0 + 16.0 { return 1; }
+    let fp: fn(i8, i16, i32, i64, u8, u16, u32, u64, f32, f64, bool, Q, i8, i16, i32, i64, f32, f64, bool, Q) -> f64 = many;
+    if fp(1, 2, 3, 4, 5, 6, 7, 8, 0.5, 1.5, true, q, 1, 2, 3, 4, 0.5, 1.5, true, q2) != r { return 2; }
+    if rec(10, 0.0, 1, 2, q) != 10.0 + 3.0 + 1.5 + 5.0 { return 3; }
+    if depth(100000) != 100000 { return 4; }
+    return 0;
+}

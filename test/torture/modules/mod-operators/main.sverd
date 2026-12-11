@@ -1,0 +1,24 @@
+// Operators, an indexing operator and impl functions defined in another module, used from main directly and through a generic.
+import vec;
+fn dbl<T>(a: T) -> T where T: Plus { return a + a; }
+fn main() -> i32 {
+    let a = V2::new(1.0, 2.0);
+    let b = V2 { x: 0.5, y: 0.25 };
+    let c = a + b;
+    if c.x != 1.5 || c.y != 2.25 { return 1; }
+    let d = 2.0 * c;
+    if !(d == V2::new(3.0, 4.5)) { return 2; }
+    let mut e = -d;
+    e -= a;
+    if e.x != -4.0 || e.y != -6.5 { return 3; }
+    e += a;
+    if e.x != -3.0 { return 4; }
+    let g = grid();
+    if g[2] + g[0] != 40 { return 5; }
+    if V2::len2(&a) != 5.0 { return 6; }
+    let s = dbl(a);
+    if s.x != 2.0 || s.y != 4.0 { return 7; }
+    if sum(3, 4) != 7 { return 8; }
+    if sum(a, b).x != 1.5 { return 9; }
+    return 0;
+}

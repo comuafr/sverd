@@ -1,0 +1,10 @@
+// reduce(min: ...) requires the update m = min(m, ...).
+fn f(a: View<f64, 1>) -> f64 {
+    let mut m = 1.0e300;
+    reduce(min: m) for i in 0..a.len() {
+        m += a[i];
+    }
+    return m;
+}
+fn main() -> i32 { return 0; }
+// error: 'm' is only updated as 'm = min(m, ...)'

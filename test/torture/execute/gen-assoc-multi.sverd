@@ -1,0 +1,21 @@
+// Associated type with different values per impl (f64, i16 via i8) used through nested generic calls (plan §3.9).
+concept Field<T> requires Copy<T> {
+  type Real: Copy;
+  fn re(x: T) -> T::Real;
+  fn mk(r: T::Real) -> T;
+}
+struct C { r: f64, i: f64 }
+impl Field<C> for C { type Real = f64; fn re(x: C) -> f64 { return x.r; } fn mk(r: f64) -> C { return C { r: r, i: 0.0 }; } }
+impl Field<f64> for f64 { type Real = f64; fn re(x: f64) -> f64 { return x; } fn mk(r: f64) -> f64 { return r; } }
+impl Field<i8> for i8 { type Real = i16; fn re(x: i8) -> i16 { return x as i16 * 100i16; } fn mk(r: i16) -> i8 { return (r / 100i16) as i8; } }
+fn rt<T>(x: T) -> T where T: Field { return mk(re(x)); }
+fn re2<T>(x: T) -> T::Real where T: Field { return re(rt(rt(x))); }
+fn main() -> i32 {
+  let a = re2(C { r: 2.5, i: 1.0 });
+  let b = re2(7i8);
+  let c = re2(1.5);
+  if a != 2.5 { return 1; }
+  if b != 700i16 { return 2; }
+  if c != 1.5 { return 3; }
+  return 0;
+}

@@ -1,0 +1,4 @@
+// An integer is not callable.
+// error: does not satisfy 'T: fn(isize) -> isize'
+fn f<T>(x: T) -> T where T: fn(T) -> T { return x; }
+fn main() -> i32 { let a = f(3); return 0; }

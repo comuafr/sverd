@@ -1,0 +1,30 @@
+// aggregate parameters and results by value, of several sizes, through direct calls and fn pointers; many parameters.
+struct S1 { a: i32 }
+struct S2 { a: i64, b: i64 }
+struct S3 { a: f64, b: f64, c: f64 }
+struct S4 { a: i8, b: i16, c: i32, d: i64 }
+struct Big { v: [20]i64 }
+fn mk1(x: i32) -> S1 { return S1 { a: x }; }
+fn mk2(x: i64) -> S2 { return S2 { a: x, b: x * 2 }; }
+fn mk3(x: f64) -> S3 { return S3 { a: x, b: x + 1.0, c: x + 2.0 }; }
+fn mk4(x: i32) -> S4 { return S4 { a: x as i8, b: (x * 2) as i16, c: x * 3, d: (x as i64) * 4 }; }
+fn mkbig(x: i64) -> Big { let mut b = Big { v: [0; 20] }; for i in 0..20 { b.v[i] = x + (i as i64); } return b; }
+fn sumbig(b: Big) -> i64 { let mut s: i64 = 0; for i in 0..20 { s += b.v[i]; } return s; }
+fn mix(a: S1, b: S2, c: S3, d: S4, e: Big, f: i32, g: f64, h: i64, i: i8, j: i16, k: f32, l: u8) -> f64 {
+    return (a.a as f64) + (b.b as f64) + c.c + (d.a as f64) + (d.b as f64) + (d.c as f64) + (d.d as f64)
+        + (sumbig(e) as f64) + (f as f64) + g + (h as f64) + (i as f64) + (j as f64) + (k as f64) + (l as f64);
+}
+fn swap2(s: S2) -> S2 { return S2 { a: s.b, b: s.a }; }
+fn main() -> i32 {
+    let m = mix(mk1(1), mk2(2), mk3(1.0), mk4(2), mkbig(1), 10, 0.5, 100, 3, 4, 0.25, 7);
+    // 1 + 4 + 3 + 2 + 4 + 6 + 8 + 210 + 10 + 0.5 + 100 + 3 + 4 + 0.25 + 7
+    if m != 362.75 { return 1; }
+    let fp: fn(S2) -> S2 = swap2;
+    let r = fp(fp(mk2(5)));
+    if r.a != 5 || r.b != 10 { return 2; }
+    let fb: fn(Big) -> Big = mkbig2;
+    let q = fb(mkbig(3));
+    if q.v[0] != 4 || q.v[19] != 23 { return 3; }
+    return 0;
+}
+fn mkbig2(b: Big) -> Big { let mut r = b; for i in 0..20 { r.v[i] += 1; } return r; }

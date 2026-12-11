@@ -1,0 +1,9 @@
+// a closure passed by reference to a generic constrained by a callable concept; empty loop inside.
+fn each<F>(f: &F, n: isize) -> i64 where F: fn(i64) -> i64 { let mut s: i64 = 0; for i in 0..n { s += f(i as i64); } return s; }
+fn main() -> i32 {
+    let k: i64 = 3;
+    let c = [k](x: i64) -> i64 { return x * k; };
+    if each(&c, 4) != 18 { return 1; }
+    if each(&c, 0) != 0 { return 2; }
+    return 0;
+}

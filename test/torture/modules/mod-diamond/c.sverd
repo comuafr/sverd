@@ -1,0 +1,3 @@
+import d;
+pub fn fc(x: i32) -> i32 { let c: Cell = id(mk(x * 2)); return get(&c) + d::BASE * 2; }
+pub fn helper() -> i32 { return 2; }

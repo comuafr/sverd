@@ -1,0 +1,28 @@
+// the idiom for i in n-1..=0 step -1 over a zero-length array runs zero times; over one element once; arrays of extent 0 in either dimension.
+[[noinline]] fn rev_sum(v: View<i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    for i in v.len() - 1..=0 step -1 { s = s * 10 + v[i]; }
+    return s;
+}
+[[noinline]] fn count2(a: View<i64, 2>) -> isize {
+    let mut c: isize = 0;
+    for j in 0..a.extent(1), i in 0..a.extent(0) { c += 1; }
+    return c;
+}
+fn main() -> i32 {
+    let e = Array::<i64, 1>::new(0);
+    if rev_sum(e) != 0 { return 1; }
+    let mut one = Array::<i64, 1>::new(1);
+    one[0] = 7;
+    if rev_sum(one) != 7 { return 2; }
+    let mut three = Array::<i64, 1>::new(3);
+    for i in 0..3 { three[i] = i as i64 + 1; }
+    if rev_sum(three) != 321 { return 3; }
+    let m0 = Array::<i64, 2>::new(0, 5);
+    if count2(m0) != 0 { return 4; }
+    let m1 = Array::<i64, 2>::new(5, 0);
+    if count2(m1) != 0 { return 5; }
+    let m2 = Array::<i64, 2>::new(2, 3);
+    if count2(m2) != 6 { return 6; }
+    return 0;
+}

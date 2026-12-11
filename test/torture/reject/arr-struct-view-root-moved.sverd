@@ -1,0 +1,9 @@
+// A struct holding a view inherits its root; moving the root invalidates the struct (3.4 rule 4)
+// error: which it refers to, was moved
+struct H { v: View<f64, 1> }
+fn main() -> i32 {
+  let a = Array::<f64, 1>::new(3);
+  let h = H { v: a[..] };
+  let b = a;
+  return h.v[0] as i32;
+}

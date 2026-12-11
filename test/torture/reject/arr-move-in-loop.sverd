@@ -1,0 +1,4 @@
+// Moving an array in a loop body
+// error: use of 'a' after it was moved
+fn take(a: Array<f64, 1>) {}
+fn main() -> i32 { let a = Array::<f64, 1>::new(2); for i in 0..2 { take(a); } return 0; }

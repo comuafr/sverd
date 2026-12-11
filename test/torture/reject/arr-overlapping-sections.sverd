@@ -1,0 +1,4 @@
+// Two sections of the same array, one mutable, not provably disjoint (3.4 rule 1)
+// error: may overlap
+fn f(a: View<mut f64, 1>, b: View<f64, 1>) {}
+fn main() -> i32 { let mut a = Array::<f64, 1>::new(10); f(a[0..5], a[3..8]); return 0; }

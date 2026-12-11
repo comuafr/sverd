@@ -1,0 +1,6 @@
+// the loop variable of a for is immutable in the body (3.13).
+fn main() -> i32 {
+    for i in 0..3 { i = 5; }
+    return 0;
+}
+// error: i

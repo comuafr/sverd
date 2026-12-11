@@ -1,0 +1,16 @@
+// A row assigned from a column of the same array, and the reverse: temporary needed (3.6 D19)
+[[noinline]] fn rc(a: View<mut i64, 2>) { a[0, ..] = a[.., 0]; }
+[[noinline]] fn cr(a: View<mut i64, 2>) { a[.., 1] = a[1, ..]; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 2>::new(3, 3);
+  for j in 0..3, i in 0..3 { a[i, j] = (3 * j + i) as i64; }
+  // a[i,j] = i + 3j. column 0 = [0,1,2]
+  rc(a);
+  if a[0, 0] != 0 || a[0, 1] != 1 || a[0, 2] != 2 { return 1; }
+  for i in 0..3 { if a[i, 0] != i as i64 { return 2; } }
+  // now a[1,*] = [1,4,7]; a[*,1] := row 1
+  cr(a);
+  if a[0, 1] != 1 || a[1, 1] != 4 || a[2, 1] != 7 { return 3; }
+  if a[2, 2] != 8 { return 4; }
+  return 0;
+}

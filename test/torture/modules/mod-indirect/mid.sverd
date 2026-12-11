@@ -1,0 +1,6 @@
+import low;
+pub struct Holder<T> { t: T, extra: i32 }
+pub fn hold(i: i32) -> Holder<Tok> { return Holder::<Tok> { t: mk(i), extra: 7 }; }
+pub fn pass<T>(x: T) -> T { return ident(x); }
+pub fn ident_sum<T>(h: &Holder<T>) -> i32 where T: Ident { return ident_of(&h.t) + h.extra; }
+pub fn lift() -> Option<Tok> { return Option::Some(mk(50)); }

@@ -751,10 +751,18 @@ class Elaborator {
           continue;
         if (!Reported.insert(Args[J]->Loc.Offset).second)
           continue;
+        // A type parameter stands for any type, one that holds a mutable
+        // reference included.
+        bool Known =
+            (Args[I]->Ty->hasMutBorrow() && !Args[I]->Ty->isDependent()) ||
+            (Args[J]->Ty->hasMutBorrow() && !Args[J]->Ty->isDependent());
         Diags.error(Args[J]->Loc,
                     "arguments " + llvm::Twine(I + 1) + " and " +
                         llvm::Twine(J + 1) + " may overlap: both refer to '" +
-                        Shared->L->Name + "' and one of them is mutable");
+                        Shared->L->Name +
+                        (Known ? "' and one of them is mutable"
+                               : "' and one of them has a generic type, "
+                                 "which may hold a mutable reference"));
         Diags.note(Args[I]->Loc, "if they cannot overlap, make the call in an "
                                  "'unsafe' block");
       }
@@ -961,7 +969,7 @@ class Elaborator {
                           cast<ArrayType>(E->Ty)->getElement()->str() + "'");
       return;
     case Expr::EK_StructLit:
-      values(cast<StructLitExpr>(E)->Fields);
+      values(cast<StructLitExpr>(E)->inOrder());
       return;
     case Expr::EK_EnumMake:
       values(cast<EnumMakeExpr>(E)->Args);

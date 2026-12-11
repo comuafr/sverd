@@ -1,0 +1,16 @@
+concept Num<T> requires Copy<T> { fn operator*(a: T, b: T) -> T; fn operator+(a: T, b: T) -> T; }
+pub concept Zero<T> { fn zero() -> T; }
+impl f64 { pub fn zero() -> f64 { return 0.0; } }
+impl i32 { pub fn zero() -> i32 { return 0; } }
+pub fn axpy<T>(a: T, x: View<T, 1>, y: View<mut T, 1>) where T: Num {
+    parallel for i in 0..x.len() { y[i] = a * x[i] + y[i]; }
+}
+pub fn dot<T>(x: View<T, 1>, y: View<T, 1>) -> T where T: Num, T: Zero {
+    let mut s = T::zero();
+    reduce(+: s) for i in 0..x.len() { s += x[i] * y[i]; }
+    return s;
+}
+pub fn elem(a: View<mut f64, 1>, b: View<f64, 1>, c: View<f64, 1>) { a = 2.0 * b + c; }
+pub fn stencil(a: View<mut f64, 2>, b: View<f64, 2>) {
+    parallel for j in 1..(a.extent(1) - 1), i in 1..(a.extent(0) - 1) { a[i, j] = b[i - 1, j] + b[i + 1, j] + b[i, j - 1] + b[i, j + 1] - 4.0 * b[i, j]; }
+}

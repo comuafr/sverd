@@ -1,0 +1,33 @@
+// Concept refinement, operators as requirements, several requirements, explicit impl vs structural (plan §3.9).
+// stdout: 11 -1 7
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Add<T> requires Copy<T> { fn operator+(a: T, b: T) -> T; }
+concept Ring<T> requires Add<T> { fn operator*(a: T, b: T) -> T; fn one() -> T; fn neg(a: T) -> T; }
+struct M { v: i64 }
+fn operator+(a: M, b: M) -> M { return M { v: a.v + b.v }; }
+fn operator*(a: M, b: M) -> M { return M { v: a.v * b.v }; }
+impl M { fn one() -> M { return M { v: 1 }; } fn neg(a: M) -> M { return M { v: -a.v }; } }
+impl i32 { fn one() -> i32 { return 1; } fn neg(a: i32) -> i32 { return -a; } }
+struct Q { v: i32 }
+struct Reg { v: i32 }
+impl Add<Reg> for Reg {
+    fn operator+(a: Reg, b: Reg) -> Reg { return Reg { v: a.v + b.v }; }
+}
+impl Ring<Reg> for Reg {
+    fn operator*(a: Reg, b: Reg) -> Reg { return Reg { v: a.v * b.v }; }
+    fn one() -> Reg { return Reg { v: 1 }; }
+    fn neg(a: Reg) -> Reg { return Reg { v: 0 - a.v }; }
+}
+fn poly<T>(x: T) -> T where T: Ring { return x * x + x + T::one(); }
+fn addonly<T>(x: T) -> T where T: Add { return x + x; }
+fn both<T>(x: T) -> T where T: Ring { return addonly(neg(x)); }
+fn main() -> i32 {
+    let a = poly(M { v: 3 });
+    let b = poly(Reg { v: 3 });
+    let c = both(1i32);
+    let d = both(Reg { v: 5 }).v;
+    if a.v != 13 { return 1; }
+    if b.v != 13 { return 2; }
+    unsafe { printf("%ld %d %d\n", a.v - 2, c + 1, d + 17); }
+    return 0;
+}

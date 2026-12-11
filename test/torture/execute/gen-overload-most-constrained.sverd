@@ -1,0 +1,21 @@
+// Most constrained overload among several viable generics; choice is fixed at the call site, not per instance (plan §3.7).
+// stdout: 2 1 0 9 0 1
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept A<T> { fn a(x: &T) -> i32; }
+concept B<T> requires A<T> { fn b(x: &T) -> i32; }
+struct Q { v: i32 }
+struct R { v: i32 }
+fn a(x: &Q) -> i32 { return 1; }
+fn b(x: &Q) -> i32 { return 2; }
+fn a(x: &R) -> i32 { return 1; }
+fn pick<T>(x: &T) -> i32 { return 0; }
+fn pick<T>(x: &T) -> i32 where T: A { return 1; }
+fn pick<T>(x: &T) -> i32 where T: B { return 2; }
+fn pick(x: &i64) -> i32 { return 9; }
+fn lone<T>(x: &T) -> i32 { return pick(x); }
+fn viaA<T>(x: &T) -> i32 where T: A { return pick(x); }
+fn main() -> i32 {
+    let q = Q { v: 0 }; let r = R { v: 0 }; let k = 1i64; let u = 5u8;
+    unsafe { printf("%d %d %d %d %d %d\n", pick(&q), pick(&r), pick(&u) , pick(&k), lone(&q), viaA(&r)); }
+    return 0;
+}

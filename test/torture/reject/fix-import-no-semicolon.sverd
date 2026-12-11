@@ -1,0 +1,4 @@
+// The error is at the import, and nothing after it is swallowed.
+// error: expected ';' after the import
+import lib
+fn main() -> i32 { return 0; }

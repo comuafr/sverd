@@ -1,0 +1,6 @@
+struct Node { x: i32, y: i32 }
+const K: i32 = 10;
+fn helper(n: &Node) -> i32 { return n.x * K + n.y; }
+pub fn id<T>(x: T) -> T { let n: Node = Node { x: 1, y: 2 }; return x; }
+pub fn fa() -> i32 { let n: Node = id(Node { x: 3, y: 4 }); return helper(&n); }
+pub fn ga<T>(v: T) -> i32 where T: Copy { let n: Node = Node { x: 5, y: 6 }; return helper(&n); }

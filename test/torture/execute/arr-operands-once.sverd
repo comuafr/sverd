@@ -1,0 +1,22 @@
+// Operands and section bounds of an array assignment are evaluated exactly once, before the loop (3.6)
+[[noinline]] fn tick(c: &mut i64) -> i64 { *c += 1; return *c; }
+[[noinline]] fn bound(c: &mut i64, v: isize) -> isize { *c += 1; return v; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(8);
+  let mut b = Array::<i64, 1>::new(8);
+  for i in 0..8 { a[i] = i as i64; b[i] = 100 + i as i64; }
+  let mut c: i64 = 0;
+  a[..] = b[..] + tick(&mut c);
+  if c != 1 || a[0] != 101 || a[7] != 108 { return 1; }
+  a = tick(&mut c) * b + tick(&mut c);
+  if c != 3 || a[0] != 2 * 100 + 3 || a[7] != 2 * 107 + 3 { return 2; }
+  let mut n: i64 = 0;
+  a[bound(&mut n, 1)..bound(&mut n, 6)] = b[bound(&mut n, 0)..bound(&mut n, 5)];
+  if n != 4 { return 3; }
+  if a[1] != 100 || a[5] != 104 || a[6] != 2 * 106 + 3 { return 4; }
+  let mut m: i64 = 0;
+  a[2..6] += tick(&mut m);
+  a[2..6] *= tick(&mut m);
+  if m != 2 || a[2] != (101 + 1) * 2 { return 5; }
+  return 0;
+}

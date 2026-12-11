@@ -209,9 +209,12 @@ class Cloner {
       N->Checked = B->Checked;
       return N;
     }
-    case hir::Expr::EK_Cast:
-      return Ctx.make<hir::CastExpr>(expr(cast<hir::CastExpr>(E)->Sub),
-                                     ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_Cast: {
+      auto *N = Ctx.make<hir::CastExpr>(expr(cast<hir::CastExpr>(E)->Sub),
+                                        ty(E->Ty, Loc), Loc);
+      N->Checked = cast<hir::CastExpr>(E)->Checked;
+      return N;
+    }
     case hir::Expr::EK_Coerce:
       return Ctx.make<hir::CoerceExpr>(expr(cast<hir::CoerceExpr>(E)->Sub),
                                        ty(E->Ty, Loc), Loc);
@@ -257,9 +260,12 @@ class Cloner {
     case hir::Expr::EK_ArrayRepeat:
       return Ctx.make<hir::ArrayRepeatExpr>(
           expr(cast<hir::ArrayRepeatExpr>(E)->Value), ty(E->Ty, Loc), Loc);
-    case hir::Expr::EK_StructLit:
-      return Ctx.make<hir::StructLitExpr>(
+    case hir::Expr::EK_StructLit: {
+      auto *N = Ctx.make<hir::StructLitExpr>(
           exprs(cast<hir::StructLitExpr>(E)->Fields), ty(E->Ty, Loc), Loc);
+      N->Order = cast<hir::StructLitExpr>(E)->Order;
+      return N;
+    }
     case hir::Expr::EK_EnumLit:
       return Ctx.make<hir::EnumLitExpr>(cast<hir::EnumLitExpr>(E)->Variant,
                                         ty(E->Ty, Loc), Loc);
@@ -372,6 +378,7 @@ class Cloner {
                                        expr(F->Hi), expr(F->Step), F->Inclusive,
                                        block(F->Body), Loc);
       N->CheckStep = F->CheckStep;
+      N->CheckRange = F->CheckRange;
       N->Parallel = F->Parallel;
       return N;
     }

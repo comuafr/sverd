@@ -1,0 +1,16 @@
+// loop variable captured by value by lambdas created in the body; a struct holding a closure-converted fn pointer.
+struct H { f: fn(i64) -> i64 }
+fn main() -> i32 {
+    let mut s: i64 = 0;
+    for i in 0..4 {
+        let k = i as i64 * 10;
+        let c = [k](x: i64) -> i64 { return x + k; };
+        let d = [c, i](x: i64) -> i64 { return c(x) * (i as i64 + 1); };
+        s += d(1);
+    }
+    // (1)*1 + (11)*2 + (21)*3 + (31)*4
+    if s != 1 + 22 + 63 + 124 { return 1; }
+    let h = H { f: [](x: i64) -> i64 { return x * 2; } };
+    if (h.f)(21) != 42 { return 2; }
+    return 0;
+}

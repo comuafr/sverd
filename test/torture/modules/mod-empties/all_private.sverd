@@ -1,0 +1,4 @@
+struct Hid { a: i32 }
+fn unused() -> i32 { return 1; }
+impl Hid { fn x() -> i32 { return 2; } }
+const C: i32 = 3;

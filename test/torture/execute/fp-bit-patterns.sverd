@@ -1,0 +1,47 @@
+// Exact bit patterns of computed floats read through a pointer: zeros, infinities, subnormals, f32 (plan 3.11).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+fn bits(x: f64) -> u64 {
+    let mut y = x;
+    let p = &mut y as *mut f64;
+    unsafe { return *(p as *mut u64); }
+}
+fn bitsf(x: f32) -> u32 {
+    let mut y = x;
+    let p = &mut y as *mut f32;
+    unsafe { return *(p as *mut u32); }
+}
+fn main() -> i32 {
+    let z = id(0.0);
+    let one = id(1.0);
+    if bits(one) != 0x3FF0000000000000 { return 1; }
+    if bits(-z) != 0x8000000000000000 { return 2; }
+    if bits(z) != 0 { return 3; }
+    if bits(one / z) != 0x7FF0000000000000 { return 4; }
+    if bits(-one / z) != 0xFFF0000000000000 { return 5; }
+    if bits(id(5e-324)) != 1 { return 6; }
+    if bits(id(5e-324) * 3.0) != 3 { return 7; }
+    if bits(id(2.2250738585072014e-308)) != 0x0010000000000000 { return 8; }
+    if bits(id(1.7976931348623157e308)) != 0x7FEFFFFFFFFFFFFF { return 9; }
+    if bits(id(1.7976931348623157e308) * 2.0) != 0x7FF0000000000000 { return 10; }
+    if bits(id(0.1)) != 0x3FB999999999999A { return 11; }
+    if bits(id(0.1) + id(0.2)) != 0x3FD3333333333334 { return 12; }
+    if bits(z * -one) != 0x8000000000000000 { return 13; }
+    if bits(id(-0.0) + z) != 0 { return 14; }
+    if bitsf(idf(1.0f32)) != 0x3F800000 { return 15; }
+    if bitsf(idf(0.1f32)) != 0x3DCCCCCD { return 16; }
+    if bitsf(id(0.1) as f32) != 0x3DCCCCCD { return 17; }
+    if bitsf(idf(1.4012985e-45f32)) != 1 { return 18; }
+    if bitsf(id(-0.0) as f32) != 0x80000000 { return 19; }
+    if bitsf(id(1.0e39) as f32) != 0x7F800000 { return 20; }
+    if bitsf(id(-1.0e-60) as f32) != 0x80000000 { return 21; }
+    if bits(idf(1.4012985e-45f32) as f64) != 0x36A0000000000000 { return 22; }   // 2^-149
+    if bitsf(idf(3.4028235e38f32)) != 0x7F7FFFFF { return 23; }
+    if bitsf(idf(3.4028235e38f32) * 2.0f32) != 0x7F800000 { return 24; }
+    if bitsf(id(16777217.0) as f32) != 0x4B800000 { return 25; }     // ties to even: 2^24
+    if bitsf(id(16777219.0) as f32) != 0x4B800002 { return 26; }     // ties to even: 2^24 + 4
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

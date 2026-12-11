@@ -1,0 +1,28 @@
+// bool and fieldless enums cast to integers of every width; bool equality; results of comparisons in arithmetic.
+enum E { A, B, C }
+[[noinline]] fn nb(x: bool) -> bool { return x; }
+[[noinline]] fn ne(x: i32) -> E {
+    if x == 0 { return E::A; }
+    if x == 1 { return E::B; }
+    return E::C;
+}
+
+fn main() -> i32 {
+    let t = nb(true); let f = nb(false);
+    if (t == f) || !(t != f) || !(t == t) || (f != f) { return 1; }
+    if (t as i8) != 1 || (t as u8) != 1 || (t as i16) != 1 || (t as u16) != 1 { return 2; }
+    if (t as i32) != 1 || (t as u32) != 1 || (t as i64) != 1 || (t as u64) != 1 { return 3; }
+    if (t as isize) != 1 || (t as usize) != 1 || (f as usize) != 0 || (f as i8) != 0 { return 4; }
+    if (t as i32) + (t as i32) + (f as i32) != 2 { return 5; }
+    if ((3 < 4) as i32) << 4 != 16 { return 6; }
+    let mut cnt: i32 = 0;
+    for i in 0..10 { cnt += (i % 3 == 0) as i32; }
+    if cnt != 4 { return 7; }
+    if (ne(2) as i8) != 2 || (ne(1) as u8) != 1 || (ne(0) as i64) != 0 || (ne(2) as usize) != 2 { return 8; }
+    if (ne(2) as i32) * 10 + (ne(1) as i32) != 21 { return 9; }
+    if ne(1) != E::B || ne(2) == E::A { return 10; }
+    // comparison result feeds an array index
+    let a: [2]i32 = [100, 200];
+    if a[(t as isize)] != 200 || a[(f as isize)] != 100 || a[(ne(2) as isize) - 1] != 200 { return 11; }
+    return 0;
+}

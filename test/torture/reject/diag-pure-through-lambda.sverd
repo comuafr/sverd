@@ -1,0 +1,8 @@
+// error: which is not '[[pure]]'
+// purity is checked inside a lambda of a pure function.
+fn helper(y: i32) -> i32 { return y; }
+[[pure]] fn m(x: i32) -> i32 {
+    let w = [](y: i32) -> i32 { return helper(y); };
+    return w(x);
+}
+fn main() -> i32 { return m(1); }

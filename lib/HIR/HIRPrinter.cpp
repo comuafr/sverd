@@ -292,8 +292,9 @@ public:
       const auto *L = cast<hir::StructLitExpr>(E);
       const StructDecl *D = cast<StructType>(E->Ty)->getDecl();
       OS << D->Name << " { ";
-      for (size_t I = 0; I != L->Fields.size(); ++I) {
-        OS << (I ? ", " : "") << D->Fields[I]->Name << ": ";
+      for (size_t K = 0; K != L->Fields.size(); ++K) {
+        size_t I = L->Order.empty() ? K : L->Order[K];
+        OS << (K ? ", " : "") << D->Fields[I]->Name << ": ";
         expr(L->Fields[I]);
       }
       OS << " }";

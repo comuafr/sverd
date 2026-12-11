@@ -1,0 +1,11 @@
+// The harness itself: exit status and standard output.
+// stdout: 42
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn fib(n: i32) -> i32 { if n < 2 { return n; } return fib(n - 1) + fib(n - 2); }
+
+fn main() -> i32 {
+    if fib(10) != 55 { return 1; }
+    unsafe { printf("%d\n", 42); }
+    return 0;
+}

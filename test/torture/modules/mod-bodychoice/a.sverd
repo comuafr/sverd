@@ -1,0 +1,6 @@
+fn f<T>(x: T) -> i32 { return 0; }
+fn f(x: i32) -> i32 { return 1; }
+fn f(x: f64) -> i32 { return 2; }
+pub fn call<T>(x: T) -> i32 { return f(x); }
+pub fn direct(x: i32) -> i32 { return f(x); }
+pub fn viacopy<T>(x: T) -> i32 where T: Copy { return call(x) * 10 + f(7); }

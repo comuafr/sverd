@@ -1,0 +1,53 @@
+// reduce(+) and reduce(*) keep infinities and NaN (reassoc and nsz only, no nnan/ninf) (plan 3.11, 3.13).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn sum(a: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    reduce(+: s) for i in 0..a.len() { s += a[i]; }
+    return s;
+}
+[[noinline]] fn prod(a: View<f64, 1>) -> f64 {
+    let mut p = 1.0;
+    reduce(*: p) for i in 0..a.len() { p *= a[i]; }
+    return p;
+}
+[[noinline]] fn sumf(a: View<f32, 1>) -> f32 {
+    let mut s = 0.0f32;
+    reduce(+: s) for i in 0..a.len() { s += a[i]; }
+    return s;
+}
+fn main() -> i32 {
+    let z = id(0.0);
+    let inf = id(1.0) / z;
+    let nan = z / z;
+    let n = 19;
+    let mut a = Array::<f64, 1>::new(n);
+    for p in 0..n {
+        for i in 0..n { a[i] = 1.0; }
+        a[p] = inf;
+        if sum(a) != inf { return 1; }
+        a[p] = -inf;
+        if sum(a) != -inf { return 2; }
+        a[p] = nan;
+        let s = sum(a);
+        if s == s { return 3; }
+        a[p] = inf;
+        a[(p + 5) % n] = -inf;
+        let t = sum(a);
+        if t == t { return 4; }
+        for i in 0..n { a[i] = 2.0; }
+        a[p] = 0.0;
+        if prod(a) != 0.0 { return 5; }
+        a[(p + 3) % n] = inf;
+        let q = prod(a);
+        if q == q { return 6; }                 // 0 * inf = NaN
+        a[p] = 1.0;
+        if prod(a) != inf { return 7; }
+    }
+    let mut f = Array::<f32, 1>::new(33);
+    for i in 0..33 { f[i] = 1.0e38f32; }
+    if sumf(f) != id(1.0) as f32 / (id(0.0) as f32) { return 8; }   // overflows to +inf
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

@@ -1,0 +1,5 @@
+// A match where one arm does not return, at the end of a function.
+// error: does not return a value on all paths
+enum E { A(i32), B }
+fn f(e: E) -> i32 { match e { E::A(x) => { return x; } E::B => {} } }
+fn main() -> i32 { return f(E::B); }

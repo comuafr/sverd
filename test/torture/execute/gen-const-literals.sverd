@@ -1,0 +1,25 @@
+// Constants: extreme literals, forward references among constants and const fns, float edge values vs run time (plan §3.10).
+// stdout: -9223372036854775808 18446744073709551615 1.67772e+07 0.333333
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const MIN: i64 = -9223372036854775808;
+const MAXU: u64 = 18446744073709551615u64;
+const LATE: isize = later(3) + K2;
+const K2: isize = 4;
+const fn later(n: isize) -> isize { return n * K2; }
+const E: f64 = 1.0 / 3.0;
+const F: f32 = 16777216.0f32 + 1.0f32;
+const NEGZ: f64 = -0.0;
+const INF: f64 = 1.0e308 * 10.0;
+const B: bool = MIN < 0 && MAXU > 0u64;
+[[noinline]] fn pf(x: f64) -> f64 { return x; }
+[[noinline]] fn pf32(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    if LATE != 16 { return 1; }
+    if E != 1.0 / pf(3.0) { return 2; }
+    if F != pf32(16777216.0f32) + pf32(1.0f32) { return 3; }
+    if 1.0 / NEGZ != -INF { return 4; }
+    if INF != pf(1.0e308) * 10.0 { return 5; }
+    if !B { return 6; }
+    unsafe { printf("%ld %lu %g %g\n", MIN, MAXU, F as f64, E); }
+    return 0;
+}

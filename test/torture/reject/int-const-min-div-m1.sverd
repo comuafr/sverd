@@ -1,0 +1,4 @@
+// MIN / -1 overflows at compile time.
+// error: overflow of 'i32' in '/'
+const A: i32 = (-2147483647 - 1) / -1;
+fn main() -> i32 { return 0; }

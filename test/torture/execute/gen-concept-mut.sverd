@@ -1,0 +1,15 @@
+// A concept with &mut requirements, two implementors with different state (plan §3.9).
+concept Acc<T> { fn bump(x: &mut T, by: i32); fn get(x: &T) -> i32; }
+struct C1 { n: i32 }
+struct C2 { n: i64, calls: i32 }
+fn bump(x: &mut C1, by: i32) { x.n += by; }
+fn get(x: &C1) -> i32 { return x.n; }
+fn bump(x: &mut C2, by: i32) { x.n += by as i64 * 2i64; x.calls += 1; }
+fn get(x: &C2) -> i32 { return x.n as i32 + x.calls; }
+fn run<T>(x: &mut T, n: isize) -> i32 where T: Acc { for i in 0..n { bump(x, i as i32); } return get(x); }
+fn main() -> i32 {
+    let mut a = C1 { n: 0 }; let mut b = C2 { n: 0i64, calls: 0 };
+    if run(&mut a, 5) != 10 { return 1; }
+    if run(&mut b, 5) != 25 { return 2; }
+    return 0;
+}

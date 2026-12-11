@@ -1,0 +1,16 @@
+// assert and panic on paths not taken, inside loops, in noreturn position, in generics.
+fn check<T>(x: T, ok: bool) -> T where T: Copy { assert(ok); return x; }
+[[noinline]] fn val(x: i32) -> i32 { if x > 1000 { panic("too big"); } return x; }
+fn must(c: bool) -> i32 { if !c { panic("must"); } return 1; }
+fn main() -> i32 {
+    let mut s: i32 = 0;
+    for i in 0..10 { assert(i < 10); s += val(i as i32); }
+    if s != 45 { return 1; }
+    if check(3, s == 45) != 3 { return 2; }
+    if check(2.5, true) != 2.5 { return 3; }
+    let mut i: i32 = 0;
+    while true { i += 1; if i >= 5 { break; } assert(i < 5); }
+    if i != 5 { return 4; }
+    if must(i == 5) != 1 { return 5; }
+    return 0;
+}

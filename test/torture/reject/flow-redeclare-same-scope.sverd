@@ -1,0 +1,7 @@
+// redeclaring a name in the same scope is an error (3.x), unlike shadowing in a nested scope.
+fn main() -> i32 {
+    let x: i32 = 1;
+    let x: i32 = 2;
+    return x - 2;
+}
+// error: redeclaration of 'x'

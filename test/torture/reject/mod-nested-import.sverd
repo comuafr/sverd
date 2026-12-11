@@ -1,0 +1,4 @@
+// Nested module paths are not supported yet.
+import a::b;
+fn main() -> i32 { return 0; }
+// error: nested module path is not supported yet

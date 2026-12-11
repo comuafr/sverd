@@ -1,0 +1,37 @@
+// Option and Result of structs of every size: by value through calls, unwrap_or, match, try.
+struct S1 { a: u8 }
+struct S3 { a: u8, b: u8, c: u8 }
+struct S16 { a: f64, b: i64 }
+struct S24 { a: u8, b: f64, c: u8 }
+struct Big { v: [20]i64 }
+[[noinline]] fn o1(k: i32) -> Option<S1> { if k > 0 { return Option::Some(S1 { a: 200u8 }); } return Option::None; }
+[[noinline]] fn o3(k: i32) -> Option<S3> { if k > 0 { return Option::Some(S3 { a: 1u8, b: 2u8, c: 3u8 }); } return Option::None; }
+[[noinline]] fn o16(k: i32) -> Result<S16, S3> { if k > 0 { return Result::Ok(S16 { a: 1.5, b: -9 }); } return Result::Err(S3 { a: 7u8, b: 8u8, c: 9u8 }); }
+[[noinline]] fn o24(k: i32) -> Result<S24, Big> {
+    if k > 0 { return Result::Ok(S24 { a: 4u8, b: 2.25, c: 5u8 }); }
+    let mut b = Big { v: [0; 20] };
+    for i in 0..20 { b.v[i] = i as i64 * i as i64; }
+    return Result::Err(b);
+}
+fn chain(k: i32) -> Result<f64, S3> {
+    let x = try o16(k);
+    return Result::Ok(x.a + x.b as f64);
+}
+fn chain2(k: i32) -> Option<i32> {
+    let a = try o1(k);
+    let b = try o3(k);
+    return Option::Some(a.a as i32 + b.a as i32 + b.b as i32 + b.c as i32);
+}
+fn main() -> i32 {
+    if unwrap(o1(1)).a != 200u8 || unwrap_or(o1(0), S1 { a: 9u8 }).a != 9u8 { return 1; }
+    let t = unwrap(o3(2));
+    if t.a + t.b + t.c != 6u8 { return 2; }
+    match o16(1) { Result::Ok(s) => { if s.a != 1.5 || s.b != -9 { return 3; } } Result::Err(_) => { return 4; } }
+    match o16(0) { Result::Ok(_) => { return 5; } Result::Err(e) => { if e.a != 7u8 || e.c != 9u8 { return 6; } } }
+    match o24(1) { Result::Ok(s) => { if s.a != 4u8 || s.b != 2.25 || s.c != 5u8 { return 7; } } Result::Err(_) => { return 8; } }
+    match o24(0) { Result::Ok(_) => { return 9; } Result::Err(e) => { if e.v[19] != 361 || e.v[7] != 49 { return 10; } } }
+    match chain(1) { Result::Ok(v) => { if v != -7.5 { return 11; } } Result::Err(_) => { return 12; } }
+    match chain(0) { Result::Ok(_) => { return 13; } Result::Err(e) => { if e.b != 8u8 { return 14; } } }
+    if unwrap_or(chain2(1), -1) != 206 || unwrap_or(chain2(0), -1) != -1 { return 15; }
+    return 0;
+}

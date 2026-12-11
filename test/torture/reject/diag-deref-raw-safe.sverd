@@ -1,0 +1,7 @@
+// error: dereferencing a raw pointer requires an 'unsafe' block
+// deref of a raw pointer outside unsafe.
+fn main() -> i32 {
+    let x: i32 = 1;
+    let p: *i32 = &x as *i32;
+    return *p;
+}

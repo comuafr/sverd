@@ -1,0 +1,3 @@
+// Unary minus does not apply to an unsigned integer.
+// error: operator '-' does not apply to 'u32'
+fn main() -> i32 { let x: u32 = 1; let y = -x; return 0; }

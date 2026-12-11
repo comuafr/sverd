@@ -1,0 +1,8 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Node { x: i32 }
+fn drop(n: &mut Node) { unsafe { printf("drop a %d\n", n.x); } }
+pub enum Tree { Leaf, Branch(Node, i32) }
+pub fn mk(x: i32) -> Option<Node> { if x < 0 { return Option::None; } return Option::Some(Node { x: x }); }
+pub fn res(x: i32) -> Result<Node, i32> { if x < 0 { return Result::Err(x); } return Result::Ok(Node { x: x }); }
+pub fn val(o: &Option<Node>) -> i32 { match o { Option::Some(n) => { return n.x; } Option::None => { return -1; } } }
+pub fn tree(x: i32) -> Tree { return Tree::Branch(Node { x: x }, 1); }

@@ -1,0 +1,11 @@
+// Moved in one arm of an if only.
+// error: use of 'a' after it was moved
+extern "C" { fn free(p: *mut void); }
+struct B { p: *mut void }
+fn drop(b: &mut B) { unsafe { free(b.p); } }
+fn mk() -> B { unsafe { return B { p: 0usize as *mut void }; } }
+fn eat(b: B) { }
+fn look(b: &B) -> bool { return true; }
+enum E { A, One(B) }
+struct W { b: B, n: i32 }
+fn main() -> i32 { let a = mk(); let c = true; if c { eat(a); } else { } look(&a); return 0; }

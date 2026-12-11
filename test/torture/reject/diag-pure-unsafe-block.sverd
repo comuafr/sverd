@@ -1,0 +1,5 @@
+// error: an 'unsafe' block is not allowed in a pure function
+// unsafe inside a pure function (D34).
+extern "C" { fn getpid() -> i32; }
+[[pure]] fn f() -> i32 { unsafe { return getpid(); } }
+fn main() -> i32 { return f(); }

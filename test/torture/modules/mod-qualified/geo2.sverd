@@ -1,0 +1,4 @@
+pub struct Pt2 { w: f64 }
+pub const ORIGIN2: i32 = 22;
+pub fn f() -> i32 { return 2; }
+pub fn mk(x: i32, y: i32) -> Pt2 { return Pt2 { w: (x + y) as f64 }; }

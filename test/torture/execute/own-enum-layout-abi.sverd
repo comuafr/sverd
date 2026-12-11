@@ -1,0 +1,41 @@
+// Enum layout and ABI: payloads of mixed size and alignment, fixed arrays, nested enums, passed and returned by value.
+struct Pt { x: f64, y: f64 }
+struct Tiny { a: u8, b: u8, c: u8 }
+enum In { Zero, Byte(u8), Word(i64) }
+enum Big { Nil, Small(i8), Mixed(u8, i64, u8, f32), Arr([5]i32, u8), Nested(In, In), Pts(Pt, Tiny), Both(In, Pt) }
+[[noinline]] fn mk(k: i32) -> Big {
+    if k == 0 { return Big::Nil; }
+    if k == 1 { return Big::Small(-5i8); }
+    if k == 2 { return Big::Mixed(200u8, -123456789012, 7u8, 2.5f32); }
+    if k == 3 { return Big::Arr([1, 2, 3, 4, 5], 9u8); }
+    if k == 4 { return Big::Nested(In::Byte(255u8), In::Word(-1)); }
+    if k == 5 { return Big::Pts(Pt { x: 1.5, y: -2.5 }, Tiny { a: 1u8, b: 2u8, c: 3u8 }); }
+    return Big::Both(In::Zero, Pt { x: 8.0, y: 9.0 });
+}
+[[noinline]] fn pass(b: Big) -> Big { return b; }
+fn inval(i: In) -> i64 { match i { In::Zero => { return 0; } In::Byte(b) => { return b as i64; } In::Word(w) => { return w; } } }
+fn score(b: Big) -> f64 {
+    match b {
+        Big::Nil => { return 0.0; }
+        Big::Small(s) => { return s as f64; }
+        Big::Mixed(a, b, c, d) => { return a as f64 + b as f64 + c as f64 + d as f64; }
+        Big::Arr(xs, t) => { return (xs[0] + xs[1] + xs[2] + xs[3] + xs[4]) as f64 + t as f64; }
+        Big::Nested(x, y) => { return inval(x) as f64 * 2.0 + inval(y) as f64; }
+        Big::Pts(p, t) => { return p.x + p.y + (t.a + t.b + t.c) as f64; }
+        Big::Both(i, p) => { return inval(i) as f64 + p.x * p.y; }
+    }
+}
+fn main() -> i32 {
+    if score(pass(mk(0))) != 0.0 { return 1; }
+    if score(pass(mk(1))) != -5.0 { return 2; }
+    if score(pass(mk(2))) != 200.0 - 123456789012.0 + 7.0 + 2.5 { return 3; }
+    if score(pass(mk(3))) != 24.0 { return 4; }
+    if score(pass(mk(4))) != 509.0 { return 5; }
+    if score(pass(mk(5))) != 1.5 - 2.5 + 6.0 { return 6; }
+    if score(pass(mk(6))) != 72.0 { return 7; }
+    let all = [mk(0), mk(1), mk(2), mk(3), mk(4), mk(5), mk(6)];
+    let mut t = 0.0;
+    for i in 0..7 { t += score(pass(all[i])); }
+    if t != 0.0 - 5.0 + (200.0 - 123456789012.0 + 7.0 + 2.5) + 24.0 + 509.0 + 5.0 + 72.0 { return 8; }
+    return 0;
+}

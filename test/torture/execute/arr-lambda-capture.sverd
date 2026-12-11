@@ -1,0 +1,16 @@
+// Lambdas that capture an array by reference and a view by copy, applied to sections (3.8)
+[[noinline]] fn apply<F>(v: View<mut i64, 1>, f: F) where F: fn(i64) -> i64 { for i in 0..v.len() { v[i] = f(v[i]); } }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(10);
+  let mut t = Array::<i64, 1>::new(4);
+  for i in 0..10 { a[i] = i as i64; }
+  for i in 0..4 { t[i] = (i * i) as i64; }
+  let tv = t.view();
+  let k: i64 = 3;
+  apply(a[2..8], [k, tv](x: i64) -> i64 { return x * k + tv[3]; });
+  if a[1] != 1 || a[2] != 2 * 3 + 9 || a[7] != 7 * 3 + 9 || a[8] != 8 { return 1; }
+  let mut acc: i64 = 0;
+  let s = [&mut acc, &a](i: isize) -> i64 { *acc += a[i]; return *acc; };
+  if s(2) != 15 || s(3) != 15 + 18 { return 2; }
+  return 0;
+}

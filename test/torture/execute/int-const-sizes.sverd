@@ -1,0 +1,20 @@
+// Integer constant expressions as array sizes and value arguments: casts, negative division, nesting (plan 3.10, 3.9).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const fn sz(x: u8) -> isize { return (x as isize) + 1; }
+const N: isize = sz(255);
+const M: isize = (-7) / 2 + (-7) % 2 * 10;
+struct B<K: isize> { d: [K]u8 }
+fn klen<K: isize>(b: &B<K>) -> isize { return K; }
+fn twice<K: isize>() -> isize { return K * 2; }
+
+fn main() -> i32 {
+    let a: [N]u8 = [7; N];
+    let b: [M + 14]i8 = [0; M + 14];
+    let c = B::<4 * 2 + 1> { d: [0; 9] };
+    if N != 256 || M != -13 || klen(&c) != 9 { return 1; }
+    if a[255] != 7 || b[0] != 0 { return 2; }
+    if twice::<(M + 20) / 2>() != 6 || twice::<(-9) / 2>() != -8 { return 3; }
+    unsafe { printf("%lld %lld %lld\n", N, M, klen(&c)); }
+    return 0;
+}
+// stdout: 256 -13 9

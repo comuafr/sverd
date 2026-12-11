@@ -1,0 +1,4 @@
+// A suffixed literal does not convert to another type.
+// error: expected 'i64', found 'i32'
+const A: i64 = 5i32;
+fn main() -> i32 { return 0; }

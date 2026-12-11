@@ -1,0 +1,4 @@
+// try on an Option in a function that returns a Result.
+// error: returns from a function that returns an 'Option'
+fn f() -> Result<i32, i32> { let o: Option<i32> = Option::Some(1); let x = try o; return Result::Ok(x); }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,17 @@
+// Self assignments and same-section updates need no temporary and change nothing wrong (3.6 D19)
+[[noinline]] fn selfv(a: View<mut f64, 1>) { a = a; a[..] = a[..]; }
+[[noinline]] fn dbl(a: View<mut f64, 1>) { let n = a.len(); a[1..n] = a[1..n] + a[1..n]; a[..] = a - a + a; }
+[[noinline]] fn neg(a: View<mut f64, 2>) { a = -a; a = 0.0 - a; a = -(-a); }
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(4);
+  for i in 0..4 { a[i] = (i + 1) as f64; }
+  selfv(a);
+  for i in 0..4 { if a[i] != (i + 1) as f64 { return 1; } }
+  dbl(a);
+  if a[0] != 1.0 || a[1] != 4.0 || a[3] != 8.0 { return 2; }
+  let mut m = Array::<f64, 2>::new(2, 2);
+  m[0, 0] = 1.0; m[1, 0] = 2.0; m[0, 1] = 3.0; m[1, 1] = 4.0;
+  neg(m);
+  if m[0, 0] != 1.0 || m[1, 1] != 4.0 { return 3; }
+  return 0;
+}

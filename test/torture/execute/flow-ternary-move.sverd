@@ -1,0 +1,18 @@
+// a move-only value moved in one branch of a ternary inside a loop is dropped exactly once either way (3.5).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("~%d,", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn use1(t: T) -> i32 { return t.id; }
+fn main() -> i32 {
+    let mut s: i32 = 0;
+    for i in 0..3 {
+        let t = mk(i as i32);
+        s += (i == 1) ? use1(t) : 100;
+        unsafe { printf("e%ld,", i); }
+    }
+    if s != 201 { return 1; }
+    unsafe { printf("\n"); }
+    return 0;
+}
+// stdout: e0,~0,~1,e1,e2,~2,

@@ -1,5 +1,6 @@
 #include "sverd/Parse/Parser.h"
 #include "llvm/ADT/StringExtras.h"
+#include <cmath>
 #include <cstdlib>
 
 using namespace sverd;
@@ -20,6 +21,17 @@ bool Parser::expect(TK K, const char *Context) {
   Diags.error(tok().Loc,
               llvm::Twine("expected '") + getTokenSpelling(K) + "' " + Context);
   return false;
+}
+
+bool Parser::tooDeep(bool Is) {
+  if (!Is)
+    return false;
+  if (!TooDeep)
+    Diags.error(tok().Loc, "the program is nested too deeply here for the "
+                           "compiler");
+  TooDeep = true;
+  Pos = Tokens.size() - 1;
+  return true;
 }
 
 void Parser::unsupported(const llvm::Twine &What) {
@@ -123,9 +135,14 @@ Parser::Attributes Parser::parseAttributes() {
         }
         expect(TK::RParen, "after attribute argument");
       }
-      if (Name.Text == "inline" && !HasArg)
+      bool IsInline = Name.Text == "inline" && !HasArg;
+      bool IsNoInline = Name.Text == "noinline" && !HasArg;
+      if ((IsInline && A.Inline == InlineKind::Never) ||
+          (IsNoInline && A.Inline == InlineKind::Always))
+        Diags.error(Name.Loc, "'inline' and 'noinline' contradict each other");
+      if (IsInline)
         A.Inline = InlineKind::Always;
-      else if (Name.Text == "noinline" && !HasArg)
+      else if (IsNoInline)
         A.Inline = InlineKind::Never;
       else if (Name.Text == "cold" && !HasArg)
         A.Cold = true;
@@ -270,10 +287,11 @@ void Parser::parseItem(TranslationUnit &TU) {
       skipToItem();
       return;
     }
-    if (at(TK::ColonColon))
+    if (at(TK::ColonColon)) {
       unsupported("a nested module path");
-    while (!at(TK::Semi) && !at(TK::Eof))
-      consume();
+      while (tryConsume(TK::ColonColon))
+        tryConsume(TK::Identifier);
+    }
     expect(TK::Semi, "after the import");
     TU.Imports.push_back({Loc, Name.Text, nullptr});
     return;
@@ -875,6 +893,12 @@ std::vector<WherePredicate> Parser::parseWhere() {
       P.Param = consume().Text;
       consume(); // :
       P.Bound = parseType();
+      if (at(TK::Plus)) {
+        Diags.error(tok().Loc, "each constraint is written apart: '" + P.Param +
+                                   ": A, " + P.Param + ": B'");
+        consume();
+        parseType();
+      }
     } else {
       P.Cond = parseCond();
     }
@@ -939,6 +963,12 @@ Done:
 
 TypeRepr *Parser::parseType() {
   SourceLoc Loc = tok().Loc;
+  Nesting N(*this);
+  if (tooDeep(Depth > MaxDepth)) {
+    auto *T = Ctx.make<TypeRepr>(TypeRepr::Named, Loc);
+    T->Name = "<error>";
+    return T;
+  }
   switch (tok().Kind) {
   case TK::Identifier: {
     auto *T = Ctx.make<TypeRepr>(TypeRepr::Named, Loc);
@@ -1032,6 +1062,9 @@ TypeRepr *Parser::parseType() {
 BlockStmt *Parser::parseBlock() {
   SourceLoc Loc = tok().Loc;
   std::vector<Stmt *> Stmts;
+  Nesting N(*this);
+  if (tooDeep(Depth > MaxDepth))
+    return Ctx.make<BlockStmt>(Loc, Stmts);
   if (!expect(TK::LBrace, "to open a block"))
     return Ctx.make<BlockStmt>(Loc, Stmts);
   bool Saved = NoStructLit;
@@ -1485,10 +1518,10 @@ static unsigned getBinaryOp(TK K, BinaryOp &Op) {
 
 Expr *Parser::parseBinary(unsigned MinPrec) {
   Expr *LHS = parseCast();
-  for (;;) {
+  for (unsigned Chain = 0;; ++Chain) {
     BinaryOp Op;
     unsigned Prec = getBinaryOp(tok().Kind, Op);
-    if (Prec == 0 || Prec < MinPrec)
+    if (Prec == 0 || Prec < MinPrec || tooDeep(Chain > MaxChain))
       return LHS;
     SourceLoc Loc = consume().Loc;
     Expr *RHS = parseBinary(Prec + 1);
@@ -1507,6 +1540,9 @@ Expr *Parser::parseCast() {
 
 Expr *Parser::parseUnary() {
   SourceLoc Loc = tok().Loc;
+  Nesting N(*this);
+  if (tooDeep(Depth > MaxDepth))
+    return Ctx.make<IntLitExpr>(Loc, 0, "");
   switch (tok().Kind) {
   case TK::Minus:
     consume();
@@ -1578,8 +1614,10 @@ std::vector<Expr *> Parser::parseIndexList() {
 
 Expr *Parser::parsePostfix() {
   Expr *E = parsePrimary();
-  for (;;) {
+  for (unsigned Chain = 0;; ++Chain) {
     SourceLoc Loc = tok().Loc;
+    if (tooDeep(Chain > MaxChain))
+      return E;
     if (tryConsume(TK::LParen)) {
       std::vector<Expr *> Args = parseExprList(TK::RParen);
       expect(TK::RParen, "after arguments");
@@ -1652,6 +1690,14 @@ Expr *Parser::parsePrimary() {
       }
       if (!expect(TK::Identifier, "after '::'"))
         return Ctx.make<NameExpr>(T.Loc, T.Text);
+      // `geom::Point { x: 1.0 }`, a struct of another module.
+      if (!Qual && at(TK::LBrace) && !NoStructLit &&
+          (peek().is(TK::RBrace) ||
+           (peek().is(TK::Identifier) && peek(2).is(TK::Colon)))) {
+        Expr *Lit = parseStructLit(Member, {});
+        llvm::cast<StructLitExpr>(Lit)->Qualifier = T.Text;
+        return Lit;
+      }
       auto *P = Ctx.make<PathExpr>(T.Loc, T.Text, Member.Text, Member.Loc);
       P->QualRepr = Qual;
       if (at(TK::ColonColon) && peek().is(TK::Less)) {
@@ -1742,7 +1788,7 @@ Expr *Parser::parseIntLiteral(const Token &T) {
     Text = Text.drop_front(2);
   }
   uint64_t Value = 0;
-  bool Overflow = false;
+  bool Overflow = false, AnyDigit = false;
   size_t I = 0;
   for (; I != Text.size(); ++I) {
     char C = Text[I];
@@ -1751,13 +1797,14 @@ Expr *Parser::parseIntLiteral(const Token &T) {
     unsigned Digit = llvm::hexDigitValue(C);
     if (Digit >= Radix)
       break;
-    uint64_t Next = Value * Radix + Digit;
-    if ((Next - Digit) / Radix != Value)
-      Overflow = true;
-    Value = Next;
+    AnyDigit = true;
+    Overflow |= __builtin_mul_overflow(Value, uint64_t(Radix), &Value);
+    Overflow |= __builtin_add_overflow(Value, uint64_t(Digit), &Value);
   }
   if (Overflow)
     Diags.error(T.Loc, "integer literal is too large");
+  if (!AnyDigit)
+    Diags.error(T.Loc, "expected digits after '" + T.Text.substr(0, 2) + "'");
   return Ctx.make<IntLitExpr>(T.Loc, Value, Text.substr(I));
 }
 
@@ -1780,8 +1827,12 @@ Expr *Parser::parseFloatLiteral(const Token &T) {
       break;
     Digits += C;
   }
-  return Ctx.make<FloatLitExpr>(T.Loc, std::strtod(Digits.c_str(), nullptr),
-                                T.Text.substr(I));
+  double Value = std::strtod(Digits.c_str(), nullptr);
+  if (std::isinf(Value))
+    Diags.error(T.Loc, "float literal is too large");
+  auto *F = Ctx.make<FloatLitExpr>(T.Loc, Value, T.Text.substr(I));
+  F->Digits = Ctx.intern(Digits);
+  return F;
 }
 
 Expr *Parser::parseStringLiteral(const Token &T) {

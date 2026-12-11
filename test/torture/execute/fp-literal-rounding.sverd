@@ -1,0 +1,37 @@
+// Decimal literals round correctly to the nearest f64: ties, one digit past a tie, subnormal edge (plan 3.11).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let one = id(1.0);
+    let eps = id(2.220446049250313e-16);                     // 2^-52
+    // exactly halfway between 1 and 1 + 2^-52: ties to even, so 1
+    if 1.00000000000000011102230246251565404236316680908203125 != one { return 1; }
+    // a hair above the tie: rounds up
+    if 1.00000000000000011102230246251565404236316680908203126 != one + eps { return 2; }
+    // a hair below the next tie (1 + 1.5 * 2^-52): down; at the tie: even (1 + 2 * 2^-52)
+    if 1.00000000000000033306690738754696212708950042724609374 != one + eps { return 3; }
+    if 1.00000000000000033306690738754696212708950042724609375 != one + eps + eps { return 4; }
+    if 9007199254740993.0 != 9007199254740992.0 { return 5; }
+    if 9007199254740993.0000000000000001 != 9007199254740994.0 { return 6; }
+    if 9007199254740995.0 != 9007199254740996.0 { return 7; }
+    // the subnormal edge
+    let tiny = id(4.9406564584124654e-324);
+    if 2.4703282292062327e-324 != 0.0 { return 8; }
+    if 2.4703282292062328e-324 != tiny { return 9; }
+    if 2.2250738585072011e-308 >= id(2.2250738585072014e-308) { return 10; }
+    if 2.2250738585072014e-308 != id(2.2250738585072014e-308) * 1.0 { return 11; }
+    if !(2.2250738585072011e-308 > 0.0) { return 12; }
+    // the largest finite value and the first overflow
+    if 1.7976931348623157e308 * 2.0 <= 1.7976931348623157e308 { return 13; }
+    if 1.7976931348623157e308 + 1.0 != 1.7976931348623157e308 { return 14; }
+    // long mantissas with exponents
+    if 123456789012345678901234567890e-10 != 12345678901234567890.1234567890 && 
+       123456789012345678901234567890e-10 != 12345678901234567890.123456789 { return 15; }
+    if 0.000000000000000000000000000000000000000000000001e48 != one { return 16; }
+    if 1e0 != one || 10e-1 != one || 0.1e1 != one || 1_0e-1 != one || 1e+0 != one { return 17; }
+    if 5e-324 != tiny { return 18; }
+    if 0.0e100 != 0.0 || !(1.0 / 0e-5 > 0.0) { return 19; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

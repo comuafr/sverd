@@ -1,0 +1,13 @@
+// Two modules export generics with the same name and signature, called by qualified name with the same type arguments in main (and in a third module): the instances must stay distinct.
+import p;
+import q;
+import r;
+fn main() -> i32 {
+    if p::tw(1i32, 2i32) != 1 || q::tw(1i32, 2i32) != 2 { return 1; }
+    if p::conv(5i32) != 5 || q::conv(6i32) != 6 { return 2; }
+    let b = Box::<i32>::mk(3);
+    let c = Crate::<i32>::mk(4);
+    if Box::tag(&b) != 11 || Crate::tag(&c) != 22 { return 3; }
+    if viap() != 101 || viaq() != 202 { return 4; }
+    return 0;
+}

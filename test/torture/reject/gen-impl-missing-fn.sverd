@@ -1,0 +1,6 @@
+// An impl that lacks a requirement.
+// error: still does not satisfy 'Z'
+concept Z<T> { fn z() -> T; fn y(x: &T) -> i32; }
+struct A { v: i32 }
+impl Z<A> for A { fn z() -> A { return A { v: 1 }; } }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,20 @@
+// bounds and step are evaluated exactly once, left to right (3.13).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Ctr { n: isize }
+fn tick(c: &mut Ctr, v: isize) -> isize { c.n += 1; unsafe { printf("%ld;", c.n); } return v; }
+fn main() -> i32 {
+    let mut c = Ctr { n: 0 };
+    let mut s: isize = 0;
+    for i in tick(&mut c, 0)..tick(&mut c, 5) step tick(&mut c, 2) { s += i; }
+    if c.n != 3 { return 1; }
+    if s != 6 { return 2; }
+    unsafe { printf("\n"); }
+    let mut k: isize = 0;
+    for i in tick(&mut c, 0)..=tick(&mut c, 3) { k += 1; }
+    if c.n != 5 { return 3; }
+    if k != 4 { return 4; }
+    unsafe { printf("\n"); }
+    return 0;
+}
+// stdout: 1;2;3;
+// stdout: 4;5;

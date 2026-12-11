@@ -82,6 +82,7 @@ public:
   Type *getBuiltin(BuiltinType::BuiltinKind K) { return &Builtins[K]; }
   Type *getISize() { return getBuiltin(BuiltinType::ISize); }
   Type *getF64() { return getBuiltin(BuiltinType::F64); }
+  Type *getF32() { return getBuiltin(BuiltinType::F32); }
   Type *getBool() { return getBuiltin(BuiltinType::Bool); }
   Type *getVoid() { return getBuiltin(BuiltinType::Void); }
   Type *getU8() { return getBuiltin(BuiltinType::U8); }

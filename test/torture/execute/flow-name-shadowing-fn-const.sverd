@@ -1,0 +1,27 @@
+// a local shadows a function, a const and a closure in nested scopes; the function stays reachable through a pointer.
+const N: isize = 4;
+fn f(x: i64) -> i64 { return x + 1; }
+fn rec(g: fn(i64) -> i64, n: i64) -> i64 { if n == 0 { return 0; } return g(n) + rec(g, n - 1); }
+fn main() -> i32 {
+    // local shadows the function; function still callable through its pointer
+    let g: fn(i64) -> i64 = f;
+    let f = 10;
+    if g(1) != 2 { return 1; }
+    if f != 10 { return 2; }
+    // loop variable named like a const
+    let mut s: isize = 0;
+    for N in 0..3 { s += N; }
+    if s != 3 || N != 4 { return 3; }
+    // closure shadows a function name
+    {
+        let f = [](x: i64) -> i64 { return x * 2; };
+        if f(4) != 8 { return 4; }
+        if rec(f, 3) != 12 { return 5; }
+    }
+    if rec(g, 3) != 9 { return 6; }
+    // a local of function-pointer type that is the same name as the parameter of a callee
+    let n: i64 = 100;
+    let r = rec(g, 2);
+    if r != 5 || n != 100 { return 7; }
+    return 0;
+}

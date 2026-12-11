@@ -1,0 +1,4 @@
+// Whole-array fill through a read-only view
+// error: it needs a 'View<mut f64, 1>'
+fn f(a: View<f64, 1>) { a[..] = 1.0; }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,8 @@
+// A view used after a conditional drop of its array (3.4 rule 3, 3.5)
+// error: which it refers to, was moved
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(3);
+  let v = a.view();
+  if a.len() > 1 { std::drop(a); }
+  return v[0] as i32;
+}

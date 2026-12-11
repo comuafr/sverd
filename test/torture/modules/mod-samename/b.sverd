@@ -1,0 +1,6 @@
+struct Node { p: f64 }
+const K: i32 = 20;
+fn helper(n: &Node) -> i32 { return (n.p * 2.0) as i32 + K; }
+pub fn id<T>(x: T) -> T { let n: Node = Node { p: 1.0 }; return x; }
+pub fn fb() -> i32 { let n: Node = id(Node { p: 3.0 }); return helper(&n); }
+pub fn gb<T>(v: T) -> i32 where T: Copy { let n: Node = Node { p: 5.0 }; return helper(&n); }

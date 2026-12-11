@@ -1,0 +1,10 @@
+// error: does not return a value on all paths
+// one arm of a match falls through.
+enum E { A, B }
+fn f(e: E) -> i32 {
+    match e {
+        E::A => { return 1; }
+        E::B => { }
+    }
+}
+fn main() -> i32 { return 0; }

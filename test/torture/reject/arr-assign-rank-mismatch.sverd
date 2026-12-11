@@ -1,0 +1,3 @@
+// Assigning a rank 1 array to a rank 2 one
+// error: rank
+fn main() -> i32 { let mut a = Array::<f64, 2>::new(3, 3); let b = Array::<f64, 1>::new(3); a = b; return 0; }

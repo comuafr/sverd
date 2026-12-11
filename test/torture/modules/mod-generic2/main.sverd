@@ -1,0 +1,16 @@
+// Generics of one module instantiated by two other modules and main, with the same and different types; private helpers, private same-named struct, nested generic structs, arrays of T, lambdas in generic bodies.
+import g;
+import h;
+fn main() -> i32 {
+    if h1() != 19.0 { return 1; }
+    if h2() != 8 { return 2; }
+    if h3() != 8 { return 3; }
+    if csum(3) != 4.5 { return 4; }
+    let n = nest(2.5);
+    if n.v.v != 2.5 || n.v.n != 1 { return 5; }
+    if use2(3i32, 4i32) != 3 { return 6; }
+    let a = mkarr(3, 7i32);
+    if a[2] != 7 { return 8; }
+    if unwrap_w(wrap(9i32)) != 9 { return 9; }
+    return 0;
+}

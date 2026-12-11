@@ -1,0 +1,47 @@
+// Bitwise operators: ~, &, |, ^ on every width, and their precedence against comparison and arithmetic (plan 4).
+[[noinline]] fn a8(x: i8) -> i8 { return x; }
+[[noinline]] fn u8v(x: u8) -> u8 { return x; }
+[[noinline]] fn a16(x: u16) -> u16 { return x; }
+[[noinline]] fn a64(x: i64) -> i64 { return x; }
+[[noinline]] fn u64v(x: u64) -> u64 { return x; }
+[[noinline]] fn a32(x: i32) -> i32 { return x; }
+
+fn main() -> i32 {
+    if ~a8(0) != -1 || ~a8(-1) != 0 || ~a8(127) != -128 || ~a8(-128) != 127 { return 1; }
+    if ~u8v(0) != 255 || ~u8v(255) != 0 || ~u8v(0x0F) != 0xF0 { return 2; }
+    if ~a16(0) != 65535 || ~~a16(1234) != 1234 { return 3; }
+    if ~a64(0) != -1 || ~u64v(0) != 0xFFFF_FFFF_FFFF_FFFFu64 { return 4; }
+    if (a8(-128) & a8(127)) != 0 || (a8(-128) | a8(127)) != -1 || (a8(-128) ^ a8(127)) != -1 { return 5; }
+    if (u8v(0xAA) & u8v(0x55)) != 0 || (u8v(0xAA) | u8v(0x55)) != 0xFF { return 6; }
+    if (a64(-1) ^ a64(-1)) != 0 || (u64v(5) ^ u64v(3)) != 6 { return 7; }
+    // & binds tighter than ^, tighter than |
+    if (a32(1) | a32(2) & a32(3)) != 3 { return 8; }
+    if (a32(6) ^ a32(3) & a32(1)) != 7 { return 9; }
+    if (a32(1) | a32(2) ^ a32(3)) != 1 { return 10; }
+    // bitwise tighter than comparisons (unlike C)
+    if !(a32(6) & a32(3) == 2) { return 11; }
+    if !(a32(4) | a32(1) == 5) { return 12; }
+    if !(a32(5) ^ a32(1) != 5) { return 13; }
+    if !(a32(1) | a32(2) < 4) { return 14; }
+    // arithmetic tighter than bitwise
+    if (a32(1) + a32(2) & a32(3)) != 3 { return 15; }
+    if (a32(8) | a32(1) + a32(1)) != 10 { return 16; }
+    if (a32(7) & a32(2) * a32(2)) != 4 { return 17; }
+    // unary operators bind tighter than binary
+    if (~a32(0) & 0xFF) != 255 { return 18; }
+    if (-a32(1) & 0xFF) != 255 { return 19; }
+    if (~a32(5) + 1) != -5 { return 20; }
+    if !(!(a32(1) == 2)) != false { return 21; }
+    // compound assignment
+    let mut x: u8 = 0xF0;
+    x &= u8v(0x3C); if x != 0x30 { return 22; }
+    x |= u8v(0x0F); if x != 0x3F { return 23; }
+    x ^= u8v(0xFF); if x != 0xC0 { return 24; }
+    let mut y: i64 = a64(-1);
+    y &= a64(0x7FFF_FFFF_FFFF_FFFF); if y != 9223372036854775807 { return 25; }
+    y ^= a64(-1); if y != -9223372036854775807 - 1 { return 26; }
+    // bool bitwise-free logical operators short-circuit and precedence
+    let t = a32(1) < 2 && a32(3) > 2 || a32(0) == 1;
+    if !t { return 27; }
+    return 0;
+}

@@ -1,0 +1,8 @@
+// The same nested field twice.
+// error: may overlap
+struct In { x: i32, y: i32 }
+struct Out { a: In, b: In, arr: [3]i32 }
+fn two(p: &mut i32, q: &i32) { *p = *q; }
+fn two2(p: &mut In, q: &In) { }
+fn idx(i: isize) -> isize { return i; }
+fn main() -> i32 { let mut o = Out { a: In { x: 1, y: 2 }, b: In { x: 3, y: 4 }, arr: [1, 2, 3] }; two(&mut o.a.x, &o.a.x); return 0; }

@@ -1,0 +1,47 @@
+// Compile-time and run-time agree on u64 high-bit, u8 and i16 comparisons, division, shifts and wrapping arithmetic (plan 3.10).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const fn f(a: u64, b: u64) -> u64 {
+    let mut r: u64 = 0;
+    if a > b { r += 1; }
+    if a >= b { r += 2; }
+    if a < b { r += 4; }
+    if a <= b { r += 8; }
+    if a != b { r += 16; }
+    return r * 1000003 + a / b + (a % b) * 7 + (a >> 1) + (a >> 63) * 11 + (a << 1) + (a * b) + (a - b) + (a + b) + (a ^ b) + (a & b) + (a | b) + ~a;
+}
+const fn g(a: u8, b: u8) -> i32 {
+    let mut r: i32 = 0;
+    if a > b { r += 1; } if a < b { r += 2; } if a >= b { r += 4; } if a <= b { r += 8; }
+    return r * 100000 + (a / b) as i32 + (a % b) as i32 * 7 + (a >> 1) as i32 + (a >> 7) as i32 * 11 + (a * b) as i32 + (a - b) as i32 + (a + b) as i32 + (~a) as i32 + (a << 1) as i32;
+}
+const fn h(a: i16, b: i16) -> i32 {
+    let mut r: i32 = 0;
+    if a > b { r += 1; } if a < b { r += 2; } if a >= b { r += 4; } if a <= b { r += 8; }
+    return r * 100000 + (a / b) as i32 + (a % b) as i32 * 7 + (a >> 1) as i32 + (a >> 15) as i32 * 11 + (a & b) as i32 + (a | b) as i32 + (a ^ b) as i32 + (~a) as i32 + (a << 1) as i32;
+}
+const A: u64 = f(0x8000_0000_0000_0001, 3);
+const B: u64 = f(3, 0x8000_0000_0000_0001);
+const C: u64 = f(0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF_FFFE);
+const D: i32 = g(255, 3);
+const E: i32 = g(3, 255);
+const F: i32 = g(128, 128);
+const G: i32 = h(-32768, 3);
+const H: i32 = h(32767, -3);
+const I: i32 = h(-1, -32768);
+[[noinline]] fn nu(x: u64) -> u64 { return x; }
+[[noinline]] fn n8(x: u8) -> u8 { return x; }
+[[noinline]] fn n16(x: i16) -> i16 { return x; }
+fn main() -> i32 {
+    if A != f(nu(0x8000_0000_0000_0001), nu(3)) { return 1; }
+    if B != f(nu(3), nu(0x8000_0000_0000_0001)) { return 2; }
+    if C != f(nu(0xFFFF_FFFF_FFFF_FFFF), nu(0xFFFF_FFFF_FFFF_FFFE)) { return 3; }
+    if D != g(n8(255), n8(3)) { return 4; }
+    if E != g(n8(3), n8(255)) { return 5; }
+    if F != g(n8(128), n8(128)) { return 6; }
+    if G != h(n16(-32768), n16(3)) { return 7; }
+    if H != h(n16(32767), n16(-3)) { return 8; }
+    if I != h(n16(-1), n16(-32768)) { return 9; }
+    unsafe { printf("%llu %d %d\n", A, D, G); }
+    return 0;
+}
+// stdout: 7686143364064646586 500984 939906

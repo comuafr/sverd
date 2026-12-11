@@ -1,0 +1,13 @@
+// Generic struct owning an Array<T,1> instantiated at f64, i32, u8 (plan §3.9).
+struct H<T> { items: Array<T, 1>, n: isize }
+fn mk<T>(n: isize) -> H<T> { return H { items: Array::<T, 1>::new(n), n: n }; }
+fn len<T>(h: &H<T>) -> isize { return h.items.len() + h.n; }
+fn main() -> i32 {
+    let h = mk::<f64>(3);
+    let g = mk::<i32>(0);
+    let k = mk::<u8>(2);
+    let mut x = Array::<i32, 1>::new(2);
+    x[0] = 4;
+    if len(&h) != 6 || len(&g) != 0 || len(&k) != 4 { return 1; }
+    return 0;
+}

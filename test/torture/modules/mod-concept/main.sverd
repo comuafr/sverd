@@ -1,0 +1,24 @@
+// A concept of one module satisfied by types of others: structurally (a witness in the type's module), by impl in the concept's module, by impl in the type's module; associated types; generics instantiated in main.
+import conc;
+import shape;
+struct Tri { b: f64 }
+impl Area<Tri> for Tri { fn area(x: &Tri) -> f64 { return x.b / 2.0; } }
+fn main() -> i32 {
+    let r = rects();
+    if total(r) != 12.0 { return 1; }
+    let t = Array::<Tri, 1>::new(2);
+    let mut t2 = t;
+    t2[0] = Tri { b: 4.0 };
+    t2[1] = Tri { b: 6.0 };
+    if total(t2) != 5.0 { return 2; }
+    let u = Array::<Unit, 1>::new(1);
+    let mut u2 = u;
+    u2[0] = Unit { w: 2.5 };
+    if total(u2) != 2.5 { return 3; }
+    let z = Cx { re: 1.5, im: 9.0 };
+    let y = roundtrip(z);
+    if y.re != 1.5 || y.im != 0.0 { return 4; }
+    if twice_re(z) != 1.5 { return 5; }
+    if twice_re(2.25) != 2.25 { return 6; }
+    return 0;
+}

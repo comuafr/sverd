@@ -1,0 +1,5 @@
+// A constant defined from itself through integer arithmetic.
+// error: depends on itself
+const A: i32 = B + 1;
+const B: i32 = A * 2;
+fn main() -> i32 { return A; }

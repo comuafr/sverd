@@ -1,0 +1,27 @@
+// clone of arrays and views of them: deep copy, extents kept, independent storage (3.5)
+[[noinline]] fn mk(n: isize, m: isize) -> Array<i32, 2> {
+  let mut a = Array::<i32, 2>::new(n, m);
+  for j in 0..m, i in 0..n { a[i, j] = (i + 100 * j) as i32; }
+  return a;
+}
+fn main() -> i32 {
+  let mut a = mk(3, 4);
+  let mut b = clone(&a);
+  b[2, 3] = -1;
+  a[0, 0] = -2;
+  if a[2, 3] != 302 || b[0, 0] != 0 || b[2, 3] != -1 { return 1; }
+  if b.extent(0) != 3 || b.extent(1) != 4 { return 2; }
+  a = clone(&a);
+  if a[1, 1] != 101 || a[0, 0] != -2 { return 3; }
+  let mut z = Array::<i32, 2>::new(0, 3);
+  let w = clone(&z);
+  if w.extent(1) != 3 || w.len() != 0 { return 4; }
+  let mut one = mk(1, 1);
+  let mut o2 = clone(&one);
+  o2[0, 0] = 5;
+  if one[0, 0] != 0 { return 5; }
+  b = a;
+  b[1, 1] = 0;
+  if a[1, 1] != 101 || b[1, 1] != 0 { return 6; }
+  return 0;
+}

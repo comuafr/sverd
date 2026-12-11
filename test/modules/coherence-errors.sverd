@@ -1,0 +1,22 @@
+// RUN: %not %sverdc -I %S/Inputs %s -o %t 2>&1 | %FileCheck %s
+
+// What two modules say must agree (plan §3.14).
+
+import amb_c;
+import amb_t;
+import labs_a;
+
+// One C function has one signature in the whole program.
+// CHECK: labs_a.sverd:1:17: error: the C function 'labs' is declared with another signature in the module 'coherence_errors'
+// CHECK: coherence-errors.sverd:[[@LINE+1]]:17: note: the other declaration is here
+extern "C" { fn labs(x: i32) -> i32; }
+
+pub fn main() -> i32 {
+    let s: Sq = Sq { s: 1.0 };
+    // The module of the type and that of the concept each have a witness:
+    // neither is chosen silently.
+    // CHECK: coherence-errors.sverd:[[@LINE+2]]:{{[0-9]+}}: error: 'Sq' does not satisfy 'T: Area', which 'total' requires
+    // CHECK: note: both the module of the type and that of the concept have a 'area(&Sq) -> f64': an 'impl' says which one counts
+    let a: f64 = total(&s);
+    return 0;
+}

@@ -1,0 +1,47 @@
+// math functions on special values: NaN, infinities, signed zeros, negative arguments (plan 3.11, 7).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+fn isnan(x: f64) -> bool { return x != x; }
+fn main() -> i32 {
+    let z = id(0.0);
+    let nan = z / z;
+    let inf = id(1.0) / z;
+    let nz = -z;
+    if !isnan(sqrt(id(-1.0))) { return 1; }
+    if sqrt(inf) != inf { return 2; }
+    if !isnan(sqrt(nan)) { return 3; }
+    if floor(id(-0.5)) != -1.0 || ceil(id(-0.5)) != 0.0 { return 4; }
+    if !(1.0 / ceil(id(-0.5)) < 0.0) { return 5; }      // ceil(-0.5) = -0
+    if floor(inf) != inf || ceil(-inf) != -inf { return 6; }
+    if !isnan(floor(nan)) || !isnan(ceil(nan)) { return 7; }
+    if floor(id(2.0)) != 2.0 || ceil(id(2.0)) != 2.0 { return 8; }
+    if floor(id(-2.0)) != -2.0 || ceil(id(-2.0)) != -2.0 { return 9; }
+    if floor(id(4503599627370497.0)) != 4503599627370497.0 { return 10; }
+    if ceil(id(4503599627370497.5)) != 4503599627370498.0 { return 11; }
+    if abs(-inf) != inf { return 12; }
+    if !isnan(abs(nan)) { return 13; }
+    if !(1.0 / abs(nz) > 0.0) { return 14; }
+    if abs(id(-3.0)) != 3.0 { return 15; }
+    if !isnan(fma(inf, z, 1.0)) { return 16; }
+    if fma(id(3.0), id(4.0), id(5.0)) != 17.0 { return 17; }
+    // fused: no intermediate rounding
+    let e = id(1.0 / 134217728.0);                 // 2^-27
+    if fma(1.0 + e, 1.0 - e, -1.0) != -(e * e) { return 18; }
+    if hypot(inf, nan) != inf { return 19; }
+    if hypot(nan, id(1.0)) == hypot(nan, id(1.0)) { return 20; }
+    if hypot(id(3.0), id(4.0)) != 5.0 { return 21; }
+    if hypot(id(1e200), id(1e200)) != 1.4142135623730951e200 { return 22; }
+    if pow(id(2.0), id(10.0)) != 1024.0 { return 23; }
+    if pow(nan, z) != 1.0 { return 24; }
+    if pow(id(1.0), nan) != 1.0 { return 25; }
+    if pow(z, id(-1.0)) != inf { return 26; }
+    if !isnan(pow(id(-8.0), id(1.0) / id(3.0))) { return 27; }
+    if exp(-inf) != 0.0 || exp(inf) != inf || exp(z) != 1.0 { return 28; }
+    if log(z) != -inf || log(id(1.0)) != 0.0 || !isnan(log(id(-1.0))) { return 29; }
+    if sin(z) != 0.0 || cos(z) != 1.0 { return 30; }
+    if !(1.0 / sin(nz) < 0.0) { return 31; }
+    if !isnan(sin(inf)) || !isnan(cos(inf)) { return 32; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

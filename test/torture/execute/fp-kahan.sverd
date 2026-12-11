@@ -1,0 +1,46 @@
+// Kahan summation only works if the compiler never reassociates plain float code (plan 3.11, D13), f64 and f32.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn kahan(a: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    let mut c = 0.0;
+    for i in 0..a.len() {
+        let y = a[i] - c;
+        let t = s + y;
+        c = (t - s) - y;
+        s = t;
+    }
+    return s;
+}
+[[noinline]] fn kahanf(a: View<f32, 1>) -> f32 {
+    let mut s = 0.0f32;
+    let mut c = 0.0f32;
+    for i in 0..a.len() {
+        let y = a[i] - c;
+        let t = s + y;
+        c = (t - s) - y;
+        s = t;
+    }
+    return s;
+}
+[[noinline]] fn plain(a: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..a.len() { s += a[i]; }
+    return s;
+}
+[[noinline]] fn plainf(a: View<f32, 1>) -> f32 {
+    let mut s = 0.0f32;
+    for i in 0..a.len() { s += a[i]; }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(1000);
+    let mut b = Array::<f32, 1>::new(1000);
+    for i in 0..1000 { a[i] = 0.1; b[i] = 0.1; }
+    if kahan(a) != 100.0 { return 1; }
+    if plain(a) != 99.9999999999986 { return 2; }
+    if kahanf(b) != 100.0f32 { return 3; }
+    if plainf(b) != 99.9990463256836f32 { return 4; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

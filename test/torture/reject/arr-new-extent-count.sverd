@@ -1,0 +1,3 @@
+// Array::new takes one extent per dimension
+// error: expects 2 extents, 1 given
+fn main() -> i32 { let a = Array::<f64, 2>::new(3); return 0; }

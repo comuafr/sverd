@@ -1,0 +1,5 @@
+// error: which is not '[[pure]]'
+// a pure function calling a function that is not pure.
+[[pure]] fn f(x: i32) -> i32 { return g(x); }
+fn g(x: i32) -> i32 { return x; }
+fn main() -> i32 { return f(1); }

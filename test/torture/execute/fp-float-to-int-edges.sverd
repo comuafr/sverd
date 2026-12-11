@@ -1,0 +1,38 @@
+// Float to integer conversions at the edges of each integer type, exact in range (plan 3.11), runtime and const.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+const fn c64(x: f64) -> i64 { return x as i64; }
+const fn cu64(x: f64) -> u64 { return x as u64; }
+const fn cf32(x: f32) -> i32 { return x as i32; }
+const A: i64 = c64(9223372036854774784.0);       // 2^63 - 1024, the largest f64 below 2^63
+const B: i64 = c64(-9223372036854775808.0);
+const C: u64 = cu64(18446744073709549568.0);     // 2^64 - 2048
+const D: i32 = cf32(2147483520.0f32);            // 2^31 - 128, the largest f32 below 2^31
+const E: i64 = c64(-0.99999999999999989);
+fn main() -> i32 {
+    if id(9223372036854774784.0) as i64 != 9223372036854774783 + 1 { return 1; }
+    if A != 9223372036854774784 { return 2; }
+    if id(-9223372036854775808.0) as i64 != -9223372036854775807 - 1 { return 3; }
+    if B != -9223372036854775807 - 1 { return 4; }
+    if id(18446744073709549568.0) as u64 != 18446744073709549568 { return 5; }
+    if C != 18446744073709549568 { return 6; }
+    if idf(2147483520.0f32) as i32 != 2147483520 { return 7; }
+    if D != 2147483520 { return 8; }
+    if idf(-2147483648.0f32) as i32 != -2147483647 - 1 { return 9; }
+    if id(4294967295.0) as u32 != 4294967295 { return 10; }
+    if id(4294967295.9) as u32 != 4294967295 { return 11; }
+    if id(-0.9999999999999999) as i64 != 0 || E != 0 { return 12; }
+    if id(-0.0) as i32 != 0 || id(-0.0) as u8 != 0 { return 13; }
+    if id(65535.5) as u16 != 65535 { return 14; }
+    if id(-128.5) as i8 != -128 { return 15; }
+    if id(127.99) as i8 != 127 { return 16; }
+    if idf(255.9f32) as u8 != 255 { return 17; }
+    if id(2251799813685248.5) as i64 != 2251799813685248 { return 18; }
+    if id(9007199254740993.0) as i64 != 9007199254740992 { return 19; }
+    if (id(9007199254740991.0) as i64) as f64 != 9007199254740991.0 { return 20; }
+    if ((id(123456789.0) as i32) as f32) as i32 != 123456792 { return 21; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

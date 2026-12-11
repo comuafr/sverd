@@ -1,0 +1,3 @@
+// A constant negative extent is refused at compile time (3.6)
+// error: is negative
+fn main() -> i32 { let a = Array::<f64, 1>::new(-1); return 0; }

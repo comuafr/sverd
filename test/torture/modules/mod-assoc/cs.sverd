@@ -1,0 +1,14 @@
+pub concept Shape<T> {
+  type Buf;
+  type Id;
+  fn make(x: &T) -> T::Buf;
+  fn total(b: &T::Buf) -> f64;
+  fn tag(x: &T) -> T::Id;
+}
+pub concept Named<T> requires Shape<T> {
+  fn show(i: &T::Id) -> i32;
+}
+pub struct Pair<A, B> { a: A, b: B }
+pub fn keep<T>(x: &T) -> T::Buf where T: Shape { let b = make(x); let unused = make(x); let t = tag(x); return b; }
+pub fn pass<T>(b: T::Buf, x: &T) -> f64 where T: Shape { return total(&b); }
+pub fn all<T>(x: &T) -> f64 where T: Named { let i: T::Id = tag(x); return pass::<T>(keep(x), x) + show(&i) as f64; }

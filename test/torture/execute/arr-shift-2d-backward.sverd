@@ -1,0 +1,22 @@
+// Rank 2: shift along the second (slow) dimension and along both, with the source behind or ahead (3.6 D19)
+[[noinline]] fn colsright(a: View<mut i32, 2>) { let n = a.extent(1); a[.., 1..n] = a[.., 0..n-1]; }
+[[noinline]] fn colsleft(a: View<mut i32, 2>) { let n = a.extent(1); a[.., 0..n-1] = a[.., 1..n]; }
+[[noinline]] fn rowsdown(a: View<mut i32, 2>) { let m = a.extent(0); a[1..m, ..] = a[0..m-1, ..] * 2; }
+fn main() -> i32 {
+  let mut a = Array::<i32, 2>::new(4, 6);
+  for j in 0..6, i in 0..4 { a[i, j] = (10 * j + i) as i32; }
+  colsright(a);
+  for j in 1..6, i in 0..4 { if a[i, j] != (10 * (j - 1) + i) as i32 { return 1; } }
+  if a[2, 0] != 2 { return 2; }
+  for j in 0..6, i in 0..4 { a[i, j] = (10 * j + i) as i32; }
+  colsleft(a);
+  for j in 0..5, i in 0..4 { if a[i, j] != (10 * (j + 1) + i) as i32 { return 3; } }
+  if a[3, 5] != 53 { return 4; }
+  for j in 0..6, i in 0..4 { a[i, j] = (10 * j + i) as i32; }
+  rowsdown(a);
+  for j in 0..6 {
+    if a[0, j] != (10 * j) as i32 { return 5; }
+    for i in 1..4 { if a[i, j] != 2 * (10 * j + i - 1) as i32 { return 6; } }
+  }
+  return 0;
+}

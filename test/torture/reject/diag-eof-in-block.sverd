@@ -1,0 +1,5 @@
+// error: expected '}' to close the block
+// the file ends inside a function body.
+fn main() -> i32 {
+    let x = 1;
+    return 0;

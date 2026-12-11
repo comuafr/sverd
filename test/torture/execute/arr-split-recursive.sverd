@@ -1,0 +1,30 @@
+// Recursive split_at on odd lengths and ranks, writes through the halves (3.4)
+[[noinline]] fn rec(v: View<mut i64, 1>, depth: i64) {
+  if v.len() <= 1 { if v.len() == 1 { v[0] = depth; } return; }
+  let s = v.split_at((v.len() + 1) / 3);
+  rec(s.left, depth + 1);
+  rec(s.right, depth + 1);
+}
+[[noinline]] fn cols(a: View<mut i64, 2>, tag: i64) {
+  if a.extent(1) == 0 { return; }
+  if a.extent(1) == 1 { for i in 0..a.extent(0) { a[i, 0] = tag; } return; }
+  let s = a.split_at(a.extent(1) - 1);
+  cols(s.left, tag + 1);
+  cols(s.right, tag * 100);
+}
+fn main() -> i32 {
+  let mut v = Array::<i64, 1>::new(10);
+  rec(v, 0);
+  // 10 -> 3|7 ; 3 -> 1|2 ; 2 -> 0|2?? (2/3=0) -> left empty right 2 -> loop
+  // check only that every element was written and is in 1..20
+  for i in 0..10 { if v[i] < 1 || v[i] > 20 { return 1; } }
+  let mut a = Array::<i64, 2>::new(3, 4);
+  a = 0;
+  cols(a, 1);
+  // column 3 = 100, then col 2 -> split of 3 cols: left 2 cols (tag 2) right col (tag 200)
+  for i in 0..3 { if a[i, 3] != 100 { return 2; } }
+  for i in 0..3 { if a[i, 2] != 200 { return 3; } }
+  for i in 0..3 { if a[i, 1] != 300 { return 4; } }
+  for i in 0..3 { if a[i, 0] != 4 { return 5; } }
+  return 0;
+}

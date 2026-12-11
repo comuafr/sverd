@@ -1,0 +1,51 @@
+// Loop bounds and steps at integer extremes, with isize and other integer types (plan 3.13).
+[[noinline]] fn n(x: isize) -> isize { return x; }
+[[noinline]] fn n8(x: i8) -> i8 { return x; }
+[[noinline]] fn nu8(x: u8) -> u8 { return x; }
+
+fn main() -> i32 {
+    let big: isize = 9223372036854775807;
+    // inclusive range ending at the maximum value must terminate
+    let mut c: isize = 0;
+    for i in n(big - 3)..=n(big) { c += 1; if i < big - 3 { return 1; } }
+    if c != 4 { return 2; }
+    // descending to the minimum
+    let lo: isize = -9223372036854775807 - 1;
+    c = 0;
+    for i in n(lo + 3)..=n(lo) step -1 { c += 1; }
+    if c != 4 { return 3; }
+    // large step does not overflow past the end
+    c = 0;
+    for i in n(0)..n(big) step 4611686018427387904 { c += 1; }
+    if c != 2 { return 4; }
+    c = 0;
+    for i in n(big - 5)..=n(big) step 4 { c += 1; }
+    if c != 2 { return 5; }
+    // empty ranges
+    c = 0;
+    for i in n(5)..n(5) { c += 1; }
+    for i in n(5)..n(4) { c += 1; }
+    for i in n(4)..=n(3) { c += 1; }
+    for i in n(0)..n(10) step -1 { c += 1; }
+    for i in n(10)..n(0) step 1 { c += 1; }
+    if c != 0 { return 6; }
+    // loops are over isize: narrow values are widened at the bounds
+    let mut s: i32 = 0;
+    for i in (n8(120) as isize)..=(n8(127) as isize) { s += i as i32; }
+    if s != 988 { return 7; }
+    s = 0;
+    for i in (n8(-128) as isize)..=(n8(-126) as isize) { s += i as i32; }
+    if s != -381 { return 8; }
+    s = 0;
+    for i in (nu8(253) as isize)..=(nu8(255) as isize) { s += i as i32; }
+    if s != 762 { return 9; }
+    s = 0;
+    for i in (nu8(2) as isize)..=(nu8(0) as isize) step -1 { s = s * 10 + i as i32; }
+    if s != 210 { return 10; }
+    // loop variable is a copy: bounds are evaluated once
+    let mut m: isize = 4;
+    c = 0;
+    for i in 0..m { m = 100; c += 1; }
+    if c != 4 { return 11; }
+    return 0;
+}

@@ -1,0 +1,10 @@
+// Constants defined out of order and used as an array size (plan §3.10).
+const fn f(n: isize) -> isize { return n + 1; }
+const N: isize = f(M);
+const M: isize = f(0);
+struct S { a: [3]i32 }
+fn size<K: isize>(a: [K]i32) -> isize { return K; }
+fn main() -> i32 {
+    let a: [N]i32 = [0; 2];
+    return (size(a) - 2) as i32 + (N - 2) as i32;
+}

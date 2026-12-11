@@ -1,0 +1,4 @@
+// try on an integer.
+// error: needs an 'Option' or a 'Result'
+fn f() -> Option<i32> { let x = try 5; return Option::Some(x); }
+fn main() -> i32 { return 0; }

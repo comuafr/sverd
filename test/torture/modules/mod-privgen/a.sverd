@@ -1,0 +1,4 @@
+fn conv<T>(x: T) -> T where T: Copy { return x; }
+fn tag() -> i32 { return 1; }
+pub fn fa(x: i32) -> i32 { return conv(x) + tag(); }
+pub fn pa<T>(x: T) -> i32 where T: Copy { return tag(); }

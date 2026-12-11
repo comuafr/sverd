@@ -1,0 +1,37 @@
+// Zero-field structs: copied, nested, kept in arrays and in enums; one with a destructor is still destroyed once each.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct E { }
+struct W { e: E, x: i32, f: E }
+struct Z { }
+fn drop(z: &mut Z) { unsafe { printf("z\n"); } }
+struct HasZ { a: Z, n: i32, b: Z }
+enum Sh { Nothing(E), Two(E, i32), Zed(Z) }
+fn f(e: E) -> E { return e; }
+fn g(w: W) -> W { return W { e: f(w.e), x: w.x + 1, f: w.f }; }
+fn mkz() -> Z { return Z { }; }
+fn main() -> i32 {
+    let e = E { };
+    let w = g(W { e: f(e), x: 3, f: e });
+    if w.x != 4 { return 1; }
+    let arr = [e; 4];
+    let arr2 = [W { e: e, x: 1, f: e }, w];
+    if arr2[1].x != 4 { return 2; }
+    let s = Sh::Two(e, 9);
+    match s { Sh::Two(_, n) => { if n != 9 { return 3; } } _ => { return 4; } }
+    let n = Sh::Nothing(f(e));
+    unsafe { printf("start\n"); }
+    let h = HasZ { a: mkz(), n: 1, b: mkz() };
+    let zs = [mkz(), mkz()];
+    let ze = Sh::Zed(mkz());
+    mkz();
+    unsafe { printf("end\n"); }
+    return 0;
+}
+// stdout: start
+// stdout: z
+// stdout: end
+// stdout: z
+// stdout: z
+// stdout: z
+// stdout: z
+// stdout: z

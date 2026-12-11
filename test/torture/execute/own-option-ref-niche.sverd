@@ -1,0 +1,29 @@
+// Option<&T> niche corner cases: reference to an empty struct, to a zero-length array, to another Option<&T>, in arrays and in generics.
+struct E { }
+fn pe(e: &E, k: bool) -> Option<&E> { if k { return Option::Some(e); } return Option::None; }
+fn pz(a: &[0]i32, k: bool) -> Option<&[0]i32> { if k { return Option::Some(a); } return Option::None; }
+fn po(o: &Option<&i32>, k: bool) -> Option<&Option<&i32>> { if k { return Option::Some(o); } return Option::None; }
+fn count<T>(v: View<Option<&T>, 1>) -> i32 { let mut n: i32 = 0; for i in 0..v.len() { if is_some(&v[i]) { n += 1; } } return n; }
+fn main() -> i32 {
+    let e = E { };
+    let q = pe(&e, true); if !is_some(&q) { return 1; }
+    let n = pe(&e, false);
+    if is_some(&n) { return 2; }
+    let z: [0]i32 = [];
+    let r = pz(&z, true);
+    if !is_some(&r) { return 3; }
+    let x: i32 = 5;
+    let inner = Option::Some(&x);
+    let none: Option<&i32> = Option::None;
+    let a = po(&inner, true);
+    let b = po(&none, true);
+    match a { Option::Some(i) => { match *i { Option::Some(v) => { if *v != 5 { return 4; } } Option::None => { return 5; } } } Option::None => { return 6; } }
+    match b { Option::Some(i) => { match *i { Option::Some(_) => { return 7; } Option::None => {} } } Option::None => { return 8; } }
+    let c = po(&none, false);
+    if is_some(&c) { return 9; }
+    let y: i32 = 6;
+    let mut arr = Array::<Option<&i32>, 1>::new(4);
+    arr[0] = Option::Some(&x); arr[1] = Option::None; arr[2] = Option::Some(&y); arr[3] = Option::None;
+    if count(arr) != 2 { return 10; }
+    return 0;
+}

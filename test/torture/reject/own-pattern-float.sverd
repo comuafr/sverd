@@ -1,0 +1,4 @@
+// A float literal pattern.
+// error: expected a pattern
+enum E { A, B(i32), C(i32, i32) }
+fn main() -> i32 { let x = 1.5; match x { 1.5 => {} _ => {} } return 0; }

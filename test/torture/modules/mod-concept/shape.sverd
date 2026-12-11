@@ -1,0 +1,15 @@
+import conc;
+pub struct Rect { w: f64, h: f64 }
+// structural witness, in the module of the type
+pub fn area(r: &Rect) -> f64 { return r.w * r.h; }
+pub struct Cx { re: f64, im: f64 }
+impl Field<Cx> for Cx {
+  type Real = f64;
+  fn re(x: Cx) -> f64 { return x.re; }
+  fn from(r: f64) -> Cx { return Cx { re: r, im: 0.0 }; }
+}
+pub fn rects() -> Array<Rect, 1> {
+    let mut a = Array::<Rect, 1>::new(3);
+    for i in 0..3 { a[i] = Rect { w: (i + 1) as f64, h: 2.0 }; }
+    return a;
+}

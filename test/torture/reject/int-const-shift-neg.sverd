@@ -1,0 +1,5 @@
+// A negative shift count in a const fn call.
+// error: shift by -1 is out of range
+const fn sh(a: i64, b: i64) -> i64 { return a >> b; }
+const A: i64 = sh(4, -1);
+fn main() -> i32 { return 0; }

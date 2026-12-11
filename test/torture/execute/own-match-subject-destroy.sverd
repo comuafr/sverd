@@ -1,0 +1,30 @@
+// A match without a name that takes a move-only value reads the place in place; a temporary subject is destroyed after the match.
+// stdout: w;|
+// stdout: x;|
+// stdout: y;|
+// stdout: z;d2;|
+// stdout: u;d3;d4;|
+// stdout: 1;|
+// stdout: d1;|
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+enum S { Free, One(T), Two(T, T) }
+fn nl() { unsafe { printf("|\n"); } }
+fn run() {
+    let e = S::One(mk(1));
+    match e { _ => { unsafe { printf("w;"); } } }
+    nl();
+    match e { S::Free => {} _ => { unsafe { printf("x;"); } } }
+    nl();
+    match e { S::Two(_, _) => {} S::One(_) => { unsafe { printf("y;"); } } S::Free => {} }
+    nl();
+    match S::One(mk(2)) { _ => { unsafe { printf("z;"); } } }
+    nl();
+    match S::Two(mk(3), mk(4)) { S::Two(_, _) => { unsafe { printf("u;"); } } _ => {} }
+    nl();
+    match &e { S::One(t) => { unsafe { printf("%d;", t.id); } } _ => {} }
+    nl();
+}
+fn main() -> i32 { run(); nl(); return 0; }

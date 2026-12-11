@@ -141,6 +141,9 @@ class Analysis {
       value(cast<BinaryExpr>(E)->LHS);
       return value(cast<BinaryExpr>(E)->RHS);
     case Expr::EK_Cast:
+      I->Fx.Panics |= cast<CastExpr>(E)->Checked &&
+                      cast<CastExpr>(E)->Sub->Ty->isFloat() &&
+                      E->Ty->isInteger();
       return value(cast<CastExpr>(E)->Sub);
     case Expr::EK_Coerce:
       return value(cast<CoerceExpr>(E)->Sub);
@@ -321,7 +324,7 @@ class Analysis {
       return stmt(cast<WhileStmt>(S)->Body);
     case Stmt::SK_For: {
       const auto *Fo = cast<ForStmt>(S);
-      I->Fx.Panics |= Fo->CheckStep;
+      I->Fx.Panics |= Fo->CheckStep || Fo->CheckRange;
       // A step the compiler does not know could be zero.
       I->Loops |= !isa<IntLitExpr>(Fo->Step);
       value(Fo->Lo);

@@ -1,0 +1,4 @@
+// match is a statement, not an expression.
+// error: expected an expression, found 'match'
+enum E { A, B(i32), C(i32, i32) }
+fn main() -> i32 { let n = 1; let m = match n { _ => 1 }; return 0; }

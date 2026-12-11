@@ -1,0 +1,47 @@
+// Subnormals are kept (no flush to zero) in f64 and f32, scalar and in a loop (plan 3.11).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+[[noinline]] fn halve(a: View<mut f64, 1>) { for i in 0..a.len() { a[i] = a[i] * 0.5; } }
+[[noinline]] fn halvef(a: View<mut f32, 1>) { for i in 0..a.len() { a[i] = a[i] * 0.5f32; } }
+fn main() -> i32 {
+    let minnorm = id(2.2250738585072014e-308);
+    let sub = minnorm * 0.5;
+    if sub == 0.0 { return 1; }
+    if !(sub < minnorm) || !(sub > 0.0) { return 2; }
+    if sub + sub != minnorm { return 3; }
+    let tiny = id(4.9406564584124654e-324);
+    if tiny == 0.0 { return 4; }
+    if tiny * 0.5 != 0.0 { return 5; }          // rounds to even: zero
+    if tiny * 0.75 != tiny { return 6; }
+    if tiny * 1.5 != tiny * 2.0 { return 7; }   // 1.5 ties to even: 2
+    if (tiny + tiny) / tiny != 2.0 { return 8; }
+    if minnorm - sub != sub { return 9; }
+    let mut a = Array::<f64, 1>::new(9);
+    for i in 0..9 { a[i] = minnorm; }
+    for r in 0..51 { halve(a); }
+    // 2^-1022 * 2^-51 = 2^-1073 = 2 * tiny
+    for i in 0..9 { if a[i] != tiny * 2.0 { return 10; } }
+    halve(a);
+    for i in 0..9 { if a[i] != tiny { return 11; } }
+    halve(a);
+    for i in 0..9 { if a[i] != 0.0 { return 12; } }
+    let fmin = idf(1.17549435e-38f32);
+    let fsub = fmin * 0.5f32;
+    if fsub == 0.0f32 || !(fsub < fmin) { return 13; }
+    if fsub + fsub != fmin { return 14; }
+    let mut b = Array::<f32, 1>::new(17);
+    for i in 0..17 { b[i] = fmin; }
+    for r in 0..22 { halvef(b); }
+    // 2^-126 * 2^-22 = 2^-148 = 2 * 2^-149
+    let ftiny = idf(1.4012985e-45f32);
+    for i in 0..17 { if b[i] != ftiny * 2.0f32 { return 15; } }
+    // f32 subnormal widens exactly
+    if (ftiny as f64) != 1.401298464324817e-45 { return 16; }
+    // an f64 value below f32 range goes to f32 subnormal / zero
+    if (id(1e-40) as f32) == 0.0f32 { return 17; }
+    if (id(1e-50) as f32) != 0.0f32 { return 18; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

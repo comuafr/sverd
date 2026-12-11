@@ -79,6 +79,8 @@ class Sema {
     std::map<llvm::StringRef, std::vector<FunctionDecl *>> Functions;
   };
   std::map<const ModuleInfo *, NameSet> ModuleNames;
+  /// The first declaration of each C function, in any module.
+  std::map<llvm::StringRef, FunctionDecl *> ExternDecls;
   /// The program has more than one module. With one, the names never move.
   bool MultiModule = false;
   /// The module whose names are current; null for the prelude.
@@ -101,6 +103,10 @@ class Sema {
   /// Removes the functions of `impl` blocks of other modules that are not
   /// `pub`.
   void dropHidden(std::vector<FunctionDecl *> &Fns) const;
+  /// What the type \p P of a parameter tells an argument before the call
+  /// is resolved: nothing when it depends on a type parameter, except for
+  /// `[N]i32`, which gives a literal the type of its elements.
+  static Type *argumentHint(Type *P);
   /// The module that declares the struct or the enum \p T is; null for
   /// any other type and for a type of the prelude.
   static const ModuleInfo *homeOf(const Type *T);

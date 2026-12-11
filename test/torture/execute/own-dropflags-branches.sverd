@@ -1,0 +1,31 @@
+// Moves on some branches only, several variables, nested ifs, early return after a move.
+struct T { p: *mut i32, id: i32 }
+fn drop(t: &mut T) { unsafe { *t.p = *t.p * 10 + t.id; } }
+fn eat(t: T) { }
+fn mk(p: *mut i32, id: i32) -> T { return T { p: p, id: id }; }
+fn f(p: *mut i32, a: bool, b: bool) -> i32 {
+    let x = mk(p, 1);
+    let y = mk(p, 2);
+    if a {
+        eat(x);
+        if b { eat(y); return 0; }
+    } else {
+        if b { eat(y); }
+    }
+    return 5;
+}
+fn main() -> i32 {
+    let mut n: i32 = 0;
+    let p = &mut n as *mut i32;
+    unsafe {
+        // a,b = true,true: eat(x) -> 1, eat(y) -> 12, return: nothing left
+        f(p, true, true); if n != 12 { return 1; } n = 0;
+        // true,false: eat(x)=1, then end: y -> 12
+        f(p, true, false); if n != 12 { return 2; } n = 0;
+        // false,true: eat(y)=2, then x -> 21
+        f(p, false, true); if n != 21 { return 3; } n = 0;
+        // false,false: y then x -> 21
+        f(p, false, false); if n != 21 { return 4; }
+    }
+    return 0;
+}

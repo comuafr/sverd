@@ -1,0 +1,5 @@
+import c1;
+pub const X: isize = Y + 1;
+pub const Z: isize = tw(c1::Y) + pubhid(X);
+pub const W: f64 = 0.5 * (Z as f64);
+pub const fn zz(n: isize) -> isize { return n * Z; }

@@ -1,0 +1,15 @@
+// for over empty, single and reversed ranges, inclusive and exclusive (3.13).
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn count(a: isize, b: isize) -> isize { let mut c: isize = 0; for i in a..b { c += 1; } return c; }
+fn counti(a: isize, b: isize) -> isize { let mut c: isize = 0; for i in a..=b { c += 1; } return c; }
+fn main() -> i32 {
+    if count(id(0), id(0)) != 0 { return 1; }
+    if count(id(3), id(4)) != 1 { return 2; }
+    if count(id(5), id(2)) != 0 { return 3; }
+    if counti(id(0), id(0)) != 1 { return 4; }
+    if counti(id(5), id(2)) != 0 { return 5; }
+    if counti(id(-3), id(3)) != 7 { return 6; }
+    if count(id(-5), id(-2)) != 3 { return 7; }
+    if counti(id(-2), id(-2)) != 1 { return 8; }
+    return 0;
+}

@@ -1,0 +1,20 @@
+pub enum Shape { Circle(f64), Rect(f64, f64), Nothing }
+pub enum Err { Neg(i32), Big }
+pub fn area(s: &Shape) -> f64 {
+    match *s { Shape::Circle(r) => { return 3.0 * r * r; } Shape::Rect(w, h) => { return w * h; } Shape::Nothing => { return 0.0; } }
+}
+pub fn parse(x: i32) -> Result<i32, Err> {
+    if x < 0 { return Result::Err(Err::Neg(x)); }
+    if x > 100 { return Result::Err(Err::Big); }
+    return Result::Ok(x * 2);
+}
+pub fn find(xs: View<i32, 1>, k: i32) -> Option<isize> {
+    for i in 0..xs.len() { if xs[i] == k { return Option::Some(i); } }
+    return Option::None;
+}
+pub fn chain(a: i32, b: i32) -> Result<i32, Err> {
+    let x = try parse(a);
+    let y = try parse(b);
+    return Result::Ok(x + y);
+}
+pub fn pick<T>(o: Option<T>, d: T) -> T where T: Copy { match o { Option::Some(v) => { return v; } Option::None => { return d; } } }

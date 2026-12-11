@@ -1,0 +1,34 @@
+// Views as enum payloads and in struct fields: matched by value and by reference, written through, passed along.
+enum Slice { Empty, Rd(View<f64, 1>), Wr(View<mut f64, 1>, i32) }
+struct Win { v: View<mut f64, 1>, lo: isize }
+fn sum(s: &Slice) -> f64 {
+    match s {
+        Slice::Empty => { return 0.0; }
+        Slice::Rd(v) => { let mut t = 0.0; for i in 0..v.len() { t += v[i]; } return t; }
+        Slice::Wr(v, k) => { let mut t = *k as f64; for i in 0..v.len() { t += v[i]; } return t; }
+    }
+}
+fn fill(s: Slice, x: f64) {
+    match s {
+        Slice::Wr(v, _) => { for i in 0..v.len() { v[i] = x; } }
+        _ => {}
+    }
+}
+fn win_sum(w: &Win) -> f64 { let mut t = 0.0; for i in w.lo..w.v.len() { t += w.v[i]; } return t; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(6);
+    for i in 0..6 { a[i] = i as f64; }
+    let e = Slice::Empty;
+    let r = Slice::Rd(a.view());
+    let w = Slice::Wr(a[2..5], 100);
+    if sum(&e) != 0.0 || sum(&r) != 15.0 || sum(&w) != 109.0 { return 1; }
+    fill(w, 7.0);
+    if a[1] != 1.0 || a[2] != 7.0 || a[4] != 7.0 || a[5] != 5.0 { return 2; }
+    let win = Win { v: a[1..], lo: 2 };
+    if win_sum(&win) != 7.0 + 7.0 + 5.0 { return 3; }
+    win.v[4] = 0.0;
+    if a[5] != 0.0 { return 4; }
+    let o: Option<View<f64, 1>> = Option::Some(a[..2]);
+    match o { Option::Some(v) => { if v.len() != 2 || v[1] != 1.0 { return 5; } } Option::None => { return 6; } }
+    return 0;
+}

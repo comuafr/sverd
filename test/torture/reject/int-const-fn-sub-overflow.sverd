@@ -1,0 +1,5 @@
+// A signed subtraction overflow reached through a loop in a const fn.
+// error: overflow of 'i8' in '-'
+const fn f(n: i8) -> i8 { let mut x: i8 = 0; for i in 0..(n as isize) { x -= 20; } return x; }
+const A: i8 = f(7);
+fn main() -> i32 { return 0; }

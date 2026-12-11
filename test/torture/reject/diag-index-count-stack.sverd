@@ -1,0 +1,6 @@
+// error: a stack array takes exactly one index
+// two indices on a stack array.
+fn main() -> i32 {
+    let a: [3]i32 = [1, 2, 3];
+    return a[0, 1];
+}

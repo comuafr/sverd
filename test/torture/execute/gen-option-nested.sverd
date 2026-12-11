@@ -1,0 +1,18 @@
+// Nested Option/Result through generic functions, try, Option<&T> (plan §3.9, §3.12).
+fn lift<T>(x: T) -> Option<T> { return Option::Some(x); }
+fn flat<T>(o: Option<Option<T>>) -> Option<T> { match o { Option::Some(i) => { return i; } Option::None => { return Option::None; } } }
+fn unwrap_or<T>(o: Option<T>, d: T) -> T where T: Copy { match o { Option::Some(v) => { return v; } Option::None => { return d; } } }
+fn both<T, E>(a: Result<T, E>) -> Result<Option<T>, E> { match a { Result::Ok(v) => { return Result::Ok(Option::Some(v)); } Result::Err(e) => { return Result::Err(e); } } }
+fn chain(x: i32) -> Result<i32, u8> { let r: Result<i32, u8> = Result::Ok(x); let v = try r; return Result::Ok(v + 1); }
+fn main() -> i32 {
+    let a = lift(lift(5i16));
+    let f = flat(a);
+    if unwrap_or(f, 0i16) != 5i16 { return 1; }
+    let n: Option<Option<f64>> = Option::Some(Option::None);
+    if unwrap_or(flat(n), 2.5) != 2.5 { return 2; }
+    let r: Result<bool, i8> = Result::Err(-3i8);
+    match both(r) { Result::Ok(o) => { return 3; } Result::Err(e) => { if e != -3i8 { return 4; } } }
+    match chain(4) { Result::Ok(v) => { if v != 5 { return 5; } } Result::Err(e) => { return 6; } }
+    let t: Option<&i32> = Option::None;
+    return 0;
+}

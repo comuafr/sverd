@@ -1,0 +1,39 @@
+// The math functions on f32 give f32 results close to the f64 ones and exact where IEEE fixes them (plan 7).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+fn close(a: f32, b: f64) -> bool {
+    let d = (a as f64) - b;
+    let m = if_abs(b);
+    return abs(d) <= 1.0e-6 * (m + 1.0e-3);
+}
+fn if_abs(x: f64) -> f64 { if x < 0.0 { return -x; } return x; }
+fn main() -> i32 {
+    let x = idf(0.75f32);
+    let y = id(0.75);
+    if !close(exp(x), exp(y)) { return 1; }
+    if !close(log(x), log(y)) { return 2; }
+    if !close(sin(x), sin(y)) { return 3; }
+    if !close(cos(x), cos(y)) { return 4; }
+    if !close(tan(x), tan(y)) { return 5; }
+    if !close(pow(x, 3.0f32), pow(y, 3.0)) { return 6; }
+    if !close(hypot(x, 1.0f32), hypot(y, 1.0)) { return 7; }
+    if sqrt(idf(2.25f32)) != 1.5f32 { return 8; }
+    if floor(idf(-2.5f32)) != -3.0f32 || ceil(idf(-2.5f32)) != -2.0f32 { return 9; }
+    if abs(idf(-0.0f32)) != 0.0f32 || abs(idf(-3.5f32)) != 3.5f32 { return 10; }
+    if fma(idf(2.0f32), idf(3.0f32), idf(1.0f32)) != 7.0f32 { return 11; }
+    // fused in f32: (1 + 2^-12)(1 - 2^-12) - 1 = -2^-24 exactly
+    let e = idf(0.000244140625f32);                 // 2^-12
+    if fma(1.0f32 + e, 1.0f32 - e, -1.0f32) != -(e * e) { return 12; }
+    if min(idf(1.0f32), idf(2.0f32)) != 1.0f32 || max(idf(1.0f32), idf(2.0f32)) != 2.0f32 { return 13; }
+    if pow(idf(2.0f32), idf(-1.0f32)) != 0.5f32 { return 14; }
+    if exp(idf(0.0f32)) != 1.0f32 || log(idf(1.0f32)) != 0.0f32 { return 15; }
+    let big = exp(idf(100.0f32));                   // overflows f32, not f64
+    if !(big > 3.4e38f32) { return 16; }
+    if !(exp(id(100.0)) < 1.0e44) { return 17; }
+    let nan = sqrt(idf(-1.0f32));
+    if nan == nan { return 18; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

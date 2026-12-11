@@ -1,0 +1,17 @@
+// Functions whose every path returns, in forms that look like they might not: infinite loop, match with returns, panic at the end, nested blocks.
+enum E { A, B, C }
+fn inf(x: i32) -> i32 { while true { if x > 0 { return 1; } return 2; } }
+fn m(e: E) -> i32 { match e { E::A => { return 10; } E::B => { return 20; } E::C => { return 30; } } }
+fn blk(x: i32) -> i32 { { { if x > 0 { return 1; } else { return 2; } } } }
+fn pn(x: i32) -> i32 { if x > 0 { return 1; } panic("x must be positive"); }
+fn mixed(x: i32) -> i32 { if x > 5 { return 5; } else if x > 2 { return 2; } else { { return 0; } } }
+[[noinline]] fn one() -> i32 { return 1; }
+fn main() -> i32 {
+    if inf(one()) != 1 { return 1; }
+    if inf(0 - one()) != 2 { return 2; }
+    if m(E::B) + m(E::C) != 50 { return 3; }
+    if blk(one()) != 1 { return 4; }
+    if pn(one()) != 1 { return 5; }
+    if mixed(one() * 6) != 5 || mixed(3) != 2 || mixed(0) != 0 { return 6; }
+    return 0;
+}

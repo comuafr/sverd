@@ -1,0 +1,3 @@
+// Arithmetic does not apply to bool.
+// error: does not apply
+fn main() -> i32 { let x = true + false; return 0; }

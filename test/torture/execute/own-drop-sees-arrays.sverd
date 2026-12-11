@@ -1,0 +1,26 @@
+// A destructor sees its Array field intact; the fields (arrays) are freed only after its body, an outer destructor runs before its fields'.
+// stdout: |
+// stdout: |
+// stdout: log 5 sum 0 len 0;outer 10 21;log 5 sum 21 len 2;log 5 sum 41 len 2;log 5 sum 6 len 3;|
+// stdout: |
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Log { data: Array<f64, 1>, n: i32 }
+fn drop(l: &mut Log) {
+    let mut t = 0.0;
+    for i in 0..l.data.len() { t += l.data[i]; }
+    l.n = 5;
+    unsafe { printf("log %d sum %g len %d;", l.n, t, l.data.len() as i32); }
+}
+struct Outer { l: Log, tail: Log }
+fn drop(o: &mut Outer) { unsafe { printf("outer %g %g;", o.l.data[0], o.tail.data[1]); } }
+fn nl() { unsafe { printf("|\n"); } }
+fn mk(v: f64, n: isize) -> Log { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = v + i as f64; } return Log { data: a, n: 0 }; }
+fn run() {
+    let a = mk(1.0, 3);
+    nl();
+    let o = Outer { l: mk(10.0, 2), tail: mk(20.0, 2) };
+    nl();
+    let e = mk(0.0, 0);
+}
+fn run0() -> i32 { run(); nl(); return 0; }
+fn main() -> i32 { let r = run0(); nl(); return r; }

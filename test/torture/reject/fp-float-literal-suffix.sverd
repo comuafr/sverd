@@ -1,0 +1,6 @@
+// A float literal takes only f32 or f64 as suffix.
+fn main() -> i32 {
+    let x = 1.5i32;
+    return 0;
+}
+// error: invalid floating-point literal suffix

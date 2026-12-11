@@ -1,0 +1,26 @@
+// Loops with steps (positive, negative) over arrays and sections: a prefix recurrence in both directions (3.13)
+[[noinline]] fn prefix(a: View<mut i64, 1>) { for i in 1..a.len() { a[i] += a[i - 1]; } }
+[[noinline]] fn suffix(a: View<mut i64, 1>) { for i in a.len() - 2..-1 step -1 { a[i] += a[i + 1]; } }
+[[noinline]] fn evens(a: View<mut i64, 1>) { for i in 0..a.len() step 2 { a[i] = -1; } }
+fn main() -> i32 {
+  let lens = [1, 2, 3, 7, 8, 9, 15, 16, 17, 33];
+  for k in 0..10 {
+    let n = lens[k];
+    let mut a = Array::<i64, 1>::new(n);
+    a = 1;
+    prefix(a);
+    for i in 0..n { if a[i] != i as i64 + 1 { return 1; } }
+    a = 1;
+    suffix(a);
+    for i in 0..n { if a[i] != (n - i) as i64 { return 2; } }
+    a = 7;
+    evens(a);
+    for i in 0..n { if a[i] != (i % 2 == 0 ? -1 : 7) { return 3; } }
+    let mut c: i64 = 0;
+    for i in n - 1..-1 step -2 { c += a[i]; }
+    let mut d: i64 = 0;
+    for i in 0..n { if (n - 1 - i) % 2 == 0 { d += a[i]; } }
+    if c != d { return 4; }
+  }
+  return 0;
+}

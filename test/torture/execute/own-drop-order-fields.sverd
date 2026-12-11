@@ -1,0 +1,20 @@
+// Destructor order: the struct's own drop first, then its fields in declaration order, nested (plan 3.5).
+// stdout: O
+// stdout: 21
+// stdout: 1
+// stdout: 11
+// stdout: 30
+// stdout: end
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("%d\n", t.id); } }
+struct Inner { a: T, b: T }
+struct Outer { c: T, inner: Inner, d: T }
+fn drop(o: &mut Outer) { unsafe { printf("O\n"); } }
+fn main() -> i32 {
+    {
+        let o = Outer { c: T { id: 21 }, inner: Inner { a: T { id: 1 }, b: T { id: 11 } }, d: T { id: 30 } };
+    }
+    unsafe { printf("end\n"); }
+    return 0;
+}

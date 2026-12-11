@@ -1,0 +1,29 @@
+// Generic functions over View<T, R> with value parameters, instantiated for several element types and ranks (3.9)
+[[noinline]] fn total<T>(v: View<T, 1>, zero: T) -> T where T: Copy, T: Add {
+  let mut s = zero;
+  for i in 0..v.len() { s = s + v[i]; }
+  return s;
+}
+concept Add<T> { fn operator+(a: T, b: T) -> T; }
+[[noinline]] fn trace<T>(a: View<T, 2>, zero: T) -> T where T: Copy, T: Add {
+  let mut s = zero;
+  for i in 0..a.extent(0) { if i < a.extent(1) { s = s + a[i, i]; } }
+  return s;
+}
+[[noinline]] fn first<T, N: isize>(a: [N]T) -> T where T: Copy, N > 0 { return a[0]; }
+[[noinline]] fn fillv<T>(v: View<mut T, 1>, x: T) where T: Copy { for i in 0..v.len() { v[i] = x; } }
+fn main() -> i32 {
+  let mut a = Array::<i32, 1>::new(5);
+  let mut b = Array::<f64, 1>::new(4);
+  fillv(a, 3); fillv(b, 0.5);
+  if total(a, 0) != 15 || total(b, 0.0) != 2.0 { return 1; }
+  let mut m = Array::<i64, 2>::new(3, 5);
+  for j in 0..5, i in 0..3 { m[i, j] = (i * 10 + j) as i64; }
+  if trace(m, 0) != 0 + 11 + 22 { return 2; }
+  if trace(m[1.., 1..], 0) != 33 { return 3; }
+  let f: [3]f64 = [4.0, 5.0, 6.0];
+  if first(f) != 4.0 { return 4; }
+  fillv(m[.., 2], 7);
+  if m[1, 2] != 7 || m[1, 1] != 11 { return 5; }
+  return 0;
+}

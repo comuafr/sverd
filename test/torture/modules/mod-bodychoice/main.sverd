@@ -1,0 +1,13 @@
+// The overload chosen in the body of a generic of another module is the one made at its definition, in every instance, whatever main declares (plan 3.9).
+import a;
+fn f(x: i32) -> i32 { return 100; }
+fn f<T>(x: T) -> i32 { return 200; }
+fn f(x: f64) -> i32 { return 300; }
+fn main() -> i32 {
+    if call(5i32) != 0 { return 1; }
+    if call(5.0) != 0 { return 2; }
+    if direct(5) != 1 { return 3; }
+    if viacopy(1.5) != 1 { return 4; }
+    if f(1i32) != 100 || f(2.0) != 300 || f(true) != 200 { return 5; }
+    return 0;
+}

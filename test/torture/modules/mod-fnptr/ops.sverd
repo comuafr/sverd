@@ -1,0 +1,13 @@
+pub struct V2 { x: f64, y: f64 }
+pub struct Big { a: [9]f64 }
+fn sq(x: f64) -> f64 { return x * x; }
+fn neg(x: f64) -> f64 { return -x; }
+pub fn pick(first: bool) -> fn(f64) -> f64 { if first { return sq; } return neg; }
+pub fn swap(v: V2) -> V2 { return V2 { x: v.y, y: v.x }; }
+pub fn rev(b: Big) -> Big { let mut r = b; for i in 0..9 { r.a[i] = b.a[8 - i]; } return r; }
+pub fn rec_even(n: i32) -> bool { if n == 0 { return true; } return rec_odd(n - 1); }
+fn rec_odd(n: i32) -> bool { if n == 0 { return false; } return rec_even(n - 1); }
+pub fn apply<F>(f: F, x: f64) -> f64 where F: fn(f64) -> f64 { return f(f(x)); }
+pub fn mk(k: f64) -> f64 { let f = [k](x: f64) -> f64 { return k * x + 1.0; }; return f(2.0); }
+pub fn get_swap() -> fn(V2) -> V2 { return swap; }
+pub fn sum_fn(f: fn(Big) -> Big, b: Big) -> f64 { let r = f(b); return r.a[0] * 100.0 + r.a[8]; }

@@ -1,0 +1,27 @@
+// Two local views of one array that overlap: the assignment goes through a temporary (3.6 D19)
+struct Pair { l: View<mut i64, 1>, r: View<i64, 1> }
+fn main() -> i32 {
+  let n: isize = 9;
+  let mut a = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = i as i64 + 1; }
+  let v = a[1..n];
+  let w = a[0..n - 1];
+  v = w;
+  for i in 1..n { if a[i] != i as i64 { return 1; } }
+  for i in 0..n { a[i] = i as i64 + 1; }
+  let p = Pair { l: a[0..n - 1], r: a[1..n] };
+  p.l = p.r;
+  for i in 0..n - 1 { if a[i] != i as i64 + 2 { return 2; } }
+  for i in 0..n { a[i] = i as i64 + 1; }
+  let v2 = a[2..n];
+  v2 = v2 + a[0..n - 2] + a[1..n - 1];
+  // reads old values: new a[i] = old(i) + old(i-2) + old(i-1) for i >= 2
+  for i in 2..n { if a[i] != (i + 1 + (i - 1) + i) as i64 { return 3; } }
+  let mut q: isize = 3;
+  let u = a[q..n];
+  let t = a[0..n - q];
+  q += 1;
+  u = t;
+  if a[8] != 15 || a[3] != 1 || a[4] != 2 || a[5] != 6 || a[6] != 9 { return 4; }
+  return 0;
+}

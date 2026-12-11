@@ -1,0 +1,26 @@
+// Accepted parallel for shapes (3.13, D35): own variables, nested sequential loops with break/continue, array and view elements, a reduce, a lambda capturing a body variable.
+fn main() -> i32 {
+    let n: isize = 16;
+    let mut a = Array::<isize, 1>::new(n);
+    let mut b = Array::<isize, 2>::new(4, 4);
+    let mut total: isize = 0;
+    parallel for i in 0..n {
+        let mut t: isize = i;
+        for j in 0..10 {
+            if j == 3 { continue; }
+            if j == 6 { break; }
+            t += 1;
+        }
+        let f = [&mut t](k: isize) { *t += k; };
+        f(100);
+        a[i] = t;
+    }
+    for i in 0..n { if a[i] != i + 5 + 100 { return 1; } }
+    parallel for j in 0..4, i in 0..4 { b[i, j] = i * 10 + j; }
+    for j in 0..4 { for i in 0..4 { if b[i, j] != i * 10 + j { return 2; } } }
+    parallel reduce(+: total) for i in 0..n { total += a[i]; }
+    if total != 120 + 16 * 105 { return 3; }
+    parallel for i in 0..n { a[i..i + 1] = 7; }
+    for i in 0..n { if a[i] != 7 { return 4; } }
+    return 0;
+}

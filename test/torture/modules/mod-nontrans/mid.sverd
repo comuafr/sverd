@@ -1,0 +1,3 @@
+import low;
+pub fn pass() -> Low { let l: Low = mk(); return l; }
+pub fn bump(l: Low) -> Low { return Low { v: val(&l) + LOWK }; }

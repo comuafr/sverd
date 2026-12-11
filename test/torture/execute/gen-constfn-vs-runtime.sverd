@@ -1,0 +1,36 @@
+// const fn results (interpreter) compared with the same calls at run time: casts, shifts, narrow ints, floats (plan §3.10).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const fn mix(x: u8, y: i8) -> i32 {
+    let a = (x as i8) as i32;
+    let b = (y as u8) as i32;
+    let c = ((x as u32) << 7) >> 3;
+    let d = (y as i64 as u64 >> 60) as i32;
+    let e = (-7i32) / 2 + (-7i32) % 3;
+    let f = ((x ^ 0xF0u8) & 0x3Cu8) | 1u8;
+    return a + b * 3 + (c as i32) + d + e + f as i32;
+}
+const fn fl(x: f64) -> i32 {
+    let a = (x * 1.5) as i32;
+    let b = (-x) as i32;
+    let c = (x as f32 * 0.1f32) as f64;
+    return a + b + ((c * 100.0) as i32);
+}
+const fn u64s(n: isize) -> u64 { let mut h: u64 = 14695981039346656037u64; for i in 0..n { h = (h ^ (i as u64)) * 1099511628211u64; } return h; }
+const M1: i32 = mix(200u8, -3i8);
+const M2: i32 = mix(5u8, 127i8);
+const F1: i32 = fl(37.9);
+const F2: i32 = fl(0.05);
+const H: u64 = u64s(9);
+[[noinline]] fn p8(x: u8) -> u8 { return x; }
+[[noinline]] fn pi8(x: i8) -> i8 { return x; }
+[[noinline]] fn pf(x: f64) -> f64 { return x; }
+[[noinline]] fn pu(x: u64) -> u64 { return x; }
+fn main() -> i32 {
+    if M1 != mix(p8(200u8), pi8(-3i8)) { return 1; }
+    if M2 != mix(p8(5u8), pi8(127i8)) { return 2; }
+    if F1 != fl(pf(37.9)) { return 3; }
+    if F2 != fl(pf(0.05)) { return 4; }
+    if H != u64s(pu(9u64) as isize) { return 5; }
+    unsafe { printf("%d %d %d %d\n", M1, M2, F1, F2); }
+    return 0;
+}

@@ -1,0 +1,19 @@
+// Struct fields named like the methods of arrays and views, and a struct holding an array used through them.
+struct G { len: isize, extent: isize, new: i32, view: f64, a: Array<f64, 1> }
+[[noinline]] fn mk(n: isize) -> G {
+    let mut a = Array::<f64, 1>::new(n);
+    a[..] = 2.0;
+    return G { len: 10, extent: 20, new: 30, view: 0.5, a: a };
+}
+fn main() -> i32 {
+    let g = mk(4);
+    if g.len != 10 { return 1; }
+    if g.extent != 20 { return 2; }
+    if g.new != 30 { return 3; }
+    if g.view != 0.5 { return 4; }
+    if g.a.len() != 4 { return 5; }
+    if g.a.extent(0) != 4 { return 6; }
+    let v = g.a.view();
+    if v[3] + g.view != 2.5 { return 7; }
+    return 0;
+}

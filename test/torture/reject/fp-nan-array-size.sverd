@@ -1,0 +1,7 @@
+// An array size cannot be a float constant.
+const N: f64 = 3.0;
+fn main() -> i32 {
+    let a: [N]f64 = [0.0; 3];
+    return 0;
+}
+// error: expected

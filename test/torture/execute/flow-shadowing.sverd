@@ -1,0 +1,23 @@
+// shadowing in nested blocks, loop variable shadowing an outer name, shadow with another type.
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    let x: isize = id(1);
+    let mut acc: isize = 0;
+    {
+        let x: f64 = 2.5;
+        acc += (x * 2.0) as isize;
+        {
+            let x: isize = x as isize + 10;
+            acc += x;
+        }
+        acc += (x * 2.0) as isize;
+    }
+    if acc != 5 + 12 + 5 { return 1; }
+    for x in 0..3 { acc += x; }
+    if x != 1 { return 2; }
+    if acc != 22 + 3 { return 3; }
+    { let x = x + 1; let y = x * 10; if y != 20 { return 4; } }
+    for i in 0..2, i2 in 0..2 { let x = i * 100 + i2; acc += x; }
+    if acc != 25 + (0 + 1 + 100 + 101) { return 5; }
+    return 0;
+}

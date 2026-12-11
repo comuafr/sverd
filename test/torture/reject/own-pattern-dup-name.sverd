@@ -1,0 +1,4 @@
+// The same name twice in one pattern.
+// error: names two values
+enum E { A, B(i32), C(i32, i32) }
+fn main() -> i32 { let e = E::A; match e { E::C(x, x) => {} _ => {} } return 0; }

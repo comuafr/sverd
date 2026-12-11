@@ -1,0 +1,16 @@
+struct Acc { s: f64 }
+fn bump(a: &mut Acc, x: f64) { a.s += x; }
+fn inner<T>(x: T) -> T where T: Copy { let a: Acc = Acc { s: 1.0 }; return x; }
+fn outer_priv<T, U>(x: T, y: U) -> T where T: Copy, U: Copy { let u = inner(y); return inner(x); }
+pub fn use2<T, U>(x: T, y: U) -> T where T: Copy, U: Copy { return outer_priv(x, y); }
+pub fn sum_with<F>(v: View<f64, 1>, f: F) -> f64 where F: fn(f64) -> f64 {
+    let mut a = Acc { s: 0.0 };
+    for i in 0..v.len() { bump(&mut a, f(v[i])); }
+    return a.s;
+}
+pub struct Wrap<T> { v: T, n: i32 }
+pub fn wrap<T>(v: T) -> Wrap<T> { return Wrap::<T> { v: v, n: 1 }; }
+pub fn unwrap_w<T>(w: Wrap<T>) -> T where T: Copy { return w.v; }
+pub fn nest<T>(v: T) -> Wrap<Wrap<T>> { return wrap(wrap(v)); }
+pub fn mkarr<T>(n: isize, v: T) -> Array<T, 1> where T: Copy { let mut a = Array::<T, 1>::new(n); for i in 0..n { a[i] = v; } return a; }
+pub fn csum(n: isize) -> f64 { let a = mkarr(n, 1.5); let mut s = 0.0; for i in 0..n { s += a[i]; } return s; }

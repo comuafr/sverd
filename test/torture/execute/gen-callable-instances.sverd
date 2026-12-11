@@ -1,0 +1,16 @@
+// Same fn-type instance reused for different function pointers, distinct closures (plan §3.9).
+fn ap<F>(f: F, x: i32) -> i32 where F: fn(i32) -> i32 { return f(x); }
+fn inc(x: i32) -> i32 { return x + 1; }
+fn dec(x: i32) -> i32 { return x - 1; }
+[[noinline]] fn pick(b: bool) -> fn(i32) -> i32 { if b { return inc; } return dec; }
+fn main() -> i32 {
+    let p = pick(true); let q = pick(false);
+    if ap(p, 10) != 11 { return 1; }
+    if ap(q, 10) != 9 { return 2; }
+    if ap(inc, 1) != 2 || ap(dec, 1) != 0 { return 3; }
+    let a: i32 = 5; let b: i32 = 7;
+    let c1 = [a](x: i32) -> i32 { return x + a; };
+    let c2 = [b](x: i32) -> i32 { return x + b; };
+    if ap(c1, 1) != 6 || ap(c2, 1) != 8 { return 4; }
+    return 0;
+}

@@ -1,0 +1,17 @@
+// Module: a destructor counting through a raw pointer, an enum owning it, and functions that move it around.
+pub struct Tok { pub p: *mut i32, pub w: i32 }
+fn drop(t: &mut Tok) { unsafe { *t.p = *t.p + t.w; } }
+pub enum Slot { Empty, Held(Tok), Two(Tok, Tok) }
+pub fn tok(p: *mut i32, w: i32) -> Tok { return Tok { p: p, w: w }; }
+pub fn fill(p: *mut i32, k: i32) -> Slot {
+    if k == 0 { return Slot::Empty; }
+    if k == 1 { return Slot::Held(tok(p, 1)); }
+    return Slot::Two(tok(p, 10), tok(p, 100));
+}
+pub fn first(s: Slot) -> Option<Tok> {
+    match s {
+        Slot::Empty => { return Option::None; }
+        Slot::Held(t) => { return Option::Some(t); }
+        Slot::Two(a, _) => { return Option::Some(a); }
+    }
+}

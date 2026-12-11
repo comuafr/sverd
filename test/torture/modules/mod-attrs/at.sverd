@@ -1,0 +1,9 @@
+[[export_name("sverd_mod_attrs_answer")]] pub fn answer() -> i32 { return 42; }
+[[noinline]] pub fn ni(x: i32) -> i32 { return x + 1; }
+[[cold]] pub fn cold(x: i32) -> i32 { return x - 1; }
+[[inline]] [[cold]] pub fn both(x: i32) -> i32 { return x * 3; }
+pub fn alias(a: View<mut f64, 1>, [[may_alias]] b: View<f64, 1>) { for i in 0..a.len() { a[i] = b[i] + 1.0; } }
+[[noinline]] pub fn gen<T>(x: T) -> T where T: Copy { return x; }
+[[inline]] pub fn gen2<T>(x: T) -> T where T: Copy { return x; }
+[[pure]] [[noinline]] pub fn pn(x: f64) -> f64 { return x + 0.5; }
+[[pure]] [[inline]] pub fn pi(x: f64) -> f64 { return pn(x) * 2.0; }

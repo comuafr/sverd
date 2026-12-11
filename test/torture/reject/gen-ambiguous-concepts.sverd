@@ -1,0 +1,10 @@
+// Two unrelated constraints are ambiguous (plan §3.7).
+// error: ambiguous call to 'p'
+concept A<T> { fn a(x: &T) -> i32; }
+concept B<T> { fn b(x: &T) -> i32; }
+struct Q { v: i32 }
+fn a(x: &Q) -> i32 { return 1; }
+fn b(x: &Q) -> i32 { return 1; }
+fn p<T>(x: &T) -> i32 where T: A { return 1; }
+fn p<T>(x: &T) -> i32 where T: B { return 2; }
+fn main() -> i32 { let q = Q{v:0}; return p(&q); }

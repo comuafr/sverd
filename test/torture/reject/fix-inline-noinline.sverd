@@ -1,0 +1,4 @@
+// Two attributes that cannot both hold.
+// error: 'inline' and 'noinline' contradict each other
+[[inline]] [[noinline]] fn f() -> i32 { return 0; }
+fn main() -> i32 { return f(); }

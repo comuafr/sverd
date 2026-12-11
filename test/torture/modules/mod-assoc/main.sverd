@@ -1,0 +1,15 @@
+// A concept with associated types (an Array and a type with a destructor) declared in one module, implemented in a second, used by a generic of the first from main; drops counted.
+import cs;
+import sq;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let s = Sq { n: 4 };
+    unsafe { printf("%g\n", pass::<Sq>(keep(&s), &s)); }
+    unsafe { printf("%g\n", all(&s)); }
+    return 0;
+}
+// stdout: drop Tag 4
+// stdout: 10
+// stdout: drop Tag 4
+// stdout: drop Tag 4
+// stdout: 410

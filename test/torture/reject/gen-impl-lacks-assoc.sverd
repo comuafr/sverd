@@ -1,0 +1,6 @@
+// Impl without its associated type.
+// error: the impl lacks 'type R = ...;'
+concept Z<T> { type R; fn z() -> T::R; }
+struct A { v: i32 }
+impl Z<A> for A { fn z() -> i32 { return 1; } }
+fn main() -> i32 { return 0; }

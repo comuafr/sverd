@@ -1,0 +1,23 @@
+// Diamond refinement D requires B and C, both requiring A; generics calling through each level (plan §3.9).
+// stdout: 1122
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept A<T> requires Copy<T> { fn a(x: T) -> i32; }
+concept B<T> requires A<T> { fn b(x: T) -> i32; }
+concept C<T> requires A<T> { fn c(x: T) -> i32; }
+concept D<T> requires B<T>, C<T> { fn d(x: T) -> i32; }
+struct S { v: i32 }
+fn a(x: S) -> i32 { return x.v; }
+fn b(x: S) -> i32 { return x.v * 10; }
+fn c(x: S) -> i32 { return x.v * 100; }
+fn d(x: S) -> i32 { return x.v * 1000; }
+fn viaD<T>(x: T) -> i32 where T: D { return a(x) + b(x) + c(x) + d(x); }
+fn viaB<T>(x: T) -> i32 where T: B { return a(x) + b(x); }
+fn mid<T>(x: T) -> i32 where T: D { return viaB(x) + viaD(x); }
+fn main() -> i32 {
+    let s = S { v: 2 };
+    if viaD(s) != 2222 { return 1; }
+    if viaB(s) != 22 { return 2; }
+    if mid(s) != 2244 { return 3; }
+    unsafe { printf("%d\n", mid(S { v: 1 })); }
+    return 0;
+}

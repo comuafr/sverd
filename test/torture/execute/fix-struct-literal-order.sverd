@@ -1,0 +1,16 @@
+// The values of a struct literal are computed in the order the literal
+// writes them, not in that of the declaration.
+// stdout: 1,2,3,
+// stdout: 3 1 2
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct P { x: i32, y: i32, z: i32 }
+[[noinline]] fn t(n: i32) -> i32 { unsafe { printf("%d,", n); } return n; }
+fn main() -> i32 {
+    let a: P = P { z: t(1), x: t(2), y: t(3) };
+    unsafe { printf("\n"); }
+    if a.z != 1 { return 1; }
+    if a.x != 2 { return 2; }
+    if a.y != 3 { return 3; }
+    unsafe { printf("%d %d %d\n", a.y, a.z, a.x); }
+    return 0;
+}

@@ -1,0 +1,5 @@
+// A read-only view cannot become a mutable one
+// error: found 'View<f64, 1>'
+fn f(a: View<mut f64, 1>) {}
+fn g(b: View<f64, 1>) { f(b); }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,5 @@
+// A struct owning an array does not satisfy Copy (plan §3.9).
+// error: does not satisfy 'T: Copy'
+fn f<T>(x: T) -> T where T: Copy { return x; }
+struct S { a: Array<i32,1> }
+fn main() -> i32 { let s = S { a: Array::<i32,1>::new(1) }; let t = f(s); return 0; }

@@ -1,0 +1,15 @@
+// A where condition stated again by the caller lets a generic call another one; recursion on a type ends (plan §3.9).
+// stdout: 7 3 14
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn pos<N: isize>() -> isize where N > 0 { return N; }
+fn viaPos<N: isize>() -> isize where N > 0 { return pos::<N>() + 1; }
+fn viaPos2<M: isize>() -> isize where M + 1 > 0 { return pos::<M + 1>() * 2; }
+struct Box<T> { v: T }
+fn wrap<T>(x: T, n: isize) -> isize where T: Copy { if n <= 0 { return 3; } return n; }
+fn main() -> i32 {
+    let a: Box<Box<Box<i32>>> = Box { v: Box { v: Box { v: 5 } } };
+    if a.v.v.v != 5 { return 1; }
+    if wrap(a.v.v, 0) != 3 { return 2; }
+    unsafe { printf("%ld %ld %ld\n", viaPos::<6>(), wrap(2.5, 0), viaPos2::<6>()); }
+    return 0;
+}

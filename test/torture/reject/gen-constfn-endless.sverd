@@ -1,0 +1,5 @@
+// Endless recursion in a const fn.
+// error: nested calls
+const fn f(n: isize) -> isize { return f(n + 1); }
+const X: isize = f(1);
+fn main() -> i32 { return 0; }

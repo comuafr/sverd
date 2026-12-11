@@ -1,0 +1,32 @@
+// Destruction of an enum with move-only payloads: what the pattern leaves out goes at arm entry, the rest with its binding.
+// stdout: d 2
+// stdout: body 1
+// stdout: d 1
+// stdout: body 5
+// stdout: d 5
+// stdout: take Free
+// stdout: reassign
+// stdout: d 7
+// stdout: end
+// stdout: d 8
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct R { id: i32 }
+fn drop(r: &mut R) { unsafe { printf("d %d\n", r.id); } }
+enum Slot { Free, Held(R), Pair(R, R) }
+fn take2(s: Slot) {
+    match s {
+        Slot::Pair(a, _) => { unsafe { printf("body %d\n", a.id); } }
+        Slot::Held(h) => { unsafe { printf("body %d\n", h.id); } }
+        Slot::Free => { unsafe { printf("take Free\n"); } }
+    }
+}
+fn main() -> i32 {
+    take2(Slot::Pair(R { id: 1 }, R { id: 2 }));
+    take2(Slot::Held(R { id: 5 }));
+    take2(Slot::Free);
+    let mut s = Slot::Held(R { id: 7 });
+    unsafe { printf("reassign\n"); }
+    s = Slot::Held(R { id: 8 });
+    unsafe { printf("end\n"); }
+    return 0;
+}

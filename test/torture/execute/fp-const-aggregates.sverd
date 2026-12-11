@@ -1,0 +1,77 @@
+// const fn over float arrays and structs: Horner, Newton sqrt, f32 accumulation, against run time (plan 3.10).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct V { x: f32, y: f64 }
+
+const fn horner() -> f64 {
+    let c: [4]f64 = [1.0, -0.5, 0.25, -0.125];
+    let x = 0.3;
+    let mut r = 0.0;
+    for i in 0..4 { r = r * x + c[3 - i]; }
+    return r;
+}
+const fn newton(a: f64) -> f64 {
+    let mut x = a;
+    for i in 0..30 { x = 0.5 * (x + a / x); }
+    return x;
+}
+const fn acc32() -> f32 {
+    let mut s = 0.0f32;
+    for i in 0..1000 { s += 0.1f32; }
+    return s;
+}
+const fn acc64() -> f64 {
+    let mut s = 0.0;
+    for i in 0..1000 { s += 0.1; }
+    return s;
+}
+const fn mk(a: f32) -> V { return V { x: a * a, y: (a as f64) * (a as f64) }; }
+const fn fld() -> f64 { let v = mk(0.1f32); return v.y - (v.x as f64); }
+const fn backwards() -> f64 {
+    let mut s = 0.0;
+    let mut i: isize = 100;
+    while i > 0 { s += 1.0 / ((i * i) as f64); i -= 1; }
+    return s;
+}
+const H: f64 = horner();
+const R: f64 = newton(2.0);
+const A32: f32 = acc32();
+const A64: f64 = acc64();
+const F: f64 = fld();
+const B: f64 = backwards();
+
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+fn newton_rt(a: f64) -> f64 {
+    let mut x = a;
+    for i in 0..30 { x = 0.5 * (x + a / x); }
+    return x;
+}
+fn rt_horner() -> f64 {
+    let c: [4]f64 = [1.0, -0.5, 0.25, -0.125];
+    let x = id(0.3);
+    let mut r = 0.0;
+    for i in 0..4 { r = r * x + c[3 - i]; }
+    return r;
+}
+fn main() -> i32 {
+    // contraction may change the last bits of run-time Horner: compare loosely
+    let d = H - rt_horner();
+    if d > 1.0e-15 || d < -1.0e-15 { return 1; }
+    if R != 1.4142135623730949 || R != newton_rt(id(2.0)) { return 2; }
+    let mut s = 0.0f32;
+    for i in 0..1000 { s += idf(0.1f32); }
+    if A32 != s || A32 != 99.9990463256836f32 { return 3; }
+    let mut t = 0.0;
+    for i in 0..1000 { t += id(0.1); }
+    if A64 != t || A64 != 99.9999999999986 { return 4; }
+    if F == 0.0 { return 5; }
+    let v = mk(idf(0.1f32));
+    if F != v.y - (v.x as f64) { return 6; }
+    let mut u = 0.0;
+    let mut i: isize = 100;
+    while i > 0 { u += 1.0 / ((i * i) as f64); i -= 1; }
+    if B != u { return 7; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

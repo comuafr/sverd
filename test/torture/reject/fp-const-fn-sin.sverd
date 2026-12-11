@@ -1,0 +1,5 @@
+// sin is not evaluated at compile time (plan 3.10, math).
+const fn f() -> f64 { return sin(1.0); }
+const X: f64 = f();
+fn main() -> i32 { return 0; }
+// error: is not supported yet

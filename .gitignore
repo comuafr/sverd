@@ -72,3 +72,6 @@ bench/build/
 
 # Build trees
 /build/
+
+# Python caches of the test formats
+__pycache__/

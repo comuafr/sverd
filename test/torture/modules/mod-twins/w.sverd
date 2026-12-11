@@ -1,0 +1,6 @@
+pub struct Wrap<T> { v: T, tag: i32 }
+pub fn wrap<T>(v: T) -> Wrap<T> { return Wrap::<T> { v: v, tag: 1 }; }
+pub fn size<T>(w: &Wrap<T>) -> isize { return sizeof_of(w); }
+fn sizeof_of<T>(w: &Wrap<T>) -> isize { return 1; }
+pub concept Val<T> { fn val(x: &T) -> i32; }
+pub fn get<T>(x: &Wrap<T>) -> i32 where T: Val { return val(&x.v) * 2; }

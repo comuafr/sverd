@@ -1,0 +1,43 @@
+// Lambdas that capture move-only values by copy: moved in, destroyed with the closure, moved when the closure moves; by-value parameters destroyed in the body.
+// stdout: |
+// stdout: |
+// stdout: |
+// stdout: |
+// stdout: d2;|
+// stdout: d5;|
+// stdout: d6;|
+// stdout: |
+// stdout: d8;d1;|
+// stdout: |
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn nl() { unsafe { printf("|\n"); } }
+fn apply(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+fn run() {
+    let a = mk(1);
+    let f = [a](x: i32) -> i32 { return x + 1; };
+    nl();
+    let r = f(1);
+    nl();
+    let g = f;
+    nl();
+    {
+        let b = mk(2);
+        let h = [b]() -> i32 { return 7; };
+        nl();
+    }
+    nl();
+    let mut tot: i32 = 0;
+    let k = [&mut tot](t: T) { *tot += t.id; };
+    k(mk(5));
+    nl();
+    k(mk(6));
+    nl();
+    let o = Option::Some(mk(8));
+    let cl = [o]() -> i32 { return 3; };
+    nl();
+}
+fn run0() -> i32 { run(); nl(); return 0; }
+fn main() -> i32 { let r = run0(); nl(); return r; }

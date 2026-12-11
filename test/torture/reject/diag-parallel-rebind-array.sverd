@@ -1,0 +1,7 @@
+// error: cannot write to 'a' in a 'parallel for'
+// reassigning an outer owner in a parallel loop.
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(10);
+    parallel for i in 0..10 { a = Array::<i32, 1>::new(3); }
+    return 0;
+}

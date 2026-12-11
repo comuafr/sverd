@@ -1,0 +1,3 @@
+pub struct Pt { x: i32, y: i32 }
+pub const ZERO: i32 = 0;
+pub fn norm1(p: &Pt) -> i32 { return p.x + p.y; }

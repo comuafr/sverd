@@ -1,0 +1,6 @@
+// A section of an array temporary would dangle
+// error: cannot take a view of a temporary array
+fn main() -> i32 {
+  let mut r: View<f64, 1> = Array::<f64, 1>::new(1)[..];
+  return 0;
+}

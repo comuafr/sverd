@@ -1,0 +1,8 @@
+// Polymorphic recursion: each instance needs another (plan §3.9).
+// error: does not end
+struct Pair<T> { a: T, b: T }
+fn grow<T>(x: T, n: isize) -> isize where T: Copy {
+    if n == 0 { return 0; }
+    return 1 + grow(Pair { a: x, b: x }, n - 1);
+}
+fn main() -> i32 { return grow(1, 3) as i32; }

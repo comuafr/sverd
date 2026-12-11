@@ -1,0 +1,25 @@
+// Concept-generic over views with parallel for and reduce inside (plan §3.9, §3.13).
+concept Num<T> requires Copy<T> { fn operator+(a: T, b: T) -> T; fn operator*(a: T, b: T) -> T; fn zero() -> T; }
+impl f64 { fn zero() -> f64 { return 0.0; } }
+impl i32 { fn zero() -> i32 { return 0; } }
+fn dot<T>(a: View<T, 1>, b: View<T, 1>) -> T where T: Num {
+    let mut s = T::zero();
+    parallel for i in 0..a.len() { let t = a[i]; }
+    for i in 0..a.len() { s += a[i] * b[i]; }
+    return s;
+}
+fn red<T>(a: View<T, 1>) -> T where T: Num {
+    let mut s = T::zero();
+    reduce(+: s) for i in 0..a.len() { s += a[i]; }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(4);
+    let mut b = Array::<i32, 1>::new(4);
+    for i in 0..4 { a[i] = i as f64; b[i] = i as i32; }
+    if dot(a, a) != 14.0 { return 1; }
+    if dot(b, b) != 14 { return 2; }
+    if red(a) != 6.0 { return 3; }
+    if red(b) != 6 { return 4; }
+    return 0;
+}

@@ -1,0 +1,20 @@
+// Value parameters across modules: a generic struct with M*N fields, an impl<M, N> block with a private function, `where N > 0`, sizes computed from parameters, a private constant used in a generic body.
+import mat;
+fn main() -> i32 {
+    let mut a = Matrix::<f64, 2, 3>::zero();
+    let mut b = Matrix::<f64, 3, 2>::zero();
+    for j in 0..3, i in 0..2 { (&mut a).set(i, j, (i + 2 * j) as f64); }
+    for j in 0..2, i in 0..3 { (&mut b).set(i, j, (i * j + 1) as f64); }
+    let c = mul(&a, &b);
+    if (&c).at(0, 0) != 6.0 || (&c).at(1, 0) != 9.0 || (&c).at(0, 1) != 16.0 || (&c).at(1, 1) != 22.0 { return 1; }
+    if (&c).khid() != 4 { return 2; }
+    let f = fillv::<f64, 3>(1.5);
+    if sum(&f) != 4.5 { return 3; }
+    let two: [2]f64 = [1.0, 2.0];
+    let g = cat(&f, &two);
+    if sum(&g) != 7.5 { return 4; }
+    if val::<5>() != 10 { return 5; }
+    let h: [4]i32 = fillv::<i32, 4>(3);
+    if h[3] != 3 { return 6; }
+    return 0;
+}

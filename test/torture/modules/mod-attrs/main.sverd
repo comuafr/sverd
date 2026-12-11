@@ -1,0 +1,13 @@
+// Attributes of exported functions (export_name, noinline, cold, may_alias on a parameter, pure with inline) kept through the interface, also on generics.
+import at;
+fn main() -> i32 {
+    if answer() != 42 { return 1; }
+    if ni(1) != 2 || cold(1) != 0 || both(2) != 6 { return 2; }
+    let mut a = Array::<f64, 1>::new(4);
+    for i in 0..4 { a[i] = i as f64; }
+    unsafe { alias(a, a); }
+    if a[3] != 4.0 { return 3; }
+    if gen(3) != 3 || gen2(4.5) != 4.5 { return 4; }
+    if pi(1.0) != 3.0 { return 5; }
+    return 0;
+}
