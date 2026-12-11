@@ -49,3 +49,10 @@ impl<T> Zero<Pair<T>> for Pair<T> { }
 // CHECK: errors.sverd:[[@LINE-1]]:23: error: a generic impl of a concept is not supported yet
 impl Zero<bool> for bool where bool: Copy { }
 // CHECK: errors.sverd:[[@LINE-1]]:26: error: a 'where' clause on an impl is not supported yet
+
+enum Named { Circle { r: f64 } }
+// CHECK: errors.sverd:[[@LINE-1]]:21: error: a variant carries values without names: 'Circle(f64, i32)'
+enum NoValue { A(), B }
+// CHECK: errors.sverd:[[@LINE-1]]:17: error: a variant without payload is written without parentheses: 'A'
+enum Open { A(f64 }
+// CHECK: errors.sverd:[[@LINE-1]]:19: error: expected ')' to close the payload of the variant

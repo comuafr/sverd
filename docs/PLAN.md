@@ -162,6 +162,7 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D29 | Concepts et emprunts | Un type qui contient une référence ou une vue ne satisfait aucun concept déclaré : un paramètre contraint par un concept est sans emprunt (§3.9 ; §13, point 17) | DÉCIDÉ |
 | D30 | Contrainte d'un type associé | Écrite dans le concept (`type Real: Copy, Numeric;`), vérifiée sur chaque `impl` ; pas de contrainte au site d'usage (§3.9 ; §13, point 18) | DÉCIDÉ |
 | D31 | Vue sur un pointeur brut | `View::<T, R>::from_raw(p, n0, ...)` dans `unsafe`, sans racine pour les garde-fous, contrôlée en debug (§3.6 ; §13, point 19) | DÉCIDÉ |
+| D32 | Types somme | Variantes à charges positionnelles, construction qualifiée (`Option::Some(x)`), étiquette `u8` et zone commune, `Option<&T>` en un pointeur, `match` instruction à motifs plats et exhaustivité vérifiée, `try` sans conversion d'erreur (§3.12 ; §13, point 9) | DÉCIDÉ |
 
 ---
 
@@ -421,6 +422,18 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
 - **Enums** en deux temps :
   - sans charge utile (`enum Status { Ok, Singular }`) dès M1 : représentation entière, comparaison par `==`. Ils servent aussi à `import c` ;
   - à charge utile (`enum Option<T> { None, Some(T) }`), `match`, `Option`, `Result` en M3b, juste après les génériques. Entre-temps, la bibliothèque utilise des codes de retour.
+- **Types somme** (D32 ; tranché le 2026-12-11) :
+  1. **Variantes** : charges positionnelles seulement, `Circle(f64)`, `Rect(f64, f64)`. Pas de champs nommés : une variante qui en a besoin porte un struct.
+  2. **Construction** : toujours qualifiée, `Shape::Circle(1.0)`, `Shape::Empty`, `Option::Some(x)`. Les arguments de type d'un enum générique se déduisent des charges et du type attendu, sinon s'écrivent (`Option::<f64>::None`).
+  3. **Représentation** : une étiquette `u8`, puis une zone commune à toutes les variantes, de la taille de la plus grande charge et à l'alignement le plus strict. Un enum sans aucune charge reste l'entier de 32 bits de C. Une seule niche, garantie par l'ABI : `Option<&T>` et `Option<&mut T>` sont un pointeur, nul pour `None`.
+  4. **Propriété** : un enum est move-only dès qu'une charge l'est, et contient un emprunt dès qu'une charge en contient un (les règles d'un struct ; une charge peut être une référence, contrairement à un champ de struct). Le détruire détruit ce que porte la variante en place. Pas de `drop` écrit par le programme sur un enum.
+  5. **`match` est une instruction** : chaque bras est un bloc. `let x = match ...` ne s'écrit pas.
+  6. **Motifs** : `_`, un littéral entier ou booléen, ou une variante suivie d'un nom ou d'un `_` par charge (`Shape::Rect(w, _)`). Pas de motifs imbriqués, de gardes ni d'alternatives.
+  7. **Exhaustivité** : sur un enum, chaque variante une fois ou `_` pour le reste, et l'erreur nomme la variante qui manque ; sur un entier, `_` obligatoire ; sur un `bool`, `true` et `false` ou `_`. Un bras répété ou placé après `_` est une erreur.
+  8. **Liaison** : `match e` lie les charges par valeur (copie, ou déplacement qui consomme `e`) ; `match &e` lie des `&T`, `match &mut e` des `&mut T`.
+  9. **`try`** : sur un `Result<T, E>`, la fonction retourne un `Result<U, E>` de même `E`, sans conversion d'erreur ; sur un `Option<T>`, elle retourne un `Option<U>`. Interdit dans un `parallel for` et dans une `const fn`.
+  10. **`Option` et `Result`** : deux enums génériques ordinaires, écrits en Sverd dans un prélude ajouté à chaque unité. `==` n'est pas défini sur un enum à charge (on filtre, ou on écrit `operator==`). Un enum à charge ne se passe pas à une fonction `extern "C"`, sauf `Option<&T>`.
+  - **En place** : les points 1, 3 (sans la niche) et 4, et la construction du point 2 pour un enum non générique. **Pas encore là** (« not supported yet ») : enum générique, `match`, `try`, le prélude, un enum à charge dans une expression constante ou une `const fn`.
 - `panic(msg)` : affiche le message, puis `abort`. C'est un appel `noreturn cold` qui n'alourdit pas le CFG. `assert(cond)` est actif en debug et peut être désactivé en release.
 - **Propagation** : opérateur préfixe `try e` (M3b). Si `e` vaut `Err(x)` ou `None`, la fonction courante retourne cette erreur ; sinon `try e` vaut la valeur contenue.
 - Le `?` postfixe n'est pas retenu : il entrerait en conflit avec le ternaire `c ? a : b`, conservé (famille C, et expressions conditionnelles de Fortran 2023).
@@ -582,7 +595,8 @@ iter          = IDENT "in" cond ( ".." | "..=" ) cond [ "step" cond ] ;
 reduction     = "reduce" "(" red_op ":" IDENT { "," IDENT } ")" ;
 red_op        = "+" | "*" | "min" | "max" | "&" | "|" | "^" | "&&" | "||" ;
 match_stmt    = "match" cond "{" { pattern "=>" block } "}" ;
-pattern       = "_" | literal | expr_path [ "(" IDENT { "," IDENT } ")" ] ;
+pattern       = "_" | literal | expr_path [ "(" binding { "," binding } ")" ] ;
+binding       = IDENT | "_" ;
 
 (* ===== expressions ===== *)
 expr          = assign ;
@@ -878,7 +892,7 @@ Un CFG est dérivé à la demande pour les analyses par flot de données.
 | `bool` | `i1` en registre, `i8` en mémoire ; `zeroext` en paramètre |
 | struct | type nommé `%struct.Name`, champs dans l'ordre déclaré, `align` explicite |
 | enum sans charge utile | entier de la plus petite largeur suffisante (`i32` pour les enums importés de C) |
-| enum à charge utile | étiquette + zone de charge utile dimensionnée sur la plus grande variante |
+| enum à charge utile | `{ i8, [K x iN] }` : étiquette, puis zone de charge utile dimensionnée sur la plus grande variante, à l'alignement le plus strict ; toujours en mémoire, passé par pointeur |
 | `[N]T` | `[N x T]`, `alloca` dans le bloc d'entrée |
 | `&T` (param) | `ptr noalias readonly nonnull noundef align(A) dereferenceable(S)` |
 | `&mut T` (param) | `ptr noalias nonnull noundef align(A) dereferenceable(S)` |
@@ -1117,7 +1131,7 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 6. **Réassociation flottante** : IEEE strict hors `reduce` *(proposé)* ou règle Fortran (réassociation libre hors parenthèses). Dans les deux cas, respect des parenthèses sous `[[fastmath]]` : `llvm.arithmetic.fence` existe, son support par cible est à vérifier.
 7. **Réductions `min` / `max` flottantes** : lowering exact, à choisir en M-1.
 8. **Fonctions élémentaires** : application élément par élément des fonctions utilisateur `[[pure]]`, à la `ELEMENTAL`.
-9. **Enums et `match`** : spécification détaillée (exhaustivité, représentation, constructeurs de variantes, optimisation de niche) avant M3b.
+9. **Enums et `match`** : **tranché le 2026-12-11** (D32, §3.12) : charges positionnelles, construction qualifiée, étiquette `u8` et zone commune avec la seule niche de `Option<&T>`, `match` instruction à motifs plats, exhaustivité vérifiée, `try` sans conversion d'erreur, `Option` et `Result` dans un prélude. Écartés pour la v1 : champs nommés, `Some(x)` sans qualification, `match` expression, motifs imbriqués et gardes, conversion de l'erreur par un concept.
 10. **`-fcheck-alias` sur les cas indécidables** (vues à pas de rang ≥ 2) : silencieux *(proposé)* ou erreur.
 11. **Généricité sur la mutabilité des vues** : absente en v1 ; à évaluer si les doubles surcharges prolifèrent.
 12. **Strings** : type chaîne propriétaire (`String`) et `str` vue ? Hors v1 ; seulement `*u8`.

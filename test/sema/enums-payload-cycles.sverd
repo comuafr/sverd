@@ -1,0 +1,13 @@
+// RUN: %sverdc --verify %s
+
+// An enum cannot contain itself by value, directly or through a struct or
+// an array; what uses the types afterwards still ends.
+
+struct A { a: A } // expected-error {{struct 'A' contains itself}}
+enum E { X(S) }
+struct S { e: E } // expected-error {{struct 'S' contains itself}}
+enum F { X(G), Y } // expected-error {{enum 'F' contains itself}}
+enum G { Z([2]F) }
+fn f(x: &A, y: &E, z: &F) -> i32 { return 0; }
+fn g<T>(x: &T) where T: Copy {}
+fn h(x: &A, y: &E, z: &F) { g(x); g(y); g(z); }

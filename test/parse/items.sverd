@@ -3,6 +3,7 @@
 module shapes;
 // CHECK: (module shapes)
 // CHECK-NEXT: (pub enum Status Ok Singular)
+// CHECK-NEXT: (enum Shape Circle(f64) Rect(f64, f64) Empty At(Point, [2]i8))
 
 pub struct Point { x: f64, y: f64, }
 // CHECK:      (pub struct Point
@@ -37,5 +38,9 @@ pub fn origin(buf: &mut [4]Point, p: *mut u8) -> Point {
 // CHECK-NEXT:         (float 0.001))
 
 pub enum Status { Ok, Singular, }
+enum Shape { Circle(f64), Rect(f64, f64), Empty, At(Point, [2]i8), }
+fn unit() -> Shape { return Shape::Rect(1.0, 2.0); }
+// CHECK:          (call
+// CHECK-NEXT:       (path Shape::Rect)
 fn status() -> Status { return Status::Singular; }
 // CHECK:          (path Status::Singular)

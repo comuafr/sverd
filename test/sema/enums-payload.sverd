@@ -1,0 +1,45 @@
+// RUN: %sverdc --verify %s
+
+// Enums whose variants carry values (plan §3.12): declaration and
+// construction. `match` is what reads them.
+
+struct Res { id: i32 }
+fn drop(r: &mut Res) {}
+struct Pt { x: f64, y: f64 }
+enum Shape { Circle(f64), Rect(f64, f64), Empty } // expected-note 4 {{declared here}}
+enum Slot { Free, Held(Res) }
+enum Rec { Leaf, Node(Rec) } // expected-error {{enum 'Rec' contains itself}}
+enum Rec2 { A(Wrap) }
+struct Wrap { r: [2]Rec2 } // expected-error {{struct 'Wrap' contains itself}}
+enum V { A(void), B(Nope) } // expected-error {{'void' is only allowed as a return type}} expected-error {{unknown type 'Nope'}}
+enum Borrow { None, Ref(&f64), Vw(View<f64, 1>) }
+const C: Shape = Shape::Empty; // expected-error {{a constant of type 'Shape' is not supported}}
+const fn cf() -> i32 { let s = Shape::Circle(1.0); return 0; } // expected-error {{an enum with payloads is not supported yet in a const fn}}
+fn drop(s: &mut Slot) {} // expected-error {{'drop' is the destructor: it must be declared as 'fn drop(x: &mut T)' for a struct T}}
+extern "C" { fn ext(s: Shape) -> i32; } // expected-error {{passing 'Shape' by value to C is not supported yet}}
+concept Tagged<T> { fn tag(x: &T) -> i32; } // expected-note {{a type that holds a reference or a view satisfies no concept}}
+fn tag(x: &Borrow) -> i32 { return 0; }
+fn tag(x: &Shape) -> i32 { return 1; }
+fn use_tag<T>(x: &T) -> i32 where T: Tagged { return tag(x); } // expected-note {{the constraint is here}}
+fn copies<T>(x: T) -> T where T: Copy { return x; } // expected-note {{the constraint is here}}
+fn errors(r: &f64) {
+  let a = Shape::Circle; // expected-error {{variant 'Circle' of 'Shape' carries 1 value: 'Shape::Circle(...)'}}
+  let b = Shape::Circle(); // expected-error {{variant 'Circle' of 'Shape' carries 1 value, 0 given}}
+  let c = Shape::Rect(1.0); // expected-error {{variant 'Rect' of 'Shape' carries 2 values, 1 given}}
+  let d = Shape::Empty(); // expected-error {{variant 'Empty' of 'Shape' carries no value: write 'Shape::Empty'}}
+  let e = Shape::Circle(1); // expected-error {{expected 'f64', found 'isize'}}
+  let f = Shape::Circle(true); // expected-error {{expected 'f64', found 'bool'}}
+  let g = Shape::Nope(1.0); // expected-error {{no variant 'Nope' in enum 'Shape'}}
+  let h = Shape::Circle::<f64>(1.0); // expected-error {{variant 'Circle' of 'Shape' takes no type arguments}}
+  let i = Shape::Empty == Shape::Empty; // expected-error {{operator '==' is not defined for 'Shape' and 'Shape'}}
+  let j = Shape::Empty as i32; // expected-error {{cannot cast 'Shape' to 'i32'}}
+  let k: i32 = Shape::Empty; // expected-error {{expected 'i32', found 'Shape'}}
+  let s = Slot::Held(Res { id: 1 });
+  let t = s;
+  let u = s;
+  let v = copies(Slot::Free); // expected-error {{'Slot' does not satisfy 'T: Copy', which 'copies' requires}} expected-note {{a value of this type is moved: the type has a destructor, or holds a value that has one}}
+  let w = copies(Shape::Empty);
+  let x = use_tag(&Borrow::Ref(r)); // expected-error {{cannot take the address of a temporary value}} expected-error {{'Borrow' does not satisfy 'T: Tagged', which 'use_tag' requires}}
+  let y = use_tag(&Shape::Empty); // expected-error {{cannot take the address of a temporary value}}
+  let z = Shape::Circle(1.0).x; // expected-error {{type 'Shape' has no fields}}
+}

@@ -703,13 +703,31 @@ EnumDecl *Parser::parseEnum() {
       skipToStmtEnd();
       continue;
     }
-    if (at(TK::LParen)) {
-      unsupported("an enum variant with a payload");
-      while (!at(TK::RParen) && !at(TK::RBrace) && !at(TK::Eof))
-        consume();
-      tryConsume(TK::RParen);
+    EnumDecl::Variant V{VName.Loc, VName.Text, {}, {}};
+    if (at(TK::LBrace)) {
+      Diags.error(tok().Loc, "a variant carries values without names: '" +
+                                 VName.Text + "(f64, i32)'");
+      skipToItem();
+      return nullptr;
     }
-    E->Variants.push_back({VName.Loc, VName.Text});
+    if (at(TK::LParen)) {
+      SourceLoc Open = tok().Loc;
+      consume();
+      while (!at(TK::RParen) && !at(TK::Eof)) {
+        V.PayloadReprs.push_back(parseType());
+        if (!tryConsume(TK::Comma))
+          break;
+      }
+      if (!expect(TK::RParen, "to close the payload of the variant")) {
+        skipToItem();
+        return nullptr;
+      }
+      if (V.PayloadReprs.empty())
+        Diags.error(Open, "a variant without payload is written without "
+                          "parentheses: '" +
+                              VName.Text + "'");
+    }
+    E->Variants.push_back(std::move(V));
     if (!tryConsume(TK::Comma))
       break;
   }

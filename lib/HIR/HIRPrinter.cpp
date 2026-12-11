@@ -176,6 +176,18 @@ public:
       OS << D->Name << "::" << D->Variants[cast<EnumLitExpr>(E)->Variant].Name;
       break;
     }
+    case hir::Expr::EK_EnumMake: {
+      const auto *M = cast<hir::EnumMakeExpr>(E);
+      const EnumDecl *D = cast<EnumType>(E->Ty)->getDecl();
+      OS << D->Name << "::" << D->Variants[M->Variant].Name;
+      for (size_t I = 0; I != M->Args.size(); ++I) {
+        OS << (I ? ", " : "(");
+        expr(M->Args[I]);
+      }
+      if (!M->Args.empty())
+        OS << ')';
+      break;
+    }
     case hir::Expr::EK_BoundsCheck:
       OS << "bounds(";
       expr(cast<BoundsCheckExpr>(E)->Index);

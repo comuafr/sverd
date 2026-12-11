@@ -82,6 +82,7 @@ public:
     EK_Split,
     EK_Extent,
     EK_EnumLit,
+    EK_EnumMake,
     /// Only in a generic function: gone after monomorphisation.
     EK_ParamValue,
   };
@@ -357,6 +358,17 @@ public:
   EnumLitExpr(unsigned Variant, Type *Ty, SourceLoc Loc)
       : Expr(EK_EnumLit, Ty, Loc), Variant(Variant) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_EnumLit; }
+};
+
+/// A value of an enum with payloads: the variant and what it carries.
+class EnumMakeExpr : public Expr {
+public:
+  unsigned Variant;
+  std::vector<Expr *> Args;
+  EnumMakeExpr(unsigned Variant, std::vector<Expr *> Args, Type *Ty,
+               SourceLoc Loc)
+      : Expr(EK_EnumMake, Ty, Loc), Variant(Variant), Args(std::move(Args)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_EnumMake; }
 };
 
 /// The value of `Index`, after checking `0 <= Index < Extent`; a failure is

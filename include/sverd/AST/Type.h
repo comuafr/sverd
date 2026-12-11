@@ -64,13 +64,17 @@ public:
   bool isNumeric() const { return isInteger() || isFloat(); }
   bool isReference() const { return K == TK_Reference; }
   bool isPointer() const { return K == TK_Pointer; }
-  bool isEnum() const { return K == TK_Enum; }
+  /// An enum without payload: a small integer (plan §3.12).
+  bool isEnum() const;
+  /// An enum one of whose variants carries values: a tag followed by the
+  /// payload of the variant, in memory like a struct.
+  bool isSum() const;
   /// Not a type but a compile-time value, where the arguments of a generic
   /// mix both: `Matrix<f64, 3, N + 1>`. Its type is `isize`.
   bool isValue() const;
   /// Structs and arrays: values that live in memory rather than in a register.
   bool isAggregate() const {
-    return K == TK_Struct || K == TK_Array || isDescriptor();
+    return K == TK_Struct || K == TK_Array || isDescriptor() || isSum();
   }
   /// `Array<T, R>` and `View<T, R>`: a pointer to the elements followed by
   /// extents, and strides for a view (plan §3.6).
@@ -247,13 +251,16 @@ public:
   static bool classof(const Type *T) { return T->getKind() == TK_Struct; }
 };
 
-/// Enum without payload: a small integer with named values (plan §3.12).
+/// An enum (plan §3.12). Without payload, a small integer with named
+/// values; with one, a tag and the values of the variant.
 class EnumType : public Type {
   EnumDecl *Decl;
+  bool Sum;
 
 public:
-  explicit EnumType(EnumDecl *Decl) : Type(TK_Enum), Decl(Decl) {}
+  EnumType(EnumDecl *Decl, bool Sum) : Type(TK_Enum), Decl(Decl), Sum(Sum) {}
   EnumDecl *getDecl() const { return Decl; }
+  bool hasPayload() const { return Sum; }
   static bool classof(const Type *T) { return T->getKind() == TK_Enum; }
 };
 

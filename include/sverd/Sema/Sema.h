@@ -154,6 +154,7 @@ class Sema {
                     llvm::ArrayRef<FunctionDecl *> Candidates, Type *QualTy,
                     const std::vector<TypeRepr *> &TypeArgs, Type *Hint);
   Type *checkStructLit(StructLitExpr *L, Type *Hint);
+  Type *checkVariant(CallExpr *E, PathExpr *Path);
   /// The scopes of the functions enclosing the lambda being checked: its
   /// body does not see them (plan §3.8).
   std::vector<std::vector<std::map<llvm::StringRef, VarDecl *>>> Hidden;

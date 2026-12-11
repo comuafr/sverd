@@ -565,6 +565,9 @@ class Lowering {
     case Expr::EK_Path:
       if (const FunctionDecl *Fn = cast<PathExpr>(E)->Fn)
         return Ctx.make<hir::FnAddrExpr>(function(Fn), E->Ty, Loc);
+      if (E->Ty->isSum())
+        return Ctx.make<hir::EnumMakeExpr>(
+            cast<PathExpr>(E)->Variant, std::vector<hir::Expr *>(), E->Ty, Loc);
       return Ctx.make<hir::EnumLitExpr>(cast<PathExpr>(E)->Variant, E->Ty, Loc);
     case Expr::EK_Index:
       if (cast<IndexExpr>(E)->isSubview())
@@ -625,6 +628,14 @@ class Lowering {
     }
     case Expr::EK_Call: {
       const auto *C = cast<CallExpr>(E);
+      if (C->VariantOf) {
+        const EnumDecl::Variant &V = C->VariantOf->Variants[C->Variant];
+        std::vector<hir::Expr *> Args;
+        for (size_t I = 0; I != C->Args.size(); ++I)
+          Args.push_back(coerce(lowerValue(C->Args[I]), V.Payload[I]));
+        return Ctx.make<hir::EnumMakeExpr>(C->Variant, std::move(Args), E->Ty,
+                                           Loc);
+      }
       if (C->Builtin >= BuiltinFn::ArrayNew)
         return lowerDescriptorCall(C);
       if (C->Closure)

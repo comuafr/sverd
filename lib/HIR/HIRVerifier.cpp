@@ -239,6 +239,25 @@ class Verifier {
       if (!ET ||
           cast<EnumLitExpr>(E)->Variant >= ET->getDecl()->Variants.size())
         fail(E->Loc, "enum literal that names no variant");
+      else if (ET->hasPayload())
+        fail(E->Loc, "enum literal of an enum with payloads");
+      break;
+    }
+    case hir::Expr::EK_EnumMake: {
+      const auto *M = cast<hir::EnumMakeExpr>(E);
+      const auto *ET = dyn_cast<EnumType>(E->Ty);
+      if (!ET || !ET->hasPayload() ||
+          M->Variant >= ET->getDecl()->Variants.size() ||
+          ET->getDecl()->Variants[M->Variant].Payload.size() !=
+              M->Args.size()) {
+        fail(E->Loc, "variant with a wrong type");
+        break;
+      }
+      for (size_t I = 0; I != M->Args.size(); ++I) {
+        value(M->Args[I]);
+        if (M->Args[I]->Ty != ET->getDecl()->Variants[M->Variant].Payload[I])
+          fail(M->Args[I]->Loc, "payload of a wrong type");
+      }
       break;
     }
     case hir::Expr::EK_BoundsCheck:

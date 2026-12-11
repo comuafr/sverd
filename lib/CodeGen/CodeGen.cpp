@@ -55,6 +55,7 @@ public:
 private:
   llvm::Value *FileName = nullptr;
   std::map<const StructDecl *, llvm::StructType *> StructTypes;
+  std::map<const EnumDecl *, llvm::StructType *> SumTypes;
   std::map<const hir::Function *, FunctionInfo> Functions;
   llvm::MDNode *TBAARoot = nullptr;
   llvm::MDNode *TBAAChar = nullptr;
@@ -133,9 +134,36 @@ public:
         return llvm::IntegerType::get(C, B->getBitWidth());
       }
     }
-    case Type::TK_Enum:
-      // The representation of a C enum, for `import c` (plan §3.12).
-      return llvm::Type::getInt32Ty(C);
+    case Type::TK_Enum: {
+      if (!T->isSum())
+        // The representation of a C enum, for `import c` (plan §3.12).
+        return llvm::Type::getInt32Ty(C);
+      // A tag, then room for the payload of any variant (plan §7): as
+      // many integers of the strictest alignment as the largest takes.
+      const EnumDecl *D = cast<EnumType>(T)->getDecl();
+      llvm::StructType *&ST = SumTypes[D];
+      if (!ST) {
+        uint64_t Size = 0;
+        llvm::Align Align(1);
+        for (unsigned I = 0; I != D->Variants.size(); ++I) {
+          llvm::StructType *VT = variantType(D, I);
+          Size = std::max<uint64_t>(Size, DL.getTypeAllocSize(VT));
+          Align = std::max(Align, DL.getABITypeAlign(VT));
+        }
+        llvm::Type *Unit = llvm::Type::getInt8Ty(C);
+        for (unsigned Bits = 8; DL.getABITypeAlign(Unit) < Align; Bits *= 2) {
+          assert(Bits < 128 && "no integer has the alignment of the payload");
+          Unit = llvm::IntegerType::get(C, Bits * 2);
+        }
+        uint64_t UnitSize = DL.getTypeAllocSize(Unit);
+        ST = llvm::StructType::create(
+            C,
+            {llvm::Type::getInt8Ty(C),
+             llvm::ArrayType::get(Unit, (Size + UnitSize - 1) / UnitSize)},
+            ("enum." + D->Name).str());
+      }
+      return ST;
+    }
     case Type::TK_Pointer:
     case Type::TK_Reference:
     case Type::TK_Function:
@@ -175,6 +203,15 @@ public:
     llvm_unreachable("type has no LLVM representation");
   }
 
+  /// What the variant \p I of the enum \p D carries, laid out as a struct
+  /// at the start of the payload area.
+  llvm::StructType *variantType(const EnumDecl *D, unsigned I) {
+    std::vector<llvm::Type *> Fields;
+    for (const Type *P : D->Variants[I].Payload)
+      Fields.push_back(convertTypeForMem(P));
+    return llvm::StructType::get(C, Fields);
+  }
+
   /// Type of a value stored in memory: `bool` is i1 in a register and i8 in
   /// memory (plan §7).
   llvm::Type *convertTypeForMem(const Type *T) {
@@ -209,6 +246,9 @@ public:
     }
     if (const auto *D = dyn_cast<DescriptorType>(T))
       return 1 + D->getNumInts();
+    // An enum with payloads has no fixed leaves: it stays in memory.
+    if (T->isSum())
+      return Limit + 1;
     return 1;
   }
 
@@ -525,6 +565,30 @@ class CodeGenFunction {
         emitDrop({B.CreateStructGEP(LT, A.Ptr, Field->Index),
                   CGM.alignOf(Field->Ty)},
                  Field->Ty);
+      return;
+    }
+    if (const auto *ET = dyn_cast<EnumType>(T)) {
+      // What the variant in place carries, and nothing for the others.
+      const EnumDecl *D = ET->getDecl();
+      llvm::Value *Tag = B.CreateLoad(B.getInt8Ty(), A.Ptr, "tag");
+      llvm::Value *Area = B.CreateStructGEP(LT, A.Ptr, 1);
+      llvm::BasicBlock *EndBB = newBlock("drop.end");
+      llvm::SwitchInst *Sw = B.CreateSwitch(Tag, EndBB);
+      for (unsigned I = 0; I != D->Variants.size(); ++I) {
+        const EnumDecl::Variant &V = D->Variants[I];
+        if (llvm::none_of(V.Payload,
+                          [](const Type *P) { return P->isMoveOnly(); }))
+          continue;
+        llvm::BasicBlock *BB = newBlock("drop." + V.Name);
+        Sw->addCase(B.getInt8(I), BB);
+        B.SetInsertPoint(BB);
+        llvm::StructType *VT = CGM.variantType(D, I);
+        for (unsigned J = 0; J != V.Payload.size(); ++J)
+          emitDrop({B.CreateStructGEP(VT, Area, J), CGM.alignOf(V.Payload[J])},
+                   V.Payload[J]);
+        B.CreateBr(EndBB);
+      }
+      B.SetInsertPoint(EndBB);
       return;
     }
     if (const auto *HT = dyn_cast<HeapArrayType>(T)) {
@@ -1555,6 +1619,18 @@ class CodeGenFunction {
         llvm::Value *P = B.CreateStructGEP(LT, Dest.Ptr, I, D->Fields[I]->Name);
         emitInit(L->Fields[I], {P, CGM.alignOf(D->Fields[I]->Ty)});
       }
+      return;
+    }
+    case hir::Expr::EK_EnumMake: {
+      const auto *M = cast<hir::EnumMakeExpr>(E);
+      const EnumDecl *D = cast<EnumType>(E->Ty)->getDecl();
+      llvm::Type *LT = CGM.convertTypeForMem(E->Ty);
+      llvm::Value *Area = B.CreateStructGEP(LT, Dest.Ptr, 1);
+      llvm::StructType *VT = CGM.variantType(D, M->Variant);
+      for (size_t I = 0; I != M->Args.size(); ++I)
+        emitInit(M->Args[I], {B.CreateStructGEP(VT, Area, I),
+                              CGM.alignOf(D->Variants[M->Variant].Payload[I])});
+      B.CreateAlignedStore(B.getInt8(M->Variant), Dest.Ptr, llvm::Align(1));
       return;
     }
     case hir::Expr::EK_ArrayLit: {

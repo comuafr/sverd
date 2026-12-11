@@ -564,3 +564,24 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Forme de la liste** : `type Real: Copy, Numeric;`, avec des virgules comme après `requires`. C'est mon choix de syntaxe ; la recommandation ne le précisait pas.
 - **Forme avec strides de `from_raw`** : renvoyée à M6, comme recommandé. `p[i]` sur un `*T` : non fait, la vue reste le seul accès indexé.
 - Le pilote RAJAPerf est hors de ce dépôt (fork `comuafr/RAJAPerf`, branche `sverd-pilot`).
+
+### Tour 30
+
+**Demandé** : rédiger la proposition pour le point 9 de §13 (enums et `match`), puis « ok pour tout, commence par le morceau 1 ».
+
+**Fait** :
+- **Point 9 tranché** (D32) : les dix décisions de la proposition sont reportées dans le plan (§3.12, table §2, §13, grammaire des motifs, table de représentation de §7).
+- **Morceau 1 : enums à charge utile non génériques.**
+  - Déclaration : `enum Shape { Circle(f64), Rect(f64, f64), Empty }`, charges positionnelles de n'importe quel type, références et vues comprises.
+  - Construction : `Shape::Circle(1.0)`, `Shape::Empty`. Erreurs dédiées pour le mauvais nombre de valeurs, `Shape::Circle` sans ses valeurs, `Shape::Empty()`, une variante inconnue.
+  - Représentation : `{ i8, [K x iN] }`, étiquette puis zone commune ; toujours en mémoire, passé et retourné par pointeur. Un enum sans charge reste un `i32`.
+  - Propriété : move-only dès qu'une charge l'est, emprunt dès qu'une charge en contient un ; les moves et les garde-fous de §3.4 s'appliquent comme à un struct. La destruction lit l'étiquette et détruit les charges de la variante en place.
+  - Refusés : un enum qui se contient lui-même (directement, par un struct ou par un tableau), une charge `void`, un `drop` sur un enum, `==` et `as` sur un enum à charge, le passage à une fonction `extern "C"`, l'usage dans une constante ou une `const fn` (« not supported yet »).
+- Tests : `test/exec/enums-payload.sverd`, `test/codegen/enums-payload.sverd`, `test/sema/enums-payload.sverd`, `enums-payload-moves.sverd`, `enums-payload-cycles.sverd`, compléments dans `test/parse/items.sverd` et `test/parse/errors.sverd`. 108 tests passent, aussi avec le compilateur sous ASan ; fuzzing sous ASan sur les enums : 2750 exécutions, aucun crash.
+- Documentation : `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **Rien ne lit encore une charge** : sans `match` (morceau 2), un enum à charge se construit, se déplace et se détruit, mais son contenu n'est observable que par ses destructions. Les tests d'exécution passent par là.
+- **Enums génériques** (`Option<T>`), **niche de `Option<&T>`**, **`try`** et le **prélude** : morceaux 2 à 4, pas commencés. Les critères d'acceptation de M3b ne sont pas encore vérifiables.
+- **Une charge peut être une référence** (`Ref(&f64)`), alors qu'un champ de struct ne le peut pas (§3.4, garde-fou 4). C'est ce que demande `Option<&T>` ; je l'ai écrit dans le plan au point 4, à confirmer.
+- **Variante et fonction d'`impl` de même nom** : `Shape::Circle(...)` désigne la variante, sans erreur à la déclaration de la fonction.

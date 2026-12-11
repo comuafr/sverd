@@ -1,0 +1,71 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=HIR
+
+// Enums whose variants carry values (plan §3.12): built, copied, moved,
+// passed and returned, kept in arrays. Destroying one destroys what the
+// variant in place carries, once, and nothing for the other variants.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+struct Pt { x: f64, y: f64 }
+enum Shape { Circle(f64), Rect(f64, f64), Empty, At(Pt, i8) }
+enum Slot { Free, Held(Res), Pair(Res, Res), Buf(Array<f64, 1>, i32) }
+
+fn make(k: i32) -> Slot {
+  if k == 0 { return Slot::Free; }
+  if k == 1 { return Slot::Held(Res { id: 10 }); }
+  if k == 2 { return Slot::Pair(Res { id: 20 }, Res { id: 21 }); }
+  return Slot::Buf(Array::<f64, 1>::new(100), 3);
+}
+fn take(s: Slot) { unsafe { printf("take\n"); } }
+fn pass(s: Slot) -> Slot { return s; }
+fn shapes(c: bool) -> Shape {
+  let a = Shape::Circle(1.5);
+  let b = a;
+  let e = c ? Shape::Rect(1.0, 2.0) : Shape::At(Pt { x: 1.0, y: 2.0 }, 3i8);
+  let arr = [a, b, e, Shape::Empty];
+  return arr[2];
+}
+fn main() -> i32 {
+  let s = shapes(true);
+  let s2 = shapes(false);
+  for k in 0..4 {
+    unsafe { printf("k=%d\n", k as i32); }
+    let s = make(k as i32);
+    if k == 2 { take(s); } else { let t = pass(s); unsafe { printf("end\n"); } }
+  }
+  let mut m = make(1);
+  m = make(2);
+  unsafe { printf("assigned\n"); }
+  m = Slot::Free;
+  unsafe { printf("freed\n"); }
+  let held = [make(1), Slot::Free];
+  return 0;
+}
+
+// CHECK: k=0
+// CHECK-NEXT: end
+// CHECK-NEXT: k=1
+// CHECK-NEXT: end
+// CHECK-NEXT: drop 10
+// CHECK-NEXT: k=2
+// CHECK-NEXT: take
+// CHECK-NEXT: drop 20
+// CHECK-NEXT: drop 21
+// CHECK-NEXT: k=3
+// CHECK-NEXT: end
+// CHECK-NEXT: drop 10
+// CHECK-NEXT: assigned
+// CHECK-NEXT: drop 20
+// CHECK-NEXT: drop 21
+// CHECK-NEXT: freed
+// CHECK-NEXT: drop 10
+// CHECK-NOT: drop
+
+// HIR: fn _Sv{{.*}}4make{{.*}}(k: i32) -> Slot {
+// HIR: return Slot::Free;
+// HIR: return Slot::Held(Res { id: 10i32 });
+// HIR: return Slot::Pair(Res { id: 20i32 }, Res { id: 21i32 });
+// HIR: return Slot::Buf(Array<f64, 1>::new(100isize), 3i32);

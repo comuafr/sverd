@@ -538,8 +538,15 @@ void sverd::printAST(const TranslationUnit &TU, raw_ostream &OS) {
   Printer P(OS);
   for (const EnumDecl *E : TU.Enums) {
     OS << '(' << (E->IsPub ? "pub " : "") << "enum " << E->Name;
-    for (const auto &V : E->Variants)
+    for (const auto &V : E->Variants) {
       OS << ' ' << V.Name;
+      for (size_t I = 0; I != V.PayloadReprs.size(); ++I) {
+        OS << (I ? ", " : "(");
+        P.type(V.PayloadReprs[I]);
+      }
+      if (!V.PayloadReprs.empty())
+        OS << ')';
+    }
     OS << ")\n";
   }
   for (const StructDecl *S : TU.Structs)

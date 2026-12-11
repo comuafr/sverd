@@ -623,6 +623,10 @@ class Elaborator {
       for (Expr *X : cast<StructLitExpr>(E)->Fields)
         valueRoots(X, Out);
       return;
+    case Expr::EK_EnumMake:
+      for (Expr *X : cast<EnumMakeExpr>(E)->Args)
+        valueRoots(X, Out);
+      return;
     default:
       return;
     }
@@ -926,6 +930,9 @@ class Elaborator {
       return;
     case Expr::EK_StructLit:
       values(cast<StructLitExpr>(E)->Fields);
+      return;
+    case Expr::EK_EnumMake:
+      values(cast<EnumMakeExpr>(E)->Args);
       return;
     case Expr::EK_BoundsCheck:
       value(cast<BoundsCheckExpr>(E)->Index);

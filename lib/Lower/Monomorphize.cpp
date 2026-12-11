@@ -258,6 +258,10 @@ class Cloner {
     case hir::Expr::EK_EnumLit:
       return Ctx.make<hir::EnumLitExpr>(cast<hir::EnumLitExpr>(E)->Variant,
                                         ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_EnumMake:
+      return Ctx.make<hir::EnumMakeExpr>(
+          cast<hir::EnumMakeExpr>(E)->Variant,
+          exprs(cast<hir::EnumMakeExpr>(E)->Args), ty(E->Ty, Loc), Loc);
     case hir::Expr::EK_BoundsCheck: {
       const auto *B = cast<hir::BoundsCheckExpr>(E);
       auto *N = Ctx.make<hir::BoundsCheckExpr>(expr(B->Index), B->Extent, Loc);

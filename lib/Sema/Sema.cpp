@@ -335,7 +335,7 @@ void Sema::declareEnums(TranslationUnit &TU) {
       Diags.note(It->second->Loc, "previous definition is here");
       continue;
     }
-    E->Ty = Ctx.make<EnumType>(E);
+    E->Ty = Ctx.make<EnumType>(E, E->hasPayload());
     if (E->Variants.empty())
       Diags.error(E->Loc, "enum '" + E->Name + "' has no variant");
     std::set<llvm::StringRef> Seen;
@@ -397,35 +397,70 @@ void Sema::declareStructs(TranslationUnit &TU) {
     }
     TypeScope.clear();
   }
+  // What the variants of the enums carry.
+  for (EnumDecl *E : TU.Enums)
+    for (EnumDecl::Variant &V : E->Variants)
+      for (TypeRepr *R : V.PayloadReprs) {
+        Type *T = E->Ty ? resolveType(R) : Ctx.getError();
+        if (T->isVoid()) {
+          Diags.error(R->Loc, "a variant cannot carry a 'void'");
+          T = Ctx.getError();
+        }
+        V.Payload.push_back(T);
+      }
   // The instances met on the way waited for the fields of their generic.
   for (StructDecl *S : TU.Structs)
     S->FieldsResolved = true;
   Ctx.completeInstances();
 
-  // A struct cannot contain itself by value.
+  // A struct or an enum cannot contain itself by value.
   enum State { Unvisited, InProgress, Done };
-  std::map<StructDecl *, State> States;
-  auto Visit = [&](auto &&Self, StructDecl *S) -> void {
-    State &St = States[S];
+  std::map<const void *, State> States;
+  std::vector<EnumDecl *> Broken, Stack;
+  auto Visit = [&](auto &&Self, StructDecl *S, EnumDecl *E) -> void {
+    const void *Key = S ? static_cast<const void *>(S) : E;
+    State &St = States[Key];
     if (St == Done)
       return;
     if (St == InProgress) {
-      Diags.error(S->Loc, "struct '" + S->Name + "' contains itself");
+      if (S)
+        Diags.error(S->Loc, "struct '" + S->Name + "' contains itself");
+      else
+        Diags.error(E->Loc, "enum '" + E->Name + "' contains itself");
+      Broken.insert(Broken.end(), Stack.begin(), Stack.end());
       return;
     }
     St = InProgress;
-    for (FieldDecl *F : S->Fields) {
-      Type *T = F->Ty;
-      while (auto *A = dyn_cast<ArrayType>(T))
+    auto Inner = [&](Type *T) {
+      while (auto *A = dyn_cast_or_null<ArrayType>(T))
         T = A->getElement();
-      if (auto *ST = dyn_cast<StructType>(T))
-        Self(Self, ST->getDecl());
+      if (auto *ST = dyn_cast_or_null<StructType>(T))
+        Self(Self, ST->getDecl(), nullptr);
+      else if (auto *ET = dyn_cast_or_null<EnumType>(T))
+        Self(Self, nullptr, ET->getDecl());
+    };
+    if (S) {
+      for (FieldDecl *F : S->Fields)
+        Inner(F->Ty);
+    } else {
+      Stack.push_back(E);
+      for (const EnumDecl::Variant &V : E->Variants)
+        for (Type *P : V.Payload)
+          Inner(P);
+      Stack.pop_back();
     }
-    States[S] = Done;
+    States[Key] = Done;
   };
   for (StructDecl *S : TU.Structs)
     if (S->Ty)
-      Visit(Visit, S);
+      Visit(Visit, S, nullptr);
+  for (EnumDecl *E : TU.Enums)
+    if (E->Ty)
+      Visit(Visit, nullptr, E);
+  // What walks the types must end.
+  for (EnumDecl *E : Broken)
+    for (EnumDecl::Variant &V : E->Variants)
+      V.Payload.assign(V.Payload.size(), Ctx.getError());
 }
 
 Type *Sema::lookupNamedType(llvm::StringRef Name) const {
@@ -567,6 +602,15 @@ void Sema::computeMoveOnly(TranslationUnit &TU) {
           S->IsMoveOnly = Changed = true;
           break;
         }
+    }
+    // And an enum as soon as one of its variants carries such a value.
+    for (EnumDecl *E : TU.Enums) {
+      if (E->IsMoveOnly)
+        continue;
+      for (const EnumDecl::Variant &V : E->Variants)
+        for (Type *P : V.Payload)
+          if (P->isMoveOnly())
+            E->IsMoveOnly = Changed = true;
     }
   }
 }
@@ -1966,6 +2010,19 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     }
     P->Enum = It->second;
     P->Variant = Index;
+    if (size_t N = It->second->Variants[Index].PayloadReprs.size()) {
+      Diags.error(P->NameLoc, "variant '" + P->Name + "' of '" + P->Qualifier +
+                                  "' carries " + Twine(N) +
+                                  (N == 1 ? " value" : " values") + ": '" +
+                                  P->Qualifier + "::" + P->Name + "(...)'");
+      return Ctx.getError();
+    }
+    if (It->second->Ty->isSum() && inConst()) {
+      Diags.error(E->Loc, Twine("an enum with payloads is not supported yet "
+                                "in ") +
+                              constContext());
+      return Ctx.getError();
+    }
     return It->second->Ty;
   }
   case Expr::EK_Paren:
@@ -3845,6 +3902,45 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
   return S->Ty;
 }
 
+/// `Shape::Rect(w, h)`: the value of a variant, made of what it carries
+/// (plan §3.12).
+Type *Sema::checkVariant(CallExpr *E, PathExpr *Path) {
+  EnumDecl *D = Enums[Path->Qualifier];
+  unsigned Index = D->findVariant(Path->Name);
+  const EnumDecl::Variant &V = D->Variants[Index];
+  Path->Enum = D;
+  Path->Variant = Index;
+  size_t N = V.PayloadReprs.size();
+  if (N == 0 || N != E->Args.size() || !Path->TypeArgs.empty()) {
+    std::string Of =
+        ("variant '" + Path->Name + "' of '" + D->Name + "'").str();
+    if (!Path->TypeArgs.empty())
+      Diags.error(Path->NameLoc, Of + " takes no type arguments");
+    else if (N == 0)
+      Diags.error(E->Loc, Of + " carries no value: write '" + D->Name +
+                              "::" + Path->Name + "'");
+    else
+      Diags.error(E->Loc, Of + " carries " + Twine(N) +
+                              (N == 1 ? " value, " : " values, ") +
+                              Twine(E->Args.size()) + " given");
+    Diags.note(V.Loc, "declared here");
+    for (Expr *A : E->Args)
+      check(A, nullptr);
+    return Ctx.getError();
+  }
+  for (size_t I = 0; I != N; ++I)
+    expectType(E->Args[I], V.Payload[I]);
+  if (inConst()) {
+    Diags.error(E->Loc,
+                Twine("an enum with payloads is not supported yet in ") +
+                    constContext());
+    return Ctx.getError();
+  }
+  E->VariantOf = D;
+  E->Variant = Index;
+  return D->Ty;
+}
+
 //===----------------------------------------------------------------------===//
 // Calls and overload resolution
 //===----------------------------------------------------------------------===//
@@ -4407,6 +4503,10 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       return CheckArgsOnly();
     }
     TypeArgs = &Path->TypeArgs;
+  } else if (auto *Path = dyn_cast<PathExpr>(Callee);
+             Path && !Path->QualRepr && Enums.count(Path->Qualifier) &&
+             Enums[Path->Qualifier]->findVariant(Path->Name) >= 0) {
+    return checkVariant(E, Path);
   } else if (auto *Path = dyn_cast<PathExpr>(Callee)) {
     Type *T = Path->QualRepr ? resolveType(Path->QualRepr)
                              : lookupNamedType(Path->Qualifier);
@@ -4445,9 +4545,11 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
         Candidates.insert(Candidates.end(), It->second.begin(),
                           It->second.end());
     if (Candidates.empty()) {
-      Diags.error(Path->NameLoc, "no function '" + Path->Name +
-                                     "' in an impl of '" + Path->Qualifier +
-                                     "'");
+      Diags.error(Path->NameLoc,
+                  Twine(isa<EnumType>(T) ? "no variant '" : "no function '") +
+                      Path->Name +
+                      (isa<EnumType>(T) ? "' in enum '" : "' in an impl of '") +
+                      Path->Qualifier + "'");
       return CheckArgsOnly();
     }
     if (Path->QualRepr)

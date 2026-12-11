@@ -1,0 +1,45 @@
+// RUN: %sverdc --verify %s
+
+// An enum is move-only when a payload is, and holds a borrow when a
+// payload does (plan §3.4, §3.5): the rules of a struct.
+
+struct Res { id: i32 }
+fn drop(r: &mut Res) {}
+enum Slot { Free, Held(Res) }
+enum Shape { Circle(f64), Empty }
+enum Borrow { None, Ref(&f64), Vw(View<mut f64, 1>) }
+struct Box { s: Slot, n: i32 }
+fn sink(s: Slot) {}
+fn moves(c: bool) {
+  let s = Slot::Held(Res { id: 1 });
+  let t = s; // expected-note {{moved here}}
+  let u = s; // expected-error {{use of 's' after it was moved}}
+  let a = Shape::Circle(1.0);
+  let b = a;
+  let d = a;
+  let v = Slot::Free;
+  if c { sink(v); } // expected-note {{moved here on some paths}}
+  sink(v); // expected-error {{use of 'v' after it was moved}}
+  let bx = Box { s: Slot::Free, n: 1 };
+  let m = bx.s; // expected-error {{cannot move a value of type 'Slot' out of a field}}
+  let again = bx;
+  let r = Res { id: 2 };
+  let h = Slot::Held(r); // expected-note {{moved here}}
+  let r2 = r; // expected-error {{use of 'r' after it was moved}}
+  let arr = [Slot::Free; 3]; // expected-error {{cannot repeat a value of the move-only type 'Slot'}}
+}
+fn dangling() -> Borrow {
+  let x = 1.0;
+  return Borrow::Ref(&x); // expected-error {{cannot return a value that refers to the local variable 'x'}}
+}
+fn dangling_view() -> Borrow {
+  let mut a = Array::<f64, 1>::new(2);
+  let b = Borrow::Vw(a.view_mut());
+  return b; // expected-error {{cannot return a value that refers to the local variable 'a'}}
+}
+fn fine(x: &f64) -> Borrow { return Borrow::Ref(x); }
+fn alias(a: View<mut f64, 1>) {
+  let b = Borrow::Vw(a);
+  a[0] = 1.0;
+  let c = b;
+}

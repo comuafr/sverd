@@ -1,0 +1,49 @@
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+
+// An enum with payloads (plan §7): a tag of one byte, then room for the
+// largest payload at the strictest alignment. One without payload stays
+// the 32-bit integer of C.
+
+struct Res { id: i32 }
+fn drop(r: &mut Res) {}
+enum Small { A(i8), B(i8, i8) }
+enum Wide { None, One(f64), Three(f64, i32, i8) }
+enum Slot { Free, Held(Res), Buf(Array<f64, 1>) }
+enum Plain { X, Y }
+// CHECK-DAG: %enum.Small = type { i8, [2 x i8] }
+// CHECK-DAG: %enum.Wide = type { i8, [2 x i64] }
+// CHECK-DAG: %enum.Slot = type { i8, [2 x i64] }
+// CHECK-NOT: %enum.Plain
+
+// CHECK-LABEL: define {{.*}}4wide{{.*}}(ptr {{.*}}sret(%enum.Wide)
+// CHECK: [[AREA:%.*]] = getelementptr inbounds nuw %enum.Wide, ptr [[DEST:%.*]], i32 0, i32 1
+// CHECK: getelementptr inbounds nuw { double, i32, i8 }, ptr [[AREA]], i32 0, i32 0
+// CHECK: store double
+// CHECK: getelementptr inbounds nuw { double, i32, i8 }, ptr [[AREA]], i32 0, i32 2
+// CHECK: store i8 2, ptr [[DEST]], align 1
+fn wide(x: f64) -> Wide { return Wide::Three(x, 1i32, 2i8); }
+
+// CHECK-LABEL: define {{.*}}5plain
+// CHECK: ret i32 1
+fn plain() -> Plain { return Plain::Y; }
+
+// The destruction reads the tag: only the variants that own something
+// have a case.
+// CHECK-LABEL: define {{.*}}4sink
+// CHECK: [[TAG:%.*]] = load i8, ptr
+// CHECK: switch i8 [[TAG]], label %[[END:.*]] [
+// CHECK-NEXT: i8 1, label %drop.Held
+// CHECK-NEXT: i8 2, label %drop.Buf
+// CHECK-NEXT: ]
+// CHECK: drop.Held:
+// CHECK: call void @{{.*}}4drop
+// CHECK: drop.Buf:
+// CHECK: call void @sverd_array_free
+fn sink(s: Slot) {}
+
+pub fn use_all() {
+  sink(Slot::Free);
+  let w = wide(1.0);
+  let p = plain();
+  let s = Small::B(1i8, 2i8);
+}

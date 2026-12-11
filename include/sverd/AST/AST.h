@@ -344,6 +344,10 @@ public:
   /// Set by Sema: the callee is a closure, made by this lambda; the call
   /// is direct.
   LambdaExpr *Closure = nullptr;
+  /// Set by Sema for `E::V(a, b)`: not a call, but the value of the variant
+  /// Variant of this enum, made of the arguments.
+  EnumDecl *VariantOf = nullptr;
+  unsigned Variant = 0;
   CallExpr(SourceLoc Loc, Expr *Callee, std::vector<Expr *> Args)
       : Expr(EK_Call, Loc), Callee(Callee), Args(std::move(Args)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Call; }
@@ -755,12 +759,16 @@ public:
   }
 };
 
-/// `enum E { A, B }`: variants are numbered from 0 in declaration order.
+/// `enum E { A, B(f64, i32) }`: variants are numbered from 0 in declaration
+/// order. A variant may carry values, its payload (plan §3.12).
 class EnumDecl {
 public:
   struct Variant {
     SourceLoc Loc;
     llvm::StringRef Name;
+    std::vector<TypeRepr *> PayloadReprs;
+    /// Set by Sema: the types of the payload.
+    std::vector<Type *> Payload;
   };
   SourceLoc Loc;
   llvm::StringRef Name;
@@ -768,8 +776,16 @@ public:
   bool IsPub = false;
   /// Set by Sema.
   EnumType *Ty = nullptr;
+  /// Set by Sema: a payload is move-only, so the enum is (plan §3.5).
+  bool IsMoveOnly = false;
 
   EnumDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
+  bool hasPayload() const {
+    for (const Variant &V : Variants)
+      if (!V.PayloadReprs.empty())
+        return true;
+    return false;
+  }
   int findVariant(llvm::StringRef VariantName) const {
     for (size_t I = 0; I != Variants.size(); ++I)
       if (Variants[I].Name == VariantName)

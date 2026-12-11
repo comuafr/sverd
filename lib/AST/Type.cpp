@@ -61,7 +61,16 @@ bool Type::isFloat() const {
   return isBuiltin(this, BuiltinType::F32, BuiltinType::F64);
 }
 
+bool Type::isEnum() const {
+  return K == TK_Enum && !cast<EnumType>(this)->hasPayload();
+}
+bool Type::isSum() const {
+  return K == TK_Enum && cast<EnumType>(this)->hasPayload();
+}
+
 bool Type::isMoveOnly() const {
+  if (const auto *E = dyn_cast<EnumType>(this))
+    return E->getDecl()->IsMoveOnly;
   if (const auto *A = dyn_cast<ArrayType>(this))
     return A->getElement()->isMoveOnly();
   if (const auto *S = dyn_cast<StructType>(this))
@@ -139,6 +148,11 @@ static bool findBorrow(const Type *T, bool MutOnly) {
       if (F->Ty && findBorrow(F->Ty, MutOnly))
         return true;
   }
+  if (const auto *E = dyn_cast<EnumType>(T))
+    for (const EnumDecl::Variant &V : E->getDecl()->Variants)
+      for (const Type *P : V.Payload)
+        if (P && findBorrow(P, MutOnly))
+          return true;
   return false;
 }
 

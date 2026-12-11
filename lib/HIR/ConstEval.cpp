@@ -503,6 +503,9 @@ class Evaluator {
     case Expr::EK_EnumLit:
       Out = ConstValue::getInt(cast<EnumLitExpr>(E)->Variant);
       return true;
+    case Expr::EK_EnumMake:
+      // Refused by Sema in a constant context.
+      return unsupported(E);
     case Expr::EK_Unary: {
       const auto *U = cast<UnaryExpr>(E);
       ConstValue V;
