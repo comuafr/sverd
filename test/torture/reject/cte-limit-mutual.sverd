@@ -1,0 +1,6 @@
+// Mutual recursion past the call limit.
+// error: nested calls
+const fn a(n: isize) -> isize { if n == 0 { return 0; } return b(n - 1) + 1; }
+const fn b(n: isize) -> isize { if n == 0 { return 0; } return a(n - 1) + 1; }
+const X: isize = a(300);
+fn main() -> i32 { return 0; }

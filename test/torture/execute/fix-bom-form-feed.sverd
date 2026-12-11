@@ -1,0 +1,2 @@
+﻿// A UTF-8 byte order mark, a form feed and a vertical tab are white space.
+fn main() -> i32 { return 0; }

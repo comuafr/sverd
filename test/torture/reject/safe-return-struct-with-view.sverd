@@ -1,0 +1,7 @@
+// A struct literal holding a view of a local is returned.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+struct H { v: View<i32, 1> }
+fn f() -> H { let a = mk(2); return H { v: a.view() }; }
+fn main() -> i32 { return 0; }
+// error: cannot return a value that refers to the local variable 'a'

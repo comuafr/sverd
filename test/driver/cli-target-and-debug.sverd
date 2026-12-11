@@ -1,0 +1,33 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/prog.sverd
+// RUN: cp %s %t.d/prog.sverd
+// RUN: %sverdc -O2 -march=native %t.d/prog.sverd -o %t.d/n && %t.d/n | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -O3 -march=native -fchecks %t.d/prog.sverd -o %t.d/n2 && %t.d/n2 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -S -march=native %t.d/prog.sverd -o - | %FileCheck %s --check-prefix=ASM
+// RUN: %sverdc -S -march=x86-64-v2 %t.d/prog.sverd -o %t.d/v2.s && test -s %t.d/v2.s
+// RUN: %sverdc -g -O2 %t.d/prog.sverd -o %t.d/g && %t.d/g | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -g -O2 --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=DEBUG
+// RUN: %sverdc -g -O0 --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=DEBUG
+// RUN: %sverdc -O2 --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=NODEBUG
+// RUN: %sverdc -g -c %t.d/prog.sverd -o %t.d/g.o && readelf -S %t.d/g.o | %FileCheck %s --check-prefix=DWARF
+// RUN: %sverdc -c %t.d/prog.sverd -o %t.d/ng.o && readelf -S %t.d/ng.o | %FileCheck %s --check-prefix=NODWARF
+
+// -march=native and a named CPU build and run; -g adds line information (a
+// compile unit, a subprogram per function, a .debug_line section) and the code is
+// the same without it.
+
+// OUT: 42
+// ASM: main:
+// DEBUG: !DICompileUnit
+// DEBUG: !DISubprogram(name: "add"
+// NODEBUG: define
+// NODEBUG-NOT: DICompileUnit
+// DWARF: .debug_line
+// NODWARF-NOT: .debug_line
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn add(a: i32, b: i32) -> i32 { return a + b; }
+pub fn main() -> i32 {
+    unsafe { printf("%d\n", add(40, 2)); }
+    return 0;
+}

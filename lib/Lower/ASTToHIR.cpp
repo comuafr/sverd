@@ -708,7 +708,12 @@ class Lowering {
         std::vector<hir::Expr *> Args;
         for (const Expr *A : C->Args)
           Args.push_back(lowerValue(A));
-        return Ctx.make<hir::MathExpr>(C->Math, std::move(Args), E->Ty, Loc);
+        {
+          auto *Mx =
+              Ctx.make<hir::MathExpr>(C->Math, std::move(Args), E->Ty, Loc);
+          Mx->Checked = Opts.Checks && C->Math == MathFn::Abs;
+          return Mx;
+        }
       }
       if (C->Builtin == BuiltinFn::Panic)
         return makePanic(coerce(lowerValue(C->Args[0]), stringType()),
@@ -931,7 +936,12 @@ class Lowering {
         std::vector<hir::Expr *> Args;
         for (const Expr *Arg : C->Args)
           Args.push_back(Value(Arg, Idx));
-        return Ctx.make<hir::MathExpr>(C->Math, std::move(Args), Elem, E->Loc);
+        {
+          auto *Mx =
+              Ctx.make<hir::MathExpr>(C->Math, std::move(Args), Elem, E->Loc);
+          Mx->Checked = Opts.Checks && C->Math == MathFn::Abs;
+          return Mx;
+        }
       }
       default:
         // A literal.
@@ -1080,9 +1090,12 @@ class Lowering {
     auto *For =
         Ctx.make<hir::ForStmt>(Var, Lo, Hi, Step, It.Inclusive, Body, F->Loc);
     For->CheckStep = Opts.Checks && !isa<hir::IntLitExpr>(Step);
+    // Three literals are in range, but for `0..=isize::MAX`.
+    auto *HiLit = dyn_cast<hir::IntLitExpr>(Hi);
     For->CheckRange =
-        Opts.Checks && !(isa<hir::IntLitExpr>(Lo) && isa<hir::IntLitExpr>(Hi) &&
-                         isa<hir::IntLitExpr>(Step));
+        Opts.Checks &&
+        !(isa<hir::IntLitExpr>(Lo) && HiLit && isa<hir::IntLitExpr>(Step) &&
+          !(It.Inclusive && HiLit->Value == uint64_t(INT64_MAX)));
     For->Parallel = F->IsParallel;
     return For;
   }
@@ -1287,6 +1300,11 @@ class Lowering {
     std::vector<hir::Stmt *> Stmts;
     if (Tmp)
       Stmts.push_back(Ctx.make<hir::LetStmt>(Tmp, Init, Loc));
+    // With one arm nothing tests the subject: it is read all the same, so
+    // that a `match` on a value that was moved is refused.
+    if (Direct && M->Arms.size() == 1)
+      Stmts.push_back(Ctx.make<hir::ExprStmt>(
+          Ctx.make<hir::EnumTagExpr>(Subject(), Ctx.getU8(), Loc), Loc));
     if (Chain)
       Stmts.push_back(Chain);
     return Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc);

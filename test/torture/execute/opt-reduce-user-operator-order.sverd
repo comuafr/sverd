@@ -1,0 +1,24 @@
+// reduce(+: s) on a user type whose operator+ is not associative: the sequential order is kept
+struct T { v: i64 }
+fn operator+(a: T, b: T) -> T { return T { v: a.v * 2 + b.v }; }
+fn operator*(a: T, b: T) -> T { return T { v: a.v * 3 - b.v }; }
+[[noinline]] fn sum(x: View<i64, 1>) -> i64 {
+    let mut s = T { v: 1 };
+    reduce(+: s) for i in 0..x.len() { s += T { v: x[i] }; }
+    return s.v;
+}
+[[noinline]] fn prod(x: View<i64, 1>) -> i64 {
+    let mut s = T { v: 1 };
+    reduce(*: s) for i in 0..x.len() { s *= T { v: x[i] }; }
+    return s.v;
+}
+fn main() -> i32 {
+    for n in 0..20 {
+        let mut x = Array::<i64, 1>::new(n);
+        let mut e: i64 = 1; let mut p: i64 = 1;
+        for i in 0..n { x[i] = (i % 3) as i64 + 1; e = e * 2 + x[i]; p = p * 3 - x[i]; }
+        if sum(x.view()) != e { return 1 + n as i32; }
+        if prod(x.view()) != p { return 40 + n as i32; }
+    }
+    return 0;
+}

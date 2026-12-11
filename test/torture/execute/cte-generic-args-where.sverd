@@ -1,0 +1,16 @@
+// const fn results as generic value arguments, struct instance sizes and calls inside where conditions (3.9, 3.10).
+const fn sq(n: isize) -> isize { return n * n; }
+const fn pw(b: isize, e: isize) -> isize { let mut r: isize = 1; for i in 0..e { r *= b; } return r; }
+struct Buf<N: isize> { d: [N]i32 }
+fn fill<N: isize>(v: i32) -> isize where N > 0, pw(2, 3) < N * 2 { let a: [N]i32 = [v; N]; return N * 1000 + a[N - 1] as isize; }
+fn two<A: isize, B: isize>() -> isize where A * B == sq(A) + 1 { return A * 100 + B; }
+const M: isize = sq(3) + 1;
+fn main() -> i32 {
+    let b = Buf::<sq(2)> { d: [1; 4] };
+    let c = Buf::<M> { d: [2; 10] };
+    if b.d[3] + c.d[9] != 3 { return 1; }
+    if fill::<sq(4)>(7) != 16007 { return 2; }
+    if fill::<M>(1) != 10001 { return 3; }
+    if two::<1, 2>() != 102 { return 4; }
+    return 0;
+}

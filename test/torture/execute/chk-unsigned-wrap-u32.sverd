@@ -1,0 +1,22 @@
+// u32 arithmetic wraps and never panics (D11); shifts by width-1 are legal; MAX / 1; division of 0.
+[[noinline]] fn id(x: u32) -> u32 { return x; }
+fn main() -> i32 {
+    let mx = id(4294967295u32);
+    let z = id(0);
+    if mx + id(1) != 0 { return 1; }
+    if z - id(1) != mx { return 2; }
+    if mx * id(2) != mx - 1 { return 3; }
+    if mx * mx != 1 { return 4; }
+    if (id(1) << id(31)) == 0 { return 5; }
+    if ((id(1) << id(31)) >> id(31)) != 1 { return 6; }
+    if mx / id(1) != mx { return 7; }
+    if mx % id(1) != 0 { return 8; }
+    if mx / mx != 1 { return 9; }
+    if z / mx != 0 { return 10; }
+    let mut acc = id(1);
+    acc += mx;
+    acc += mx;
+    if acc != mx { return 11; }
+    if (mx >> id(31)) != 1 { return 12; }
+    return 0;
+}

@@ -1,0 +1,11 @@
+// Signed overflow of '*' on i32 (plan 3.10): a panic with the checks.
+// panic: chk-ovf-mul-i32.sverd:8:15: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i32(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    let a = id_i32(2147483647i32);
+    let b = id_i32(2i32);
+    let c = a * b;
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

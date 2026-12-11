@@ -1,0 +1,16 @@
+// Bounds check on a payload of an enum bound by a match arm.
+// panic: chk-ctx-match-payload-index.sverd:11:34: panic: index 2 is out of bounds for extent 2
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+enum S { Idx(isize), Nothing }
+[[noinline]] fn mk(k: isize) -> S { return S::Idx(k); }
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(2);
+    match mk(id(2)) {
+        S::Idx(i) => { let x = a[i]; unsafe { printf("%d\n", x); } }
+        S::Nothing => {}
+    }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

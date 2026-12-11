@@ -1,0 +1,2 @@
+import ops;
+pub fn right_sum(v: View<i64, 1>) -> i64 { return total(v, 1) + total_i(v); }

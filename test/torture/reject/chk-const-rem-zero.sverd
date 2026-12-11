@@ -1,0 +1,4 @@
+// Remainder by zero in a const.
+// error: division by zero
+const K: i32 = 5 % 0;
+fn main() -> i32 { return 0; }

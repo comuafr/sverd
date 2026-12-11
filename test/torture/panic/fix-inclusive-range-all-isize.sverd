@@ -1,0 +1,9 @@
+// `0..=isize::MAX` one by one counts 2^63 turns: too many for an isize.
+// panic: the range of the loop is too long for 'isize'
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    let mx: isize = 9223372036854775807;
+    let mut c: isize = 0;
+    for i in id(0)..=id(mx) { c += 1; if i == 5 { break; } }
+    return c as i32;
+}

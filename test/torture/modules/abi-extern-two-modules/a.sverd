@@ -1,0 +1,9 @@
+// Module a: its own extern "C" declarations, a private helper, and an exported callback.
+extern "C" { fn abs(x: i32) -> i32; fn strlen(s: *u8) -> usize; fn qsort(b: *mut void, n: usize, s: usize, c: fn(*void, *void) -> i32); }
+pub fn magnitude(x: i32) -> i32 { unsafe { return abs(x); } }
+pub fn length(s: *u8) -> usize { unsafe { return strlen(s); } }
+pub extern "C" fn cmp(a: *void, b: *void) -> i32 {
+    unsafe { return *(a as *i32) - *(b as *i32); }
+}
+pub fn sort(v: *mut i32, n: usize) { unsafe { qsort(v as *mut void, n, 4, cmp); } }
+[[export_name("a_answer")]] pub extern "C" fn answer() -> i32 { return 42; }

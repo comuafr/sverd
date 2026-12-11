@@ -1,0 +1,6 @@
+// A move-only value cannot be moved out of a reference (also by return *x).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn f(x: &mut Array<i32, 1>) -> Array<i32, 1> { return *x; }
+fn main() -> i32 { return 0; }
+// error: out of a reference

@@ -1,0 +1,24 @@
+// pure functions reading through Option<&T>, a reference out of a view element, and a returned reference
+[[pure]] [[noinline]] fn peek(o: Option<&i64>) -> i64 { match o { Option::Some(r) => { return *r; } Option::None => { return -1; } } }
+[[pure]] [[noinline]] fn pick(v: View<i64, 1>, i: isize) -> &i64 { return &v[i]; }
+[[pure]] [[noinline]] fn deref2(a: &i64, b: &i64) -> i64 { return *a * 10 + *b; }
+[[noinline]] fn setall(v: View<mut i64, 1>, k: i64) { for i in 0..v.len() { v[i] = k + i as i64; } }
+fn main() -> i32 {
+    let mut v = Array::<i64, 1>::new(3);
+    v[..] = 0;
+    let mut t: i64 = 0;
+    let mut e: i64 = 0;
+    for k in 0..4 {
+        let r1 = peek(Option::Some(&v[1]));
+        t += peek(Option::None) + deref2(pick(v.view(), 0), pick(v.view(), 2));
+        e += -1 + v[0] * 10 + v[2];
+        let old = v[1];
+        setall(v.view_mut(), 10 * k as i64);
+        let r2 = peek(Option::Some(&v[1])) + *pick(v.view(), 1);
+        t += r2 - r1;
+        e += 2 * v[1] - old;
+    }
+    if t != e { return 1; }
+    if t == 0 { return 2; }
+    return 0;
+}

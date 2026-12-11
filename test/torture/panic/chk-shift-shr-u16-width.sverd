@@ -1,0 +1,10 @@
+// Shift shr of u16 by its width (16) is out of range.
+// panic: chk-shift-shr-u16-width.sverd:7:23: panic: shift amount out of range
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_u16(x: u16) -> u16 { return x; }
+[[noinline]] fn cnt() -> u16 { return 16; }
+fn main() -> i32 {
+    let c = id_u16(1) >> cnt();
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

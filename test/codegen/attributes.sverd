@@ -17,12 +17,13 @@ pub fn exported(x: f64) -> f64 { return helper(x); }
 [[export_name("sverd_named")]] pub fn named() { }
 // CHECK: define void @sverd_named()
 
-// `[[may_alias]]` removes noalias from one parameter (plan §3.4).
+// `[[may_alias]]` on one parameter removes noalias from all of them: the
+// others would promise not to overlap it (plan §3.4).
 pub fn alias([[may_alias]] p: &mut f64, q: &f64, s: &mut S) { *p = *q; }
 // CHECK: define void @_Sv10attributes5aliasMdRdM1S(
 // CHECK-SAME: ptr noundef nonnull align 8 dereferenceable(8) %p,
-// CHECK-SAME: ptr noalias noundef nonnull readonly align 8 dereferenceable(8) %q,
-// CHECK-SAME: ptr noalias noundef nonnull align 8 dereferenceable(16) %s)
+// CHECK-SAME: ptr noundef nonnull readonly align 8 dereferenceable(8) %q,
+// CHECK-SAME: ptr noundef nonnull align 8 dereferenceable(16) %s)
 
 [[inline]] fn small() -> i32 { return 1; }
 [[noinline]] [[cold]] fn rare() -> i32 { return small(); }

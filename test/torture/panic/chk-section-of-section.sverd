@@ -1,0 +1,13 @@
+// A section of a section is bounded by the inner section.
+// panic: chk-section-of-section.sverd:9:17: panic: range 1..5 is out of bounds for extent 4
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(10);
+    let s = a[2..6];
+    let t = s[id(1)..id(5)];
+    unsafe { printf("%d\n", t.len() as i32); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

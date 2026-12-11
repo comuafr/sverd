@@ -1,0 +1,7 @@
+// A `pub extern "C" fn` of another module is called like any function,
+// with and without --build-dir.
+import a;
+fn main() -> i32 {
+    let f: fn(i32) -> i32 = a::inc;
+    return a::inc(1) + f(2) - 5;
+}

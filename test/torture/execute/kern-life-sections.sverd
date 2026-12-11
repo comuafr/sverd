@@ -1,0 +1,50 @@
+// Game of Life on a torus: neighbour counts by whole-array sums of shifted sections vs explicit loops
+[[noinline]] fn count_sec(g: View<i32, 2>, c: View<mut i32, 2>) {
+  let n = g.extent(0); let m = g.extent(1);
+  c[.., ..] = 0;
+  c[1..n, ..] += g[0..n - 1, ..];
+  c[0..n - 1, ..] += g[1..n, ..];
+  c[0, ..] += g[n - 1, ..];
+  c[n - 1, ..] += g[0, ..];
+  let mut t = Array::<i32, 2>::new(n, m);
+  t[.., ..] = c;
+  c[.., 1..m] += t[.., 0..m - 1];
+  c[.., 0..m - 1] += t[.., 1..m];
+  c[.., 0] += t[.., m - 1];
+  c[.., m - 1] += t[.., 0];
+  c[.., ..] += 0 * t;
+  c[.., 1..m] += g[.., 0..m - 1];
+  c[.., 0..m - 1] += g[.., 1..m];
+  c[.., 0] += g[.., m - 1];
+  c[.., m - 1] += g[.., 0];
+}
+fn count_loop(g: View<i32, 2>, c: View<mut i32, 2>) {
+  let n = g.extent(0); let m = g.extent(1);
+  for i in 0..n, j in 0..m {
+    let mut s: i32 = 0;
+    for di in 0..3, dj in 0..3 {
+      if di != 1 || dj != 1 { s += g[(i + n + di as isize - 1) % n, (j + m + dj as isize - 1) % m]; }
+    }
+    c[i, j] = s;
+  }
+}
+fn main() -> i32 {
+  let n: isize = 7; let m: isize = 9;
+  let mut g = Array::<i32, 2>::new(n, m);
+  let mut c1 = Array::<i32, 2>::new(n, m);
+  let mut c2 = Array::<i32, 2>::new(n, m);
+  g[.., ..] = 0;
+  g[1, 2] = 1; g[2, 3] = 1; g[3, 1] = 1; g[3, 2] = 1; g[3, 3] = 1;   // glider
+  for gen in 0..12 {
+    count_sec(g, c1); count_loop(g, c2);
+    for i in 0..n, j in 0..m { if c1[i, j] != c2[i, j] { return 1; } }
+    for i in 0..n, j in 0..m {
+      let alive = g[i, j] == 1;
+      g[i, j] = (c2[i, j] == 3 || (alive && c2[i, j] == 2)) ? 1 : 0;
+    }
+  }
+  let mut cnt: i32 = 0;
+  for i in 0..n, j in 0..m { cnt += g[i, j]; }
+  if cnt != 5 { return 2; }
+  return 0;
+}

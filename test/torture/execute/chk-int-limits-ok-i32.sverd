@@ -1,0 +1,23 @@
+// The boundary values of i32 that must NOT panic: MAX+0, MIN/1, MIN%1, MIN+1 negated, MAX*-1, shifts by width-1 (plan 3.10, D11).
+[[noinline]] fn id(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    let mx = id(2147483647i32);
+    let mn = id(-2147483647i32 - 1i32);
+    if mx + id(0) != mx { return 1; }
+    if mn - id(0) != mn { return 2; }
+    if mn / id(1) != mn { return 3; }
+    if mn % id(1) != 0 { return 4; }
+    if -(mn + id(1)) != mx { return 5; }
+    if mx * id(-1) != mn + 1 { return 6; }
+    if mn * id(1) != mn { return 7; }
+    if mn * id(0) != 0 { return 8; }
+    if (mn + id(1)) / id(-1) != mx { return 9; }
+    if (mn + id(1)) % id(-1) != 0 { return 10; }
+    if mx / id(-1) != mn + 1 { return 11; }
+    if mx % id(-1) != 0 { return 12; }
+    if mx - mx != 0 { return 13; }
+    if mn + mx != -1 { return 14; }
+    if mx + mn != -1 { return 15; }
+    if id(-1) - mx != mn { return 16; }
+    return 0;
+}

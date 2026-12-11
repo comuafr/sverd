@@ -1,0 +1,19 @@
+// Addresses of Array and View elements handed to memset/memcpy; column-major layout seen through pointer differences.
+extern "C" { fn memset(p: *mut void, c: i32, n: usize) -> *mut void; fn memcpy(d: *mut void, s: *void, n: usize) -> *mut void; }
+fn zero(v: View<mut f64, 1>) { unsafe { memset(&mut v[0] as *mut f64 as *mut void, 0, (v.len() as usize) * 8); } }
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(3, 4);
+    for j in 0..4 { for i in 0..3 { a[i, j] = 1.0 + (i + j) as f64; } }
+    let col = a[.., 2];
+    zero(col);
+    if a[0, 2] != 0.0 || a[2, 2] != 0.0 || a[0, 1] != 2.0 || a[0, 3] != 4.0 { return 1; }
+    let mut b = Array::<f64, 2>::new(3, 4);
+    unsafe { memcpy(&mut b[0, 0] as *mut f64 as *mut void, &a[0, 0] as *f64 as *void, 12 * 8); }
+    if b[1, 3] != a[1, 3] || b[0, 2] != 0.0 { return 2; }
+    unsafe {
+        let p = &a[0, 0] as *f64;
+        let q = &a[2, 3] as *f64;
+        if (q as usize) - (p as usize) != 11 * 8 { return 3; }
+    }
+    return 0;
+}

@@ -1,0 +1,12 @@
+// assert inside a generic function.
+// panic: chk-ctx-generic-assert.sverd:6:50: panic: assertion failed
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn check<T>(x: T, ok: bool) -> T where T: Copy { assert(ok); return x; }
+fn main() -> i32 {
+    let x = check(1.5, id(1) == 2);
+    unsafe { printf("%g\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

@@ -1,0 +1,22 @@
+// An aggregate passed by value next to a &mut of the same variable: the callee sees the value as of the call
+struct P { a: i64, b: i64, c: i64 }
+struct W { p: P, t: i64 }
+[[noinline]] fn f(p: P, q: &mut P) -> i64 { q.a = 100; q.b = 200; return p.a + p.b; }
+[[noinline]] fn g(w: W, k: &mut i64) -> i64 { *k = 9; return w.t + w.p.c; }
+[[noinline]] fn h(x: i64, p: P, v: View<mut i64, 1>) -> i64 { v[0] = 77; return p.a + x; }
+fn main() -> i32 {
+    let mut p = P { a: 1, b: 2, c: 3 };
+    if f(p, &mut p) != 3 { return 1; }
+    if p.a != 100 || p.b != 200 { return 2; }
+    let mut w = W { p: P { a: 1, b: 2, c: 3 }, t: 10 };
+    if g(w, &mut w.t) != 13 { return 3; }
+    if w.t != 9 { return 4; }
+    let mut arr = [P { a: 5, b: 6, c: 7 }, P { a: 8, b: 9, c: 10 }];
+    if f(arr[1], &mut arr[1]) != 17 { return 5; }
+    if arr[1].a != 100 { return 6; }
+    let mut hv = Array::<i64, 1>::new(2);
+    hv[0] = 1;
+    if h(1, P { a: 4, b: 0, c: 0 }, hv.view_mut()) != 5 { return 7; }
+    if hv[0] != 77 { return 8; }
+    return 0;
+}

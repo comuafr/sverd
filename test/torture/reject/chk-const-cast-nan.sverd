@@ -1,0 +1,4 @@
+// NaN as i32 in a const.
+// error: is out of range
+const K: i32 = (0.0 / 0.0) as i32;
+fn main() -> i32 { return 0; }

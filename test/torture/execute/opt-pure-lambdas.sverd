@@ -1,0 +1,38 @@
+// Lambdas inside [[pure]] functions: stateful through &mut capture, by-value capture reads, called repeatedly
+[[pure]] [[noinline]] fn counter(n: isize) -> i64 {
+    let mut cnt: i64 = 0;
+    let inc = [&mut cnt](d: i64) -> i64 { *cnt += d; return *cnt; };
+    let mut s: i64 = 0;
+    for i in 0..n { s += inc(1); s += inc(i as i64); }
+    return s * 1000 + cnt;
+}
+[[pure]] [[noinline]] fn byval(n: isize, w: i64) -> i64 {
+    let base = w * 2;
+    let f = [base](x: i64) -> i64 { return x + base; };
+    let mut s: i64 = 0;
+    for i in 0..n { s += f(i as i64) - f(0); }
+    return s;
+}
+[[pure]] [[noinline]] fn rd(v: View<i64, 1>, n: isize) -> i64 {
+    let at = [v](i: isize) -> i64 { return v[i]; };
+    let mut s: i64 = 0;
+    for i in 0..n { s += at(i) + at(0); }
+    return s;
+}
+[[noinline]] fn clobber(v: View<mut i64, 1>) { for i in 0..v.len() { v[i] += 1; } }
+fn main() -> i32 {
+    // counter(3): inc(1)=1, inc(0)=1, inc(1)=2, inc(1)=3, inc(2)=5, ... computed below
+    let mut cnt: i64 = 0; let mut s: i64 = 0;
+    for i in 0..3 { cnt += 1; s += cnt; cnt += i as i64; s += cnt; }
+    if counter(3) != s * 1000 + cnt { return 1; }
+    if counter(0) != 0 { return 2; }
+    if byval(5, 3) != 10 { return 3; }
+    let mut a = Array::<i64, 1>::new(4);
+    for i in 0..4 { a[i] = i as i64; }
+    let r1 = rd(a.view(), 4);
+    clobber(a.view_mut());
+    let r2 = rd(a.view(), 4);
+    if r1 != 6 { return 4; }
+    if r2 != 10 + 4 { return 5; }
+    return 0;
+}

@@ -1,0 +1,46 @@
+// matrix product in the six loop orders and by row sections with reduce; all bitwise equal on integer-valued data
+[[noinline]] fn ijk(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+  for i in 0..c.extent(0), j in 0..c.extent(1) { let mut s = 0.0; for k in 0..a.extent(1) { s += a[i, k] * b[k, j]; } c[i, j] = s; }
+}
+[[noinline]] fn jki(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+  c[.., ..] = 0.0;
+  for j in 0..c.extent(1) { for k in 0..a.extent(1) { for i in 0..c.extent(0) { c[i, j] += a[i, k] * b[k, j]; } } }
+}
+[[noinline]] fn kij(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+  c[.., ..] = 0.0;
+  for k in 0..a.extent(1) { for i in 0..c.extent(0) { for j in 0..c.extent(1) { c[i, j] += a[i, k] * b[k, j]; } } }
+}
+[[noinline]] fn rows(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+  c[.., ..] = 0.0;
+  for k in 0..a.extent(1) { for i in 0..c.extent(0) { c[i, ..] = c[i, ..] + a[i, k] * b[k, ..]; } }
+}
+[[noinline]] fn par(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+  parallel for j in 0..c.extent(1), i in 0..c.extent(0) {
+    let mut s = 0.0;
+    reduce(+: s) for k in 0..a.extent(1) { s += a[i, k] * b[k, j]; }
+    c[i, j] = s;
+  }
+}
+fn same(x: View<f64, 2>, y: View<f64, 2>) -> bool {
+  for i in 0..x.extent(0), j in 0..x.extent(1) { if x[i, j] != y[i, j] { return false; } }
+  return true;
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(5, 7);
+  let mut b = Array::<f64, 2>::new(7, 4);
+  for i in 0..5, j in 0..7 { a[i, j] = ((i * 3 + j) % 4) as f64 - 1.0; }
+  for i in 0..7, j in 0..4 { b[i, j] = ((i + 2 * j) % 5) as f64 - 2.0; }
+  let mut c0 = Array::<f64, 2>::new(5, 4);
+  let mut c1 = Array::<f64, 2>::new(5, 4);
+  ijk(a, b, c0);
+  jki(a, b, c1); if !same(c0, c1) { return 1; }
+  kij(a, b, c1); if !same(c0, c1) { return 2; }
+  rows(a, b, c1); if !same(c0, c1) { return 3; }
+  par(a, b, c1); if !same(c0, c1) { return 4; }
+  let mut t = 0.0;
+  for i in 0..5, j in 0..4 { t += c0[i, j] * ((i + 1) * (j + 2)) as f64; }
+  let mut tt = 0.0;
+  for i in 0..5, j in 0..4 { let mut s = 0.0; for k in 0..7 { s += a[i, k] * b[k, j]; } tt += s * ((i + 1) * (j + 2)) as f64; }
+  if t != tt { return 5; }
+  return 0;
+}

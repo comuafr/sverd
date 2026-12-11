@@ -1,0 +1,16 @@
+// Shifts of isize by 0 and by width-1 (63) are legal; -1 >> (w-1) stays -1 (arithmetic shift); 1 << (w-2) is a power of two.
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    let w1 = id(63);
+    let w2 = id(62);
+    if (id(5) << id(0)) != 5 { return 1; }
+    if (id(5) >> id(0)) != 5 { return 2; }
+    if (id(-1) >> w1) != -1 { return 3; }
+    if (id(-1) >> w2) != -1 { return 4; }
+    if (id(1) << w2) <= 0 { return 5; }
+    if ((id(1) << w2) >> w2) != 1 { return 6; }
+    if (id(0) << w1) != 0 { return 7; }
+    if (9223372036854775807isize >> w1) != 0 { return 8; }
+    if (id(1) << w1) >= 0 { return 9; }
+    return 0;
+}

@@ -23,7 +23,7 @@ pub fn at(m: View<f64, 2>, [[may_alias]] n: View<mut f64, 2>, i: isize, j: isize
     n[i, j] = 1.0;
     return m[i, j];
 }
-// CHECK-LABEL: define double @_Sv5views2atV2_dW2_dzz(ptr noalias noundef readonly %m.0, i64 %m.1, i64 %m.2, i64 %m.3, ptr noundef %n.0, i64 %n.1, i64 %n.2, i64 %n.3, i64 %i, i64 %j)
+// CHECK-LABEL: define double @_Sv5views2atV2_dW2_dzz(ptr noundef readonly %m.0, i64 %m.1, i64 %m.2, i64 %m.3, ptr noundef %n.0, i64 %n.1, i64 %n.2, i64 %n.3, i64 %i, i64 %j)
 // The element is at data[i + j * stride].
 // OPT-LABEL: define double @_Sv5views2atV2_dW2_dzz(
 // OPT: mul nsw i64 %j, %n.3

@@ -1,0 +1,52 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|return a + 1000;|return a + true;|" %t.d/src/lib.sverd
+// RUN: %not %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t.fail 2>&1 | %FileCheck %s --check-prefix=BROKEN
+// RUN: %not %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t.fail 2>&1 | %FileCheck %s --check-prefix=BROKENAGAIN
+// RUN: sed -i "s|return a + true;|return a + 1000;|" %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=BACK
+// RUN: %t | %FileCheck %s --check-prefix=BACKR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|return a + 1000;|return a + 2000;|" %t.d/src/lib.sverd
+// RUN: sed -i "s|pub fn m() -> i32 {|pub fn m() -> i32 { let z: i32 = true;|" %t.d/src/mid.sverd
+// RUN: %not %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t.fail 2>&1 | %FileCheck %s --check-prefix=BROKENMID
+// RUN: sed -i "s| let z: i32 = true;||" %t.d/src/mid.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIXED
+// RUN: %t | %FileCheck %s --check-prefix=FIXEDR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// A module stops compiling (error), is fixed, goes back to the old text, or breaks
+// in its importer: the next successful build is always right.
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: mid
+// FIRST-NEXT: compiling: main
+// FIRSTR: 1132 4 6
+// BROKEN: compiling: lib
+// BROKEN: lib.sverd:{{.*}}: error:
+// BROKENAGAIN: compiling: lib
+// BROKENAGAIN: lib.sverd:{{.*}}: error:
+// BACK: compiling: lib
+// BACK-NEXT: up to date: mid
+// BACK-NEXT: up to date: main
+// BACKR: 1132 4 6
+// BROKENMID: compiling: lib
+// BROKENMID: mid.sverd:{{.*}}: error:
+// FIXED: up to date: lib
+// FIXED-NEXT: compiling: mid
+// FIXED-NEXT: up to date: main
+// FIXEDR: 2132 4 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

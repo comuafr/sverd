@@ -1,0 +1,31 @@
+// Unary operators bind tighter than `as` (plan 4: postfix, unary, as, ...): `~x as u32` is `(~x) as u32`.
+[[noinline]] fn u8v(x: u8) -> u8 { return x; }
+[[noinline]] fn i32v(x: i32) -> i32 { return x; }
+[[noinline]] fn bv(x: bool) -> bool { return x; }
+fn main() -> i32 {
+    let x = u8v(200);
+    let a = ~x as u32;
+    if a != 55 { return 1; }
+    let b = ~(x as u32);
+    if b != 4294967095 { return 2; }
+    let n = i32v(-1);
+    let c = -n as i64;
+    if c != 1 { return 3; }
+    let d = -n as u8 as i64;
+    if d != 1 { return 4; }
+    let m = i32v(-2);
+    let e = ~m as u8;
+    if e != 1 { return 5; }
+    let t = bv(true);
+    let f = !t as u8;
+    if f != 0 { return 6; }
+    let g = !t as i32 + 5;
+    if g != 5 { return 7; }
+    let h = - -n as i64;
+    if h != -1 { return 8; }
+    let k = -n as i64 * 2;
+    if k != 2 { return 9; }
+    let r = -i32v(7) as i64 * 3 as i64;
+    if r != -21 { return 10; }
+    return 0;
+}

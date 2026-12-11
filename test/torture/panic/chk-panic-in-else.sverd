@@ -1,0 +1,12 @@
+// panic in the else branch of a ternary-like if.
+// panic: chk-panic-in-else.sverd:6:73: panic: negative pick
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[noinline]] fn pick(x: isize) -> isize { if x > 0 { return 1; } else { panic("negative pick"); } return 0; }
+fn main() -> i32 {
+    let r = pick(id(-1));
+    unsafe { printf("%ld\n", r); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

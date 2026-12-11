@@ -1,0 +1,16 @@
+// Overflow inside a match arm.
+// panic: chk-ctx-match-arm.sverd:12:31: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+enum E { A, B }
+[[noinline]] fn pick(k: isize) -> E { if k == 0 { return E::A; } return E::B; }
+fn main() -> i32 {
+    let big: i32 = id(2147483647) as i32;
+    match pick(id(1)) {
+        E::A => { unsafe { printf("a\n"); } }
+        E::B => { let z = big + 1; unsafe { printf("%d\n", z); } }
+    }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

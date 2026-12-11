@@ -1,0 +1,12 @@
+// Rank-3 array 2x3x4, index out of bounds in dimension 2.
+// panic: chk-bounds-array3-dim2-eq.sverd:8:23: panic: index 4 is out of bounds for extent 4
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<f64, 3>::new(2, 3, 4);
+    let x = a[0, 0, id(4)];
+    unsafe { printf("%g\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

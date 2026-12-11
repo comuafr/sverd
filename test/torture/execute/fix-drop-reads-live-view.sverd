@@ -1,0 +1,19 @@
+// A destructor that reads a view whose root is still there: accepted, and
+// the root is destroyed after it.
+// stdout: drop 9
+// stdout: drop 7
+// stdout: drop 9
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct H { v: View<i32, 1> }
+fn drop(h: &mut H) { unsafe { printf("drop %d\n", h.v[0]); } }
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(10);
+    a[0] = 7;
+    let mut b = Array::<i32, 1>::new(10);
+    b[0] = 9;
+    let mut h = H { v: b.view() };
+    h = H { v: a.view() };
+    let k = H { v: b.view() };
+    std::drop(h);
+    return 0;
+}

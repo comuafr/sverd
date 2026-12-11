@@ -1,0 +1,11 @@
+// ring buffer index computed without the modulo walks off the array
+// panic: out of bounds for extent 4
+struct Ring { buf: Array<i32, 1>, head: isize, len: isize }
+[[noinline]] fn put(r: &mut Ring, v: i32) { r.buf[r.head + r.len] = v; r.len += 1; }
+fn main() -> i32 {
+  let mut r = Ring { buf: Array::<i32, 1>::new(4), head: 0, len: 0 };
+  put(&mut r, 1); put(&mut r, 2); put(&mut r, 3); put(&mut r, 4);
+  r.head = 1; r.len = 3;
+  put(&mut r, 5);
+  return 0;
+}

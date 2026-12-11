@@ -1,0 +1,30 @@
+// generic queue/stack from a module instantiated with i32, f64 and a struct; a reverse-through-stack and rotate-through-queue round trip
+import fifo;
+struct Pt { x: i32, y: i32 }
+fn main() -> i32 {
+  let mut q = fifo::fifo::<i32>(5);
+  let mut s = fifo::stk::<i32>(5);
+  for i in 0..5 { if !fifo::enq(&mut q, i as i32 * 10) { return 1; } }
+  if fifo::enq(&mut q, 99) { return 2; }
+  // queue to stack to queue reverses
+  while true {
+    match fifo::deq(&mut q) { Option::Some(v) => { if !fifo::push(&mut s, v) { return 3; } } Option::None => { break; } }
+  }
+  if fifo::push(&mut s, 7) { return 4; }
+  while true {
+    match fifo::pop(&mut s) { Option::Some(v) => { fifo::enq(&mut q, v); } Option::None => { break; } }
+  }
+  for i in 0..5 { match fifo::deq(&mut q) { Option::Some(v) => { if v != (4 - i as i32) * 10 { return 5; } } Option::None => { return 6; } } }
+  let mut qf = fifo::fifo::<f64>(2);
+  fifo::enq(&mut qf, 1.5); fifo::enq(&mut qf, 2.5);
+  if unwrap(fifo::deq(&mut qf)) != 1.5 { return 7; }
+  fifo::enq(&mut qf, 3.5);
+  if unwrap(fifo::deq(&mut qf)) != 2.5 || unwrap(fifo::deq(&mut qf)) != 3.5 { return 8; }
+  let mut sp = fifo::stk::<Pt>(2);
+  fifo::push(&mut sp, Pt { x: 1, y: 2 });
+  let t = unwrap(fifo::pop(&mut sp));
+  if t.x != 1 || t.y != 2 { return 9; }
+  let e = fifo::pop(&mut sp);
+  if is_some(&e) { return 10; }
+  return 0;
+}

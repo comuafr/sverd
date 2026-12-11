@@ -358,7 +358,10 @@ public:
         // Sverd functions; a C declaration only promises what C promises.
         bool SverdCallee = !F->IsExternC || F->Body;
         if (const auto *R = dyn_cast<ReferenceType>(T); R && SverdCallee) {
-          bool MayAlias = I < F->Params.size() && F->Params[I]->MayAlias;
+          // A parameter that may alias may alias any other one: none of
+          // them is `noalias` then.
+          bool MayAlias = llvm::any_of(
+              F->Params, [](const hir::Local *P) { return P->MayAlias; });
           // On a declaration it would say nothing to the callers.
           if (Opts.NoAlias && !MayAlias && F->Body)
             AB.addAttribute(llvm::Attribute::NoAlias);
@@ -381,7 +384,10 @@ public:
         // it does the target of a reference (plan §3.4).
         if (const auto *V = dyn_cast<ViewType>(T)) {
           llvm::AttrBuilder AB(C);
-          bool MayAlias = I < F->Params.size() && F->Params[I]->MayAlias;
+          // A parameter that may alias may alias any other one: none of
+          // them is `noalias` then.
+          bool MayAlias = llvm::any_of(
+              F->Params, [](const hir::Local *P) { return P->MayAlias; });
           // On a declaration it would say nothing to the callers.
           if (Opts.NoAlias && !MayAlias && F->Body)
             AB.addAttribute(llvm::Attribute::NoAlias);
@@ -1054,9 +1060,11 @@ class CodeGenFunction {
       }
       Offset = B.CreateNSWAdd(Offset, B.CreateNSWMul(Lo, Stride));
     }
+    // Not `inbounds`: the first element of an empty section of rank 2 or
+    // more (`a[4..4, 3..3]`) may be past the end of the array.
     llvm::Value *Data =
-        B.CreateInBoundsGEP(CGM.convertTypeForMem(D->getElement()),
-                            loadDesc(Desc, D, 0, "data"), Offset, "sub");
+        B.CreateGEP(CGM.convertTypeForMem(D->getElement()),
+                    loadDesc(Desc, D, 0, "data"), Offset, "sub");
     storeView(Dest, V, Data, Extents, Strides);
   }
 
@@ -1156,6 +1164,12 @@ class CodeGenFunction {
       if (T->isFloat())
         return Call(llvm::Intrinsic::fabs);
       // As for negation, the smallest integer has no absolute value.
+      if (E->Checked && T->isSignedInteger())
+        emitCheck(
+            B.CreateICmpNE(Args[0], llvm::ConstantInt::get(
+                                        LT, llvm::APInt::getSignedMinValue(
+                                                LT->getIntegerBitWidth()))),
+            "integer overflow", E->Loc);
       return B.CreateBinaryIntrinsic(llvm::Intrinsic::abs, Args[0],
                                      B.getTrue());
     case MathFn::Min:
@@ -1823,6 +1837,18 @@ class CodeGenFunction {
                        bool Checked, SourceLoc Loc) {
       llvm::IRBuilderBase::FastMathFlagGuard Guard(B);
       if (S->Reduce && T->isFloat()) {
+        // `s -= x` adds `-x`: reassociating a subtraction would reach
+        // into its operand.
+        if (Op == BinaryOp::Sub) {
+          // LLVM pushes the negation into a sum, whatever the flags of the
+          // sum: a fence keeps it out, at the price of the vector loop.
+          if (auto *BO = llvm::dyn_cast<llvm::BinaryOperator>(R);
+              BO && (BO->getOpcode() == llvm::Instruction::FAdd ||
+                     BO->getOpcode() == llvm::Instruction::FSub))
+            R = B.CreateUnaryIntrinsic(llvm::Intrinsic::arithmetic_fence, R);
+          R = B.CreateFNeg(R);
+          Op = BinaryOp::Add;
+        }
         llvm::FastMathFlags FMF = B.getFastMathFlags();
         FMF.setAllowReassoc(true);
         FMF.setNoSignedZeros(true);
@@ -1879,9 +1905,21 @@ class CodeGenFunction {
           llvm::Intrinsic::ssub_with_overflow, From, To);
       llvm::Value *Min =
           llvm::ConstantInt::get(I64, llvm::APInt::getSignedMinValue(64));
-      emitCheck(B.CreateAnd(B.CreateNot(B.CreateExtractValue(Sub, 1)),
-                            B.CreateICmpNE(Step, Min)),
-                "the range of the loop is too long for 'isize'", S->Loc);
+      llvm::Value *Fits = B.CreateAnd(B.CreateNot(B.CreateExtractValue(Sub, 1)),
+                                      B.CreateICmpNE(Step, Min));
+      // `a..=b` counts one more: all of `isize`, one by one, is too many.
+      if (S->Inclusive) {
+        llvm::Value *Max =
+            llvm::ConstantInt::get(I64, llvm::APInt::getSignedMaxValue(64));
+        llvm::Value *Unit = B.CreateOr(
+            B.CreateICmpEQ(Step, One),
+            B.CreateICmpEQ(Step, llvm::ConstantInt::getSigned(I64, -1)));
+        Fits = B.CreateAnd(
+            Fits,
+            B.CreateNot(B.CreateAnd(
+                Unit, B.CreateICmpEQ(B.CreateExtractValue(Sub, 0), Max))));
+      }
+      emitCheck(Fits, "the range of the loop is too long for 'isize'", S->Loc);
     }
     if (auto *CS = dyn_cast<llvm::ConstantInt>(Step)) {
       bool Up = !CS->isNegative();

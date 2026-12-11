@@ -1,0 +1,38 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/prog.sverd
+// RUN: mkdir %t.d/a %t.d/b && cp %S/Inputs/cli/I1/f.sverd %t.d/a/f.sverd && cp %S/Inputs/cli/I2/g.sverd %t.d/b/g.sverd && cp %S/Inputs/cli/I1/f.sverd %t.d/b/f.sverd && sed -i "s|return 2|return 22|" %t.d/b/f.sverd
+// RUN: cp %s %t.d/prog.sverd
+// RUN: %sverdc -I %t.d/a -I %t.d/b %t.d/prog.sverd -o %t.d/x0 && %t.d/x0 | %FileCheck %s --check-prefix=I0
+// RUN: %sverdc -I%t.d/a -I%t.d/b %t.d/prog.sverd -o %t.d/x1 && %t.d/x1 | %FileCheck %s --check-prefix=I1
+// RUN: %sverdc -I %t.d/a -I%t.d/b %t.d/prog.sverd -o %t.d/x2 && %t.d/x2 | %FileCheck %s --check-prefix=I2
+// RUN: %sverdc -I%t.d/b -I %t.d/a %t.d/prog.sverd -o %t.d/x3 && %t.d/x3 | %FileCheck %s --check-prefix=I3
+// RUN: %sverdc -I %t.d/b -I%t.d/a -I%t.d/nonexistent %t.d/prog.sverd -o %t.d/x4 && %t.d/x4 | %FileCheck %s --check-prefix=I4
+// RUN: %sverdc -I %t.d/nonexistent -I%t.d/a -I %t.d/b %t.d/prog.sverd -o %t.d/x5 && %t.d/x5 | %FileCheck %s --check-prefix=I5
+// RUN: %sverdc -I %t.d/prog.sverd -I %t.d/a -I%t.d/b %t.d/prog.sverd -o %t.d/x6 && %t.d/x6 | %FileCheck %s --check-prefix=I6
+// RUN: %not %sverdc %t.d/prog.sverd -o %t.d/x 2>&1 | %FileCheck %s --check-prefix=NOI
+// RUN: %not %sverdc -I %t.d/a %t.d/prog.sverd -o %t.d/x 2>&1 | %FileCheck %s --check-prefix=NOG
+// RUN: cp %S/Inputs/cli/I1/f.sverd %t.d/f.sverd
+// RUN: %sverdc -I %t.d/b -I %t.d/a %t.d/prog.sverd -o %t.d/x && %t.d/x | %FileCheck %s --check-prefix=LOCAL
+
+// -I in both spellings (-I dir, -Idir), several of them, one that does not exist
+// or is not a directory: searched in order, the directory of the importing file
+// first; a module nobody provides is an error naming the search.
+
+// I0: 2 3
+// I1: 2 3
+// I2: 2 3
+// I3: 22 3
+// I4: 22 3
+// I5: 2 3
+// I6: 2 3
+// NOI: error: cannot find the module 'f': no file 'f.sverd' next to this one or in a directory given with '-I'
+// NOG: error: cannot find the module 'g': no file 'g.sverd' next to this one or in a directory given with '-I'
+// LOCAL: 2 3
+
+import f;
+import g;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("%d %d\n", f(), g()); }
+    return 0;
+}

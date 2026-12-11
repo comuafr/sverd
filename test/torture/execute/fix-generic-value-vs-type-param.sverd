@@ -1,0 +1,11 @@
+// Two generics with the same name, one over a value and one over a type,
+// are not the same function (the comparison used to assert).
+fn a<N: isize>(x: &[N]i32) -> i32 { return 1; }
+fn b<T>(x: T) -> i32 where T: Copy { return 2; }
+fn b<N: isize>(x: &[N]f64) -> i32 { return 3; }
+fn main() -> i32 {
+    let p: [3]i32 = [1, 2, 3];
+    if a(&p) != 1 { return 1; }
+    if b(1.5) != 2 { return 2; }
+    return 0;
+}

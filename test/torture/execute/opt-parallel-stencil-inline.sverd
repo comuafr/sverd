@@ -1,0 +1,25 @@
+// time stepping: an inlined parallel stencil called in a sequential loop on ping-pong arrays; noalias scopes survive inlining and the double buffering
+[[inline]] fn stencil(src: View<i64, 1>, dst: View<mut i64, 1>) {
+    let n = src.len();
+    dst[0] = src[0];
+    dst[n - 1] = src[n - 1];
+    parallel for i in 1..n - 1 { dst[i] = (src[i - 1] + 2 * src[i] + src[i + 1]) % 1000003; }
+}
+fn main() -> i32 {
+    let n = 45;
+    let mut a = Array::<i64, 1>::new(n);
+    let mut b = Array::<i64, 1>::new(n);
+    let mut r = Array::<i64, 1>::new(n);
+    let mut s = Array::<i64, 1>::new(n);
+    for i in 0..n { a[i] = (i * i % 11) as i64; r[i] = a[i]; }
+    for t in 0..7 {
+        if t % 2 == 0 { stencil(a.view(), b.view_mut()); } else { stencil(b.view(), a.view_mut()); }
+        // reference, written without views
+        for i in 1..n - 1 { s[i] = (r[i - 1] + 2 * r[i] + r[i + 1]) % 1000003; }
+        s[0] = r[0]; s[n - 1] = r[n - 1];
+        for i in 0..n { r[i] = s[i]; }
+    }
+    // after 7 steps the latest result is in b
+    for i in 0..n { if b[i] != r[i] { return 1 + i as i32; } }
+    return 0;
+}

@@ -1,0 +1,4 @@
+// A division by zero in a const fn used as array size.
+// error: division by zero
+const fn f(n: isize) -> isize { return 10 / n; }
+fn main() -> i32 { let a: [f(0)]i32 = [0; 1]; return 0; }

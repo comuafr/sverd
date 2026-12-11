@@ -1,0 +1,6 @@
+// A constant whose value needs a constant that is typed by the first.
+// error: depends on itself
+const N: isize = len(M);
+const M: [N]i32 = [0; 3];
+const fn len(a: [3]i32) -> isize { return 3; }
+fn main() -> i32 { return 0; }

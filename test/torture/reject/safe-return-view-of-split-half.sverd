@@ -1,0 +1,6 @@
+// A half of a split of a local array is returned.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn h() -> View<i32, 1> { let b = mk(4); let s = b.split_at(1); return s.right; }
+fn main() -> i32 { return 0; }
+// error: cannot return a view of the local variable 'b'

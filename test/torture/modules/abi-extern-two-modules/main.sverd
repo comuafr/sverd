@@ -1,0 +1,14 @@
+// Two modules declare the same extern "C" functions; one exports a name the other imports through extern; a callback defined in a module is passed from another.
+import a;
+import b;
+extern "C" { fn abs(x: i32) -> i32; }
+fn main() -> i32 {
+    if a::magnitude(-5) != 5 || b::magnitude(-5) != 1005 { return 1; }
+    if a::length("abcd") != 4 || b::length("abcd") != 1004 { return 2; }
+    if b::ask() != 42 { return 3; }
+    let mut v: [4]i32 = [4, 2, 9, 1];
+    unsafe { a::sort(&mut v as *mut [4]i32 as *mut i32, 4); }
+    if v[0] != 1 || v[3] != 9 { return 4; }
+    unsafe { if abs(-9) != 9 { return 5; } }
+    return 0;
+}

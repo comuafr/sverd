@@ -1,0 +1,22 @@
+// Conditional move in a loop with re-initialisation: one drop per value, drop flags.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn malloc(n: usize) -> *mut void; fn free(p: *mut void); }
+struct Box { id: i32, p: *mut i32 }
+fn drop(b: &mut Box) { unsafe { printf("~%d\n", b.id); free(b.p as *mut void); } }
+fn newb(id: i32) -> Box { unsafe { let p = malloc(4) as *mut i32; *p = id * 10; return Box { id: id, p: p }; } }
+fn val(b: &Box) -> i32 { unsafe { return *b.p; } }
+fn eat(b: Box) -> i32 { return val(&b); }
+fn main() -> i32 {
+    let mut b = newb(1);
+    let mut k: i32 = 0;
+    for i in 0..4 {
+        if i == 1 { k += eat(b); b = newb(5); }
+        else { if i == 3 { k += eat(b); b = newb(6); } }
+    }
+    unsafe { printf("k %d\n", k); }
+    if k != 10 + 50 { return 1; }
+    return 0;
+}
+// stdout: ~1
+// stdout: ~5
+// stdout: k 60
+// stdout: ~6

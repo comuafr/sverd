@@ -1,0 +1,43 @@
+// Payload-free enums, match, comparison and casts of enums in a const fn (3.10, 3.12).
+enum Dir { N, E, S, W }
+const fn turn(d: Dir) -> Dir {
+    match d {
+        Dir::N => { return Dir::E; }
+        Dir::E => { return Dir::S; }
+        Dir::S => { return Dir::W; }
+        Dir::W => { return Dir::N; }
+    }
+}
+const fn walk(n: isize) -> isize {
+    let mut d = Dir::N;
+    let mut x: isize = 0;
+    let mut y: isize = 0;
+    for i in 0..n {
+        match d {
+            Dir::N => { y += i; }
+            Dir::E => { x += i; }
+            Dir::S => { y -= i; }
+            Dir::W => { x -= i; }
+        }
+        if i % 3 == 2 { d = turn(d); }
+        if d == Dir::W && i > 20 { break; }
+    }
+    return x * 1000 + y + (d as isize) * 100000 + (Dir::S as isize);
+}
+const fn score(d: Dir, e: Dir) -> i32 {
+    match d {
+        Dir::N => { return (e != Dir::N) as i32 + 10; }
+        Dir::S => { return (e != Dir::N) as i32 + 10; }
+        _ => { return (e == Dir::W) as i32 + 20; }
+    }
+}
+const A: isize = walk(30);
+const B: isize = walk(0);
+const C: i32 = score(Dir::S, Dir::N) * 100 + score(Dir::W, Dir::W) * 10 + score(Dir::E, Dir::S);
+[[noinline]] fn o(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    if A != walk(o(30)) { return 1; }
+    if B != 2 { return 2; }
+    if C != 1000 + 210 + 20 { return 3; }
+    return 0;
+}

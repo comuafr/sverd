@@ -1,0 +1,13 @@
+// Overflow of an array element updated with *=.
+// panic: chk-ctx-element-compound-overflow.sverd:9:5: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut a = Array::<i16, 1>::new(2);
+    a[0] = id(300) as i16;
+    a[0] *= 200;
+    unsafe { printf("%d\n", a[0] as i32); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

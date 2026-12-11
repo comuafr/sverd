@@ -1,0 +1,5 @@
+// An extern "C" definition and an export_name on the same symbol.
+// error: the C symbol 'cmp' is defined twice in the program
+pub extern "C" fn cmp(a: i32) -> i32 { return a; }
+[[export_name("cmp")]] pub fn other(a: i32) -> i32 { return a + 1; }
+fn main() -> i32 { return cmp(0); }

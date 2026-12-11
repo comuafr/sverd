@@ -1,0 +1,23 @@
+// A [[pure]] function that can panic is called under a loop-invariant guard that is false: hoisting or speculating the call above the guard would panic, at no -O may it (plan 3.16, 7).
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[pure]] fn pdiv(x: isize, y: isize) -> isize { return x / y; }
+[[pure]] fn pidx(v: View<isize, 1>, i: isize) -> isize { return v[i]; }
+[[pure]] fn pshift(x: isize, c: isize) -> isize { return x << c; }
+[[pure]] fn pcast(x: f64) -> i32 { return x as i32; }
+[[noinline]] fn run(a: View<isize, 1>, flag: bool, d: isize, m: isize) -> isize {
+    let mut s: isize = 0;
+    for k in 0..m {
+        if flag { s += pidx(a, 1000); }
+        if d != 0 { s += pdiv(7, d); }
+        if d > 0 { s += pshift(1, d + 200); }
+        if flag { s += pcast(1e30) as isize; }
+    }
+    return s + m;
+}
+fn main() -> i32 {
+    let a = Array::<isize, 1>::new(4);
+    if run(a, id(0) == 1, id(0), id(5)) != 5 { return 1; }
+    if run(a, id(0) == 1, id(0), id(0)) != 0 { return 2; }
+    if run(a, id(0) == 1, id(0) - 1 + 1, id(100000)) != 100000 { return 3; }
+    return 0;
+}

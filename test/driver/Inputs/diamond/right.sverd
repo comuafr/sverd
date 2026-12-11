@@ -1,0 +1,2 @@
+import base;
+pub fn r() -> i32 { return b() + 100; }

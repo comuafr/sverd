@@ -1,0 +1,12 @@
+// A mutable view parameter written at the extent.
+// panic: chk-bounds-view-write.sverd:6:56: panic: index 2 is out of bounds for extent 2
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn put(v: View<mut f64, 2>, i: isize, j: isize) { v[i, j] = 1.0; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(2, 2);
+    put(a, 1, id(2));
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

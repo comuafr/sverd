@@ -1,0 +1,18 @@
+// Extents of zero and arrays whose size is exactly representable are allocated without a panic; sections of empty arrays; assignment between two empty arrays of different rank-extents that agree (plan 3.6).
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    let mut e = Array::<f64, 2>::new(id(0), id(7));
+    let mut f = Array::<f64, 2>::new(id(0), id(7));
+    e[..,..] = f;
+    e[..,..] = f + 1.0;
+    let g = Array::<f64, 3>::new(id(5), id(0), id(1));
+    if g.len() != 0 { return 1; }
+    let h = Array::<i8, 1>::new(id(1000000));
+    if h.len() != 1000000 { return 2; }
+    let z = Array::<f64, 1>::new(id(0));
+    let zz = z[..];
+    if zz.len() != 0 { return 3; }
+    let mut t = Array::<f64, 2>::new(id(3), id(0));
+    t[..,..] = 1.0;
+    return 0;
+}

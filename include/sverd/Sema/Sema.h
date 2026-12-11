@@ -273,6 +273,10 @@ class Sema {
   bool isConstType(const Type *T) const;
   void requireConstCallee(SourceLoc Loc, const FunctionDecl *Target);
   bool constValue(ConstDecl *C, SourceLoc Use);
+  /// How many constants are being evaluated, each for the one before.
+  unsigned ConstDepth = 0;
+  /// The C symbols the program defines.
+  std::map<llvm::StringRef, FunctionDecl *> ExportedSymbols;
   std::optional<ConstValue> evalConst(Expr *E, Type *Ty);
   hir::Function *lowerConstExpr(Expr *E, Type *Ty);
   std::optional<ConstValue> runConst(hir::Function *F, SourceLoc Loc,

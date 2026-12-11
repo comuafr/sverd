@@ -1,0 +1,10 @@
+// assert fails on the third iteration, after two outputs.
+// panic: chk-assert-in-loop.sverd:7:21: panic: assertion failed
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    for i in 0..5 { assert(i < 2); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

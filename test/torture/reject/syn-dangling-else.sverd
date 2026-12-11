@@ -1,0 +1,6 @@
+// An `else` with no `if` before it.
+// error: expected an expression, found 'else'
+fn main() -> i32 {
+    else { }
+    return 1;
+}

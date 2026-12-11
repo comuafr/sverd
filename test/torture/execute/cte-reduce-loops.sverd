@@ -1,0 +1,27 @@
+// reduce and parallel reduce loops inside a const fn give the same integer results at compile time and run time (3.13, 3.10).
+const fn f(n: isize) -> i64 {
+    let mut s: i64 = 0;
+    let mut lo: i64 = 1000;
+    let mut hi: i64 = -1000;
+    reduce(+: s) for i in 0..n step 2 { s += (i * i) as i64; }
+    reduce(min: lo) for i in 0..n { lo = min(lo, ((i - 4) * (i - 4)) as i64 - 3); }
+    reduce(max: hi) for i in 0..=n { hi = max(hi, (i * 3 % 7) as i64); }
+    return s * 100000 + lo * 1000 + hi;
+}
+const fn p(n: isize) -> i64 {
+    let mut c: i64 = 0;
+    parallel reduce(+: c) for i in 0..n { c += (i % 5) as i64; }
+    return c;
+}
+const A: i64 = f(10);
+const B: i64 = f(1);
+const C: i64 = p(23);
+const D: i64 = p(0);
+[[noinline]] fn o(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    if A != f(o(10)) { return 1; }
+    if B != f(o(1)) { return 2; }
+    if C != p(o(23)) { return 3; }
+    if D != 0 || p(o(0)) != 0 { return 4; }
+    return 0;
+}

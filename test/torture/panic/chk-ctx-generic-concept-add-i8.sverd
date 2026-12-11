@@ -1,0 +1,13 @@
+// Overflow of a concept's operator, i8 instance.
+// panic: chk-ctx-generic-concept-add-i8.sverd:7:48: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+concept Add<T> requires Copy<T> { fn operator+(a: T, b: T) -> T; }
+fn twice<T>(a: T) -> T where T: Add { return a + a; }
+fn main() -> i32 {
+    let x = twice(id(100) as i8);
+    unsafe { printf("%d\n", x as i32); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

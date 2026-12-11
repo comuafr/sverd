@@ -1,0 +1,4 @@
+// A constant array of 200 million elements hits the step limit.
+// error: steps
+const BIG: [200000000]u8 = [3; 200000000];
+fn main() -> i32 { return BIG[7] as i32; }

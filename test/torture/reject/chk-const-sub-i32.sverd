@@ -1,0 +1,4 @@
+// Subtraction below the minimum in a const.
+// error: overflow of 'i32' in '-'
+const K: i32 = -2147483647i32 - 2i32;
+fn main() -> i32 { return 0; }

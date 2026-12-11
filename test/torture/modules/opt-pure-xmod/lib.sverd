@@ -1,0 +1,10 @@
+// pure functions of another module: their interface effects (reads, loops, recursion, checks) must not become wrong attributes
+[[pure]] [[noinline]] pub fn rd(v: View<i64, 1>, i: isize) -> i64 { return v[i]; }
+[[pure]] [[noinline]] pub fn tot(v: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..v.len() { s += v[i]; } return s; }
+[[pure]] [[noinline]] pub fn collatz(n: i64) -> i64 { let mut k = n; let mut c: i64 = 0; while k != 1 { if k % 2 == 0 { k = k / 2; } else { k = 3 * k + 1; } c += 1; } return c; }
+[[pure]] [[noinline]] pub fn depth(n: i64) -> i64 { if n <= 0 { return 0; } return 1 + depth(n - 1); }
+[[pure]] [[noinline]] pub fn checked(v: View<i64, 1>, i: isize) -> i64 { return rd(v, i) + 1; }
+pub struct Pair { pub a: i64, pub b: i64 }
+[[pure]] [[noinline]] pub fn mk(v: View<i64, 1>) -> Pair { return Pair { a: v[0], b: v[1] }; }
+[[pure]] [[noinline]] pub fn sw(p: &Pair) -> i64 { return p.b * 10 + p.a; }
+[[pure]] [[noinline]] pub fn twice<T>(x: T) -> T where T: Copy { return x; }

@@ -1,0 +1,48 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %S/Inputs/chain/other.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: mkdir -p %t.d/inc
+// RUN: sed -i "s|import lib;|import lib;\nimport other;|" %t.d/src/mid.sverd
+// RUN: sed -i "s|+ K +|+ K + o() +|" %t.d/src/mid.sverd
+// RUN: mv %t.d/src/other.sverd %t.d/inc
+// RUN: %not %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t.fail 2>&1 | %FileCheck %s --check-prefix=MISSING
+// RUN: %sverdc -v -I %t.d/inc --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=MOVED
+// RUN: %t | %FileCheck %s --check-prefix=MOVEDR
+// RUN: %sverdc -v -I %t.d/inc --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=MOVEDAGAIN
+// RUN: sed -i "s/1000/2000/" %t.d/inc/other.sverd
+// RUN: %sverdc -v -I %t.d/inc --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=EDITED
+// RUN: %t | %FileCheck %s --check-prefix=EDITEDR
+// RUN: rm %t.d/inc/other.sverd
+// RUN: %not %sverdc -v -I %t.d/inc --build-dir %t.d/b %t.d/src/main.sverd -o %t.fail 2>&1 | %FileCheck %s --check-prefix=GONE
+
+// A module file moves to a directory given with -I (and is found there), its text
+// changes, then it disappears: a clean error, no program built from stale objects.
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: mid
+// FIRST-NEXT: compiling: main
+// FIRSTR: 1132 4 6
+// MISSING: error: cannot find the module 'other'
+// GONE: error: cannot find the module 'other'
+// MOVED: compiling: other
+// MOVEDR: 2132 4 6
+// MOVEDAGAIN: up to date: lib
+// MOVEDAGAIN-NEXT: up to date: other
+// EDITED: up to date: lib
+// EDITED-NEXT: compiling: other
+// EDITED-NEXT: up to date: mid
+// EDITED-NEXT: up to date: main
+// EDITEDR: 3132 4 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

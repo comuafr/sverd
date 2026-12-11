@@ -1,0 +1,31 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|p.x + body(0)|p.x + body(2)|" %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=ROOT
+// RUN: %t | %FileCheck %s --check-prefix=ROOTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// Only the root file changes: its object alone is compiled again.
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: mid
+// FIRST-NEXT: compiling: main
+// FIRSTR: 1132 4 6
+// ROOT: up to date: lib
+// ROOT-NEXT: up to date: mid
+// ROOT-NEXT: compiling: main
+// ROOTR: 1132 6 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

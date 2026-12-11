@@ -1,0 +1,30 @@
+// Lambdas converted to fn pointers: handed to qsort, stored in enum payloads and Option, returned from functions (plan §3.5).
+extern "C" { fn qsort(base: *mut void, n: usize, size: usize, cmp: fn(*void, *void) -> i32); }
+enum Act { Nop, Call(fn(i32) -> i32), Twice(fn(i32) -> i32, i32) }
+struct P { a: f64, b: i8 }
+fn run(a: Act, x: i32) -> i32 {
+    match a { Act::Nop => { return x; } Act::Call(f) => { return f(x); } Act::Twice(f, k) => { return f(f(x)) + k; } }
+}
+fn getp(k: i32) -> Option<fn(i32) -> i32> {
+    if k == 0 { return Option::None; }
+    return Option::Some([](x: i32) -> i32 { return x * 3; });
+}
+fn mk(p: P) -> fn(P) -> P { return [](q: P) -> P { return P { a: q.a * 2.0, b: q.b + 1 }; }; }
+fn main() -> i32 {
+    let mut v: [5]i32 = [3, 1, 4, 1, 5];
+    unsafe {
+        qsort(&mut v as *mut [5]i32 as *mut void, 5, 4, [](a: *void, b: *void) -> i32 {
+            unsafe { return *(b as *i32) - *(a as *i32); }
+        });
+    }
+    if v[0] != 5 || v[4] != 1 { return 1; }
+    if run(Act::Call([](x: i32) -> i32 { return x + 1; }), 4) != 5 { return 2; }
+    if run(Act::Twice([](x: i32) -> i32 { return x * 2; }, 100), 4) != 116 { return 3; }
+    if run(Act::Nop, 9) != 9 { return 4; }
+    match getp(1) { Option::Some(f) => { if f(5) != 15 { return 5; } } Option::None => { return 6; } }
+    match getp(0) { Option::Some(f) => { return 7; } Option::None => {} }
+    let f = mk(P { a: 1.0, b: 1 });
+    let r = f(f(P { a: 1.5, b: 125 }));
+    if r.a != 6.0 || r.b != 127 { return 8; }
+    return 0;
+}

@@ -1,0 +1,9 @@
+// A view in one argument, its array moved by a later one.
+// error: cannot move 'a' here
+fn take(a: Array<i32, 1>) -> i32 { return 0; }
+fn use2(v: View<i32, 1>, k: i32) -> i32 { return v[0] + k; }
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(4);
+    a[0] = 1;
+    return use2(a.view(), take(a)) - 1;
+}

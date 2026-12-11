@@ -1,0 +1,105 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm %t.d/b/main.o %t.d/b/main.key
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=I1
+// RUN: %t | %FileCheck %s --check-prefix=I1R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm %t.d/b/lib.o %t.d/b/mid.o
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=I2
+// RUN: %t | %FileCheck %s --check-prefix=I2R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm %t.d/b/lib.sverdi %t.d/b/lib.o %t.d/b/mid.key
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=I3
+// RUN: %t | %FileCheck %s --check-prefix=I3R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm %t.d/b/lib.key %t.d/b/mid.key %t.d/b/main.key
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=I4
+// RUN: %t | %FileCheck %s --check-prefix=I4R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm %t.d/b/lib.sverdi %t.d/b/mid.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=I5
+// RUN: %t | %FileCheck %s --check-prefix=I5R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm %t.d/b/lib.o %t.d/b/lib.key %t.d/b/lib.sverdi %t.d/b/mid.o %t.d/b/mid.key %t.d/b/mid.sverdi %t.d/b/main.o
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=I6
+// RUN: %t | %FileCheck %s --check-prefix=I6R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm %t.d/b/*.o
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=I7
+// RUN: %t | %FileCheck %s --check-prefix=I7R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm %t.d/b/*.key
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=I8
+// RUN: %t | %FileCheck %s --check-prefix=I8R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm %t.d/b/*.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=I9
+// RUN: %t | %FileCheck %s --check-prefix=I9R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm -rf %t.d/b
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=I10
+// RUN: %t | %FileCheck %s --check-prefix=I10R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// A build interrupted at any point leaves some outputs and not others (simulated
+// by deleting them): the next build repairs the directory and the program is
+// right.
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: mid
+// FIRST-NEXT: compiling: main
+// FIRSTR: 1132 4 6
+// I1: up to date: lib
+// I1-NEXT: up to date: mid
+// I1-NEXT: compiling: main
+// I1R: 1132 4 6
+// I2: compiling: lib
+// I2-NEXT: compiling: mid
+// I2-NEXT: up to date: main
+// I2R: 1132 4 6
+// I3: compiling: lib
+// I3-NEXT: compiling: mid
+// I3-NEXT: up to date: main
+// I3R: 1132 4 6
+// I4: compiling: lib
+// I4-NEXT: compiling: mid
+// I4-NEXT: compiling: main
+// I4R: 1132 4 6
+// I5: compiling: lib
+// I5-NEXT: compiling: mid
+// I5-NEXT: up to date: main
+// I5R: 1132 4 6
+// I6: compiling: lib
+// I6-NEXT: compiling: mid
+// I6-NEXT: compiling: main
+// I6R: 1132 4 6
+// I7: compiling: lib
+// I7-NEXT: compiling: mid
+// I7-NEXT: compiling: main
+// I7R: 1132 4 6
+// I8: compiling: lib
+// I8-NEXT: compiling: mid
+// I8-NEXT: compiling: main
+// I8R: 1132 4 6
+// I9: compiling: lib
+// I9-NEXT: compiling: mid
+// I9-NEXT: up to date: main
+// I9R: 1132 4 6
+// I10: compiling: lib
+// I10-NEXT: compiling: mid
+// I10-NEXT: compiling: main
+// I10R: 1132 4 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

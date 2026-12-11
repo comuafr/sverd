@@ -1,0 +1,4 @@
+// A [[pure]] function cannot take a fixed array of mutable views
+// error: cannot take a 'View<mut i64, 1>'
+[[pure]] fn f(a: [2]View<mut i64, 1>) -> i64 { return 1; }
+fn main() -> i32 { return 0; }

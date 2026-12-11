@@ -1,0 +1,29 @@
+// parallel for over columns with section assignments in the body (a stencil of a column on itself), parallel reduce with + and max, against sequential references
+[[noinline]] fn colops(a: View<mut i64, 2>, b: View<i64, 2>) {
+  parallel for j in 1..a.extent(1) {
+    a[.., j] = a[.., j] + b[.., j - 1] * 2;
+    a[1.., j] = a[1.., j] - a[..a.extent(0) - 1, j];
+  }
+}
+[[noinline]] fn psum(a: View<i64, 2>) -> i64 {
+  let mut s: i64 = 0; let mut mx: i64 = -1000000;
+  parallel reduce(+: s) for j in 0..a.extent(1), i in 0..a.extent(0) { s += a[i, j] * (i as i64 + 1); }
+  parallel reduce(max: mx) for j in 0..a.extent(1) { for i in 0..a.extent(0) { mx = max(mx, a[i, j] - j as i64); } }
+  return s * 1000 + mx;
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 2>::new(37, 29); let mut b = Array::<i64, 2>::new(37, 29); let mut r = Array::<i64, 2>::new(37, 29);
+  for i in 0..37, j in 0..29 { a[i, j] = ((i * 7 + j) % 13) as i64; b[i, j] = ((i + j * 3) % 5) as i64 - 2; }
+  r = a;
+  colops(a, b);
+  for j in 1..29 {
+    let mut t = Array::<i64, 1>::new(37);
+    for i in 0..37 { t[i] = r[i, j] + b[i, j - 1] * 2; }
+    for ii in 0..36 { let i = 36 - ii; t[i] = t[i] - t[i - 1]; }
+    for i in 0..37 { if t[i] != a[i, j] { return 1; } }
+  }
+  let mut sr: i64 = 0; let mut mr: i64 = -1000000;
+  for j in 0..29 { for i in 0..37 { sr += a[i, j] * (i as i64 + 1); mr = max(mr, a[i, j] - j as i64); } }
+  if psum(a) != sr * 1000 + mr { return 2; }
+  return 0;
+}

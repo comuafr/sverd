@@ -1,0 +1,5 @@
+const N: isize = 5;
+const BASE: isize = N * 100;
+pub const fn scale(x: isize) -> isize { return x * N + BASE; }
+pub const B_SIZE: isize = scale(2);
+pub const fn useN() -> isize { return N; }

@@ -1,0 +1,4 @@
+// abs of the minimum in a const.
+// error: overflow of 'i32' in 'abs'
+const K: i32 = abs(-2147483647i32 - 1i32);
+fn main() -> i32 { return 0; }

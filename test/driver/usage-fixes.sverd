@@ -1,0 +1,11 @@
+// What the torture suite found in the driver: an unknown CPU and a program
+// written to standard output are usage errors (status 2).
+//
+// RUN: %not %sverdc -march=bogus %s -o %t 2>&1 | %FileCheck %s --check-prefix=CPU
+// RUN: %not %sverdc -march=bogus --emit-llvm %s -o - 2>&1 | %FileCheck %s --check-prefix=CPU
+// RUN: %not %sverdc -o - %s 2>&1 | %FileCheck %s --check-prefix=DASH
+// RUN: %sverdc -march=x86-64-v2 -c %s -o %t.o
+// CPU: sverdc: error: unknown CPU 'bogus' in -march=
+// CPU-NOT: LLVM ERROR
+// DASH: sverdc: error: a program cannot be written to standard output ('-o -')
+fn main() -> i32 { return 0; }

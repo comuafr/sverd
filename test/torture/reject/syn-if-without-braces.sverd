@@ -1,0 +1,6 @@
+// `if` needs a braced block, never a bare statement.
+// error: expected '{' to open a block
+fn main() -> i32 {
+    if true return 0;
+    return 1;
+}

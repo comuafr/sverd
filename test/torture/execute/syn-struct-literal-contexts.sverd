@@ -1,0 +1,22 @@
+// Struct literals in a condition: forbidden at the top level, fine inside parentheses, call arguments, brackets, lambda bodies; `x {` after a plain variable is a block.
+struct P { a: i64, b: i64 }
+struct Q { p: P, n: i64 }
+fn geta(p: P) -> i64 { return p.a; }
+[[noinline]] fn iv(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    let x = iv(1);
+    let mut hits: i32 = 0;
+    if x == (P { a: 1, b: 2 }).a { hits += 1; }
+    if x == geta(P { a: 1, b: 2 }) { hits += 1; }
+    if geta(P { a: 1, b: geta(P { a: 5, b: 6 }) }) == x { hits += 1; }
+    if [P { a: 1, b: 2 }][0].a == x { hits += 1; }
+    if x == (Q { p: P { a: 1, b: 2 }, n: 3 }).p.a { hits += 1; }
+    if [](p: i64) -> i64 { let q = P { a: p, b: 0 }; return q.a; }(1) == x { hits += 1; }
+    while x == (P { a: 2, b: 2 }).a { hits += 100; }
+    match (P { a: 1, b: 3 }).b { 3 => { hits += 1; } _ => { } }
+    match geta(P { a: 4, b: 3 }) { 4 => { hits += 1; } _ => { } }
+    if x == 1 { hits += 1; }
+    let t = x == 1;
+    if t { hits += 1; } else { }
+    return hits - 10;
+}

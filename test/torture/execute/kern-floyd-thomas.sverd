@@ -1,0 +1,44 @@
+// Floyd-Warshall with row/column section updates versus triple loop, and the Thomas tridiagonal solver
+fn fw_loops(d: View<mut i32, 2>) {
+  let n = d.extent(0);
+  for k in 0..n, i in 0..n, j in 0..n { if d[i, k] + d[k, j] < d[i, j] { d[i, j] = d[i, k] + d[k, j]; } }
+}
+fn fw_rows(d: View<mut i32, 2>) {
+  let n = d.extent(0);
+  for k in 0..n {
+    for i in 0..n {
+      for j in 0..n { let t = d[i, k] + d[k, j]; d[i, j] = min(d[i, j], t); }
+    }
+  }
+}
+fn thomas(a: View<f64, 1>, b: View<f64, 1>, c: View<f64, 1>, d: View<mut f64, 1>, w: View<mut f64, 1>) {
+  let n = d.len();
+  w[0] = c[0] / b[0]; d[0] = d[0] / b[0];
+  for i in 1..n {
+    let m = b[i] - a[i] * w[i - 1];
+    w[i] = c[i] / m;
+    d[i] = (d[i] - a[i] * d[i - 1]) / m;
+  }
+  for ii in 1..n { let i = n - 1 - ii; d[i] = d[i] - w[i] * d[i + 1]; }
+}
+fn main() -> i32 {
+  let n: isize = 9;
+  let mut d = Array::<i32, 2>::new(n, n);
+  let mut e = Array::<i32, 2>::new(n, n);
+  for i in 0..n, j in 0..n { d[i, j] = i == j ? 0 : 1000 + ((i * 5 + j * 3) % 7) as i32 * 10; }
+  for i in 0..n - 1 { d[i, i + 1] = 3; d[i + 1, i] = 5; }
+  e = d;
+  fw_loops(d); fw_rows(e);
+  for i in 0..n, j in 0..n { if d[i, j] != e[i, j] { return 1; } }
+  if d[0, n - 1] != 24 || d[n - 1, 0] != 40 { return 2; }
+  let m: isize = 6;
+  let mut a = Array::<f64, 1>::new(m); let mut b = Array::<f64, 1>::new(m);
+  let mut c = Array::<f64, 1>::new(m); let mut x = Array::<f64, 1>::new(m);
+  let mut w = Array::<f64, 1>::new(m);
+  a[..] = -1.0; b[..] = 2.0; c[..] = -1.0;
+  a[0] = 0.0; c[m - 1] = 0.0;
+  x[..] = 1.0;
+  thomas(a, b, c, x, w);
+  for i in 0..m { if abs(x[i] - ((i + 1) * (m - i)) as f64 / 2.0) > 1e-12 { return 3; } }
+  return 0;
+}

@@ -1,0 +1,33 @@
+// Method-like calls (UFCS, 3.7): chains, postfix binds tighter than prefix and `as`, literals as receivers, parenthesised receivers, calls on call results, on indexed and field receivers.
+struct P { v: f64 }
+[[noinline]] fn fv(x: f64) -> f64 { return x; }
+[[noinline]] fn iv(x: i64) -> i64 { return x; }
+fn sq(x: f64) -> f64 { return x * x; }
+fn add(a: f64, b: f64) -> f64 { return a + b; }
+fn neg(x: f64) -> f64 { return -x; }
+fn get(p: &P) -> f64 { return p.v; }
+fn twice(i: i64) -> i64 { return i * 2; }
+fn main() -> i32 {
+    let x = fv(-4.0); let y = fv(9.0);
+    if 2.0.sq() != 4.0 { return 1; }
+    if 3.0.sq().add(1.0) != 10.0 { return 2; }
+    if x.sq().sq() != 256.0 { return 3; }
+    if (iv(5) as f64).sq() != 25.0 { return 4; }
+    if x.add(y).sq() != 25.0 { return 5; }
+    if -x.sq() != -16.0 { return 6; }
+    if x.neg().sq().neg() != -16.0 { return 7; }
+    if !(x.sq() > 15.0) { return 8; }
+    if x.sq() as i64 != 16 { return 9; }
+    if x.sq() as i64 as f64 != 16.0 { return 10; }
+    if (x + y).sq() != 25.0 { return 11; }
+    if x + y.sq() != 77.0 { return 12; }
+    let p = P { v: 2.5 };
+    if (&p).get().sq() != 6.25 { return 13; }
+    let arr = [1.0, 2.0, 3.0];
+    if arr[1].sq() != 4.0 || arr[2].add(arr[0]).sq() != 16.0 { return 14; }
+    if 3.twice().twice() != 12 { return 15; }
+    if (-3).twice() != -6 || -3.twice() != -6 { return 16; }
+    if iv(3).twice() as f64 != 6.0 { return 17; }
+    if sq(x).sq() != x.sq().sq() { return 18; }
+    return 0;
+}

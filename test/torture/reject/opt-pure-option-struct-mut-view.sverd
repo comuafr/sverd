@@ -1,0 +1,5 @@
+// A [[pure]] function cannot take an Option of a struct that holds a mutable view
+// error: cannot take a 'View<mut i64, 1>'
+struct W { v: View<mut i64, 1> }
+[[pure]] fn f(o: Option<W>) -> i64 { return 1; }
+fn main() -> i32 { return 0; }

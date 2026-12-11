@@ -1,0 +1,5 @@
+// A C function returning a struct by value is refused cleanly (thunks not there yet).
+struct P { x: f64, y: f64 }
+extern "C" { fn make() -> P; }
+fn main() -> i32 { return 0; }
+// error: by value from C is not supported yet

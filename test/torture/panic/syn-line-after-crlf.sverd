@@ -1,0 +1,11 @@
+// Line numbers in a panic message after CRLF line endings and a multi-line block comment.
+// panic: syn-line-after-crlf.sverd:7:12:
+/* a
+   multi-line
+   comment */
+[[noinline]] fn d(x: i32) -> i32 {
+	return 10 / x;
+}
+fn main() -> i32 {
+    return d(0);
+}

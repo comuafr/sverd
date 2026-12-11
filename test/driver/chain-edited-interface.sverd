@@ -1,0 +1,53 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|return a + 100 ;|return a + 300 ;|" %t.d/b/lib.sverdi
+// RUN: grep 'a + 300' %t.d/b/lib.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=EDITED
+// RUN: %t | %FileCheck %s --check-prefix=EDITEDR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: grep -c 'a + 100' %t.d/b/lib.sverdi | %FileCheck %s --check-prefix=RESTORED
+// RUN: sed -i "s|pub fn body ( a : i32 ) -> i32 ;|pub fn body ( a : i32 ) -> i64 ;|" %t.d/b/lib.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=SIG
+// RUN: %t | %FileCheck %s --check-prefix=SIGR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: echo "pub fn ghost ( ) -> i32 ;" >> %t.d/b/mid.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=EXTRA
+// RUN: %t | %FileCheck %s --check-prefix=EXTRAR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %not grep ghost %t.d/b/mid.sverdi
+
+// A .sverdi edited by hand does not survive: the module is compiled again, the
+// interface is written from the source, and neither the importers nor the
+// program take the edit into account.
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: mid
+// FIRST-NEXT: compiling: main
+// FIRSTR: 1132 4 6
+// EDITED: compiling: lib
+// EDITED-NEXT: up to date: mid
+// EDITED-NEXT: up to date: main
+// EDITEDR: 1132 4 6
+// SIG: compiling: lib
+// SIG-NEXT: up to date: mid
+// SIG-NEXT: up to date: main
+// SIGR: 1132 4 6
+// EXTRA: up to date: lib
+// EXTRA-NEXT: compiling: mid
+// EXTRA-NEXT: up to date: main
+// EXTRAR: 1132 4 6
+// RESTORED: 1
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

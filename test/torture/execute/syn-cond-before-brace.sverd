@@ -1,0 +1,26 @@
+// Conditions, loop bounds and match subjects that end in a name, a cast to a type, a constant or a field right before the block's brace: none of them is a struct literal.
+struct P { a: i64 }
+const N: i64 = 3;
+enum E { A, B }
+[[noinline]] fn iv(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    let x = iv(3);
+    let mut c: i32 = 0;
+    if x == N { c += 1; }
+    if x as i64 == N { c += 1; }
+    if x == N as i64 { c += 1; }
+    if x == (N) as i64 { c += 1; }
+    while c < 3 as i32 { c += 1; }
+    for i in 0..N as isize { c += 1; }
+    let t = x == N;
+    if t { c += 1; }
+    match N { 3 => { c += 1; } _ => { } }
+    match x as i64 { 3 => { c += 1; } _ => { } }
+    let e = E::A;
+    match e { E::A => { c += 1; } E::B => { } }
+    let pa = P { a: 3 };
+    if x == pa.a { c += 1; }
+    match pa.a { 3 => { c += 1; } _ => { } }
+    if x == *&pa.a { c += 1; }
+    return c - 14;
+}

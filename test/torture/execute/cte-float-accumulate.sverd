@@ -1,0 +1,34 @@
+// Long float accumulations (one operation per statement, no FMA candidates) are bit-identical at compile time and run time, for f32 and f64 (3.10, 3.11).
+const fn sum32(n: isize) -> f32 {
+    let mut s: f32 = 0.0;
+    let d: f32 = 0.1;
+    for i in 0..n { s += d; }
+    return s;
+}
+const fn grow64(n: isize) -> f64 {
+    let mut s: f64 = 1.0;
+    let k: f64 = 1.0001;
+    for i in 0..n { s = s * k; }
+    return s;
+}
+const fn mix(n: isize) -> f64 {
+    let mut a: f32 = 1.0;
+    let mut b: f64 = 1.0;
+    for i in 0..n {
+        let t: f32 = a / 3.0;
+        a = t + 1.0;
+        let u: f64 = (a as f64) / 7.0;
+        b = u - b;
+    }
+    return b + (a as f64);
+}
+const A: f32 = sum32(1000);
+const B: f64 = grow64(5000);
+const C: f64 = mix(300);
+[[noinline]] fn o(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    if A != sum32(o(1000)) { return 1; }
+    if B != grow64(o(5000)) { return 2; }
+    if C != mix(o(300)) { return 3; }
+    return 0;
+}

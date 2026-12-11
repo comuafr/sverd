@@ -1,0 +1,14 @@
+// A check on a section of a strided view with a negative-step-free loop: the last element panics, earlier ones do not
+// panic: out of bounds
+[[noinline]] fn sum(v: View<i64, 1>, n: isize) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..n { s += v[i * 2]; }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(10);
+    a[..] = 1;
+    if sum(a[1..9], 4) != 4 { return 1; }
+    if sum(a[1..9], 5) != 5 { return 2; }
+    return 0;
+}

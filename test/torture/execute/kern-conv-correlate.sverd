@@ -1,0 +1,50 @@
+// 1D convolution: loops, shifted-section accumulation in place, and a reverse-order accumulation; boundary handled by section bounds
+[[noinline]] fn conv_loop(x: View<f64, 1>, k: View<f64, 1>, y: View<mut f64, 1>) {
+  let n = x.len(); let m = k.len();
+  for i in 0..n + m - 1 {
+    let mut s = 0.0;
+    for j in 0..m { if i >= j && i - j < n { s += k[j] * x[i - j]; } }
+    y[i] = s;
+  }
+}
+[[noinline]] fn conv_sec(x: View<f64, 1>, k: View<f64, 1>, y: View<mut f64, 1>) {
+  let n = x.len(); let m = k.len();
+  y[..] = 0.0;
+  for j in 0..m { y[j..j + n] += k[j] * x; }
+}
+[[noinline]] fn conv_sec_rev(x: View<f64, 1>, k: View<f64, 1>, y: View<mut f64, 1>) {
+  let n = x.len(); let m = k.len();
+  y[..] = 0.0;
+  for jj in 0..m { let j = m - 1 - jj; y[j..j + n] = y[j..j + n] + k[j] * x[..]; }
+}
+[[noinline]] fn smooth_inplace(y: View<mut f64, 1>) {
+  let n = y.len();
+  y[1..n - 1] = 0.25 * y[0..n - 2] + 0.5 * y[1..n - 1] + 0.25 * y[2..n];
+}
+fn main() -> i32 {
+  let n: isize = 20; let m: isize = 5;
+  let mut x = Array::<f64, 1>::new(n);
+  let mut k = Array::<f64, 1>::new(m);
+  for i in 0..n { x[i] = ((i * 3) % 7) as f64 - 3.0; }
+  for j in 0..m { k[j] = (j + 1) as f64 * 0.5; }
+  let mut a = Array::<f64, 1>::new(n + m - 1);
+  let mut b = Array::<f64, 1>::new(n + m - 1);
+  let mut c = Array::<f64, 1>::new(n + m - 1);
+  conv_loop(x, k, a); conv_sec(x, k, b); conv_sec_rev(x, k, c);
+  for i in 0..n + m - 1 { if a[i] != b[i] || a[i] != c[i] { return 1; } }
+  // delta kernel is the identity
+  let mut d = Array::<f64, 1>::new(1);
+  d[0] = 1.0;
+  let mut e = Array::<f64, 1>::new(n);
+  conv_sec(x, d, e);
+  for i in 0..n { if e[i] != x[i] { return 2; } }
+  // smoothing with Fortran semantics equals the explicit copy version
+  let mut s = Array::<f64, 1>::new(n);
+  let mut t = Array::<f64, 1>::new(n);
+  s = x; t = x;
+  smooth_inplace(s);
+  for i in 1..n - 1 { t[i] = 0.25 * x[i - 1] + 0.5 * x[i] + 0.25 * x[i + 1]; }
+  for i in 0..n { if s[i] != t[i] { return 3; } }
+  conv_sec(x[0..0], k, a[0..m]);
+  return 0;
+}

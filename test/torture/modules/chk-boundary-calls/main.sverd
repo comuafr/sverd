@@ -1,0 +1,20 @@
+// Boundary values through the checked operations of another module (plan 3.10): no panic with or without separate compilation.
+import lim;
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(3, 4);
+    lim::put(a, id(2), id(3), 4.5);
+    if a[2, 3] != 4.5 { return 1; }
+    if lim::at(a[.., 3], id(2)) != 4.5 { return 2; }
+    if lim::add(2147483646, 1) != 2147483647 { return 3; }
+    if lim::add(-2147483647, -1) != -2147483647 - 1 { return 4; }
+    if lim::quo(-9223372036854775807 - 1, 1) != -9223372036854775807 - 1 { return 5; }
+    if lim::quo(-9223372036854775807, -1) != 9223372036854775807 { return 6; }
+    if lim::shl(1, 7) != 128 { return 7; }
+    if lim::cut(a[.., 0], id(3), id(3)) != 0 { return 8; }
+    if lim::cut(a[.., 0], id(0), id(3)) != 3 { return 9; }
+    if lim::BIG != 32761 { return 10; }
+    if lim::to_i8(127.9) != 127 || lim::to_i8(-128.9) != -128 { return 11; }
+    if lim::grid(id(10)) != 18 { return 12; }
+    return 0;
+}

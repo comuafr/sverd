@@ -1,0 +1,36 @@
+// library: a stack machine with a pub enum of instructions with payloads and a pub enum of faults, run returns Result
+pub enum Ins { Push(i64), Add, Mul, Dup, Jnz(isize), Dec, Pop }
+pub enum Fault { Underflow, Overflow, BadJump }
+fn pop(st: View<mut i64, 1>, sp: &mut isize) -> Result<i64, Fault> {
+  if *sp == 0 { return Result::Err(Fault::Underflow); }
+  *sp -= 1;
+  return Result::Ok(st[*sp]);
+}
+fn push(st: View<mut i64, 1>, sp: &mut isize, v: i64) -> Result<i64, Fault> {
+  if *sp == st.len() { return Result::Err(Fault::Overflow); }
+  st[*sp] = v; *sp += 1;
+  return Result::Ok(v);
+}
+pub fn run(code: View<Ins, 1>, st: View<mut i64, 1>, fuel: i32) -> Result<i64, Fault> {
+  let mut sp: isize = 0; let mut pc: isize = 0; let mut left = fuel;
+  while pc < code.len() && left > 0 {
+    left -= 1;
+    let ins = code[pc];
+    pc += 1;
+    match ins {
+      Ins::Push(v) => { let r = try push(st, &mut sp, v); }
+      Ins::Add => { let b = try pop(st, &mut sp); let a = try pop(st, &mut sp); let r = try push(st, &mut sp, a + b); }
+      Ins::Mul => { let b = try pop(st, &mut sp); let a = try pop(st, &mut sp); let r = try push(st, &mut sp, a * b); }
+      Ins::Dup => { let a = try pop(st, &mut sp); let r = try push(st, &mut sp, a); let r2 = try push(st, &mut sp, a); }
+      Ins::Dec => { let a = try pop(st, &mut sp); let r = try push(st, &mut sp, a - 1); }
+      Ins::Pop => { let a = try pop(st, &mut sp); }
+      Ins::Jnz(t) => {
+        if t < 0 || t > code.len() { return Result::Err(Fault::BadJump); }
+        let a = try pop(st, &mut sp);
+        let r = try push(st, &mut sp, a);
+        if a != 0 { pc = t; }
+      }
+    }
+  }
+  return pop(st, &mut sp);
+}

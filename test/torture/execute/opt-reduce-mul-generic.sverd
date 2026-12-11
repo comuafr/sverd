@@ -1,0 +1,13 @@
+// reduce(*: s) and a generic reduce(+: s) with s += v[i] (T: Add), operand kept strict; lengths 0..19
+[[noinline]] fn d(v: View<f64, 1>) -> f64 { let mut s: f64 = 1.0; reduce(*: s) for i in 0..v.len() { s *= 1.0 + ((v[i] + 1.0e16) - 1.0e16); } return s; }
+fn gen<T>(v: View<T, 1>, z: T) -> T where T: Copy, T: Add { let mut s = z; reduce(+: s) for i in 0..v.len() { s += v[i]; } return s; }
+concept Add<T> { fn operator+(a: T, b: T) -> T; }
+fn main() -> i32 {
+    for n in 0..20 {
+        let mut v = Array::<f64, 1>::new(n);
+        v[..] = 1.0;
+        if d(v.view()) != 1.0 { return 90 + n as i32; }
+        if gen(v.view(), 0.0) != n as f64 { return 120 + n as i32; }
+    }
+    return 0;
+}

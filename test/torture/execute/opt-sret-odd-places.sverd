@@ -1,0 +1,32 @@
+// aggregate results written straight into odd places: enum payloads, option payloads, nested fields, array elements (align on sret)
+struct S { a: u8, b: i64, c: u8 }
+struct N { t: u8, s: S, z: u16 }
+enum E { A(u8, S), B(N), C }
+[[noinline]] fn mk(k: i64) -> S { return S { a: k as u8, b: k * 1000, c: (k + 1) as u8 }; }
+[[noinline]] fn mn(k: i64) -> N { return N { t: 1, s: mk(k), z: 7 }; }
+[[noinline]] fn me(k: i64) -> E { if k % 2 == 0 { return E::A(k as u8, mk(k)); } return E::B(mn(k)); }
+[[noinline]] fn val(e: &E) -> i64 {
+    match e {
+        E::A(t, s) => { return *t as i64 + s.b + s.a as i64 + s.c as i64; }
+        E::B(n) => { return n.s.b + n.t as i64 + n.z as i64 + n.s.c as i64; }
+        E::C => { return -1; }
+    }
+}
+fn main() -> i32 {
+    let mut arr = [E::C, E::C, E::C, E::C];
+    for i in 0..4 { arr[i] = me(i as i64 + 2); }
+    let mut o = Option::Some(mk(5));
+    let mut t: i64 = 0;
+    for i in 0..4 { t += val(&arr[i]); }
+    // i+2 = 2: A: 2 + 2000 + 2 + 3 = 2007 ; 3: B: 3000 + 1 + 7 + 4 = 3012 ; 4: A: 4+4000+4+5 = 4013 ; 5: B: 5000+1+7+6 = 5014
+    if t != 2007 + 3012 + 4013 + 5014 { return 1; }
+    match o { Option::Some(s) => { if s.b != 5000 { return 2; } } Option::None => { return 3; } }
+    o = Option::Some(mk(6));
+    match o { Option::Some(s) => { if s.b != 6000 || s.c != 7 { return 4; } } Option::None => { return 5; } }
+    let mut h = Array::<N, 1>::new(3);
+    for i in 0..3 { h[i] = mn(i as i64 + 10); }
+    for i in 0..3 { if h[i].s.b != (i as i64 + 10) * 1000 || h[i].z != 7 { return 6; } }
+    let e = E::B(mn(9));
+    if val(&e) != 9000 + 1 + 7 + 10 { return 7; }
+    return 0;
+}

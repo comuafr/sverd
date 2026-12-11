@@ -1,0 +1,5 @@
+const N: isize = 3;
+const BASE: isize = N * 10;
+pub const fn scale(x: isize) -> isize { return x * N + BASE; }
+pub const A_SIZE: isize = scale(2);
+pub const A_ARR: [N]i32 = [1, 2, 3];

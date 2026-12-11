@@ -1,5 +1,6 @@
 """The lit format of the torture suite: see README.md."""
 import os
+import resource
 import shutil
 import subprocess
 
@@ -23,6 +24,12 @@ PANIC_SETS = [
     ["-O2", "-fchecks"],
     ["-O3", "-fchecks", "-march=native"],
 ]
+
+
+def _no_core():
+    # A panic aborts. A core limit of 1 keeps the kernel from handing the
+    # dump to a crash reporter, which takes seconds per test.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
 
 
 def _directives(source, key):
@@ -52,7 +59,8 @@ class Torture(lit.formats.TestFormat):
 
     def _run(self, args, timeout):
         try:
-            r = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=timeout)
+            r = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=timeout,
+                               preexec_fn=_no_core)
             return r.returncode, r.stdout, r.stderr
         except subprocess.TimeoutExpired:
             return "timeout", "", ""

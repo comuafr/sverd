@@ -1,0 +1,16 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/a-b.sverd
+// RUN: echo 'pub fn f() -> i32 { return 5; }' > %t.d/a_b.sverd
+// RUN: %not %sverdc %t.d/a-b.sverd -o %t.d/x 2>&1 | %FileCheck %s --check-prefix=WHOLE
+// RUN: %not %sverdc -v --build-dir %t.d/b %t.d/a-b.sverd -o %t.d/x 2>&1 | %FileCheck %s --check-prefix=SEP
+// RUN: test ! -e %t.d/x
+
+// A root named a-b.sverd is the module a_b; importing another a_b is refused, in
+// whole-program mode and with --build-dir, instead of linking two objects with the
+// same symbols.
+
+// WHOLE: a-b.sverd:{{[0-9]+}}:1: error: two modules of the program are named 'a_b'
+// SEP: a-b.sverd:{{[0-9]+}}:1: error: two modules of the program are named 'a_b'
+
+import a_b;
+pub fn main() -> i32 { return f(); }

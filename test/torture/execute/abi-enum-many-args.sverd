@@ -1,0 +1,36 @@
+// Payload enums and Option of structs between many scalar arguments (register and stack), direct and through a fn pointer.
+struct V3 { x: f32, y: f32, z: f32 }
+struct B5 { a: u8, b: u8, c: u8, d: u8, e: u8 }
+enum En { A(i32), B(f64, i8), C, D(V3), E(B5, [3]i16) }
+
+fn en_val(e: En) -> f64 {
+    match e {
+        En::A(i) => { return i as f64; }
+        En::B(f, k) => { return f + k as f64; }
+        En::C => { return -1.0; }
+        En::D(v) => { return (v.x + v.y + v.z) as f64; }
+        En::E(b, t) => { return (b.a as i32 + b.e as i32 + t[0] as i32 + t[2] as i32) as f64; }
+    }
+}
+fn opt_val(o: Option<V3>) -> f64 {
+    match o { Option::Some(v) => { return v.z as f64; } Option::None => { return -100.0; } }
+}
+[[noinline]] fn big(a: i8, e1: En, b: u16, c: i64, o: Option<V3>, d: f32, e2: En, f: u8, g: i32, h: i32, i: i32, e3: En, j: i16, k: bool, o2: Option<B5>) -> f64 {
+    let mut r = en_val(e1) * 1.0 + en_val(e2) * 10.0 + en_val(e3) * 100.0 + opt_val(o) * 1000.0;
+    r += (a as i32 + b as i32 + f as i32 + g + h + i + j as i32) as f64 + c as f64 + d as f64;
+    if k { r += 0.5; }
+    match o2 { Option::Some(x) => { r += x.c as f64 * 10000.0; } Option::None => { r -= 1.0; } }
+    return r;
+}
+fn main() -> i32 {
+    let w = big(-1, En::A(5), 65535, -10, Option::Some(V3 { x: 1.0, y: 2.0, z: 3.0 }), 0.5, En::B(2.5, -2), 255, 1, 2, 3,
+                En::E(B5 { a: 1, b: 2, c: 3, d: 4, e: 5 }, [10, 20, 30]), -7, true, Option::Some(B5 { a: 0, b: 0, c: 4, d: 0, e: 0 }));
+    // en_val: 5, 0.5, 46 ; opt 3
+    let want = 5.0 + 0.5 * 10.0 + 46.0 * 100.0 + 3000.0
+             + (-1 + 65535 + 255 + 1 + 2 + 3 - 7) as f64 - 10.0 + 0.5 + 0.5 + 40000.0;
+    if w != want { return 1; }
+    let f: fn(i8, En, u16, i64, Option<V3>, f32, En, u8, i32, i32, i32, En, i16, bool, Option<B5>) -> f64 = big;
+    let v = f(0, En::C, 0, 0, Option::None, 0.0, En::D(V3 { x: 0.5, y: 0.25, z: 0.25 }), 0, 0, 0, 0, En::C, 0, false, Option::None);
+    if v != -1.0 + 10.0 - 100.0 - 100000.0 - 1.0 { return 2; }
+    return 0;
+}

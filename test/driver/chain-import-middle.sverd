@@ -1,0 +1,45 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %S/Inputs/chain/other.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|import lib;|import lib;\nimport other;|" %t.d/src/mid.sverd
+// RUN: sed -i "s|+ K +|+ K + o() +|" %t.d/src/mid.sverd
+// RUN: true
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=ADD
+// RUN: %t | %FileCheck %s --check-prefix=ADDR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|import other;||" %t.d/src/mid.sverd
+// RUN: sed -i "s|o() +||" %t.d/src/mid.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=DEL
+// RUN: %t | %FileCheck %s --check-prefix=DELR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// An import is added to a module in the middle of a chain and removed again: the
+// new module is compiled, the importers follow, the untouched module is left
+// alone.
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: mid
+// FIRST-NEXT: compiling: main
+// FIRSTR: 1132 4 6
+// ADD: up to date: lib
+// ADD-NEXT: compiling: other
+// ADD-NEXT: compiling: mid
+// ADD-NEXT: compiling: main
+// ADDR: 2132 4 6
+// DEL: up to date: lib
+// DEL-NEXT: compiling: mid
+// DEL-NEXT: compiling: main
+// DELR: 1132 4 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

@@ -1,0 +1,5 @@
+// A move-only value cannot be moved out of an array element.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn main() -> i32 { let a = [mk(2), mk(3)]; let b = a[0]; return 0; }
+// error: cannot move a value of type 'Array<i32, 1>' out of an array element

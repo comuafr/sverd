@@ -860,12 +860,16 @@ void Sema::declareFunctions(TranslationUnit &TU) {
             ? GenericImplFunctions[{ImplStruct->getDecl()->origin(), F->Name}]
         : F->ImplOf ? ImplFunctions[{F->ImplTy, F->Name}]
                     : Functions[F->Name];
+    bool Repeated = false;
     for (FunctionDecl *Other : Set) {
       bool BothC = F->IsExternC && Other->IsExternC;
       // Two generics are the same when they are up to the names of their
       // parameters.
       bool Identical = !F->Unsupported && !Other->Unsupported &&
                        F->Generics.size() == Other->Generics.size();
+      // A value parameter is not a type parameter.
+      for (size_t I = 0; Identical && I != F->Generics.size(); ++I)
+        Identical = F->Generics[I].isValue() == Other->Generics[I].isValue();
       if (Identical) {
         std::vector<Type *> Mine, Theirs;
         for (const GenericParam &P : F->Generics)
@@ -888,8 +892,11 @@ void Sema::declareFunctions(TranslationUnit &TU) {
         if (Identical)
           Identical = constraintFacts(F, Mine) == constraintFacts(Other, Mine);
       }
-      if (BothC && F->Ty == Other->Ty && !F->Body && !Other->Body)
-        continue; // repeated identical declaration
+      if (BothC && F->Ty == Other->Ty && !F->Body && !Other->Body &&
+          !F->IsImported && !Other->IsImported) {
+        Repeated = true; // the same declaration again: one candidate
+        break;
+      }
       if (Identical || F->IsExternC || Other->IsExternC ||
           (F->Name == "main" && !F->ImplOf)) {
         Diags.error(F->Loc, Identical
@@ -915,6 +922,25 @@ void Sema::declareFunctions(TranslationUnit &TU) {
         Diags.note(Prev->second->Loc, "the other declaration is here");
       }
     }
+    if (F->Name == "_")
+      Diags.error(F->Loc, "'_' is not a name: it stands for what a pattern "
+                          "of 'match' leaves aside");
+    // One C symbol has one definition.
+    if (!F->ImplOf && !F->isGeneric() && (F->Body || F->IsImported) &&
+        (F->IsExternC || !F->ExportName.empty())) {
+      llvm::StringRef Symbol = F->ExportName.empty() ? F->Name : F->ExportName;
+      auto [Prev, New] = ExportedSymbols.emplace(Symbol, F);
+      if (Symbol == "main" && F->Name != "main") {
+        Diags.error(F->Loc, "'main' is the symbol of the program's entry: "
+                            "another function cannot be exported under it");
+      } else if (!New) {
+        Diags.error(F->Loc, "the C symbol '" + Symbol +
+                                "' is defined twice in the program");
+        Diags.note(Prev->second->Loc, "the other definition is here");
+      }
+    }
+    if (Repeated)
+      continue;
     Set.push_back(F);
     if (F->ImplOf)
       Methods[F->Name].push_back(F);
@@ -959,6 +985,11 @@ void Sema::checkParallelWrite(const Expr *E, bool IsAssignment) {
 }
 
 void Sema::declareVar(VarDecl *V) {
+  if (V->Name == "_") {
+    Diags.error(V->Loc, "'_' is not a name: it stands for what a pattern of "
+                        "'match' leaves aside");
+    return;
+  }
   if (!ParallelFrames.empty())
     ParallelFrames.back().Locals.insert(V);
   auto [It, Inserted] = Scopes.back().emplace(V->Name, V);
@@ -1378,6 +1409,13 @@ bool Sema::constValue(ConstDecl *C, SourceLoc Use) {
   }
   // The initializer sees the constants and the functions, not the locals
   // of the function that happens to need it first.
+  if (ConstDepth >= 1000) {
+    Diags.error(Use, "the constants depend on each other too deeply for the "
+                     "compiler: declare '" +
+                         C->Name + "' after what it uses");
+    return false;
+  }
+  llvm::SaveAndRestore Deeper(ConstDepth, ConstDepth + 1);
   FreshContext Fresh(*this);
   ModuleScope InModule(*this, C->Module);
   C->State = ConstDecl::Evaluating;
@@ -3193,7 +3231,7 @@ void Sema::planArrayAssign(AssignExpr *A) {
   // A parameter overlaps no other parameter (plan §3.4), and an array owns
   // its elements. A view kept in a local variable may be of anything.
   auto Apart = [](const VarDecl *V) {
-    return V->IsParam || isa<HeapArrayType>(V->Ty);
+    return (V->IsParam && !V->MayAlias) || isa<HeapArrayType>(V->Ty);
   };
   const Expr *Why = nullptr;
   int Sign = 0;
@@ -5037,7 +5075,7 @@ Type *Sema::resolveCall(CallExpr *E, llvm::StringRef Name,
   if (Target->IsDestructor)
     Diags.error(E->Loc, "a destructor cannot be called directly; use "
                         "'std::drop(x)' to destroy a value early");
-  if (Target->IsExternC && !Target->Body)
+  if (Target->IsExternC && !Target->Body && !Target->IsImported)
     requireUnsafe(E->Loc, "calling the extern function '" + Name + "'");
   if (Bound.empty())
     return Target->Ty->getResult();
@@ -5303,11 +5341,12 @@ bool Sema::checkArgs(CallExpr *E, FunctionDecl *F) {
   size_t NumParams = F->Params.size();
   if (E->Args.size() < NumParams ||
       (E->Args.size() > NumParams && !F->IsVariadic)) {
-    Diags.error(E->Loc, "function '" + F->Name + "' expects " +
-                            Twine(NumParams) +
-                            (F->IsVariadic ? " or more" : "") +
-                            (NumParams == 1 ? " argument, " : " arguments, ") +
-                            Twine(E->Args.size()) + " given");
+    Diags.error(E->Loc,
+                "function '" + F->Name + "' expects " + Twine(NumParams) +
+                    (F->IsVariadic ? " or more" : "") +
+                    (NumParams == 1 && !F->IsVariadic ? " argument, "
+                                                      : " arguments, ") +
+                    Twine(E->Args.size()) + " given");
     Diags.note(F->Loc, "declared here");
     for (Expr *A : E->Args)
       check(A, nullptr);
@@ -5566,7 +5605,7 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
     return Ctx.getError();
   }
   // Calling it through the pointer would escape the check of the call.
-  if (F->IsExternC && !F->Body)
+  if (F->IsExternC && !F->Body && !F->IsImported)
     requireUnsafe(Loc, "using the extern function '" + Name + "' as a value");
   Chosen = F;
   return F->Ty;

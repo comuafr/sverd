@@ -1,0 +1,4 @@
+// The entry symbol cannot be taken by another function.
+// error: 'main' is the symbol of the program's entry
+[[export_name("main")]] pub fn other() -> i32 { return 1; }
+fn main() -> i32 { return 0; }

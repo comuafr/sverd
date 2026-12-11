@@ -1,0 +1,107 @@
+// differential: random rank-1 array assignments (seed 4) against explicit temporary loops, integer data
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12); let mut ar = Array::<i64, 1>::new(12);
+  let mut b = Array::<i64, 1>::new(12); let mut br = Array::<i64, 1>::new(12);
+  let mut c = Array::<i64, 1>::new(12); let mut cr = Array::<i64, 1>::new(12);
+  for i in 0..12 { a[i] = (i * 3 % 7) as i64 - 3; b[i] = (i * 5 % 11) as i64 - 5; c[i] = (i * i % 13) as i64; }
+  ar = a;
+  br = b;
+  cr = c;
+  let mut t: i64 = 0;
+  a[3..10] = min(a[0..7], a[0..7]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..7 { tmp[k] = min(ar[0+k], ar[0+k]); } for k in 0..7 { ar[3+k] = tmp[k]; } }
+  c[2..7] = min(a[4..9], a[4..9]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..5 { tmp[k] = min(ar[4+k], ar[4+k]); } for k in 0..5 { cr[2+k] = tmp[k]; } }
+  a[1..12] = abs(b[1..12]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..11 { tmp[k] = abs(br[1+k]); } for k in 0..11 { ar[1+k] = tmp[k]; } }
+  a[1..6] = abs(((a[4..9] - b[3..8]) - c[4..9]));
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..5 { tmp[k] = abs(((ar[4+k] - br[3+k]) - cr[4+k])); } for k in 0..5 { ar[1+k] = tmp[k]; } }
+  a[1..2] = max(b[8..9], b[8..9]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..1 { tmp[k] = max(br[8+k], br[8+k]); } for k in 0..1 { ar[1+k] = tmp[k]; } }
+  c[0..11] = min(a[1..12], a[1..12]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..11 { tmp[k] = min(ar[1+k], ar[1+k]); } for k in 0..11 { cr[0+k] = tmp[k]; } }
+  a[1..11] = min(((b[0..10] + c[0..10]) + c[9]), c[9]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..10 { tmp[k] = min(((br[0+k] + cr[0+k]) + cr[9]), cr[9]); } for k in 0..10 { ar[1+k] = tmp[k]; } }
+  a[0..1] = min((b[11..12] - b[0..1]), b[0..1]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..1 { tmp[k] = min((br[11+k] - br[0+k]), br[0+k]); } for k in 0..1 { ar[0+k] = tmp[k]; } }
+  for i in 0..12 { if a[i] != ar[i] { return 22; } }
+  for i in 0..12 { if b[i] != br[i] { return 23; } }
+  for i in 0..12 { if c[i] != cr[i] { return 24; } }
+  b[1..12] = ((a[1..12] + b[1..12]) - 1);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..11 { tmp[k] = ((ar[1+k] + br[1+k]) - 1); } for k in 0..11 { br[1+k] = tmp[k]; } }
+  b[5..7] = (c[1..3] + a[6..8]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..2 { tmp[k] = (cr[1+k] + ar[6+k]); } for k in 0..2 { br[5+k] = tmp[k]; } }
+  a[0..11] = max(a[0..11], ((a[0..11] * c[0..11]) - a[0..11]));
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..11 { tmp[k] = max(ar[0+k], ((ar[0+k] * cr[0+k]) - ar[0+k])); } for k in 0..11 { ar[0+k] = tmp[k]; } }
+  c[1..9] = abs(b[0..8]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..8 { tmp[k] = abs(br[0+k]); } for k in 0..8 { cr[1+k] = tmp[k]; } }
+  b[1..12] = min(a[0..11], a[0..11]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..11 { tmp[k] = min(ar[0+k], ar[0+k]); } for k in 0..11 { br[1+k] = tmp[k]; } }
+  b[3..7] = max(a[5..9], (a[5..9] + 1));
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..4 { tmp[k] = max(ar[5+k], (ar[5+k] + 1)); } for k in 0..4 { br[3+k] = tmp[k]; } }
+  c[7..8] = max(3, (3 - a[5..6]));
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..1 { tmp[k] = max(3, (3 - ar[5+k])); } for k in 0..1 { cr[7+k] = tmp[k]; } }
+  c[4..11] = min(c[2..9], c[2..9]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..7 { tmp[k] = min(cr[2+k], cr[2+k]); } for k in 0..7 { cr[4+k] = tmp[k]; } }
+  for i in 0..12 { if a[i] != ar[i] { return 46; } }
+  for i in 0..12 { if b[i] != br[i] { return 47; } }
+  for i in 0..12 { if c[i] != cr[i] { return 48; } }
+  b[4..6] = max(a[6..8], ((a[6..8] * a[4..6]) * a[2..4]));
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..2 { tmp[k] = max(ar[6+k], ((ar[6+k] * ar[4+k]) * ar[2+k])); } for k in 0..2 { br[4+k] = tmp[k]; } }
+  c[3..10] = a[1..8];
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..7 { tmp[k] = ar[1+k]; } for k in 0..7 { cr[3+k] = tmp[k]; } }
+  c[6..8] = min((c[0..2] * a[2..4]), a[2..4]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..2 { tmp[k] = min((cr[0+k] * ar[2+k]), ar[2+k]); } for k in 0..2 { cr[6+k] = tmp[k]; } }
+  c[4..12] = abs((2 - b[4..12]));
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..8 { tmp[k] = abs((2 - br[4+k])); } for k in 0..8 { cr[4+k] = tmp[k]; } }
+  a[0..9] = min((a[0..9] + b[3..12]), b[3..12]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..9 { tmp[k] = min((ar[0+k] + br[3+k]), br[3+k]); } for k in 0..9 { ar[0+k] = tmp[k]; } }
+  b[3..11] = min(b[4..12], b[4..12]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..8 { tmp[k] = min(br[4+k], br[4+k]); } for k in 0..8 { br[3+k] = tmp[k]; } }
+  b[0..8] = abs(((a[2..10] - b[3..11]) + -2));
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..8 { tmp[k] = abs(((ar[2+k] - br[3+k]) + -2)); } for k in 0..8 { br[0+k] = tmp[k]; } }
+  c[2..10] = (a[1..9] * -3);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..8 { tmp[k] = (ar[1+k] * -3); } for k in 0..8 { cr[2+k] = tmp[k]; } }
+  for i in 0..12 { if a[i] != ar[i] { return 70; } }
+  for i in 0..12 { if b[i] != br[i] { return 71; } }
+  for i in 0..12 { if c[i] != cr[i] { return 72; } }
+  b[1..11] = min(((0 * b[0..10]) + c[0..10]), c[0..10]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..10 { tmp[k] = min(((0 * br[0+k]) + cr[0+k]), cr[0+k]); } for k in 0..10 { br[1+k] = tmp[k]; } }
+  c[4..12] = min((c[3..11] + b[3..11]), b[3..11]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..8 { tmp[k] = min((cr[3+k] + br[3+k]), br[3+k]); } for k in 0..8 { cr[4+k] = tmp[k]; } }
+  c[1..12] = abs(c[0..11]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..11 { tmp[k] = abs(cr[0+k]); } for k in 0..11 { cr[1+k] = tmp[k]; } }
+  b[1..7] = min(((c[4..10] * a[3..9]) - a[2..8]), a[2..8]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..6 { tmp[k] = min(((cr[4+k] * ar[3+k]) - ar[2+k]), ar[2+k]); } for k in 0..6 { br[1+k] = tmp[k]; } }
+  a[9..10] = a[5..6];
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..1 { tmp[k] = ar[5+k]; } for k in 0..1 { ar[9+k] = tmp[k]; } }
+  a[4..12] = max(a[1..9], a[1..9]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..8 { tmp[k] = max(ar[1+k], ar[1+k]); } for k in 0..8 { ar[4+k] = tmp[k]; } }
+  c[4..8] = max(c[3..7], ((c[3..7] * c[3..7]) * a[5..9]));
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..4 { tmp[k] = max(cr[3+k], ((cr[3+k] * cr[3+k]) * ar[5+k])); } for k in 0..4 { cr[4+k] = tmp[k]; } }
+  b[2..8] = min((a[2..8] * 0), 0);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..6 { tmp[k] = min((ar[2+k] * 0), 0); } for k in 0..6 { br[2+k] = tmp[k]; } }
+  for i in 0..12 { if a[i] != ar[i] { return 94; } }
+  for i in 0..12 { if b[i] != br[i] { return 95; } }
+  for i in 0..12 { if c[i] != cr[i] { return 96; } }
+  b[0..10] = min(b[2..12], b[2..12]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..10 { tmp[k] = min(br[2+k], br[2+k]); } for k in 0..10 { br[0+k] = tmp[k]; } }
+  c[4..6] = min((b[9] + a[3..5]), a[3..5]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..2 { tmp[k] = min((br[9] + ar[3+k]), ar[3+k]); } for k in 0..2 { cr[4+k] = tmp[k]; } }
+  a[6..9] = ((c[8..11] + c[3]) - -2);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..3 { tmp[k] = ((cr[8+k] + cr[3]) - -2); } for k in 0..3 { ar[6+k] = tmp[k]; } }
+  a[1..12] = ((c[0..11] * c[1..12]) - c[0..11]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..11 { tmp[k] = ((cr[0+k] * cr[1+k]) - cr[0+k]); } for k in 0..11 { ar[1+k] = tmp[k]; } }
+  c[8..11] = min((0 + b[2..5]), b[2..5]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..3 { tmp[k] = min((0 + br[2+k]), br[2+k]); } for k in 0..3 { cr[8+k] = tmp[k]; } }
+  c[1..12] = (b[0..11] * a[1..12]);
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..11 { tmp[k] = (br[0+k] * ar[1+k]); } for k in 0..11 { cr[1+k] = tmp[k]; } }
+  b[1..4] = a[3..6];
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..3 { tmp[k] = ar[3+k]; } for k in 0..3 { br[1+k] = tmp[k]; } }
+  c[0..11] = max(c[1..12], (c[1..12] + a[0..11]));
+  { let mut tmp = Array::<i64, 1>::new(12); for k in 0..11 { tmp[k] = max(cr[1+k], (cr[1+k] + ar[0+k])); } for k in 0..11 { cr[0+k] = tmp[k]; } }
+  for i in 0..12 { if a[i] != ar[i] { return 118; } }
+  for i in 0..12 { if b[i] != br[i] { return 119; } }
+  for i in 0..12 { if c[i] != cr[i] { return 120; } }
+  return 0;
+}

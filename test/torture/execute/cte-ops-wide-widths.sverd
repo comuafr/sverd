@@ -1,0 +1,776 @@
+// Every binary operator on 32 and 64 bit integers at boundary values, compile time against run time (3.10).
+[[noinline]] fn o_i32(x: i32) -> i32 { return x; }
+const fn op_i32(a: i32, b: i32, k: i32) -> i32 {
+    if k == 0 { return a + b; }
+    if k == 1 { return a - b; }
+    if k == 2 { return a * b; }
+    if k == 3 { return a / b; }
+    if k == 4 { return a % b; }
+    if k == 5 { return a & b; }
+    if k == 6 { return a | b; }
+    if k == 7 { return a ^ b; }
+    if k == 8 { return a << b; }
+    if k == 9 { return a >> b; }
+    return 0;
+}
+const fn cmp_i32(a: i32, b: i32) -> i32 {
+    return (a == b) as i32 + (a != b) as i32 * 2 + (a < b) as i32 * 4 + (a <= b) as i32 * 8 + (a > b) as i32 * 16 + (a >= b) as i32 * 32;
+}
+[[noinline]] fn o_i64(x: i64) -> i64 { return x; }
+const fn op_i64(a: i64, b: i64, k: i32) -> i64 {
+    if k == 0 { return a + b; }
+    if k == 1 { return a - b; }
+    if k == 2 { return a * b; }
+    if k == 3 { return a / b; }
+    if k == 4 { return a % b; }
+    if k == 5 { return a & b; }
+    if k == 6 { return a | b; }
+    if k == 7 { return a ^ b; }
+    if k == 8 { return a << b; }
+    if k == 9 { return a >> b; }
+    return 0;
+}
+const fn cmp_i64(a: i64, b: i64) -> i32 {
+    return (a == b) as i32 + (a != b) as i32 * 2 + (a < b) as i32 * 4 + (a <= b) as i32 * 8 + (a > b) as i32 * 16 + (a >= b) as i32 * 32;
+}
+[[noinline]] fn o_isize(x: isize) -> isize { return x; }
+const fn op_isize(a: isize, b: isize, k: i32) -> isize {
+    if k == 0 { return a + b; }
+    if k == 1 { return a - b; }
+    if k == 2 { return a * b; }
+    if k == 3 { return a / b; }
+    if k == 4 { return a % b; }
+    if k == 5 { return a & b; }
+    if k == 6 { return a | b; }
+    if k == 7 { return a ^ b; }
+    if k == 8 { return a << b; }
+    if k == 9 { return a >> b; }
+    return 0;
+}
+const fn cmp_isize(a: isize, b: isize) -> i32 {
+    return (a == b) as i32 + (a != b) as i32 * 2 + (a < b) as i32 * 4 + (a <= b) as i32 * 8 + (a > b) as i32 * 16 + (a >= b) as i32 * 32;
+}
+[[noinline]] fn o_u32(x: u32) -> u32 { return x; }
+const fn op_u32(a: u32, b: u32, k: i32) -> u32 {
+    if k == 0 { return a + b; }
+    if k == 1 { return a - b; }
+    if k == 2 { return a * b; }
+    if k == 3 { return a / b; }
+    if k == 4 { return a % b; }
+    if k == 5 { return a & b; }
+    if k == 6 { return a | b; }
+    if k == 7 { return a ^ b; }
+    if k == 8 { return a << b; }
+    if k == 9 { return a >> b; }
+    return 0;
+}
+const fn cmp_u32(a: u32, b: u32) -> i32 {
+    return (a == b) as i32 + (a != b) as i32 * 2 + (a < b) as i32 * 4 + (a <= b) as i32 * 8 + (a > b) as i32 * 16 + (a >= b) as i32 * 32;
+}
+[[noinline]] fn o_u64(x: u64) -> u64 { return x; }
+const fn op_u64(a: u64, b: u64, k: i32) -> u64 {
+    if k == 0 { return a + b; }
+    if k == 1 { return a - b; }
+    if k == 2 { return a * b; }
+    if k == 3 { return a / b; }
+    if k == 4 { return a % b; }
+    if k == 5 { return a & b; }
+    if k == 6 { return a | b; }
+    if k == 7 { return a ^ b; }
+    if k == 8 { return a << b; }
+    if k == 9 { return a >> b; }
+    return 0;
+}
+const fn cmp_u64(a: u64, b: u64) -> i32 {
+    return (a == b) as i32 + (a != b) as i32 * 2 + (a < b) as i32 * 4 + (a <= b) as i32 * 8 + (a > b) as i32 * 16 + (a >= b) as i32 * 32;
+}
+[[noinline]] fn o_usize(x: usize) -> usize { return x; }
+const fn op_usize(a: usize, b: usize, k: i32) -> usize {
+    if k == 0 { return a + b; }
+    if k == 1 { return a - b; }
+    if k == 2 { return a * b; }
+    if k == 3 { return a / b; }
+    if k == 4 { return a % b; }
+    if k == 5 { return a & b; }
+    if k == 6 { return a | b; }
+    if k == 7 { return a ^ b; }
+    if k == 8 { return a << b; }
+    if k == 9 { return a >> b; }
+    return 0;
+}
+const fn cmp_usize(a: usize, b: usize) -> i32 {
+    return (a == b) as i32 + (a != b) as i32 * 2 + (a < b) as i32 * 4 + (a <= b) as i32 * 8 + (a > b) as i32 * 16 + (a >= b) as i32 * 32;
+}
+const K1: i32 = op_i32((-1), 3, 0);
+const K2: i32 = op_i32(1073741823, 1073741823, 0);
+const K3: i32 = op_i32((-2147483647 - 1), 3, 0);
+const K4: i32 = op_i32(7, 3, 0);
+const K5: i32 = op_i32((-2147483647), 7, 0);
+const K6: i32 = op_i32((-2147483647 - 1), 0, 1);
+const K7: i32 = op_i32(1073741823, 1073741823, 1);
+const K8: i32 = op_i32(1073741823, 2147483646, 1);
+const K9: i32 = op_i32(2147483646, 2147483647, 1);
+const K10: i32 = op_i32(3, 7, 1);
+const K11: i32 = op_i32(2147483646, 0, 2);
+const K12: i32 = op_i32(0, 2147483647, 2);
+const K13: i32 = op_i32((-1), 2147483647, 2);
+const K14: i32 = op_i32(1, 7, 2);
+const K15: i32 = op_i32(7, (-1), 2);
+const K16: i32 = op_i32((-1), 1073741823, 3);
+const K17: i32 = op_i32((-2147483647), 1073741823, 3);
+const K18: i32 = op_i32(1, 2147483646, 3);
+const K19: i32 = op_i32(3, (-2147483647 - 1), 3);
+const K20: i32 = op_i32((-2147483647), 1, 3);
+const K21: i32 = op_i32(1, 3, 4);
+const K22: i32 = op_i32(2147483647, 2147483647, 4);
+const K23: i32 = op_i32(7, (-2147483647), 4);
+const K24: i32 = op_i32((-2147483647), 2147483646, 4);
+const K25: i32 = op_i32(7, (-2147483647 - 1), 4);
+const K26: i32 = op_i32((-2147483647), 0, 5);
+const K27: i32 = op_i32(1, 1073741823, 5);
+const K28: i32 = op_i32(3, 3, 5);
+const K29: i32 = op_i32(7, 7, 5);
+const K30: i32 = op_i32(3, (-2147483647 - 1), 5);
+const K31: i32 = op_i32(2147483646, 2147483646, 6);
+const K32: i32 = op_i32(0, 1, 6);
+const K33: i32 = op_i32(7, 3, 6);
+const K34: i32 = op_i32((-1), 3, 6);
+const K35: i32 = op_i32(1, 1, 6);
+const K36: i32 = op_i32(3, 1073741823, 7);
+const K37: i32 = op_i32(1, (-1), 7);
+const K38: i32 = op_i32(1, 1073741823, 7);
+const K39: i32 = op_i32(2147483647, 1, 7);
+const K40: i32 = op_i32(2147483646, 1073741823, 7);
+const K41: i32 = op_i32((-1), 7, 8);
+const K42: i32 = op_i32((-2147483647), 0, 8);
+const K43: i32 = op_i32(1, 1, 8);
+const K44: i32 = op_i32(1073741823, 0, 8);
+const K45: i32 = op_i32(7, 1, 8);
+const K46: i32 = op_i32((-2147483647), 3, 9);
+const K47: i32 = op_i32(2147483646, 0, 9);
+const K48: i32 = op_i32(1073741823, 3, 9);
+const K49: i32 = op_i32((-2147483647 - 1), 7, 9);
+const K50: i32 = op_i32(1, 0, 9);
+const K51: i32 = cmp_i32((-2147483647 - 1), 2147483647);
+const K52: i32 = cmp_i32(2147483647, (-2147483647 - 1));
+const K53: i32 = cmp_i32(0, 0);
+const K54: i32 = cmp_i32(1, 3);
+const K55: i32 = cmp_i32(2147483647, 2147483647);
+const K56: i32 = cmp_i32((-2147483647 - 1), (-2147483647 - 1));
+const K57: i64 = op_i64(1, 0, 0);
+const K58: i64 = op_i64(0, 1, 0);
+const K59: i64 = op_i64(0, 4611686018427387903, 0);
+const K60: i64 = op_i64(9223372036854775806, 1, 0);
+const K61: i64 = op_i64(3, 3, 0);
+const K62: i64 = op_i64(9223372036854775807, 0, 1);
+const K63: i64 = op_i64(0, (-9223372036854775807), 1);
+const K64: i64 = op_i64(9223372036854775806, 9223372036854775806, 1);
+const K65: i64 = op_i64(0, (-1), 1);
+const K66: i64 = op_i64(7, 4611686018427387903, 1);
+const K67: i64 = op_i64(1, (-9223372036854775807), 2);
+const K68: i64 = op_i64(1, (-1), 2);
+const K69: i64 = op_i64((-9223372036854775807 - 1), 1, 2);
+const K70: i64 = op_i64(1, 7, 2);
+const K71: i64 = op_i64(1, 4611686018427387903, 2);
+const K72: i64 = op_i64(1, 1, 3);
+const K73: i64 = op_i64(1, (-9223372036854775807 - 1), 3);
+const K74: i64 = op_i64(3, 9223372036854775807, 3);
+const K75: i64 = op_i64(9223372036854775807, (-9223372036854775807 - 1), 3);
+const K76: i64 = op_i64(9223372036854775807, (-9223372036854775807), 3);
+const K78: i64 = op_i64(3, (-9223372036854775807), 4);
+const K79: i64 = op_i64((-9223372036854775807 - 1), (-9223372036854775807 - 1), 4);
+const K80: i64 = op_i64(0, (-9223372036854775807), 4);
+const K81: i64 = op_i64((-1), 9223372036854775807, 4);
+const K82: i64 = op_i64((-9223372036854775807 - 1), 1, 5);
+const K83: i64 = op_i64((-9223372036854775807), 4611686018427387903, 5);
+const K84: i64 = op_i64(3, 9223372036854775807, 5);
+const K85: i64 = op_i64((-1), 9223372036854775807, 5);
+const K86: i64 = op_i64((-9223372036854775807 - 1), 0, 5);
+const K87: i64 = op_i64(0, 4611686018427387903, 6);
+const K88: i64 = op_i64(7, 4611686018427387903, 6);
+const K89: i64 = op_i64((-9223372036854775807), 1, 6);
+const K90: i64 = op_i64((-9223372036854775807 - 1), (-1), 6);
+const K91: i64 = op_i64(7, (-9223372036854775807 - 1), 6);
+const K92: i64 = op_i64(9223372036854775806, 4611686018427387903, 7);
+const K93: i64 = op_i64((-9223372036854775807 - 1), 7, 7);
+const K94: i64 = op_i64((-1), 9223372036854775806, 7);
+const K95: i64 = op_i64((-1), 3, 7);
+const K96: i64 = op_i64((-9223372036854775807), 4611686018427387903, 7);
+const K97: i64 = op_i64((-1), 1, 8);
+const K98: i64 = op_i64(1, 7, 8);
+const K99: i64 = op_i64(4611686018427387903, 1, 8);
+const K100: i64 = op_i64(0, 0, 8);
+const K101: i64 = op_i64(3, 1, 8);
+const K102: i64 = op_i64((-1), 3, 9);
+const K103: i64 = op_i64((-1), 7, 9);
+const K104: i64 = op_i64(3, 7, 9);
+const K105: i64 = op_i64(0, 0, 9);
+const K106: i64 = op_i64(7, 0, 9);
+const K107: i32 = cmp_i64((-9223372036854775807 - 1), 9223372036854775807);
+const K108: i32 = cmp_i64(9223372036854775807, (-9223372036854775807 - 1));
+const K109: i32 = cmp_i64(0, 0);
+const K110: i32 = cmp_i64(1, 3);
+const K111: i32 = cmp_i64(9223372036854775807, 9223372036854775807);
+const K112: i32 = cmp_i64((-9223372036854775807 - 1), (-9223372036854775807 - 1));
+const K113: isize = op_isize((-9223372036854775807), 9223372036854775807, 0);
+const K114: isize = op_isize(7, 4611686018427387903, 0);
+const K115: isize = op_isize((-9223372036854775807 - 1), 3, 0);
+const K116: isize = op_isize(4611686018427387903, 4611686018427387903, 0);
+const K117: isize = op_isize((-1), 4611686018427387903, 0);
+const K118: isize = op_isize((-1), 4611686018427387903, 1);
+const K119: isize = op_isize(0, 9223372036854775807, 1);
+const K120: isize = op_isize(9223372036854775807, 9223372036854775807, 1);
+const K121: isize = op_isize(3, 1, 1);
+const K122: isize = op_isize(9223372036854775807, 4611686018427387903, 1);
+const K123: isize = op_isize(1, 7, 2);
+const K124: isize = op_isize((-9223372036854775807), 1, 2);
+const K125: isize = op_isize(1, 1, 2);
+const K126: isize = op_isize(0, 7, 2);
+const K127: isize = op_isize(0, 9223372036854775807, 2);
+const K128: isize = op_isize(3, 3, 3);
+const K129: isize = op_isize(0, 9223372036854775806, 3);
+const K130: isize = op_isize(9223372036854775806, 7, 3);
+const K131: isize = op_isize(0, (-1), 3);
+const K132: isize = op_isize(0, 4611686018427387903, 3);
+const K133: isize = op_isize(1, 9223372036854775806, 4);
+const K134: isize = op_isize((-9223372036854775807), (-9223372036854775807 - 1), 4);
+const K135: isize = op_isize((-9223372036854775807), 7, 4);
+const K136: isize = op_isize(3, (-9223372036854775807), 4);
+const K137: isize = op_isize(7, (-9223372036854775807), 4);
+const K138: isize = op_isize(1, 1, 5);
+const K139: isize = op_isize(7, 9223372036854775806, 5);
+const K140: isize = op_isize((-9223372036854775807), 0, 5);
+const K141: isize = op_isize(3, 9223372036854775807, 5);
+const K142: isize = op_isize(9223372036854775807, 9223372036854775807, 5);
+const K143: isize = op_isize(7, 1, 6);
+const K144: isize = op_isize(3, 4611686018427387903, 6);
+const K145: isize = op_isize(9223372036854775806, 9223372036854775807, 6);
+const K146: isize = op_isize((-9223372036854775807 - 1), 3, 6);
+const K147: isize = op_isize(4611686018427387903, 1, 6);
+const K148: isize = op_isize((-9223372036854775807 - 1), 7, 7);
+const K149: isize = op_isize(0, 4611686018427387903, 7);
+const K150: isize = op_isize(9223372036854775807, 7, 7);
+const K151: isize = op_isize(9223372036854775807, 0, 7);
+const K152: isize = op_isize(7, 7, 7);
+const K153: isize = op_isize((-1), 0, 8);
+const K154: isize = op_isize(0, 3, 8);
+const K155: isize = op_isize((-1), 3, 8);
+const K156: isize = op_isize(0, 1, 8);
+const K157: isize = op_isize(1, 0, 8);
+const K158: isize = op_isize((-9223372036854775807), 1, 9);
+const K159: isize = op_isize(0, 3, 9);
+const K160: isize = op_isize(9223372036854775807, 0, 9);
+const K161: isize = op_isize(7, 1, 9);
+const K162: isize = op_isize((-9223372036854775807 - 1), 3, 9);
+const K163: i32 = cmp_isize((-9223372036854775807 - 1), 9223372036854775807);
+const K164: i32 = cmp_isize(9223372036854775807, (-9223372036854775807 - 1));
+const K165: i32 = cmp_isize(0, 0);
+const K166: i32 = cmp_isize(1, 3);
+const K167: i32 = cmp_isize(9223372036854775807, 9223372036854775807);
+const K168: i32 = cmp_isize((-9223372036854775807 - 1), (-9223372036854775807 - 1));
+const K169: u32 = op_u32(2, 7, 0);
+const K170: u32 = op_u32(1, 4294967294, 0);
+const K171: u32 = op_u32(3, 2147483647, 0);
+const K172: u32 = op_u32(3, 3, 0);
+const K173: u32 = op_u32(0, 2147483647, 0);
+const K174: u32 = op_u32(4294967294, 2147483647, 1);
+const K175: u32 = op_u32(2, 1, 1);
+const K176: u32 = op_u32(4294967295, 3, 1);
+const K177: u32 = op_u32(4294967295, 7, 1);
+const K178: u32 = op_u32(7, 1, 1);
+const K179: u32 = op_u32(3, 3, 2);
+const K180: u32 = op_u32(2147483647, 1, 2);
+const K181: u32 = op_u32(0, 7, 2);
+const K182: u32 = op_u32(4294967294, 0, 2);
+const K183: u32 = op_u32(2, 1, 2);
+const K184: u32 = op_u32(1, 2147483647, 3);
+const K185: u32 = op_u32(0, 4294967295, 3);
+const K186: u32 = op_u32(4294967295, 7, 3);
+const K187: u32 = op_u32(1, 4294967294, 3);
+const K188: u32 = op_u32(2147483647, 1, 3);
+const K189: u32 = op_u32(1, 2, 4);
+const K190: u32 = op_u32(2, 3, 4);
+const K191: u32 = op_u32(4294967295, 7, 4);
+const K192: u32 = op_u32(3, 4294967294, 4);
+const K193: u32 = op_u32(4294967294, 4294967295, 4);
+const K194: u32 = op_u32(2147483647, 2, 5);
+const K195: u32 = op_u32(1, 4294967295, 5);
+const K196: u32 = op_u32(2147483647, 7, 5);
+const K197: u32 = op_u32(3, 0, 5);
+const K198: u32 = op_u32(2, 2, 5);
+const K199: u32 = op_u32(4294967295, 1, 6);
+const K200: u32 = op_u32(0, 2, 6);
+const K201: u32 = op_u32(7, 4294967294, 6);
+const K202: u32 = op_u32(7, 4294967295, 6);
+const K203: u32 = op_u32(7, 1, 6);
+const K204: u32 = op_u32(2, 1, 7);
+const K205: u32 = op_u32(2147483647, 2, 7);
+const K206: u32 = op_u32(2, 2147483647, 7);
+const K207: u32 = op_u32(1, 0, 7);
+const K208: u32 = op_u32(4294967295, 4294967294, 7);
+const K209: u32 = op_u32(2, 1, 8);
+const K210: u32 = op_u32(1, 1, 8);
+const K211: u32 = op_u32(7, 0, 8);
+const K212: u32 = op_u32(7, 2, 8);
+const K213: u32 = op_u32(0, 0, 8);
+const K214: u32 = op_u32(4294967295, 2, 9);
+const K215: u32 = op_u32(2147483647, 1, 9);
+const K216: u32 = op_u32(1, 3, 9);
+const K217: u32 = op_u32(3, 3, 9);
+const K218: u32 = op_u32(7, 1, 9);
+const K219: i32 = cmp_u32(0, 4294967295);
+const K220: i32 = cmp_u32(4294967295, 0);
+const K221: i32 = cmp_u32(0, 0);
+const K222: i32 = cmp_u32(1, 3);
+const K223: i32 = cmp_u32(4294967295, 4294967295);
+const K224: i32 = cmp_u32(0, 0);
+const K225: u64 = op_u64(1, 0, 0);
+const K226: u64 = op_u64(0, 1, 0);
+const K227: u64 = op_u64(9223372036854775807u64, 9223372036854775807u64, 0);
+const K228: u64 = op_u64(3, 2, 0);
+const K229: u64 = op_u64(18446744073709551615u64, 0, 0);
+const K230: u64 = op_u64(18446744073709551615u64, 2, 1);
+const K231: u64 = op_u64(18446744073709551614u64, 0, 1);
+const K232: u64 = op_u64(3, 0, 1);
+const K233: u64 = op_u64(18446744073709551615u64, 0, 1);
+const K234: u64 = op_u64(9223372036854775807u64, 1, 1);
+const K235: u64 = op_u64(0, 2, 2);
+const K236: u64 = op_u64(3, 0, 2);
+const K237: u64 = op_u64(2, 2, 2);
+const K238: u64 = op_u64(2, 9223372036854775807u64, 2);
+const K239: u64 = op_u64(1, 18446744073709551615u64, 2);
+const K240: u64 = op_u64(18446744073709551614u64, 18446744073709551615u64, 3);
+const K241: u64 = op_u64(2, 2, 3);
+const K242: u64 = op_u64(7, 1, 3);
+const K243: u64 = op_u64(7, 2, 3);
+const K244: u64 = op_u64(18446744073709551614u64, 9223372036854775807u64, 3);
+const K245: u64 = op_u64(3, 18446744073709551614u64, 4);
+const K246: u64 = op_u64(2, 1, 4);
+const K247: u64 = op_u64(18446744073709551615u64, 7, 4);
+const K248: u64 = op_u64(18446744073709551615u64, 18446744073709551615u64, 4);
+const K249: u64 = op_u64(1, 9223372036854775807u64, 4);
+const K250: u64 = op_u64(18446744073709551614u64, 18446744073709551615u64, 5);
+const K251: u64 = op_u64(2, 7, 5);
+const K252: u64 = op_u64(18446744073709551615u64, 3, 5);
+const K253: u64 = op_u64(9223372036854775807u64, 7, 5);
+const K254: u64 = op_u64(7, 9223372036854775807u64, 5);
+const K255: u64 = op_u64(18446744073709551615u64, 18446744073709551615u64, 6);
+const K256: u64 = op_u64(3, 9223372036854775807u64, 6);
+const K257: u64 = op_u64(9223372036854775807u64, 18446744073709551614u64, 6);
+const K258: u64 = op_u64(0, 3, 6);
+const K259: u64 = op_u64(0, 9223372036854775807u64, 6);
+const K260: u64 = op_u64(2, 18446744073709551614u64, 7);
+const K261: u64 = op_u64(1, 9223372036854775807u64, 7);
+const K262: u64 = op_u64(9223372036854775807u64, 0, 7);
+const K263: u64 = op_u64(0, 9223372036854775807u64, 7);
+const K264: u64 = op_u64(0, 18446744073709551614u64, 7);
+const K265: u64 = op_u64(7, 2, 8);
+const K266: u64 = op_u64(2, 3, 8);
+const K267: u64 = op_u64(2, 1, 8);
+const K268: u64 = op_u64(1, 2, 8);
+const K269: u64 = op_u64(1, 0, 8);
+const K270: u64 = op_u64(1, 2, 9);
+const K271: u64 = op_u64(0, 3, 9);
+const K272: u64 = op_u64(0, 7, 9);
+const K273: u64 = op_u64(9223372036854775807u64, 0, 9);
+const K274: u64 = op_u64(9223372036854775807u64, 7, 9);
+const K275: i32 = cmp_u64(0, 18446744073709551615u64);
+const K276: i32 = cmp_u64(18446744073709551615u64, 0);
+const K277: i32 = cmp_u64(0, 0);
+const K278: i32 = cmp_u64(1, 3);
+const K279: i32 = cmp_u64(18446744073709551615u64, 18446744073709551615u64);
+const K280: i32 = cmp_u64(0, 0);
+const K281: usize = op_usize(0, 9223372036854775807usize, 0);
+const K282: usize = op_usize(2, 3, 0);
+const K283: usize = op_usize(18446744073709551615usize, 0, 0);
+const K284: usize = op_usize(1, 3, 0);
+const K285: usize = op_usize(9223372036854775807usize, 7, 0);
+const K286: usize = op_usize(2, 2, 1);
+const K287: usize = op_usize(18446744073709551614usize, 7, 1);
+const K288: usize = op_usize(7, 7, 1);
+const K289: usize = op_usize(7, 0, 1);
+const K290: usize = op_usize(3, 2, 1);
+const K291: usize = op_usize(0, 9223372036854775807usize, 2);
+const K292: usize = op_usize(1, 3, 2);
+const K293: usize = op_usize(1, 2, 2);
+const K294: usize = op_usize(1, 18446744073709551614usize, 2);
+const K295: usize = op_usize(7, 0, 2);
+const K296: usize = op_usize(1, 9223372036854775807usize, 3);
+const K297: usize = op_usize(9223372036854775807usize, 1, 3);
+const K298: usize = op_usize(3, 7, 3);
+const K299: usize = op_usize(7, 7, 3);
+const K300: usize = op_usize(7, 1, 3);
+const K301: usize = op_usize(0, 2, 4);
+const K302: usize = op_usize(7, 3, 4);
+const K303: usize = op_usize(3, 2, 4);
+const K304: usize = op_usize(18446744073709551614usize, 18446744073709551614usize, 4);
+const K305: usize = op_usize(18446744073709551614usize, 7, 4);
+const K306: usize = op_usize(0, 18446744073709551615usize, 5);
+const K307: usize = op_usize(2, 9223372036854775807usize, 5);
+const K308: usize = op_usize(1, 2, 5);
+const K309: usize = op_usize(18446744073709551615usize, 3, 5);
+const K310: usize = op_usize(18446744073709551615usize, 0, 5);
+const K311: usize = op_usize(18446744073709551614usize, 1, 6);
+const K312: usize = op_usize(2, 7, 6);
+const K313: usize = op_usize(2, 0, 6);
+const K314: usize = op_usize(1, 3, 6);
+const K315: usize = op_usize(3, 9223372036854775807usize, 6);
+const K316: usize = op_usize(18446744073709551615usize, 18446744073709551615usize, 7);
+const K317: usize = op_usize(1, 7, 7);
+const K318: usize = op_usize(2, 7, 7);
+const K319: usize = op_usize(18446744073709551615usize, 3, 7);
+const K320: usize = op_usize(2, 1, 7);
+const K321: usize = op_usize(0, 3, 8);
+const K322: usize = op_usize(0, 7, 8);
+const K323: usize = op_usize(1, 3, 8);
+const K324: usize = op_usize(18446744073709551614usize, 0, 8);
+const K325: usize = op_usize(9223372036854775807usize, 0, 8);
+const K326: usize = op_usize(9223372036854775807usize, 3, 9);
+const K327: usize = op_usize(7, 0, 9);
+const K328: usize = op_usize(2, 3, 9);
+const K329: usize = op_usize(18446744073709551615usize, 2, 9);
+const K330: usize = op_usize(18446744073709551614usize, 2, 9);
+const K331: i32 = cmp_usize(0, 18446744073709551615usize);
+const K332: i32 = cmp_usize(18446744073709551615usize, 0);
+const K333: i32 = cmp_usize(0, 0);
+const K334: i32 = cmp_usize(1, 3);
+const K335: i32 = cmp_usize(18446744073709551615usize, 18446744073709551615usize);
+const K336: i32 = cmp_usize(0, 0);
+fn main() -> i32 {
+    if K1 != op_i32(o_i32((-1)), o_i32(3), 0) { return 1; }
+    if K2 != op_i32(o_i32(1073741823), o_i32(1073741823), 0) { return 2; }
+    if K3 != op_i32(o_i32((-2147483647 - 1)), o_i32(3), 0) { return 3; }
+    if K4 != op_i32(o_i32(7), o_i32(3), 0) { return 4; }
+    if K5 != op_i32(o_i32((-2147483647)), o_i32(7), 0) { return 5; }
+    if K6 != op_i32(o_i32((-2147483647 - 1)), o_i32(0), 1) { return 6; }
+    if K7 != op_i32(o_i32(1073741823), o_i32(1073741823), 1) { return 7; }
+    if K8 != op_i32(o_i32(1073741823), o_i32(2147483646), 1) { return 8; }
+    if K9 != op_i32(o_i32(2147483646), o_i32(2147483647), 1) { return 9; }
+    if K10 != op_i32(o_i32(3), o_i32(7), 1) { return 10; }
+    if K11 != op_i32(o_i32(2147483646), o_i32(0), 2) { return 11; }
+    if K12 != op_i32(o_i32(0), o_i32(2147483647), 2) { return 12; }
+    if K13 != op_i32(o_i32((-1)), o_i32(2147483647), 2) { return 13; }
+    if K14 != op_i32(o_i32(1), o_i32(7), 2) { return 14; }
+    if K15 != op_i32(o_i32(7), o_i32((-1)), 2) { return 15; }
+    if K16 != op_i32(o_i32((-1)), o_i32(1073741823), 3) { return 16; }
+    if K17 != op_i32(o_i32((-2147483647)), o_i32(1073741823), 3) { return 17; }
+    if K18 != op_i32(o_i32(1), o_i32(2147483646), 3) { return 18; }
+    if K19 != op_i32(o_i32(3), o_i32((-2147483647 - 1)), 3) { return 19; }
+    if K20 != op_i32(o_i32((-2147483647)), o_i32(1), 3) { return 20; }
+    if K21 != op_i32(o_i32(1), o_i32(3), 4) { return 21; }
+    if K22 != op_i32(o_i32(2147483647), o_i32(2147483647), 4) { return 22; }
+    if K23 != op_i32(o_i32(7), o_i32((-2147483647)), 4) { return 23; }
+    if K24 != op_i32(o_i32((-2147483647)), o_i32(2147483646), 4) { return 24; }
+    if K25 != op_i32(o_i32(7), o_i32((-2147483647 - 1)), 4) { return 25; }
+    if K26 != op_i32(o_i32((-2147483647)), o_i32(0), 5) { return 26; }
+    if K27 != op_i32(o_i32(1), o_i32(1073741823), 5) { return 27; }
+    if K28 != op_i32(o_i32(3), o_i32(3), 5) { return 28; }
+    if K29 != op_i32(o_i32(7), o_i32(7), 5) { return 29; }
+    if K30 != op_i32(o_i32(3), o_i32((-2147483647 - 1)), 5) { return 30; }
+    if K31 != op_i32(o_i32(2147483646), o_i32(2147483646), 6) { return 31; }
+    if K32 != op_i32(o_i32(0), o_i32(1), 6) { return 32; }
+    if K33 != op_i32(o_i32(7), o_i32(3), 6) { return 33; }
+    if K34 != op_i32(o_i32((-1)), o_i32(3), 6) { return 34; }
+    if K35 != op_i32(o_i32(1), o_i32(1), 6) { return 35; }
+    if K36 != op_i32(o_i32(3), o_i32(1073741823), 7) { return 36; }
+    if K37 != op_i32(o_i32(1), o_i32((-1)), 7) { return 37; }
+    if K38 != op_i32(o_i32(1), o_i32(1073741823), 7) { return 38; }
+    if K39 != op_i32(o_i32(2147483647), o_i32(1), 7) { return 39; }
+    if K40 != op_i32(o_i32(2147483646), o_i32(1073741823), 7) { return 40; }
+    if K41 != op_i32(o_i32((-1)), o_i32(7), 8) { return 41; }
+    if K42 != op_i32(o_i32((-2147483647)), o_i32(0), 8) { return 42; }
+    if K43 != op_i32(o_i32(1), o_i32(1), 8) { return 43; }
+    if K44 != op_i32(o_i32(1073741823), o_i32(0), 8) { return 44; }
+    if K45 != op_i32(o_i32(7), o_i32(1), 8) { return 45; }
+    if K46 != op_i32(o_i32((-2147483647)), o_i32(3), 9) { return 46; }
+    if K47 != op_i32(o_i32(2147483646), o_i32(0), 9) { return 47; }
+    if K48 != op_i32(o_i32(1073741823), o_i32(3), 9) { return 48; }
+    if K49 != op_i32(o_i32((-2147483647 - 1)), o_i32(7), 9) { return 49; }
+    if K50 != op_i32(o_i32(1), o_i32(0), 9) { return 50; }
+    if K51 != cmp_i32(o_i32((-2147483647 - 1)), o_i32(2147483647)) { return 51; }
+    if K52 != cmp_i32(o_i32(2147483647), o_i32((-2147483647 - 1))) { return 52; }
+    if K53 != cmp_i32(o_i32(0), o_i32(0)) { return 53; }
+    if K54 != cmp_i32(o_i32(1), o_i32(3)) { return 54; }
+    if K55 != cmp_i32(o_i32(2147483647), o_i32(2147483647)) { return 55; }
+    if K56 != cmp_i32(o_i32((-2147483647 - 1)), o_i32((-2147483647 - 1))) { return 56; }
+    if K57 != op_i64(o_i64(1), o_i64(0), 0) { return 57; }
+    if K58 != op_i64(o_i64(0), o_i64(1), 0) { return 58; }
+    if K59 != op_i64(o_i64(0), o_i64(4611686018427387903), 0) { return 59; }
+    if K60 != op_i64(o_i64(9223372036854775806), o_i64(1), 0) { return 60; }
+    if K61 != op_i64(o_i64(3), o_i64(3), 0) { return 61; }
+    if K62 != op_i64(o_i64(9223372036854775807), o_i64(0), 1) { return 62; }
+    if K63 != op_i64(o_i64(0), o_i64((-9223372036854775807)), 1) { return 63; }
+    if K64 != op_i64(o_i64(9223372036854775806), o_i64(9223372036854775806), 1) { return 64; }
+    if K65 != op_i64(o_i64(0), o_i64((-1)), 1) { return 65; }
+    if K66 != op_i64(o_i64(7), o_i64(4611686018427387903), 1) { return 66; }
+    if K67 != op_i64(o_i64(1), o_i64((-9223372036854775807)), 2) { return 67; }
+    if K68 != op_i64(o_i64(1), o_i64((-1)), 2) { return 68; }
+    if K69 != op_i64(o_i64((-9223372036854775807 - 1)), o_i64(1), 2) { return 69; }
+    if K70 != op_i64(o_i64(1), o_i64(7), 2) { return 70; }
+    if K71 != op_i64(o_i64(1), o_i64(4611686018427387903), 2) { return 71; }
+    if K72 != op_i64(o_i64(1), o_i64(1), 3) { return 72; }
+    if K73 != op_i64(o_i64(1), o_i64((-9223372036854775807 - 1)), 3) { return 73; }
+    if K74 != op_i64(o_i64(3), o_i64(9223372036854775807), 3) { return 74; }
+    if K75 != op_i64(o_i64(9223372036854775807), o_i64((-9223372036854775807 - 1)), 3) { return 75; }
+    if K76 != op_i64(o_i64(9223372036854775807), o_i64((-9223372036854775807)), 3) { return 76; }
+    if K78 != op_i64(o_i64(3), o_i64((-9223372036854775807)), 4) { return 78; }
+    if K79 != op_i64(o_i64((-9223372036854775807 - 1)), o_i64((-9223372036854775807 - 1)), 4) { return 79; }
+    if K80 != op_i64(o_i64(0), o_i64((-9223372036854775807)), 4) { return 80; }
+    if K81 != op_i64(o_i64((-1)), o_i64(9223372036854775807), 4) { return 81; }
+    if K82 != op_i64(o_i64((-9223372036854775807 - 1)), o_i64(1), 5) { return 82; }
+    if K83 != op_i64(o_i64((-9223372036854775807)), o_i64(4611686018427387903), 5) { return 83; }
+    if K84 != op_i64(o_i64(3), o_i64(9223372036854775807), 5) { return 84; }
+    if K85 != op_i64(o_i64((-1)), o_i64(9223372036854775807), 5) { return 85; }
+    if K86 != op_i64(o_i64((-9223372036854775807 - 1)), o_i64(0), 5) { return 86; }
+    if K87 != op_i64(o_i64(0), o_i64(4611686018427387903), 6) { return 87; }
+    if K88 != op_i64(o_i64(7), o_i64(4611686018427387903), 6) { return 88; }
+    if K89 != op_i64(o_i64((-9223372036854775807)), o_i64(1), 6) { return 89; }
+    if K90 != op_i64(o_i64((-9223372036854775807 - 1)), o_i64((-1)), 6) { return 90; }
+    if K91 != op_i64(o_i64(7), o_i64((-9223372036854775807 - 1)), 6) { return 91; }
+    if K92 != op_i64(o_i64(9223372036854775806), o_i64(4611686018427387903), 7) { return 92; }
+    if K93 != op_i64(o_i64((-9223372036854775807 - 1)), o_i64(7), 7) { return 93; }
+    if K94 != op_i64(o_i64((-1)), o_i64(9223372036854775806), 7) { return 94; }
+    if K95 != op_i64(o_i64((-1)), o_i64(3), 7) { return 95; }
+    if K96 != op_i64(o_i64((-9223372036854775807)), o_i64(4611686018427387903), 7) { return 96; }
+    if K97 != op_i64(o_i64((-1)), o_i64(1), 8) { return 97; }
+    if K98 != op_i64(o_i64(1), o_i64(7), 8) { return 98; }
+    if K99 != op_i64(o_i64(4611686018427387903), o_i64(1), 8) { return 99; }
+    if K100 != op_i64(o_i64(0), o_i64(0), 8) { return 100; }
+    if K101 != op_i64(o_i64(3), o_i64(1), 8) { return 101; }
+    if K102 != op_i64(o_i64((-1)), o_i64(3), 9) { return 102; }
+    if K103 != op_i64(o_i64((-1)), o_i64(7), 9) { return 103; }
+    if K104 != op_i64(o_i64(3), o_i64(7), 9) { return 104; }
+    if K105 != op_i64(o_i64(0), o_i64(0), 9) { return 105; }
+    if K106 != op_i64(o_i64(7), o_i64(0), 9) { return 106; }
+    if K107 != cmp_i64(o_i64((-9223372036854775807 - 1)), o_i64(9223372036854775807)) { return 107; }
+    if K108 != cmp_i64(o_i64(9223372036854775807), o_i64((-9223372036854775807 - 1))) { return 108; }
+    if K109 != cmp_i64(o_i64(0), o_i64(0)) { return 109; }
+    if K110 != cmp_i64(o_i64(1), o_i64(3)) { return 110; }
+    if K111 != cmp_i64(o_i64(9223372036854775807), o_i64(9223372036854775807)) { return 111; }
+    if K112 != cmp_i64(o_i64((-9223372036854775807 - 1)), o_i64((-9223372036854775807 - 1))) { return 112; }
+    if K113 != op_isize(o_isize((-9223372036854775807)), o_isize(9223372036854775807), 0) { return 113; }
+    if K114 != op_isize(o_isize(7), o_isize(4611686018427387903), 0) { return 114; }
+    if K115 != op_isize(o_isize((-9223372036854775807 - 1)), o_isize(3), 0) { return 115; }
+    if K116 != op_isize(o_isize(4611686018427387903), o_isize(4611686018427387903), 0) { return 116; }
+    if K117 != op_isize(o_isize((-1)), o_isize(4611686018427387903), 0) { return 117; }
+    if K118 != op_isize(o_isize((-1)), o_isize(4611686018427387903), 1) { return 118; }
+    if K119 != op_isize(o_isize(0), o_isize(9223372036854775807), 1) { return 119; }
+    if K120 != op_isize(o_isize(9223372036854775807), o_isize(9223372036854775807), 1) { return 120; }
+    if K121 != op_isize(o_isize(3), o_isize(1), 1) { return 121; }
+    if K122 != op_isize(o_isize(9223372036854775807), o_isize(4611686018427387903), 1) { return 122; }
+    if K123 != op_isize(o_isize(1), o_isize(7), 2) { return 123; }
+    if K124 != op_isize(o_isize((-9223372036854775807)), o_isize(1), 2) { return 124; }
+    if K125 != op_isize(o_isize(1), o_isize(1), 2) { return 125; }
+    if K126 != op_isize(o_isize(0), o_isize(7), 2) { return 126; }
+    if K127 != op_isize(o_isize(0), o_isize(9223372036854775807), 2) { return 127; }
+    if K128 != op_isize(o_isize(3), o_isize(3), 3) { return 128; }
+    if K129 != op_isize(o_isize(0), o_isize(9223372036854775806), 3) { return 129; }
+    if K130 != op_isize(o_isize(9223372036854775806), o_isize(7), 3) { return 130; }
+    if K131 != op_isize(o_isize(0), o_isize((-1)), 3) { return 131; }
+    if K132 != op_isize(o_isize(0), o_isize(4611686018427387903), 3) { return 132; }
+    if K133 != op_isize(o_isize(1), o_isize(9223372036854775806), 4) { return 133; }
+    if K134 != op_isize(o_isize((-9223372036854775807)), o_isize((-9223372036854775807 - 1)), 4) { return 134; }
+    if K135 != op_isize(o_isize((-9223372036854775807)), o_isize(7), 4) { return 135; }
+    if K136 != op_isize(o_isize(3), o_isize((-9223372036854775807)), 4) { return 136; }
+    if K137 != op_isize(o_isize(7), o_isize((-9223372036854775807)), 4) { return 137; }
+    if K138 != op_isize(o_isize(1), o_isize(1), 5) { return 138; }
+    if K139 != op_isize(o_isize(7), o_isize(9223372036854775806), 5) { return 139; }
+    if K140 != op_isize(o_isize((-9223372036854775807)), o_isize(0), 5) { return 140; }
+    if K141 != op_isize(o_isize(3), o_isize(9223372036854775807), 5) { return 141; }
+    if K142 != op_isize(o_isize(9223372036854775807), o_isize(9223372036854775807), 5) { return 142; }
+    if K143 != op_isize(o_isize(7), o_isize(1), 6) { return 143; }
+    if K144 != op_isize(o_isize(3), o_isize(4611686018427387903), 6) { return 144; }
+    if K145 != op_isize(o_isize(9223372036854775806), o_isize(9223372036854775807), 6) { return 145; }
+    if K146 != op_isize(o_isize((-9223372036854775807 - 1)), o_isize(3), 6) { return 146; }
+    if K147 != op_isize(o_isize(4611686018427387903), o_isize(1), 6) { return 147; }
+    if K148 != op_isize(o_isize((-9223372036854775807 - 1)), o_isize(7), 7) { return 148; }
+    if K149 != op_isize(o_isize(0), o_isize(4611686018427387903), 7) { return 149; }
+    if K150 != op_isize(o_isize(9223372036854775807), o_isize(7), 7) { return 150; }
+    if K151 != op_isize(o_isize(9223372036854775807), o_isize(0), 7) { return 151; }
+    if K152 != op_isize(o_isize(7), o_isize(7), 7) { return 152; }
+    if K153 != op_isize(o_isize((-1)), o_isize(0), 8) { return 153; }
+    if K154 != op_isize(o_isize(0), o_isize(3), 8) { return 154; }
+    if K155 != op_isize(o_isize((-1)), o_isize(3), 8) { return 155; }
+    if K156 != op_isize(o_isize(0), o_isize(1), 8) { return 156; }
+    if K157 != op_isize(o_isize(1), o_isize(0), 8) { return 157; }
+    if K158 != op_isize(o_isize((-9223372036854775807)), o_isize(1), 9) { return 158; }
+    if K159 != op_isize(o_isize(0), o_isize(3), 9) { return 159; }
+    if K160 != op_isize(o_isize(9223372036854775807), o_isize(0), 9) { return 160; }
+    if K161 != op_isize(o_isize(7), o_isize(1), 9) { return 161; }
+    if K162 != op_isize(o_isize((-9223372036854775807 - 1)), o_isize(3), 9) { return 162; }
+    if K163 != cmp_isize(o_isize((-9223372036854775807 - 1)), o_isize(9223372036854775807)) { return 163; }
+    if K164 != cmp_isize(o_isize(9223372036854775807), o_isize((-9223372036854775807 - 1))) { return 164; }
+    if K165 != cmp_isize(o_isize(0), o_isize(0)) { return 165; }
+    if K166 != cmp_isize(o_isize(1), o_isize(3)) { return 166; }
+    if K167 != cmp_isize(o_isize(9223372036854775807), o_isize(9223372036854775807)) { return 167; }
+    if K168 != cmp_isize(o_isize((-9223372036854775807 - 1)), o_isize((-9223372036854775807 - 1))) { return 168; }
+    if K169 != op_u32(o_u32(2), o_u32(7), 0) { return 169; }
+    if K170 != op_u32(o_u32(1), o_u32(4294967294), 0) { return 170; }
+    if K171 != op_u32(o_u32(3), o_u32(2147483647), 0) { return 171; }
+    if K172 != op_u32(o_u32(3), o_u32(3), 0) { return 172; }
+    if K173 != op_u32(o_u32(0), o_u32(2147483647), 0) { return 173; }
+    if K174 != op_u32(o_u32(4294967294), o_u32(2147483647), 1) { return 174; }
+    if K175 != op_u32(o_u32(2), o_u32(1), 1) { return 175; }
+    if K176 != op_u32(o_u32(4294967295), o_u32(3), 1) { return 176; }
+    if K177 != op_u32(o_u32(4294967295), o_u32(7), 1) { return 177; }
+    if K178 != op_u32(o_u32(7), o_u32(1), 1) { return 178; }
+    if K179 != op_u32(o_u32(3), o_u32(3), 2) { return 179; }
+    if K180 != op_u32(o_u32(2147483647), o_u32(1), 2) { return 180; }
+    if K181 != op_u32(o_u32(0), o_u32(7), 2) { return 181; }
+    if K182 != op_u32(o_u32(4294967294), o_u32(0), 2) { return 182; }
+    if K183 != op_u32(o_u32(2), o_u32(1), 2) { return 183; }
+    if K184 != op_u32(o_u32(1), o_u32(2147483647), 3) { return 184; }
+    if K185 != op_u32(o_u32(0), o_u32(4294967295), 3) { return 185; }
+    if K186 != op_u32(o_u32(4294967295), o_u32(7), 3) { return 186; }
+    if K187 != op_u32(o_u32(1), o_u32(4294967294), 3) { return 187; }
+    if K188 != op_u32(o_u32(2147483647), o_u32(1), 3) { return 188; }
+    if K189 != op_u32(o_u32(1), o_u32(2), 4) { return 189; }
+    if K190 != op_u32(o_u32(2), o_u32(3), 4) { return 190; }
+    if K191 != op_u32(o_u32(4294967295), o_u32(7), 4) { return 191; }
+    if K192 != op_u32(o_u32(3), o_u32(4294967294), 4) { return 192; }
+    if K193 != op_u32(o_u32(4294967294), o_u32(4294967295), 4) { return 193; }
+    if K194 != op_u32(o_u32(2147483647), o_u32(2), 5) { return 194; }
+    if K195 != op_u32(o_u32(1), o_u32(4294967295), 5) { return 195; }
+    if K196 != op_u32(o_u32(2147483647), o_u32(7), 5) { return 196; }
+    if K197 != op_u32(o_u32(3), o_u32(0), 5) { return 197; }
+    if K198 != op_u32(o_u32(2), o_u32(2), 5) { return 198; }
+    if K199 != op_u32(o_u32(4294967295), o_u32(1), 6) { return 199; }
+    if K200 != op_u32(o_u32(0), o_u32(2), 6) { return 200; }
+    if K201 != op_u32(o_u32(7), o_u32(4294967294), 6) { return 201; }
+    if K202 != op_u32(o_u32(7), o_u32(4294967295), 6) { return 202; }
+    if K203 != op_u32(o_u32(7), o_u32(1), 6) { return 203; }
+    if K204 != op_u32(o_u32(2), o_u32(1), 7) { return 204; }
+    if K205 != op_u32(o_u32(2147483647), o_u32(2), 7) { return 205; }
+    if K206 != op_u32(o_u32(2), o_u32(2147483647), 7) { return 206; }
+    if K207 != op_u32(o_u32(1), o_u32(0), 7) { return 207; }
+    if K208 != op_u32(o_u32(4294967295), o_u32(4294967294), 7) { return 208; }
+    if K209 != op_u32(o_u32(2), o_u32(1), 8) { return 209; }
+    if K210 != op_u32(o_u32(1), o_u32(1), 8) { return 210; }
+    if K211 != op_u32(o_u32(7), o_u32(0), 8) { return 211; }
+    if K212 != op_u32(o_u32(7), o_u32(2), 8) { return 212; }
+    if K213 != op_u32(o_u32(0), o_u32(0), 8) { return 213; }
+    if K214 != op_u32(o_u32(4294967295), o_u32(2), 9) { return 214; }
+    if K215 != op_u32(o_u32(2147483647), o_u32(1), 9) { return 215; }
+    if K216 != op_u32(o_u32(1), o_u32(3), 9) { return 216; }
+    if K217 != op_u32(o_u32(3), o_u32(3), 9) { return 217; }
+    if K218 != op_u32(o_u32(7), o_u32(1), 9) { return 218; }
+    if K219 != cmp_u32(o_u32(0), o_u32(4294967295)) { return 219; }
+    if K220 != cmp_u32(o_u32(4294967295), o_u32(0)) { return 220; }
+    if K221 != cmp_u32(o_u32(0), o_u32(0)) { return 221; }
+    if K222 != cmp_u32(o_u32(1), o_u32(3)) { return 222; }
+    if K223 != cmp_u32(o_u32(4294967295), o_u32(4294967295)) { return 223; }
+    if K224 != cmp_u32(o_u32(0), o_u32(0)) { return 224; }
+    if K225 != op_u64(o_u64(1), o_u64(0), 0) { return 225; }
+    if K226 != op_u64(o_u64(0), o_u64(1), 0) { return 226; }
+    if K227 != op_u64(o_u64(9223372036854775807u64), o_u64(9223372036854775807u64), 0) { return 227; }
+    if K228 != op_u64(o_u64(3), o_u64(2), 0) { return 228; }
+    if K229 != op_u64(o_u64(18446744073709551615u64), o_u64(0), 0) { return 229; }
+    if K230 != op_u64(o_u64(18446744073709551615u64), o_u64(2), 1) { return 230; }
+    if K231 != op_u64(o_u64(18446744073709551614u64), o_u64(0), 1) { return 231; }
+    if K232 != op_u64(o_u64(3), o_u64(0), 1) { return 232; }
+    if K233 != op_u64(o_u64(18446744073709551615u64), o_u64(0), 1) { return 233; }
+    if K234 != op_u64(o_u64(9223372036854775807u64), o_u64(1), 1) { return 234; }
+    if K235 != op_u64(o_u64(0), o_u64(2), 2) { return 235; }
+    if K236 != op_u64(o_u64(3), o_u64(0), 2) { return 236; }
+    if K237 != op_u64(o_u64(2), o_u64(2), 2) { return 237; }
+    if K238 != op_u64(o_u64(2), o_u64(9223372036854775807u64), 2) { return 238; }
+    if K239 != op_u64(o_u64(1), o_u64(18446744073709551615u64), 2) { return 239; }
+    if K240 != op_u64(o_u64(18446744073709551614u64), o_u64(18446744073709551615u64), 3) { return 240; }
+    if K241 != op_u64(o_u64(2), o_u64(2), 3) { return 241; }
+    if K242 != op_u64(o_u64(7), o_u64(1), 3) { return 242; }
+    if K243 != op_u64(o_u64(7), o_u64(2), 3) { return 243; }
+    if K244 != op_u64(o_u64(18446744073709551614u64), o_u64(9223372036854775807u64), 3) { return 244; }
+    if K245 != op_u64(o_u64(3), o_u64(18446744073709551614u64), 4) { return 245; }
+    if K246 != op_u64(o_u64(2), o_u64(1), 4) { return 246; }
+    if K247 != op_u64(o_u64(18446744073709551615u64), o_u64(7), 4) { return 247; }
+    if K248 != op_u64(o_u64(18446744073709551615u64), o_u64(18446744073709551615u64), 4) { return 248; }
+    if K249 != op_u64(o_u64(1), o_u64(9223372036854775807u64), 4) { return 249; }
+    if K250 != op_u64(o_u64(18446744073709551614u64), o_u64(18446744073709551615u64), 5) { return 250; }
+    if K251 != op_u64(o_u64(2), o_u64(7), 5) { return 251; }
+    if K252 != op_u64(o_u64(18446744073709551615u64), o_u64(3), 5) { return 252; }
+    if K253 != op_u64(o_u64(9223372036854775807u64), o_u64(7), 5) { return 253; }
+    if K254 != op_u64(o_u64(7), o_u64(9223372036854775807u64), 5) { return 254; }
+    if K255 != op_u64(o_u64(18446744073709551615u64), o_u64(18446744073709551615u64), 6) { return 255; }
+    if K256 != op_u64(o_u64(3), o_u64(9223372036854775807u64), 6) { return 256; }
+    if K257 != op_u64(o_u64(9223372036854775807u64), o_u64(18446744073709551614u64), 6) { return 257; }
+    if K258 != op_u64(o_u64(0), o_u64(3), 6) { return 258; }
+    if K259 != op_u64(o_u64(0), o_u64(9223372036854775807u64), 6) { return 259; }
+    if K260 != op_u64(o_u64(2), o_u64(18446744073709551614u64), 7) { return 260; }
+    if K261 != op_u64(o_u64(1), o_u64(9223372036854775807u64), 7) { return 261; }
+    if K262 != op_u64(o_u64(9223372036854775807u64), o_u64(0), 7) { return 262; }
+    if K263 != op_u64(o_u64(0), o_u64(9223372036854775807u64), 7) { return 263; }
+    if K264 != op_u64(o_u64(0), o_u64(18446744073709551614u64), 7) { return 264; }
+    if K265 != op_u64(o_u64(7), o_u64(2), 8) { return 265; }
+    if K266 != op_u64(o_u64(2), o_u64(3), 8) { return 266; }
+    if K267 != op_u64(o_u64(2), o_u64(1), 8) { return 267; }
+    if K268 != op_u64(o_u64(1), o_u64(2), 8) { return 268; }
+    if K269 != op_u64(o_u64(1), o_u64(0), 8) { return 269; }
+    if K270 != op_u64(o_u64(1), o_u64(2), 9) { return 270; }
+    if K271 != op_u64(o_u64(0), o_u64(3), 9) { return 271; }
+    if K272 != op_u64(o_u64(0), o_u64(7), 9) { return 272; }
+    if K273 != op_u64(o_u64(9223372036854775807u64), o_u64(0), 9) { return 273; }
+    if K274 != op_u64(o_u64(9223372036854775807u64), o_u64(7), 9) { return 274; }
+    if K275 != cmp_u64(o_u64(0), o_u64(18446744073709551615u64)) { return 275; }
+    if K276 != cmp_u64(o_u64(18446744073709551615u64), o_u64(0)) { return 276; }
+    if K277 != cmp_u64(o_u64(0), o_u64(0)) { return 277; }
+    if K278 != cmp_u64(o_u64(1), o_u64(3)) { return 278; }
+    if K279 != cmp_u64(o_u64(18446744073709551615u64), o_u64(18446744073709551615u64)) { return 279; }
+    if K280 != cmp_u64(o_u64(0), o_u64(0)) { return 280; }
+    if K281 != op_usize(o_usize(0), o_usize(9223372036854775807usize), 0) { return 281; }
+    if K282 != op_usize(o_usize(2), o_usize(3), 0) { return 282; }
+    if K283 != op_usize(o_usize(18446744073709551615usize), o_usize(0), 0) { return 283; }
+    if K284 != op_usize(o_usize(1), o_usize(3), 0) { return 284; }
+    if K285 != op_usize(o_usize(9223372036854775807usize), o_usize(7), 0) { return 285; }
+    if K286 != op_usize(o_usize(2), o_usize(2), 1) { return 286; }
+    if K287 != op_usize(o_usize(18446744073709551614usize), o_usize(7), 1) { return 287; }
+    if K288 != op_usize(o_usize(7), o_usize(7), 1) { return 288; }
+    if K289 != op_usize(o_usize(7), o_usize(0), 1) { return 289; }
+    if K290 != op_usize(o_usize(3), o_usize(2), 1) { return 290; }
+    if K291 != op_usize(o_usize(0), o_usize(9223372036854775807usize), 2) { return 291; }
+    if K292 != op_usize(o_usize(1), o_usize(3), 2) { return 292; }
+    if K293 != op_usize(o_usize(1), o_usize(2), 2) { return 293; }
+    if K294 != op_usize(o_usize(1), o_usize(18446744073709551614usize), 2) { return 294; }
+    if K295 != op_usize(o_usize(7), o_usize(0), 2) { return 295; }
+    if K296 != op_usize(o_usize(1), o_usize(9223372036854775807usize), 3) { return 296; }
+    if K297 != op_usize(o_usize(9223372036854775807usize), o_usize(1), 3) { return 297; }
+    if K298 != op_usize(o_usize(3), o_usize(7), 3) { return 298; }
+    if K299 != op_usize(o_usize(7), o_usize(7), 3) { return 299; }
+    if K300 != op_usize(o_usize(7), o_usize(1), 3) { return 300; }
+    if K301 != op_usize(o_usize(0), o_usize(2), 4) { return 301; }
+    if K302 != op_usize(o_usize(7), o_usize(3), 4) { return 302; }
+    if K303 != op_usize(o_usize(3), o_usize(2), 4) { return 303; }
+    if K304 != op_usize(o_usize(18446744073709551614usize), o_usize(18446744073709551614usize), 4) { return 304; }
+    if K305 != op_usize(o_usize(18446744073709551614usize), o_usize(7), 4) { return 305; }
+    if K306 != op_usize(o_usize(0), o_usize(18446744073709551615usize), 5) { return 306; }
+    if K307 != op_usize(o_usize(2), o_usize(9223372036854775807usize), 5) { return 307; }
+    if K308 != op_usize(o_usize(1), o_usize(2), 5) { return 308; }
+    if K309 != op_usize(o_usize(18446744073709551615usize), o_usize(3), 5) { return 309; }
+    if K310 != op_usize(o_usize(18446744073709551615usize), o_usize(0), 5) { return 310; }
+    if K311 != op_usize(o_usize(18446744073709551614usize), o_usize(1), 6) { return 311; }
+    if K312 != op_usize(o_usize(2), o_usize(7), 6) { return 312; }
+    if K313 != op_usize(o_usize(2), o_usize(0), 6) { return 313; }
+    if K314 != op_usize(o_usize(1), o_usize(3), 6) { return 314; }
+    if K315 != op_usize(o_usize(3), o_usize(9223372036854775807usize), 6) { return 315; }
+    if K316 != op_usize(o_usize(18446744073709551615usize), o_usize(18446744073709551615usize), 7) { return 316; }
+    if K317 != op_usize(o_usize(1), o_usize(7), 7) { return 317; }
+    if K318 != op_usize(o_usize(2), o_usize(7), 7) { return 318; }
+    if K319 != op_usize(o_usize(18446744073709551615usize), o_usize(3), 7) { return 319; }
+    if K320 != op_usize(o_usize(2), o_usize(1), 7) { return 320; }
+    if K321 != op_usize(o_usize(0), o_usize(3), 8) { return 321; }
+    if K322 != op_usize(o_usize(0), o_usize(7), 8) { return 322; }
+    if K323 != op_usize(o_usize(1), o_usize(3), 8) { return 323; }
+    if K324 != op_usize(o_usize(18446744073709551614usize), o_usize(0), 8) { return 324; }
+    if K325 != op_usize(o_usize(9223372036854775807usize), o_usize(0), 8) { return 325; }
+    if K326 != op_usize(o_usize(9223372036854775807usize), o_usize(3), 9) { return 326; }
+    if K327 != op_usize(o_usize(7), o_usize(0), 9) { return 327; }
+    if K328 != op_usize(o_usize(2), o_usize(3), 9) { return 328; }
+    if K329 != op_usize(o_usize(18446744073709551615usize), o_usize(2), 9) { return 329; }
+    if K330 != op_usize(o_usize(18446744073709551614usize), o_usize(2), 9) { return 330; }
+    if K331 != cmp_usize(o_usize(0), o_usize(18446744073709551615usize)) { return 331; }
+    if K332 != cmp_usize(o_usize(18446744073709551615usize), o_usize(0)) { return 332; }
+    if K333 != cmp_usize(o_usize(0), o_usize(0)) { return 333; }
+    if K334 != cmp_usize(o_usize(1), o_usize(3)) { return 334; }
+    if K335 != cmp_usize(o_usize(18446744073709551615usize), o_usize(18446744073709551615usize)) { return 335; }
+    if K336 != cmp_usize(o_usize(0), o_usize(0)) { return 336; }
+    return 0;
+}

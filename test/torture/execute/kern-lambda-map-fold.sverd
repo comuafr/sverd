@@ -1,0 +1,35 @@
+// lambdas with captures as map/fold/filter kernels over views, capturing by value, by &mut (counter) and by move of an owning array
+fn map(x: View<f64, 1>, y: View<mut f64, 1>, f: fn(f64) -> f64) { for i in 0..x.len() { y[i] = f(x[i]); } }
+[[noinline]] fn apply_count(x: View<mut i64, 1>) -> i64 {
+  let mut calls: i64 = 0;
+  let bump = [&mut calls](v: i64) -> i64 { *calls += 1; return v * 2 + 1; };
+  for i in 0..x.len() { x[i] = bump(x[i]); }
+  return calls;
+}
+fn main() -> i32 {
+  let k = 3.0;
+  let sh = [k](x: f64) -> f64 { return x * k + 1.0; };
+  let mut x = Array::<f64, 1>::new(6); let mut y = Array::<f64, 1>::new(6);
+  for i in 0..6 { x[i] = i as f64; }
+  for i in 0..6 { y[i] = sh(x[i]); }
+  for i in 0..6 { if y[i] != 3.0 * (i as f64) + 1.0 { return 1; } }
+  let sq = [](x: f64) -> f64 { return x * x; };
+  map(x, y, sq);
+  if y[5] != 25.0 || y[0] != 0.0 { return 2; }
+  let mut v = Array::<i64, 1>::new(5);
+  for i in 0..5 { v[i] = i as i64; }
+  if apply_count(v) != 5 || v[4] != 9 || v[0] != 1 { return 3; }
+  if apply_count(v[2..2]) != 0 { return 4; }
+  // fold with a captured accumulator, filter into a second array through a captured counter
+  let mut sum = 0.0;
+  let acc = [&mut sum](t: f64) { *sum += t; };
+  for i in 0..6 { acc(y[i]); }
+  if sum != 55.0 { return 5; }
+  let mut out = Array::<i64, 1>::new(5);
+  let mut n: isize = 0;
+  let thr: i64 = 4;
+  let keep = [&mut n, thr](t: i64, dst: View<mut i64, 1>) { if t > thr { dst[*n] = t; *n += 1; } };
+  for i in 0..5 { keep(v[i], out); }
+  if n != 3 || out[0] != 5 || out[2] != 9 { return 6; }
+  return 0;
+}

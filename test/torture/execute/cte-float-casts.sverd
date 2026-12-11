@@ -1,0 +1,59 @@
+// Float to integer (truncation toward zero, near the limits) and f64/f32 rounding casts, compile time against run time (3.10, 3.11).
+const fn f2i(x: f64) -> i64 {
+    return (x as i8) as i64 + (x as i16) as i64 * 3 + (x as i32) as i64 * 7 + (x as i64) * 11 + (x as isize) as i64 * 13;
+}
+const fn f2u(x: f64) -> u64 {
+    return (x as u8) as u64 + (x as u16) as u64 * 3 + (x as u32) as u64 * 7 + (x as u64) * 11 + (x as usize) as u64 * 13;
+}
+const fn round32(x: f64) -> f64 { let y = x as f32; return y as f64; }
+const fn i2f(x: i64) -> f64 { return (x as f32) as f64 + (x as f64) * 2.0; }
+const fn u2f(x: u64) -> f64 { return (x as f32) as f64 + (x as f64) * 2.0; }
+const A1: i64 = f2i(127.99);
+const A2: i64 = f2i(-127.99);
+const A3: i64 = f2i(0.9999999999999999);
+const A4: i64 = f2i(-0.5);
+const A5: i64 = f2i(-0.0);
+const A6: i64 = f2i(1.5);
+const U1: u64 = f2u(255.99);
+const U2: u64 = f2u(0.99);
+const U3: u64 = f2u(-0.99);
+const R1: f64 = round32(16777217.0);
+const R2: f64 = round32(0.1);
+const R3: f64 = round32(1.0e-46);
+const R4: f64 = round32(3.4028235677973366e38);
+const R5: f64 = round32(1.00000005960464477539);
+const R6: f64 = round32(1.00000005960464477540);
+const I1: f64 = i2f(9007199254740993);
+const I2: f64 = i2f(16777217);
+const I3: f64 = i2f(-9223372036854775807 - 1);
+const W1: f64 = u2f(18446744073709551615u64);
+const W2: f64 = u2f(9223372036854775809u64);
+const W3: f64 = u2f(16777217u64);
+[[noinline]] fn o(x: f64) -> f64 { return x; }
+[[noinline]] fn oi(x: i64) -> i64 { return x; }
+[[noinline]] fn ou(x: u64) -> u64 { return x; }
+fn main() -> i32 {
+    if A1 != f2i(o(127.99)) { return 1; }
+    if A2 != f2i(o(-127.99)) { return 2; }
+    if A3 != f2i(o(0.9999999999999999)) { return 3; }
+    if A4 != f2i(o(-0.5)) { return 4; }
+    if A5 != f2i(o(-0.0)) { return 5; }
+    if A6 != f2i(o(1.5)) { return 6; }
+    if U1 != f2u(o(255.99)) { return 7; }
+    if U2 != f2u(o(0.99)) { return 8; }
+    if U3 != f2u(o(-0.99)) { return 9; }
+    if R1 != round32(o(16777217.0)) { return 10; }
+    if R2 != round32(o(0.1)) { return 11; }
+    if R3 != round32(o(1.0e-46)) { return 12; }
+    if R4 != round32(o(3.4028235677973366e38)) { return 13; }
+    if R5 != round32(o(1.00000005960464477539)) { return 14; }
+    if R6 != round32(o(1.00000005960464477540)) { return 15; }
+    if I1 != i2f(oi(9007199254740993)) { return 16; }
+    if I2 != i2f(oi(16777217)) { return 17; }
+    if I3 != i2f(oi(-9223372036854775807 - 1)) { return 18; }
+    if W1 != u2f(ou(18446744073709551615u64)) { return 19; }
+    if W2 != u2f(ou(9223372036854775809u64)) { return 20; }
+    if W3 != u2f(ou(16777217u64)) { return 21; }
+    if A1 != 127 * (1 + 3 + 7 + 11 + 13) { return 22; }
+    return 0;
+}

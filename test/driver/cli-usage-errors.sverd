@@ -1,0 +1,74 @@
+// RUN: bash -c '%sverdc  > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=NOINPUT --input-file=%t.err
+// RUN: bash -c '%sverdc %s %s > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=TWO --input-file=%t.err
+// RUN: bash -c '%sverdc --bogus %s > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=UNK --input-file=%t.err
+// RUN: bash -c '%sverdc %s -x > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=UNKSHORT --input-file=%t.err
+// RUN: bash -c '%sverdc -O4 %s > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=O4 --input-file=%t.err
+// RUN: bash -c '%sverdc -O %s > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=O --input-file=%t.err
+// RUN: bash -c '%sverdc %s -o > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=NOO --input-file=%t.err
+// RUN: bash -c '%sverdc %s -I > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=NOI --input-file=%t.err
+// RUN: bash -c '%sverdc %s --build-dir > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=NOBD --input-file=%t.err
+// RUN: bash -c '%sverdc %s --emit-interface > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=NOEI --input-file=%t.err
+// RUN: bash -c '%sverdc %s --interfaces > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=NOIF --input-file=%t.err
+// RUN: bash -c '%sverdc -fveclib=bogus %s > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=VEC --input-file=%t.err
+// RUN: bash -c '%sverdc -ffp-contract=bogus %s > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=FPC --input-file=%t.err
+// RUN: bash -c '%sverdc -- %s > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=DASHES --input-file=%t.err
+// RUN: bash -c '%sverdc - > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=STDIN --input-file=%t.err
+// RUN: bash -c '%sverdc --emit-ast > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=ASTNOINPUT --input-file=%t.err
+
+// Usage errors: exit status 2, one line on stderr, nothing on stdout, and no
+// file written (the command line is checked before anything is read).
+
+// NOINPUT: sverdc: error: no input file
+// TWO: sverdc: error: more than one input file
+// UNK: sverdc: error: unknown option '--bogus'
+// UNKSHORT: sverdc: error: unknown option '-x'
+// O4: sverdc: error: unknown option '-O4'
+// O: sverdc: error: unknown option '-O'
+// NOO: sverdc: error: missing file name after '-o'
+// NOI: sverdc: error: '-I' needs a directory
+// NOBD: sverdc: error: '--build-dir' needs a path
+// NOEI: sverdc: error: '--emit-interface' needs a path
+// NOIF: sverdc: error: '--interfaces' needs a path
+// VEC: sverdc: error: unknown vector library 'bogus' in -fveclib=
+// FPC: sverdc: error: unknown option '-ffp-contract=bogus'
+// DASHES: sverdc: error: unknown option '--'
+// STDIN: sverdc: error: cannot read '-'
+// ASTNOINPUT: sverdc: error: no input file
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("hello\n"); }
+    return 0;
+}

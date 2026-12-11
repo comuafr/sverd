@@ -1,0 +1,5 @@
+// Two functions under one C symbol: the second used to be renamed silently.
+// error: the C symbol 'dup' is defined twice in the program
+[[export_name("dup")]] pub fn a() -> i32 { return 1; }
+[[export_name("dup")]] pub fn b() -> i32 { return 2; }
+fn main() -> i32 { return a() - 1; }

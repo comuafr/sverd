@@ -1,0 +1,15 @@
+// An array replaced through a &mut parameter while no view or reference is live; fresh views afterwards.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+fn replace(a: &mut Array<i32, 1>, n: isize) { *a = mk(n, 40); }
+fn main() -> i32 {
+    let mut a = mk(2, 0);
+    let s0 = a[0] + a[1];
+    replace(&mut a, 4);
+    replace(&mut a, 3);
+    let v = a.view();
+    unsafe { printf("%d %d %d\n", s0, v[2], v.len() as i32); }
+    if s0 != 1 || v[2] != 42 || v.len() != 3 { return 1; }
+    return 0;
+}
+// stdout: 1 42 3

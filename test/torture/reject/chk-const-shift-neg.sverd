@@ -1,0 +1,4 @@
+// Shift by a negative count in a const.
+// error: shift by -1 is out of range
+const K: i32 = 1i32 >> -1i32;
+fn main() -> i32 { return 0; }

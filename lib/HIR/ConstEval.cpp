@@ -655,6 +655,10 @@ class Evaluator {
     __int128 Mag = St > 0 ? __int128(St) : -__int128(St);
     __int128 Count = S->Inclusive ? (Dist >= 0 ? Dist / Mag + 1 : 0)
                                   : (Dist > 0 ? (Dist - 1) / Mag + 1 : 0);
+    if (Dist > INT64_MAX || St == INT64_MIN || Count > INT64_MAX) {
+      fail(S->Loc, "the range of the loop is too long for 'isize'");
+      return Fail;
+    }
     Frame &F = *Stack.back();
     for (__int128 K = 0; K != Count; ++K) {
       if (!step(S->Loc))

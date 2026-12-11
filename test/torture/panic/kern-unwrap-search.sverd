@@ -1,0 +1,16 @@
+// unwrap of a failed binary search
+// panic: unwrap
+fn find(a: View<i32, 1>, k: i32) -> Option<isize> {
+  let mut lo: isize = 0; let mut hi = a.len();
+  while lo < hi { let m = (lo + hi) / 2; if a[m] < k { lo = m + 1; } else { hi = m; } }
+  if lo < a.len() && a[lo] == k { return Option::Some(lo); }
+  return Option::None;
+}
+fn main() -> i32 {
+  let mut a = Array::<i32, 1>::new(5);
+  for i in 0..5 { a[i] = (2 * i) as i32; }
+  let p = unwrap(find(a, 4));
+  if p != 2 { return 1; }
+  let q = unwrap(find(a, 5));
+  return q as i32;
+}

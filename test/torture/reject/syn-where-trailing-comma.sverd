@@ -1,0 +1,6 @@
+// A where clause does not take a trailing comma (plan 4: predicate { "," predicate }).
+// error: expected
+fn id<T>(x: T) -> T where T: Copy, { return x; }
+fn main() -> i32 {
+    return id(0);
+}

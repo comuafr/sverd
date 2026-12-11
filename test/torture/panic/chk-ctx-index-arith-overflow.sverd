@@ -1,0 +1,12 @@
+// Overflow in an index expression is reported before the bounds check.
+// panic: chk-ctx-index-arith-overflow.sverd:8:39: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(4);
+    let x = a[id(9223372036854775807) + 1];
+    unsafe { printf("%d\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

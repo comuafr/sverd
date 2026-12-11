@@ -1,0 +1,6 @@
+// `\x` needs two hex digits.
+// error: unknown escape sequence
+fn main() -> i32 {
+    let s: *u8 = "bad \x4";
+    return 0;
+}

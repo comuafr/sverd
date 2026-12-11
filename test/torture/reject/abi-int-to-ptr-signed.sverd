@@ -1,0 +1,6 @@
+// Only usize converts to a pointer.
+fn main() -> i32 {
+    unsafe { let p = 8i64 as *u8; }
+    return 0;
+}
+// error: cannot cast 'i64' to '*u8'

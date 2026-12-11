@@ -1,0 +1,12 @@
+// A bounds-check panic inside a comparator called from C's qsort aborts with its message.
+extern "C" { fn qsort(base: *mut void, n: usize, size: usize, cmp: fn(*void, *void) -> i32); }
+pub extern "C" fn bad(a: *void, b: *void) -> i32 {
+    let t: [2]i32 = [1, 2];
+    unsafe { return t[*(a as *i32) as isize]; }
+}
+fn main() -> i32 {
+    let mut v: [3]i32 = [5, 6, 7];
+    unsafe { qsort(&mut v as *mut [3]i32 as *mut void, 3, 4, bad); }
+    return 0;
+}
+// panic: out of bounds for extent 2

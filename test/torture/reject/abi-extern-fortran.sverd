@@ -1,0 +1,4 @@
+// extern "fortran" is not implemented: refused by name, not silently treated as C.
+pub extern "fortran" fn f(x: &i32) -> i32 { return *x; }
+fn main() -> i32 { return 0; }
+// error: extern "fortran" is not supported yet

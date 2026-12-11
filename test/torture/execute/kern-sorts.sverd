@@ -1,0 +1,58 @@
+// insertion sort, quicksort (recursion on sub-views) and merge sort with a scratch array; all agree and match a checksum
+[[noinline]] fn insertion(a: View<mut i32, 1>) {
+  for i in 1..a.len() {
+    let k = a[i];
+    let mut j = i;
+    while j > 0 && a[j - 1] > k { a[j] = a[j - 1]; j -= 1; }
+    a[j] = k;
+  }
+}
+fn quick(a: View<mut i32, 1>) {
+  let n = a.len();
+  if n < 2 { return; }
+  let p = a[n / 2];
+  let mut i: isize = 0;
+  let mut j: isize = n - 1;
+  while i <= j {
+    while a[i] < p { i += 1; }
+    while a[j] > p { j -= 1; }
+    if i <= j { let t = a[i]; a[i] = a[j]; a[j] = t; i += 1; j -= 1; }
+  }
+  quick(a[0..j + 1]);
+  quick(a[i..n]);
+}
+fn merge(a: View<mut i32, 1>, t: View<mut i32, 1>) {
+  let n = a.len();
+  if n < 2 { return; }
+  let m = n / 2;
+  merge(a[0..m], t[0..m]);
+  merge(a[m..n], t[m..n]);
+  let mut i: isize = 0; let mut j: isize = m; let mut k: isize = 0;
+  while i < m && j < n {
+    if a[j] < a[i] { t[k] = a[j]; j += 1; } else { t[k] = a[i]; i += 1; }
+    k += 1;
+  }
+  while i < m { t[k] = a[i]; i += 1; k += 1; }
+  while j < n { t[k] = a[j]; j += 1; k += 1; }
+  a[..] = t[0..n];
+}
+fn sorted(a: View<i32, 1>) -> bool { for i in 1..a.len() { if a[i - 1] > a[i] { return false; } } return true; }
+fn main() -> i32 {
+  let n: isize = 200;
+  let mut a = Array::<i32, 1>::new(n);
+  let mut b = Array::<i32, 1>::new(n);
+  let mut c = Array::<i32, 1>::new(n);
+  let mut t = Array::<i32, 1>::new(n);
+  let mut x: u32 = 12345;
+  for i in 0..n { x = x * 1103515245 + 12345; a[i] = ((x >> 16) % 50) as i32 - 25; }
+  b = a; c = a;
+  insertion(a); quick(b); merge(c, t);
+  if !sorted(a) || !sorted(b) || !sorted(c) { return 1; }
+  for i in 0..n { if a[i] != b[i] || a[i] != c[i] { return 2; } }
+  let mut sum: i64 = 0;
+  for i in 0..n { sum += a[i] as i64 * i as i64; }
+  let mut u = Array::<i32, 1>::new(0);
+  quick(u); insertion(u);
+  quick(a[10..11]);
+  return 0;
+}

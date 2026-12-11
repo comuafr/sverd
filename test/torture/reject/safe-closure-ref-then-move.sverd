@@ -1,0 +1,10 @@
+// A closure capturing a reference outlives the move of its target.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn main() -> i32 {
+    let a = mk(4);
+    let f = [&a]() -> i32 { return a[0]; };
+    let b = a;
+    return f();
+}
+// error: use of 'f' after 'a', which it refers to, was moved

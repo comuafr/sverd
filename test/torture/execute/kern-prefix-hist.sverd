@@ -1,0 +1,36 @@
+// inclusive/exclusive prefix sums (loop, in-place section shift) and a histogram with binning by integer division
+[[noinline]] fn scan_loop(x: View<mut i64, 1>) { for i in 1..x.len() { x[i] += x[i - 1]; } }
+[[noinline]] fn scan_doubling(x: View<mut i64, 1>) {
+  // Hillis-Steele: each step reads the old values of the whole section
+  let n = x.len();
+  let mut d: isize = 1;
+  while d < n { x[d..n] = x[d..n] + x[0..n - d]; d *= 2; }
+}
+[[noinline]] fn hist(x: View<i32, 1>, h: View<mut i32, 1>, w: i32) {
+  h[..] = 0;
+  for i in 0..x.len() { h[(x[i] / w) as isize] += 1; }
+}
+fn main() -> i32 {
+  let n: isize = 37;
+  let mut a = Array::<i64, 1>::new(n);
+  let mut b = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = ((i * i) % 11) as i64 - 4; }
+  b = a;
+  scan_loop(a); scan_doubling(b);
+  for i in 0..n { if a[i] != b[i] { return 1; } }
+  let mut s: i64 = 0;
+  for i in 0..n { s += ((i * i) % 11) as i64 - 4; }
+  if a[n - 1] != s { return 2; }
+  let mut ex = Array::<i64, 1>::new(n);
+  ex[0] = 0;
+  ex[1..] = a[0..n - 1];
+  if ex[0] != 0 || ex[5] != a[4] || ex[n - 1] != a[n - 2] { return 3; }
+  let mut x = Array::<i32, 1>::new(100);
+  for i in 0..100 { x[i] = ((i * 37) % 100) as i32; }
+  let mut h = Array::<i32, 1>::new(10);
+  hist(x, h, 10);
+  for k in 0..10 { if h[k] != 10 { return 4; } }
+  hist(x[0..50], h, 25);
+  if h[0] + h[1] + h[2] + h[3] != 50 || h[4] != 0 || h[0] != 13 { return 5; }
+  return 0;
+}

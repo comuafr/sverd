@@ -1,0 +1,44 @@
+// generic BLAS-like kernels over a concept with impls for f64 and i64, strided row views as arguments; both instances agree
+concept Num<T> requires Copy<T> {
+  fn operator+(a: T, b: T) -> T;
+  fn operator*(a: T, b: T) -> T;
+  fn zero() -> T;
+  fn from_int(i: isize) -> T;
+}
+impl Num<f64> for f64 { fn zero() -> f64 { return 0.0; } fn from_int(i: isize) -> f64 { return i as f64; } }
+impl Num<i64> for i64 { fn zero() -> i64 { return 0; } fn from_int(i: isize) -> i64 { return i as i64; } }
+fn dot<T>(x: View<T, 1, Strided>, y: View<T, 1>) -> T where T: Num {
+  let mut s = T::zero();
+  for i in 0..x.len() { s = s + x[i] * y[i]; }
+  return s;
+}
+fn axpy<T>(a: T, x: View<T, 1>, y: View<mut T, 1>) where T: Num {
+  for i in 0..x.len() { y[i] = y[i] + a * x[i]; }
+}
+fn gemv<T>(a: View<T, 2>, x: View<T, 1>, y: View<mut T, 1>) where T: Num {
+  for i in 0..a.extent(0) { y[i] = dot(a[i, ..], x); }
+}
+fn fill<T>(x: View<mut T, 1, Strided>, off: isize) where T: Num { for i in 0..x.len() { x[i] = T::from_int(i + off); } }
+fn run<T>() -> T where T: Num {
+  let mut x = Array::<T, 1>::new(8);
+  let mut y = Array::<T, 1>::new(8);
+  let mut a = Array::<T, 2>::new(3, 8);
+  for i in 0..8 { x[i] = T::from_int(i + 1); y[i] = T::from_int(i + 3); }
+  axpy(T::from_int(2), x, y);
+  for i in 0..3 { fill(a[i, ..], i); }
+  let mut r = Array::<T, 1>::new(3);
+  gemv(a, x, r);
+  return dot(y[..], y) + r[0] + r[1] * T::from_int(1000) + r[2] * T::from_int(1000000);
+}
+fn main() -> i32 {
+  let ri: i64 = run::<i64>();
+  let rf: f64 = run::<f64>();
+  // y[i] = i+3 + 2(i+1) = 3i+5; dot(y,y) = sum (3i+5)^2 = 9*140 + 30*28*... computed independently below
+  let mut s: i64 = 0;
+  for i in 0..8 { let v = (3 * i + 5) as i64; s += v * v; }
+  let mut r0: i64 = 0; let mut r1: i64 = 0; let mut r2: i64 = 0;
+  for j in 0..8 { r0 += j as i64 * (j + 1) as i64; r1 += (j + 1) as i64 * (j + 1) as i64; r2 += (j + 2) as i64 * (j + 1) as i64; }
+  if ri != s + r0 + r1 * 1000 + r2 * 1000000 { return 1; }
+  if ri as f64 != rf { return 2; }
+  return 0;
+}

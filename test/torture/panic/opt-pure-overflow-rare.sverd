@@ -1,0 +1,12 @@
+// Signed overflow check inside a pure function whose result is only used on a rare path; the check still fires.
+// panic: overflow
+[[pure]] [[noinline]] fn inc(a: i64) -> i64 { return a + 1; }
+[[noinline]] fn big() -> i64 { return 9223372036854775807; }
+fn main() -> i32 {
+    let mut acc: i64 = 0;
+    for i in 0..3 {
+        let r = inc(big() - (2 - i as i64));
+        acc += r % 2;
+    }
+    return acc as i32;
+}

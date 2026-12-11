@@ -1,0 +1,42 @@
+// compile-time tables (const fn building arrays with loops: crc table, prime flags, binomials) against the same computed at run time
+const fn crc_entry(n: u32) -> u32 {
+  let mut c = n;
+  for k in 0..8 { if c & 1 == 1 { c = 0xEDB88320 ^ (c >> 1); } else { c = c >> 1; } }
+  return c;
+}
+const fn crc_table() -> [256]u32 {
+  let mut t: [256]u32 = [0; 256];
+  for i in 0..256 { t[i] = crc_entry(i as u32); }
+  return t;
+}
+const fn primes() -> [64]bool {
+  let mut p: [64]bool = [true; 64];
+  p[0] = false; p[1] = false;
+  for i in 2..8 { if p[i] { for j in i * i..64 step i { p[j] = false; } } }
+  return p;
+}
+const fn binom() -> [10][10]i64 {
+  let mut c: [10][10]i64 = [[0; 10]; 10];
+  for n in 0..10 { c[n][0] = 1; for k in 1..n + 1 { c[n][k] = c[n - 1][k - 1] + (k < n ? c[n - 1][k] : 0); } }
+  return c;
+}
+const T: [256]u32 = crc_table();
+const P: [64]bool = primes();
+const B: [10][10]i64 = binom();
+[[noinline]] fn crc(data: View<u8, 1>) -> u32 {
+  let mut c: u32 = 0xFFFFFFFF;
+  for i in 0..data.len() { c = T[((c ^ data[i] as u32) & 0xFF) as isize] ^ (c >> 8); }
+  return c ^ 0xFFFFFFFF;
+}
+fn main() -> i32 {
+  let mut d = Array::<u8, 1>::new(9);
+  for i in 0..9 { d[i] = 49 + i as u8; }       // "123456789"
+  if crc(d) != 0xCBF43926 { return 1; }
+  if crc(d[0..0]) != 0 { return 2; }
+  for i in 0..256 { if T[i] != crc_entry(i as u32) { return 3; } }
+  let mut cnt = 0;
+  for i in 0..64 { if P[i] { cnt += 1; } }
+  if cnt != 18 || !P[61] || P[63] || P[1] { return 4; }
+  if B[9][4] != 126 || B[5][5] != 1 || B[7][0] != 1 || B[6][3] != 20 { return 5; }
+  return 0;
+}

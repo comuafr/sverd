@@ -1,0 +1,12 @@
+// factorial table in i32 overflows at 13! inside a scan kernel; the panic names the multiplication
+// panic: kern-factorial-overflow.sverd:9:21: panic: integer overflow
+[[noinline]] fn id(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+  let mut f = Array::<i32, 1>::new(20);
+  f[0] = 1;
+  let top = id(15);
+  for i in 1..top as isize {
+    f[i] = f[i - 1] * (i as i32);
+  }
+  return f[5] - 120;
+}

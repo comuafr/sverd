@@ -1,0 +1,22 @@
+// generic sorts of the library on i32, f64 and a struct with a stable merge (tags keep insertion order for equal keys)
+import ord;
+fn main() -> i32 {
+  let n: isize = 64;
+  let mut a = Array::<i32, 1>::new(n); let mut b = Array::<i32, 1>::new(n); let mut t = Array::<i32, 1>::new(n);
+  let mut x: u32 = 99;
+  for i in 0..n { x = x * 1664525 + 1013904223; a[i] = (x >> 20) as i32 % 100; }
+  b = a;
+  ord::insertion(a); ord::msort(b, t);
+  for i in 0..n { if a[i] != b[i] { return 1; } if i > 0 && a[i - 1] > a[i] { return 2; } }
+  let mut f = Array::<f64, 1>::new(5);
+  f[0] = 2.5; f[1] = -1.0; f[2] = 0.0; f[3] = 2.5; f[4] = -7.0;
+  let mut ft = Array::<f64, 1>::new(5);
+  ord::msort(f, ft);
+  if f[0] != -7.0 || f[4] != 2.5 || f[2] != 0.0 { return 3; }
+  let mut r = Array::<ord::Rec, 1>::new(n); let mut rt = Array::<ord::Rec, 1>::new(n);
+  for i in 0..n { r[i] = ord::Rec { key: (i * 7 % 5) as i32, tag: i as i32 }; }
+  ord::msort(r, rt);
+  for i in 1..n { if r[i - 1].key > r[i].key { return 4; } if r[i - 1].key == r[i].key && r[i - 1].tag > r[i].tag { return 5; } }
+  ord::insertion(r[0..0]);
+  return 0;
+}

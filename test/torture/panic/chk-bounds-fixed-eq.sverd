@@ -1,0 +1,11 @@
+// Fixed array [3]i32 write, index 3.
+// panic: chk-bounds-fixed-eq.sverd:8:9: panic: index 3 is out of bounds for extent 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut a: [3]i32 = [1, 2, 3];
+    a[id(3)] = 9;
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

@@ -1,0 +1,9 @@
+// Integer rem by zero on i64.
+// panic: chk-zero-rem-i64.sverd:6:23: panic: division by zero
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i64(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    let c = id_i64(7) % id_i64(0);
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

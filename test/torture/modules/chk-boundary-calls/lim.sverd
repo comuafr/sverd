@@ -1,0 +1,11 @@
+// Checked operations in another module, called with boundary values that must not panic.
+pub fn at(v: View<f64, 1>, i: isize) -> f64 { return v[i]; }
+pub fn put(v: View<mut f64, 2>, i: isize, j: isize, x: f64) { v[i, j] = x; }
+pub fn add(a: i32, b: i32) -> i32 { return a + b; }
+pub fn quo(a: i64, b: i64) -> i64 { return a / b; }
+pub fn shl(a: u8, c: u8) -> u8 { return a << c; }
+pub fn cut(v: View<f64, 1>, lo: isize, hi: isize) -> isize { return v[lo..hi].len(); }
+pub const fn mul(a: i16, b: i16) -> i16 { return a * b; }
+pub const BIG: i16 = mul(181, 181);
+pub fn to_i8(x: f64) -> i8 { return x as i8; }
+pub fn grid(n: isize) -> isize { let mut s: isize = 0; for i in 0..n step 3 { s += i; } return s; }

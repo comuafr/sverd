@@ -1,0 +1,42 @@
+// libm/libc functions with f32 results, mixed float/int arguments and out-parameters (frexp, modf, strtof, ldexp).
+extern "C" {
+    fn frexp(x: f64, e: *mut i32) -> f64;
+    fn modf(x: f64, ip: *mut f64) -> f64;
+    fn ldexp(x: f64, e: i32) -> f64;
+    fn strtof(s: *u8, end: *mut *mut u8) -> f32;
+    fn atof(s: *u8) -> f64;
+    fn fmaf(a: f32, b: f32, c: f32) -> f32;
+    fn copysign(x: f64, y: f64) -> f64;
+    fn floorf(x: f32) -> f32;
+    fn lround(x: f64) -> i64;
+    fn ilogb(x: f64) -> i32;
+    fn isnan(x: f64) -> i32;
+    fn fmax(x: f64, y: f64) -> f64;
+}
+[[noinline]] fn d(x: f64) -> f64 { return x; }
+[[noinline]] fn s(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    unsafe {
+        let mut e: i32 = 0;
+        let m = frexp(d(48.0), &mut e as *mut i32);
+        if m != 0.75 || e != 6 { return 1; }
+        let mut ip: f64 = 0.0;
+        let fr = modf(d(-3.25), &mut ip as *mut f64);
+        if fr != -0.25 || ip != -3.0 { return 2; }
+        if ldexp(d(0.75), 6) != 48.0 || ldexp(d(1.0), -2) != 0.25 { return 3; }
+        let mut end: *mut u8 = 0usize as *mut u8;
+        let f = strtof("1.5abc", &mut end as *mut *mut u8);
+        if f != 1.5 { return 4; }
+        if *end != 97 { return 5; }
+        if atof("-2.5e1") != -25.0 { return 6; }
+        if fmaf(s(2.0), s(3.0), s(1.0)) != 7.0 { return 7; }
+        if copysign(d(3.0), d(-0.0)) != -3.0 { return 8; }
+        if floorf(s(-1.5)) != -2.0 { return 9; }
+        if lround(d(2.5)) != 3 || lround(d(-2.5)) != -3 { return 10; }
+        if ilogb(d(1024.0)) != 10 { return 11; }
+        if isnan(d(0.0) / d(0.0)) == 0 { return 12; }
+        if isnan(d(1.0)) != 0 { return 13; }
+        if fmax(d(1.0), d(2.0)) != 2.0 { return 14; }
+    }
+    return 0;
+}

@@ -1,0 +1,39 @@
+// Trailing commas and `;` field separators in the places diag-trailing-commas does not cover: generic lists on structs/impls, capture lists, lambda parameters, fn types, indices, match arms with and without commas, extern prototypes.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct A { x: i64; y: i64; }
+struct B { x: i64, y: i64; z: i64 }
+struct G<T, U,> { a: T, b: U, }
+enum E { P(i64, i64,), Q(i64,), R, }
+impl<T, U,> G<T, U,> {
+    fn first(g: &G<T, U,>,) -> &T { return &g.a; }
+}
+fn both<T, U,>(a: T, b: U,) -> T where T: Copy, U: Copy { return a; }
+fn app(f: fn(i64, i64,) -> i64, a: i64,) -> i64 { return f(a, a,); }
+fn main() -> i32 {
+    let a = A { x: 1, y: 2 };
+    let b = B { x: 1, y: 2, z: 3, };
+    if a.x + a.y + b.z != 6 { return 1; }
+    let g = G { a: 5i64, b: 6i64, };
+    if *G::<i64, i64,>::first(&g,) != 5 { return 2; }
+    if both::<i64, i64,>(7, 8,) != 7 { return 3; }
+    let k: i64 = 10;
+    let m = Array::<i64, 2>::new(2, 2,);
+    let l = [k,](x: i64,) -> i64 { return x + k; };
+    if l(1,) != 11 { return 4; }
+    let k2: i64 = 1;
+    let l2 = [k, &k2,](x: i64,) -> i64 { return x; };
+    if app([](p: i64, q: i64,) -> i64 { return p + q; }, 4,) != 8 { return 5; }
+    let mut n: i64 = 0;
+    for i in 0..m.extent(0,) { n += 1; }
+    if n != 2 { return 6; }
+    let e = E::P(1, 2,);
+    match e {
+        E::P(u, v,) => { n += u + v; }
+        E::Q(w,) => { n = 0; },
+        E::R => { n = 0; }
+    }
+    if n != 5 { return 7; }
+    match e { E::P(_, _,) => { n += 1; }, E::Q(_) => { }, E::R => { } }
+    if n != 6 { return 8; }
+    return 0;
+}

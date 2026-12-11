@@ -1,0 +1,46 @@
+// fast Walsh-Hadamard transform on integers: butterflies by sections with a temporary, versus the O(n^2) definition; self-inverse up to n
+[[noinline]] fn fwht(x: View<mut i64, 1>) {
+  let n = x.len();
+  let mut h: isize = 1;
+  let mut t = Array::<i64, 1>::new(n / 2 + 1);
+  while h < n {
+    let mut i: isize = 0;
+    while i < n {
+      t[0..h] = x[i..i + h];
+      x[i..i + h] = x[i..i + h] + x[i + h..i + 2 * h];
+      x[i + h..i + 2 * h] = t[0..h] - x[i + h..i + 2 * h];
+      i += 2 * h;
+    }
+    h *= 2;
+  }
+}
+[[noinline]] fn fwht_loop(x: View<mut i64, 1>) {
+  let n = x.len();
+  let mut h: isize = 1;
+  while h < n {
+    for i in 0..n step 2 * h {
+      for j in i..i + h { let u = x[j]; let v = x[j + h]; x[j] = u + v; x[j + h] = u - v; }
+    }
+    h *= 2;
+  }
+}
+fn parity(v: isize) -> i64 { let mut c: isize = 0; let mut w = v; while w != 0 { c += w & 1; w = w >> 1; } return c % 2 == 0 ? 1 : -1; }
+fn main() -> i32 {
+  let n: isize = 64;
+  let mut a = Array::<i64, 1>::new(n); let mut b = Array::<i64, 1>::new(n); let mut d = Array::<i64, 1>::new(n);
+  for i in 0..n { a[i] = ((i * i * 5 + 3) % 17) as i64 - 8; }
+  b = a; d = a;
+  fwht(a); fwht_loop(b);
+  for i in 0..n { if a[i] != b[i] { return 1; } }
+  for k in 0..n {
+    let mut s: i64 = 0;
+    for j in 0..n { s += parity(k & j) * d[j]; }
+    if s != a[k] { return 2; }
+  }
+  fwht(a);
+  for i in 0..n { if a[i] != d[i] * n as i64 { return 3; } }
+  let mut one = Array::<i64, 1>::new(1);
+  one[0] = 5; fwht(one);
+  if one[0] != 5 { return 4; }
+  return 0;
+}

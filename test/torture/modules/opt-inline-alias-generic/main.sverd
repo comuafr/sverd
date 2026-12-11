@@ -1,0 +1,20 @@
+// An inline function with may_alias parameters and a pure generic instance used by three modules: the shared instance and the aliasing loop agree
+import ops;
+import left;
+import right;
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    for i in 0..8 { a[i] = 0; }
+    left_shift(a);
+    for i in 0..8 { if a[i] != i as i64 { return 1 + i as i32; } }
+    carry(a[0..7], a[1..8]);
+    for i in 0..8 { if a[i] != i as i64 { return 20 + i as i32; } }
+    // 0+1+...+7 = 28
+    if left_sum(a.view()) != 56 { return 30; }
+    if right_sum(a.view()) != 57 { return 31; }
+    if total(a.view(), 0) != 28 { return 32; }
+    let mut f = Array::<f64, 1>::new(3);
+    f[..] = 0.5;
+    if total(f.view(), 1.5) != 3.0 { return 33; }
+    return 0;
+}

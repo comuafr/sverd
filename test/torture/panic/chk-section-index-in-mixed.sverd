@@ -1,0 +1,12 @@
+// A fixed index mixed with a range: the fixed index is checked.
+// panic: chk-section-index-in-mixed.sverd:8:23: panic: index 4 is out of bounds for extent 4
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<f64, 2>::new(3, 4);
+    let s = a[1..2, id(4)];
+    unsafe { printf("%d\n", s.len() as i32); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

@@ -1,0 +1,4 @@
+// An array by value is not a C parameter.
+extern "C" { fn f(x: [3]i32) -> i32; }
+fn main() -> i32 { return 0; }
+// error: by value to C is not supported yet

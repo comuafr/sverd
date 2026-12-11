@@ -1,0 +1,11 @@
+// The halves of a split are disjoint only when the Split variable is not mut.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn two(x: View<mut i32, 1>, y: View<mut i32, 1>) { x[0] = 1; y[0] = 2; }
+fn main() -> i32 {
+    let mut a = mk(10);
+    let mut s = a.split_at(3);
+    two(s.left, s.right);
+    return 0;
+}
+// error: arguments 1 and 2 may overlap: both refer to 'a' and one of them is mutable

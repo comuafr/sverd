@@ -1,0 +1,34 @@
+// Every compound assignment and unary operator in a const fn, on several widths (3.10).
+const fn t8(x: u8) -> u8 {
+    let mut a = x;
+    a += 200; a -= 3; a *= 3; a /= 2; a %= 97; a <<= 2; a >>= 1; a ^= 0x5A; a |= 3; a &= 0xEF;
+    return ~a;
+}
+const fn ti(x: i16) -> i16 {
+    let mut a = x;
+    a += 100; a -= 3000; a *= 2; a /= -3; a %= 1001; a <<= 3; a >>= 2; a ^= 0x155; a |= 8; a &= 0x7FF;
+    return -a + (~a);
+}
+const fn tf(x: f64) -> f64 {
+    let mut a = x;
+    a += 1.5; a -= 0.25; a *= 3.0; a /= 7.0;
+    return -a;
+}
+const fn tb(x: i32) -> i32 { let mut b = x > 0; b = !b; return b as i32 + (!(x == 3)) as i32 * 2; }
+const A: u8 = t8(33);
+const B: u8 = t8(255);
+const C: i16 = ti(-5000);
+const D: i16 = ti(1234);
+const E: f64 = tf(10.0);
+const F: i32 = tb(3) * 10 + tb(-1);
+[[noinline]] fn o8(x: u8) -> u8 { return x; }
+[[noinline]] fn o16(x: i16) -> i16 { return x; }
+fn main() -> i32 {
+    if A != t8(o8(33)) { return 1; }
+    if B != t8(o8(255)) { return 2; }
+    if C != ti(o16(-5000)) { return 3; }
+    if D != ti(o16(1234)) { return 4; }
+    if E != tf(10.0 * 1.0) { return 5; }
+    if F != tb(3) * 10 + tb(-1) { return 6; }
+    return 0;
+}

@@ -1,0 +1,4 @@
+// The same C declaration written twice is one function.
+extern "C" { fn abs(x: i32) -> i32; }
+extern "C" { fn abs(x: i32) -> i32; }
+fn main() -> i32 { unsafe { return abs(-3) - 3; } }

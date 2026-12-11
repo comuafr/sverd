@@ -1,0 +1,12 @@
+// A pure function dividing by zero, its result unused, still panics under checks.
+// panic: division by zero
+[[pure]] [[noinline]] fn dv(a: i64, b: i64) -> i64 { return a / b; }
+[[pure]] [[noinline]] fn ov(a: i64) -> i64 { return a + 1; }
+[[pure]] [[noinline]] fn cs(a: f64) -> i32 { return a as i32; }
+[[noinline]] fn z() -> i64 { return 0; }
+[[noinline]] fn mx() -> i64 { return 9223372036854775807; }
+fn main() -> i32 {
+    let w = 1;
+    if w == 1 { dv(1, z()); }
+    return 0;
+}

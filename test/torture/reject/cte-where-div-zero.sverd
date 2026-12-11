@@ -1,0 +1,4 @@
+// A where condition that divides by zero reports the call and the value of N.
+// error: division by zero
+fn f<N: isize>(a: &[N]i32) -> i32 where 10 / (N - 3) > 0 { return 0; }
+fn main() -> i32 { let a: [3]i32 = [0; 3]; return f(&a); }

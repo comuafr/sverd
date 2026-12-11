@@ -1,0 +1,49 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: echo '// a comment' >> %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=COMMENT
+// RUN: %t | %FileCheck %s --check-prefix=COMMENTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: echo '' >> %t.d/src/lib.sverd
+// RUN: echo '    ' >> %t.d/src/mid.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=BLANK
+// RUN: %t | %FileCheck %s --check-prefix=BLANKR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|pub fn gen2|// text\npub    fn   gen2|" %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=INSIDE
+// RUN: %t | %FileCheck %s --check-prefix=INSIDER
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// Comments and white space do not change an interface: the importers of the
+// module whose text changed are not compiled again.
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: mid
+// FIRST-NEXT: compiling: main
+// FIRSTR: 1132 4 6
+// COMMENT: compiling: lib
+// COMMENT-NEXT: up to date: mid
+// COMMENT-NEXT: up to date: main
+// COMMENTR: 1132 4 6
+// BLANK: compiling: lib
+// BLANK-NEXT: compiling: mid
+// BLANK-NEXT: up to date: main
+// BLANKR: 1132 4 6
+// INSIDE: compiling: lib
+// INSIDE-NEXT: up to date: mid
+// INSIDE-NEXT: up to date: main
+// INSIDER: 1132 4 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

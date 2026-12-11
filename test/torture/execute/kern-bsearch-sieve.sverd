@@ -1,0 +1,49 @@
+// binary search returning Option, lower bound on empty and one-element views, sieve of Eratosthenes with stepped loops
+fn find(a: View<i32, 1>, k: i32) -> Option<isize> {
+  let mut lo: isize = 0;
+  let mut hi: isize = a.len();
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2;
+    if a[mid] < k { lo = mid + 1; } else { hi = mid; }
+  }
+  if lo < a.len() && a[lo] == k { return Option::Some(lo); }
+  return Option::None;
+}
+fn sieve(p: View<mut bool, 1>) {
+  let n = p.len();
+  for i in 0..n { p[i] = true; }
+  if n > 0 { p[0] = false; }
+  if n > 1 { p[1] = false; }
+  let mut i: isize = 2;
+  while i * i < n {
+    if p[i] { for j in i * i..n step i { p[j] = false; } }
+    i += 1;
+  }
+}
+fn main() -> i32 {
+  let n: isize = 1000;
+  let mut p = Array::<bool, 1>::new(n);
+  sieve(p);
+  let mut cnt = 0; let mut last: isize = 0;
+  for i in 0..n { if p[i] { cnt += 1; last = i; } }
+  if cnt != 168 || last != 997 { return 1; }
+  let mut primes = Array::<i32, 1>::new(168);
+  let mut k: isize = 0;
+  for i in 0..n { if p[i] { primes[k] = i as i32; k += 1; } }
+  match find(primes, 997) { Option::Some(i) => { if i != 167 { return 2; } } Option::None => { return 3; } }
+  match find(primes, 2) { Option::Some(i) => { if i != 0 { return 4; } } Option::None => { return 5; } }
+  match find(primes, 91) { Option::Some(i) => { return 6; } Option::None => {} }
+  for q in 0..1000 {
+    let r = find(primes, q as i32);
+    if is_some(&r) != p[q as isize] { return 7; }
+  }
+  let e = Array::<i32, 1>::new(0);
+  let f1 = find(e, 0); if is_some(&f1) { return 8; }
+  let f2 = find(primes[5..6], 13); let f3 = find(primes[5..6], 12);
+  if !is_some(&f2) { return 9; }
+  if is_some(&f3) { return 10; }
+  let mut tiny = Array::<bool, 1>::new(2);
+  sieve(tiny);
+  if tiny[0] || tiny[1] { return 11; }
+  return 0;
+}

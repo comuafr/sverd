@@ -1,0 +1,40 @@
+// break, continue and return from deep inside nested for/while/if, labelled by effect on a counter (3.10).
+const fn cf(n: isize) -> isize {
+    let mut c: isize = 0;
+    let mut w: isize = 0;
+    while w < n {
+        w += 1;
+        for i in 0..n, j in 0..n {
+            if (i + j) % 3 == 0 { continue; }
+            if i * j > 12 { break; }
+            c += i * 10 + j;
+            if c > 400 { return c * 1000 + w; }
+        }
+        if w % 2 == 0 { continue; }
+        let mut k: isize = 0;
+        while true {
+            k += 1;
+            if k > 3 { break; }
+            for q in 0..k { if q == 2 { break; } c += 1; }
+        }
+    }
+    return c;
+}
+const fn ret_in_for(n: isize) -> isize {
+    for i in 0..n { for j in 0..n { if i * j == 6 { return i * 100 + j; } } }
+    return -1;
+}
+const A: isize = cf(3);
+const B: isize = cf(5);
+const C: isize = cf(9);
+const D: isize = ret_in_for(5);
+const E: isize = ret_in_for(3);
+[[noinline]] fn o(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    if A != cf(o(3)) { return 1; }
+    if B != cf(o(5)) { return 2; }
+    if C != cf(o(9)) { return 3; }
+    if D != ret_in_for(o(5)) || D != 203 { return 4; }
+    if E != -1 { return 5; }
+    return 0;
+}

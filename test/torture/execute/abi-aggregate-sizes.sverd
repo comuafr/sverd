@@ -1,0 +1,60 @@
+// Sverd functions with aggregate parameters and results of many sizes: direct, via pointer, via generic.
+struct S1 { a: u8 }
+struct S3 { a: u8, b: u8, c: u8 }
+struct S8 { a: i32, b: i32 }
+struct S9 { a: i64, b: u8 }
+struct S16f { a: f64, b: f64 }
+struct S17 { a: i64, b: i64, c: i8 }
+struct S24 { a: f64, b: i64, c: f32 }
+struct S32 { a: f64, b: f64, c: f64, d: f64 }
+struct S64 { a: [8]i64 }
+struct Nest { p: S3, q: S16f, r: [3]i16 }
+
+[[noinline]] fn m1(x: S1, y: S1) -> S1 { return S1 { a: x.a + y.a }; }
+[[noinline]] fn m3(x: S3) -> S3 { return S3 { a: x.c, b: x.a, c: x.b }; }
+[[noinline]] fn m8(x: S8, k: i32) -> S8 { return S8 { a: x.b * k, b: x.a - k }; }
+[[noinline]] fn m9(x: S9) -> S9 { return S9 { a: x.a * 2, b: x.b + 1 }; }
+[[noinline]] fn m16(x: S16f, y: S16f) -> S16f { return S16f { a: x.a + y.b, b: x.b + y.a }; }
+[[noinline]] fn m17(x: S17) -> S17 { return S17 { a: x.c as i64, b: x.a + x.b, c: -x.c }; }
+[[noinline]] fn m24(x: S24, y: f64) -> S24 { return S24 { a: x.a * y, b: x.b + 1, c: x.c + 0.5 }; }
+[[noinline]] fn m32(x: S32) -> S32 { return S32 { a: x.d, b: x.c, c: x.b, d: x.a }; }
+[[noinline]] fn m64(x: S64, i: isize) -> S64 { let mut r = x; r.a[i] = 99; r.a[7 - i] = -1; return r; }
+[[noinline]] fn mnest(x: Nest) -> Nest {
+    return Nest { p: m3(x.p), q: m16(x.q, x.q), r: [x.r[2], x.r[1], x.r[0]] };
+}
+fn ident<T>(x: T) -> T { return x; }
+fn twice<T, F>(x: T, f: F) -> T where T: Copy, F: fn(T) -> T { return f(f(x)); }
+
+fn main() -> i32 {
+    if m1(S1 { a: 200 }, S1 { a: 55 }).a != 255 { return 1; }
+    let r3 = m3(S3 { a: 1, b: 2, c: 3 });
+    if r3.a != 3 || r3.b != 1 || r3.c != 2 { return 2; }
+    let r8 = m8(S8 { a: 10, b: 20 }, 3);
+    if r8.a != 60 || r8.b != 7 { return 3; }
+    let r9 = m9(S9 { a: 1 << 40, b: 7 });
+    if r9.a != 1 << 41 || r9.b != 8 { return 4; }
+    let r16 = m16(S16f { a: 1.0, b: 2.0 }, S16f { a: 10.0, b: 20.0 });
+    if r16.a != 21.0 || r16.b != 12.0 { return 5; }
+    let r17 = m17(S17 { a: 1, b: 2, c: 5 });
+    if r17.a != 5 || r17.b != 3 || r17.c != -5 { return 6; }
+    let r24 = m24(S24 { a: 1.5, b: 40, c: 0.25 }, 4.0);
+    if r24.a != 6.0 || r24.b != 41 || r24.c != 0.75 { return 7; }
+    let r32 = m32(S32 { a: 1.0, b: 2.0, c: 3.0, d: 4.0 });
+    if r32.a != 4.0 || r32.d != 1.0 || r32.b != 3.0 { return 8; }
+    let r64 = m64(S64 { a: [1, 2, 3, 4, 5, 6, 7, 8] }, 2);
+    if r64.a[2] != 99 || r64.a[5] != -1 || r64.a[0] != 1 { return 9; }
+    let rn = mnest(Nest { p: S3 { a: 1, b: 2, c: 3 }, q: S16f { a: 1.0, b: 2.0 }, r: [10, 20, 30] });
+    if rn.p.a != 3 || rn.q.a != 3.0 || rn.q.b != 3.0 || rn.r[0] != 30 || rn.r[2] != 10 { return 10; }
+    // through function pointers
+    let f3: fn(S3) -> S3 = m3;
+    let f24: fn(S24, f64) -> S24 = m24;
+    let f64p: fn(S64, isize) -> S64 = m64;
+    if f3(r3).a != 2 { return 11; }
+    if f24(r24, 2.0).a != 12.0 { return 12; }
+    if f64p(r64, 0).a[0] != 99 || f64p(r64, 0).a[7] != -1 { return 13; }
+    // through generics
+    if ident(r3).b != 1 || ident(r17).c != -5 || ident(r64).a[2] != 99 || ident(rn).r[1] != 20 { return 14; }
+    if twice(r3, m3).a != 1 { return 15; }
+    if twice(r32, m32).a != 4.0 { return 16; }
+    return 0;
+}

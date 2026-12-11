@@ -1,0 +1,13 @@
+// Rank-2 assignment differing only in the second extent.
+// panic: chk-assign-extents-2d.sverd:6:47: panic: the arrays of an assignment have different extents
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn cp(x: View<mut f64, 2>, y: View<f64, 2>) { x[.., ..] = y; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(3, 4);
+    let b = Array::<f64, 2>::new(3, 5);
+    cp(a, b);
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

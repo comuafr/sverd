@@ -1,0 +1,10 @@
+// Two closures that capture the same variable mutably in one call.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn call2<F, G>(f: F, g: G) where F: fn(), G: fn() { f(); g(); }
+fn main() -> i32 {
+    let mut a = mk(10);
+    call2([&mut a]() { a[0] = 1; }, [&mut a]() { a[0] = 2; });
+    return 0;
+}
+// error: arguments 1 and 2 may overlap

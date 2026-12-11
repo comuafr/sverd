@@ -1,0 +1,1 @@
+pub fn main() -> i32 { let a: Array<f64, 1> = Array::<f64, 1>::new(3); let b: Array<f64, 1> = a; let c: Array<f64, 1> = a; return 0; }

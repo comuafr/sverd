@@ -1,0 +1,28 @@
+// A check sits where its operation is: an operation guarded by a condition, an untaken branch or a zero-trip loop must not panic, at any -O (the optimiser must not hoist a check or the operation it guards).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[pure]] fn pdiv(x: isize, y: isize) -> isize { return x / y; }
+[[pure]] fn pidx(v: View<isize, 1>, i: isize) -> isize { return v[i]; }
+fn main() -> i32 {
+    let a = Array::<isize, 1>::new(3);
+    let d = id(0);
+    let n = id(3);
+    let mut s: isize = 0;
+    for k in 0..3 { if d != 0 { s += 100 / d; } }
+    for k in 0..3 { if k < 3 && a[id(k)] == 0 { s += 1; } }
+    if s != 3 { return 1; }
+    let mut i: isize = n;
+    if i < n && a[i] > 0 { return 2; }
+    if i >= n || a[i] > 0 { s += 1; }
+    for k in 0..id(0) { s += a[id(100)]; s += 1 / d; s += pdiv(1, d); s += pidx(a, 9); }
+    for k in 0..3 { if k == 99 { s += pdiv(7, d) + pidx(a, id(-1)); } }
+    let q = d == 0 ? 0 : 10 / d;
+    let r = n < 3 ? a[id(5)] : 4;
+    if q != 0 || r != 4 { return 3; }
+    let mut big: isize = 9223372036854775807;
+    if id(1) == 2 { big += 1; }
+    if id(1) == 2 { s = -big - 2; }
+    if id(1) == 2 { assert(false); panic("never"); }
+    if s != 4 { return 4; }
+    return 0;
+}

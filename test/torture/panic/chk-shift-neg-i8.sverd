@@ -1,0 +1,9 @@
+// A negative shift count on i8 is out of range.
+// panic: chk-shift-neg-i8.sverd:6:22: panic: shift amount out of range
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i8(x: i8) -> i8 { return x; }
+fn main() -> i32 {
+    let c = id_i8(1) << id_i8(-1);
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

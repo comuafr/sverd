@@ -1,0 +1,4 @@
+// Unsigned division by zero in a const.
+// error: division by zero
+const K: u8 = 5u8 / 0u8;
+fn main() -> i32 { return 0; }

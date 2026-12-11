@@ -1,0 +1,6 @@
+// An enum needs at least one variant (plan 4: variant { "," variant }).
+// error: has no variant
+enum E { }
+fn main() -> i32 {
+    return 0;
+}

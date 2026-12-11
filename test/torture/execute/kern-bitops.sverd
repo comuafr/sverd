@@ -1,0 +1,42 @@
+// popcount, bit reversal, Gray code and parity by loops and by tricks, over all 16-bit values and a few 64-bit ones
+[[noinline]] fn popcnt(x: u32) -> u32 { let mut c: u32 = 0; let mut v = x; while v != 0 { v = v & (v - 1); c += 1; } return c; }
+[[noinline]] fn pop_swar(x: u32) -> u32 {
+  let mut v = x;
+  v = v - ((v >> 1) & 0x55555555);
+  v = (v & 0x33333333) + ((v >> 2) & 0x33333333);
+  v = (v + (v >> 4)) & 0x0F0F0F0F;
+  return (v * 0x01010101) >> 24;
+}
+[[noinline]] fn rev16(x: u32) -> u32 {
+  let mut r: u32 = 0;
+  for i in 0..16 { r = (r << 1) | ((x >> (i as u32)) & 1); }
+  return r;
+}
+[[noinline]] fn rev_swap(x: u32) -> u32 {
+  let mut v = x & 0xFFFF;
+  v = ((v >> 1) & 0x5555) | ((v & 0x5555) << 1);
+  v = ((v >> 2) & 0x3333) | ((v & 0x3333) << 2);
+  v = ((v >> 4) & 0x0F0F) | ((v & 0x0F0F) << 4);
+  v = ((v >> 8) & 0x00FF) | ((v & 0x00FF) << 8);
+  return v;
+}
+fn gray(x: u32) -> u32 { return x ^ (x >> 1); }
+fn ungray(g: u32) -> u32 { let mut v = g; let mut s: u32 = 1; while s < 32 { v = v ^ (v >> s); s *= 2; } return v; }
+fn main() -> i32 {
+  let mut prev: u32 = 0;
+  for k in 0..65536 {
+    let x = k as u32;
+    if popcnt(x) != pop_swar(x) { return 1; }
+    if rev16(x) != rev_swap(x) { return 2; }
+    if rev16(rev16(x)) != x { return 3; }
+    if ungray(gray(x)) != x { return 4; }
+    if k > 0 && popcnt(gray(x) ^ prev) != 1 { return 5; }
+    prev = gray(x);
+  }
+  if popcnt(0xFFFFFFFF) != 32 || pop_swar(0xFFFFFFFF) != 32 || popcnt(0) != 0 { return 6; }
+  let w: u64 = 0x8000_0000_0000_0001;
+  if (w >> 63) != 1 || (w << 1) != 2 || (w >> 1) != 0x4000_0000_0000_0000 { return 7; }
+  let s: i32 = -16;
+  if (s >> 2) != -4 || (s >> 31) != -1 { return 8; }
+  return 0;
+}

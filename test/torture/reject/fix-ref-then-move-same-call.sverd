@@ -1,0 +1,12 @@
+// A reference in one argument, its root moved by a later one: the callee would read freed memory.
+// error: cannot move 'b' here: a reference or a view made earlier in the same expression refers to it
+extern "C" { fn malloc(n: usize) -> *mut void; fn free(p: *mut void); }
+struct Box { id: i32, p: *mut i32 }
+fn drop(b: &mut Box) { unsafe { free(b.p as *mut void); } }
+fn newb(id: i32) -> Box { unsafe { let p = malloc(4) as *mut i32; *p = id; return Box { id: id, p: p }; } }
+fn val(b: &Box) -> i32 { unsafe { return *b.p; } }
+fn two(b: &Box, a: Box) -> i32 { std::drop(a); return val(b); }
+fn main() -> i32 {
+    let b = newb(1);
+    return two(&b, b) - 1;
+}

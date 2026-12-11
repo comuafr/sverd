@@ -1,0 +1,14 @@
+// A [[pure]] call with loop-invariant arguments that panics: hoisting it out of a zero-trip loop must not happen, but here the loop runs.
+// panic: chk-ctx-pure-loop-hoisted.sverd:6:60: panic: index 7 is out of bounds for extent 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[pure]] fn f(v: View<i32, 1>, i: isize) -> i32 { return v[i]; }
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(3);
+    let mut s: i32 = 0;
+    for k in 0..id(2) { s += f(a, id(7)); }
+    unsafe { printf("%d\n", s); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

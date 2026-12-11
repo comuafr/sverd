@@ -1,0 +1,11 @@
+// The size of an array in bytes overflows.
+// panic: chk-alloc-overflow.sverd:7:33: panic: the size of an array overflows
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<f64, 2>::new(id(4611686018427387904), id(4));
+    unsafe { printf("%d\n", 1); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

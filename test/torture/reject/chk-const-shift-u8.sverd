@@ -1,0 +1,4 @@
+// u8 shifted by 8 in a const.
+// error: shift by 8 is out of range for 'u8'
+const K: u8 = 1u8 << 8u8;
+fn main() -> i32 { return 0; }

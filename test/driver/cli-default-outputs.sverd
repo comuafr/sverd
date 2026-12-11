@@ -1,0 +1,35 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/prog.sverd
+// RUN: cd %t.d && %sverdc prog.sverd && ./a.out | %FileCheck %s --check-prefix=OUT
+// RUN: cd %t.d && test -f a.out && test ! -e prog.o && test ! -e prog.s
+// RUN: cd %t.d && %sverdc -c prog.sverd && test -f prog.o && nm prog.o | %FileCheck %s --check-prefix=OBJ
+// RUN: cd %t.d && %sverdc -S prog.sverd && test -f prog.s && %FileCheck %s --check-prefix=ASM --input-file=prog.s
+// RUN: cd %t.d && %sverdc --emit-ast prog.sverd > ast.txt && %FileCheck %s --check-prefix=AST --input-file=ast.txt
+// RUN: cd %t.d && %sverdc --emit-hir prog.sverd > hir.txt && %FileCheck %s --check-prefix=HIR --input-file=hir.txt
+// RUN: cd %t.d && %sverdc --emit-llvm prog.sverd > ll.txt && %FileCheck %s --check-prefix=LL --input-file=ll.txt
+// RUN: cd %t.d && ls | %FileCheck %s --check-prefix=LS
+// RUN: mkdir %t.d/sub && cp %s %t.d/sub/other.sverd && cd %t.d && %sverdc sub/other.sverd && test -f a.out && %sverdc -c sub/other.sverd && test -f other.o
+
+// Without -o: the executable is a.out and the object (-c) or assembly (-S) is
+// named after the input and written in the current directory, not next to the
+// input; --emit-ast, --emit-hir and --emit-llvm write on stdout and create no file.
+
+// OUT: hello
+// OBJ: T main
+// ASM: main:
+// AST: (module prog)
+// HIR: module prog
+// LL: ModuleID
+// LS: a.out
+// LS-NEXT: ast.txt
+// LS-NEXT: hir.txt
+// LS-NEXT: ll.txt
+// LS-NEXT: prog.o
+// LS-NEXT: prog.s
+// LS-NEXT: prog.sverd
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("hello\n"); }
+    return 0;
+}

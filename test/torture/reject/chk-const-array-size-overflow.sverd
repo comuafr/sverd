@@ -1,0 +1,4 @@
+// An array size that overflows during evaluation.
+// error: overflow of 'isize' in '+'
+const N: isize = 9223372036854775807 + 1;
+fn main() -> i32 { let a: [N]i32 = [0; N]; return 0; }

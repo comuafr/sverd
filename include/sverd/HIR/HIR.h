@@ -438,6 +438,8 @@ class MathExpr : public Expr {
 public:
   MathFn Fn;
   std::vector<Expr *> Args;
+  /// Debug check: `abs` of the smallest signed integer.
+  bool Checked = false;
   MathExpr(MathFn Fn, std::vector<Expr *> Args, Type *Ty, SourceLoc Loc)
       : Expr(EK_Math, Ty, Loc), Fn(Fn), Args(std::move(Args)) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Math; }

@@ -1,0 +1,5 @@
+// Block comments nest: `/* /* */` is still open at the end of the file.
+// error: unterminated block comment
+fn main() -> i32 {
+    return 0; /* outer /* inner */
+}

@@ -1,0 +1,47 @@
+// reduce with all operators over rank-2 nests and stepped ranges, compared with plain accumulation on integer data
+[[noinline]] fn stats(a: View<i64, 2>) -> i64 {
+  let mut s: i64 = 0; let mut lo: i64 = 1000000; let mut hi: i64 = -1000000;
+  let mut x: i64 = 0; let mut o: i64 = 0; let mut an: i64 = -1;
+  reduce(+: s, x) for j in 0..a.extent(1), i in 0..a.extent(0) {
+    s += a[i, j];
+    x += a[i, j] * a[i, j];
+  }
+  reduce(min: lo) for j in 0..a.extent(1), i in 0..a.extent(0) { lo = min(lo, a[i, j]); }
+  let mut xr: i64 = 0; let mut pos = true; let mut anyneg = false;
+  reduce(^: xr) for j in 0..a.extent(1), i in 0..a.extent(0) { xr ^= a[i, j]; }
+  reduce(&&: pos) for j in 0..a.extent(1), i in 0..a.extent(0) { pos = pos && a[i, j] > -11; }
+  reduce(||: anyneg) for j in 0..a.extent(1), i in 0..a.extent(0) { anyneg = anyneg || a[i, j] < -9; }
+  if !pos { return 0 - 1; }
+  reduce(max: hi) for j in 0..a.extent(1), i in 0..a.extent(0) { hi = max(hi, a[i, j]); }
+  reduce(|: o) for j in 0..a.extent(1), i in 0..a.extent(0) { o |= a[i, j] & 0xFF; }
+  reduce(&: an) for j in 0..a.extent(1), i in 0..a.extent(0) { an &= a[i, j] | 0x100; }
+  return s * 3 + x - lo + hi * 5 + o * 7 + an + xr * 11 + (anyneg ? 100000 : 0);
+}
+[[noinline]] fn plain(a: View<i64, 2>) -> i64 {
+  let mut s: i64 = 0; let mut lo: i64 = 1000000; let mut hi: i64 = -1000000;
+  let mut x: i64 = 0; let mut o: i64 = 0; let mut an: i64 = -1; let mut xr: i64 = 0; let mut anyneg = false;
+  for j in 0..a.extent(1) { for i in 0..a.extent(0) {
+    let v = a[i, j];
+    s += v; x += v * v; if v < lo { lo = v; } if v > hi { hi = v; } o |= v & 0xFF; an &= v | 0x100; xr ^= v; if v < -9 { anyneg = true; }
+  } }
+  return s * 3 + x - lo + hi * 5 + o * 7 + an + xr * 11 + (anyneg ? 100000 : 0);
+}
+[[noinline]] fn strided(a: View<i64, 1>) -> i64 {
+  let mut s: i64 = 0;
+  reduce(+: s) for i in 1..a.len() step 3 { s += a[i]; }
+  let mut t: i64 = 0;
+  reduce(+: t) for i in a.len() - 1..0 step -2 { t += a[i] * 2; }
+  return s * 1000 + t;
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 2>::new(9, 11);
+  for i in 0..9, j in 0..11 { a[i, j] = ((i * 13 + j * 7) % 31) as i64 - 10; }
+  if stats(a) != plain(a) { return 1; }
+  if stats(a[2..5, 3..]) != plain(a[2..5, 3..]) { return 2; }
+  if stats(a[1..2, 1..2]) != plain(a[1..2, 1..2]) { return 3; }
+  let mut v = Array::<i64, 1>::new(10);
+  for i in 0..10 { v[i] = i as i64 + 1; }
+  // i = 1,4,7 -> 2+5+8 = 15 ; i = 9,7,5,3,1 -> (10+8+6+4+2)*2 = 60
+  if strided(v) != 15060 { return 4; }
+  return 0;
+}

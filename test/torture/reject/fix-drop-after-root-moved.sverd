@@ -1,0 +1,12 @@
+// A destructor may read what its value refers to: the root cannot be gone before it runs.
+// error: 'h' is destroyed here, after 'a', which it refers to, was moved
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct H { v: View<i32, 1> }
+fn drop(h: &mut H) { unsafe { printf("drop %d\n", h.v[0]); } }
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(1000);
+    a[0] = 7;
+    let h = H { v: a.view() };
+    std::drop(a);
+    return 0;
+}

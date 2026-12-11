@@ -1,0 +1,4 @@
+// i64 multiplication overflow in a const.
+// error: overflow of 'i64' in '*'
+const K: i64 = 4611686018427387904i64 * 2i64;
+fn main() -> i32 { return 0; }

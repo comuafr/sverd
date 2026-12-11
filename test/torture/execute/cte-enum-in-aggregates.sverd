@@ -1,0 +1,17 @@
+// Enums inside structs and arrays in a const fn, enum comparison and casts, constants of enum type (3.10, 3.12).
+enum E { A, B, C }
+struct W { e: E, n: i32 }
+const fn f(w: W) -> i32 {
+    let mut r: i32 = (w.e as i32) * 10 + w.n;
+    if w.e == E::B { r += 1000; }
+    let mut arr: [3]E = [E::A, E::C, E::B];
+    arr[0] = E::C;
+    for i in 0..3 { r = r * 3 + (arr[i] as i32); }
+    return r;
+}
+const A: i32 = f(W { n: 4, e: E::B });
+const B: i32 = f(W { n: -4, e: E::C });
+const Z: E = E::C;
+const Y: [2]E = [E::B, Z];
+[[noinline]] fn o(x: i32) -> i32 { return x; }
+fn main() -> i32 { if A != f(W { n: o(4), e: E::B }) { return 1; } if B != f(W { n: o(-4), e: E::C }) { return 2; } if Y[1] as i32 != 2 || Y[0] as i32 != 1 { return 3; } return 0; }

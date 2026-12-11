@@ -1,0 +1,144 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v -O0 --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S0
+// RUN: %t | %FileCheck %s --check-prefix=S0R
+// RUN: %sverdc -O0 %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S1
+// RUN: %t | %FileCheck %s --check-prefix=S1R
+// RUN: %sverdc -O2 %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O0 --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S2
+// RUN: %t | %FileCheck %s --check-prefix=S2R
+// RUN: %sverdc -O0 %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O3 --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S3
+// RUN: %t | %FileCheck %s --check-prefix=S3R
+// RUN: %sverdc -O3 %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O1 --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S4
+// RUN: %t | %FileCheck %s --check-prefix=S4R
+// RUN: %sverdc -O1 %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O0 -fno-checks --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S5
+// RUN: %t | %FileCheck %s --check-prefix=S5R
+// RUN: %sverdc -O0 -fno-checks %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 -fchecks --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S6
+// RUN: %t | %FileCheck %s --check-prefix=S6R
+// RUN: %sverdc -O2 -fchecks %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 -fchecks -g --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S7
+// RUN: %t | %FileCheck %s --check-prefix=S7R
+// RUN: %sverdc -O2 -fchecks -g %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 -g --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S8
+// RUN: %t | %FileCheck %s --check-prefix=S8R
+// RUN: %sverdc -O2 -g %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 -march=native --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S9
+// RUN: %t | %FileCheck %s --check-prefix=S9R
+// RUN: %sverdc -O2 -march=native %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S10
+// RUN: %t | %FileCheck %s --check-prefix=S10R
+// RUN: %sverdc -O2 %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 -ffp-contract=off --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S11
+// RUN: %t | %FileCheck %s --check-prefix=S11R
+// RUN: %sverdc -O2 -ffp-contract=off %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 -fno-noalias --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S12
+// RUN: %t | %FileCheck %s --check-prefix=S12R
+// RUN: %sverdc -O2 -fno-noalias %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 -fcheck-alias --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S13
+// RUN: %t | %FileCheck %s --check-prefix=S13R
+// RUN: %sverdc -O2 -fcheck-alias %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 -fno-assert --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S14
+// RUN: %t | %FileCheck %s --check-prefix=S14R
+// RUN: %sverdc -O2 -fno-assert %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 -fno-prelude --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S15
+// RUN: %t | %FileCheck %s --check-prefix=S15R
+// RUN: %sverdc -O2 -fno-prelude %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 -fveclib=libmvec --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=S16
+// RUN: %t | %FileCheck %s --check-prefix=S16R
+// RUN: %sverdc -O2 -fveclib=libmvec %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: %sverdc -v -O2 -fveclib=libmvec --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=SAMELAST
+// RUN: %t | %FileCheck %s --check-prefix=SAMELASTR
+// RUN: %sverdc -O2 -fveclib=libmvec %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// Each change of an option that changes the code (optimisation level, checks, -g,
+// -march, ...) compiles every module again, and the program is always right.
+// Several options are tried in a row in the same build directory.
+
+// S0: compiling: lib
+// S0-NEXT: compiling: mid
+// S0-NEXT: compiling: main
+// S0R: 1132 4 6
+// S1: compiling: lib
+// S1-NEXT: compiling: mid
+// S1-NEXT: compiling: main
+// S1R: 1132 4 6
+// S2: compiling: lib
+// S2-NEXT: compiling: mid
+// S2-NEXT: compiling: main
+// S2R: 1132 4 6
+// S3: compiling: lib
+// S3-NEXT: compiling: mid
+// S3-NEXT: compiling: main
+// S3R: 1132 4 6
+// S4: compiling: lib
+// S4-NEXT: compiling: mid
+// S4-NEXT: compiling: main
+// S4R: 1132 4 6
+// S5: compiling: lib
+// S5-NEXT: compiling: mid
+// S5-NEXT: compiling: main
+// S5R: 1132 4 6
+// S6: compiling: lib
+// S6-NEXT: compiling: mid
+// S6-NEXT: compiling: main
+// S6R: 1132 4 6
+// S7: compiling: lib
+// S7-NEXT: compiling: mid
+// S7-NEXT: compiling: main
+// S7R: 1132 4 6
+// S8: compiling: lib
+// S8-NEXT: compiling: mid
+// S8-NEXT: compiling: main
+// S8R: 1132 4 6
+// S9: compiling: lib
+// S9-NEXT: compiling: mid
+// S9-NEXT: compiling: main
+// S9R: 1132 4 6
+// S10: compiling: lib
+// S10-NEXT: compiling: mid
+// S10-NEXT: compiling: main
+// S10R: 1132 4 6
+// S11: compiling: lib
+// S11-NEXT: compiling: mid
+// S11-NEXT: compiling: main
+// S11R: 1132 4 6
+// S12: compiling: lib
+// S12-NEXT: compiling: mid
+// S12-NEXT: compiling: main
+// S12R: 1132 4 6
+// S13: compiling: lib
+// S13-NEXT: compiling: mid
+// S13-NEXT: compiling: main
+// S13R: 1132 4 6
+// S14: compiling: lib
+// S14-NEXT: compiling: mid
+// S14-NEXT: compiling: main
+// S14R: 1132 4 6
+// S15: compiling: lib
+// S15-NEXT: compiling: mid
+// S15-NEXT: compiling: main
+// S15R: 1132 4 6
+// S16: compiling: lib
+// S16-NEXT: compiling: mid
+// S16-NEXT: compiling: main
+// S16R: 1132 4 6
+// SAMELAST: up to date: lib
+// SAMELAST-NEXT: up to date: mid
+// SAMELAST-NEXT: up to date: main
+// SAMELASTR: 1132 4 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

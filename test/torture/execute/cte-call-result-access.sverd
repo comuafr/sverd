@@ -1,0 +1,15 @@
+// Indexing and field access on call results in a const fn, arrays of structs with fields given in any order (3.10).
+struct P { x: i32, y: i32 }
+const fn mk(k: i32) -> [3]P { return [P { x: k, y: 1 }, P { y: 2, x: k + 1 }, P { x: 0, y: k }]; }
+const fn f(k: i32) -> i32 {
+    let a = mk(k);
+    let b = mk(k);
+    let mut r: i32 = mk(k)[1].x * 10 + mk(k + 2)[2].y;
+    r += (a[2].y - b[0].x) * 1000 + (mk(k)[0] .x + mk(1)[1].y) * 100000;
+    let s = mk(k + 5)[2];
+    r += s.y * 10000000;
+    return r;
+}
+const A: i32 = f(3);
+[[noinline]] fn o(x: i32) -> i32 { return x; }
+fn main() -> i32 { if A != f(o(3)) { return 1; } return 0; }

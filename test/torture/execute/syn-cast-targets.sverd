@@ -1,0 +1,25 @@
+// `as` with every kind of target type (pointers, function pointers, bool to int) inside ternaries, chains and parentheses; the type after `as` ends at `:`, `)` or an operator.
+[[noinline]] fn iv(x: i64) -> i64 { return x; }
+fn add1(x: i64) -> i64 { return x + 1; }
+fn main() -> i32 {
+    let mut x = iv(5);
+    let c = iv(1) == 1;
+    unsafe {
+        let p = &mut x as *mut i64;
+        let q = c ? p as *i64 : p as *i64;
+        let r = (c ? &x as *i64 : &x as *i64);
+        let u = (p as usize) as *mut i64;
+        if *q != 5 || *r != 5 || *u != 5 { return 1; }
+    }
+    let f = add1 as fn(i64) -> i64;
+    if f(1) != 2 { return 2; }
+    let g = c ? add1 as fn(i64) -> i64 : f;
+    if g(2) != 3 { return 3; }
+    let k = c ? iv(3) as i32 : iv(4) as i32;
+    if k != 3 { return 4; }
+    let v = c as i64 + (!c) as i64 * 2;
+    if v != 1 { return 5; }
+    let w = c as i32 as i64 as f64 as i32;
+    if w != 1 { return 6; }
+    return 0;
+}

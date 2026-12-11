@@ -1,0 +1,10 @@
+// An operand moves a value that an earlier operand of the same expression read: the later use is refused.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn take(a: Array<i32, 1>) -> i32 { return 1; }
+fn main() -> i32 {
+    let a = mk(4);
+    let k = take(a) + a[0];
+    return k;
+}
+// error: use of 'a' after it was moved

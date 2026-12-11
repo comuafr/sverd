@@ -1,0 +1,44 @@
+// recursive radix-2 FFT on an array of complex structs with operator overloads, even/odd split into scratch arrays, round trip within tolerance
+struct Cx { re: f64, im: f64 }
+fn operator+(a: Cx, b: Cx) -> Cx { return Cx { re: a.re + b.re, im: a.im + b.im }; }
+fn operator-(a: Cx, b: Cx) -> Cx { return Cx { re: a.re - b.re, im: a.im - b.im }; }
+fn operator*(a: Cx, b: Cx) -> Cx { return Cx { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }; }
+fn cis(t: f64) -> Cx { return Cx { re: cos(t), im: sin(t) }; }
+fn fft(x: View<Cx, 1>, out: View<mut Cx, 1>, sign: f64) {
+  let n = x.len();
+  if n == 1 { out[0] = x[0]; return; }
+  let h = n / 2;
+  let mut e = Array::<Cx, 1>::new(h);
+  let mut o = Array::<Cx, 1>::new(h);
+  let mut xe = Array::<Cx, 1>::new(h);
+  let mut xo = Array::<Cx, 1>::new(h);
+  for k in 0..h { xe[k] = x[2 * k]; xo[k] = x[2 * k + 1]; }
+  fft(xe, e, sign);
+  fft(xo, o, sign);
+  for k in 0..h {
+    let w = cis(sign * 6.283185307179586 * (k as f64) / (n as f64));
+    let t = w * o[k];
+    out[k] = e[k] + t;
+    out[k + h] = e[k] - t;
+  }
+}
+fn main() -> i32 {
+  let n: isize = 32;
+  let mut x = Array::<Cx, 1>::new(n);
+  let mut y = Array::<Cx, 1>::new(n);
+  let mut z = Array::<Cx, 1>::new(n);
+  for i in 0..n { x[i] = Cx { re: ((i * 5) % 7) as f64 - 3.0, im: ((i * 3) % 4) as f64 }; }
+  fft(x, y, -1.0);
+  fft(y, z, 1.0);
+  for i in 0..n {
+    if abs(z[i].re / (n as f64) - x[i].re) > 1e-12 || abs(z[i].im / (n as f64) - x[i].im) > 1e-12 { return 1; }
+  }
+  // Parseval
+  let mut a = 0.0; let mut b = 0.0;
+  for i in 0..n { a += x[i].re * x[i].re + x[i].im * x[i].im; b += y[i].re * y[i].re + y[i].im * y[i].im; }
+  if abs(b / (n as f64) - a) > 1e-9 { return 2; }
+  // DC bin is the sum
+  let mut sr = 0.0; for i in 0..n { sr += x[i].re; }
+  if abs(y[0].re - sr) > 1e-12 { return 3; }
+  return 0;
+}

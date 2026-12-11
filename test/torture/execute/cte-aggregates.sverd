@@ -1,0 +1,42 @@
+// Nested structs, literals in any field order, arrays of structs, [v; N], array copy semantics in const fn (3.10).
+struct In { a: i32, b: [3]i16 }
+struct Out { tag: u8, inner: In, tail: [2]In, f: f64 }
+const fn mk(k: i32) -> Out {
+    let i = In { b: [k as i16, 2, 3], a: k * 2 };
+    return Out { f: 0.5, tail: [i, In { a: -1, b: [0; 3] }], inner: i, tag: 7 };
+}
+const fn mutate(o: Out) -> Out {
+    let mut p = o;
+    p.inner.b[1] = 99;
+    p.tail[0].a += 5;
+    p.tail[1].b[2] = -4;
+    let q = p;
+    p.tag = 1;
+    return Out { tag: q.tag + p.tag, inner: q.inner, tail: p.tail, f: p.f * 2.0 };
+}
+const fn sum(o: Out) -> i64 {
+    let mut s: i64 = o.tag as i64 + o.f as i64;
+    s += o.inner.a as i64 + o.tail[0].a as i64 + o.tail[1].a as i64;
+    for i in 0..3 { s = s * 3 + (o.inner.b[i] + o.tail[0].b[i] + o.tail[1].b[i]) as i64; }
+    return s;
+}
+const fn grid() -> [3][2]i32 {
+    let mut g: [3][2]i32 = [[0; 2]; 3];
+    for i in 0..3, j in 0..2 { g[i][j] = (i * 10 + j) as i32; }
+    let h = g;
+    g[1][1] = 100;
+    g[2] = h[0];
+    return [g[0], h[1], g[2]];
+}
+const K1: i64 = sum(mutate(mk(3)));
+const K2: i64 = sum(mk(-8));
+const G: [3][2]i32 = grid();
+[[noinline]] fn o(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    if K1 != sum(mutate(mk(o(3)))) { return 1; }
+    if K2 != sum(mk(o(-8))) { return 2; }
+    let g = grid();
+    for i in 0..3, j in 0..2 { if G[i][j] != g[i][j] { return 3; } }
+    if G[1][1] != 11 || G[2][0] != 0 || G[0][1] != 1 { return 4; }
+    return 0;
+}

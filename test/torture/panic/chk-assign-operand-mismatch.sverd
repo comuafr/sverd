@@ -1,0 +1,13 @@
+// Two operands of an elementwise expression of different extents (the left side matches the first).
+// panic: chk-assign-operand-mismatch.sverd:10:5: panic: the arrays of an assignment have different extents
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(3);
+    let b = Array::<f64, 1>::new(3);
+    let c = Array::<f64, 1>::new(4);
+    a[..] = b + c;
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

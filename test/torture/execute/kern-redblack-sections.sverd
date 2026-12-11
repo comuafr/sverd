@@ -1,0 +1,32 @@
+// red-black Gauss-Seidel on 1D Poisson: stepped loops over odd/even points versus gather via section arithmetic
+[[noinline]] fn sweep_loops(u: View<mut f64, 1>, f: View<f64, 1>, h2: f64) {
+  let n = u.len();
+  for i in 1..n - 1 step 2 { u[i] = 0.5 * (u[i - 1] + u[i + 1] + h2 * f[i]); }
+  for i in 2..n - 1 step 2 { u[i] = 0.5 * (u[i - 1] + u[i + 1] + h2 * f[i]); }
+}
+[[noinline]] fn sweep_rev(u: View<mut f64, 1>, f: View<f64, 1>, h2: f64) {
+  // same sweep with the loops run backwards: red points do not depend on each other
+  let n = u.len();
+  let mut i = n - 2;
+  while i >= 1 { u[i] = 0.5 * (u[i - 1] + u[i + 1] + h2 * f[i]); i -= 2; }
+  i = n - 3;
+  while i >= 1 { u[i] = 0.5 * (u[i - 1] + u[i + 1] + h2 * f[i]); i -= 2; }
+}
+fn main() -> i32 {
+  let n: isize = 33;
+  let mut u = Array::<f64, 1>::new(n);
+  let mut v = Array::<f64, 1>::new(n);
+  let mut f = Array::<f64, 1>::new(n);
+  u[..] = 0.0; v[..] = 0.0; f[..] = 1.0;
+  let h = 1.0 / ((n - 1) as f64);
+  for k in 0..6000 { sweep_loops(u, f, h * h); sweep_rev(v, f, h * h); }
+  for i in 0..n { if u[i] != v[i] { return 1; } }
+  // exact solution of -u'' = 1 with zero boundary: x(1-x)/2
+  for i in 0..n { let x = i as f64 * h; if abs(u[i] - 0.5 * x * (1.0 - x)) > 1e-10 { return 2; } }
+  if u[0] != 0.0 || u[n - 1] != 0.0 { return 3; }
+  let mut cnt = 0;
+  for i in 20..2 step -3 { cnt += 1; }
+  for i in 20..=2 step -3 { cnt += 100; }
+  if cnt != 6 + 700 { return 4; }
+  return 0;
+}

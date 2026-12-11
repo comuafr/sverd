@@ -1,0 +1,6 @@
+// The smallest integer has no absolute value: a panic, as for its negation.
+// panic: integer overflow
+[[noinline]] fn id(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    return abs(id(-2147483647 - 1));
+}

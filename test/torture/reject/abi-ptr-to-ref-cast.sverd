@@ -1,0 +1,7 @@
+// A raw pointer does not cast to a reference.
+fn main() -> i32 {
+    let x: i32 = 1;
+    unsafe { let p = &x as *i32; let r = p as &i32; }
+    return 0;
+}
+// error: cannot cast '*i32' to '&i32'

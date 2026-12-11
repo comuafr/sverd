@@ -1,0 +1,107 @@
+// differential: random rank-2 array assignments (seed 4) against explicit temporary loops, integer data
+fn main() -> i32 {
+  let mut a = Array::<i64, 2>::new(7, 9); let mut ar = Array::<i64, 2>::new(7, 9);
+  let mut b = Array::<i64, 2>::new(7, 9); let mut br = Array::<i64, 2>::new(7, 9);
+  let mut c = Array::<i64, 2>::new(7, 9); let mut cr = Array::<i64, 2>::new(7, 9);
+  for i in 0..7, j in 0..9 { a[i, j] = ((i * 3 + j) % 7) as i64 - 3; b[i, j] = ((i + j * 5) % 11) as i64 - 5; c[i, j] = ((i * j) % 13) as i64; }
+  ar = a;
+  br = b;
+  cr = c;
+  let mut t: i64 = 0;
+  a[3..6, 7..9] = a[4..7, 4..6];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..2 { for k in 0..3 { tmp[k, l] = ar[4+k, 4+l]; } } for l in 0..2 { for k in 0..3 { ar[3+k, 7+l] = tmp[k, l]; } } }
+  a[1..6, 1..7] = b[0..5, 2..8];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..6 { for k in 0..5 { tmp[k, l] = br[0+k, 2+l]; } } for l in 0..6 { for k in 0..5 { ar[1+k, 1+l] = tmp[k, l]; } } }
+  b[2..4, 2..5] = ((c[2..4, 0..3] - c[3..5, 4..7]) + 0);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..3 { for k in 0..2 { tmp[k, l] = ((cr[2+k, 0+l] - cr[3+k, 4+l]) + 0); } } for l in 0..3 { for k in 0..2 { br[2+k, 2+l] = tmp[k, l]; } } }
+  c[2..5, 4..5] = ((a[4..7, 4..5] + b[1..4, 4..5]) - b[0..3, 1..2]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..1 { for k in 0..3 { tmp[k, l] = ((ar[4+k, 4+l] + br[1+k, 4+l]) - br[0+k, 1+l]); } } for l in 0..1 { for k in 0..3 { cr[2+k, 4+l] = tmp[k, l]; } } }
+  c[2..5, 0..8] = ((-2 * c[2..5, 0..8]) * b[4..7, 1..9]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..8 { for k in 0..3 { tmp[k, l] = ((-2 * cr[2+k, 0+l]) * br[4+k, 1+l]); } } for l in 0..8 { for k in 0..3 { cr[2+k, 0+l] = tmp[k, l]; } } }
+  a[0..3, 3..5] = (c[1..4, 1..3] + b[2..5, 7..9]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..2 { for k in 0..3 { tmp[k, l] = (cr[1+k, 1+l] + br[2+k, 7+l]); } } for l in 0..2 { for k in 0..3 { ar[0+k, 3+l] = tmp[k, l]; } } }
+  a[2..5, 5..7] = b[1..4, 6..8];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..2 { for k in 0..3 { tmp[k, l] = br[1+k, 6+l]; } } for l in 0..2 { for k in 0..3 { ar[2+k, 5+l] = tmp[k, l]; } } }
+  c[1..7, 3..5] = (0 - c[1..7, 0..2]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..2 { for k in 0..6 { tmp[k, l] = (0 - cr[1+k, 0+l]); } } for l in 0..2 { for k in 0..6 { cr[1+k, 3+l] = tmp[k, l]; } } }
+  for i in 0..7, j in 0..9 { if a[i, j] != ar[i, j] { return 22; } }
+  for i in 0..7, j in 0..9 { if b[i, j] != br[i, j] { return 23; } }
+  for i in 0..7, j in 0..9 { if c[i, j] != cr[i, j] { return 24; } }
+  a[2..6, 6..9] = (b[3..7, 1..4] + b[0..4, 0..3]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..3 { for k in 0..4 { tmp[k, l] = (br[3+k, 1+l] + br[0+k, 0+l]); } } for l in 0..3 { for k in 0..4 { ar[2+k, 6+l] = tmp[k, l]; } } }
+  a[0..6, 4..7] = c[0..6, 2..5];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..3 { for k in 0..6 { tmp[k, l] = cr[0+k, 2+l]; } } for l in 0..3 { for k in 0..6 { ar[0+k, 4+l] = tmp[k, l]; } } }
+  a[6..7, 3..8] = ((a[1..2, 3..8] - b[1..2, 3..8]) + b[3..4, 1..6]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..5 { for k in 0..1 { tmp[k, l] = ((ar[1+k, 3+l] - br[1+k, 3+l]) + br[3+k, 1+l]); } } for l in 0..5 { for k in 0..1 { ar[6+k, 3+l] = tmp[k, l]; } } }
+  a[2..3, 1..6] = ((a[3..4, 2..7] - a[2..3, 4..9]) - a[3..4, 0..5]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..5 { for k in 0..1 { tmp[k, l] = ((ar[3+k, 2+l] - ar[2+k, 4+l]) - ar[3+k, 0+l]); } } for l in 0..5 { for k in 0..1 { ar[2+k, 1+l] = tmp[k, l]; } } }
+  a[1..5, 2..6] = (c[2..6, 3..7] - c[2..6, 2..6]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..4 { for k in 0..4 { tmp[k, l] = (cr[2+k, 3+l] - cr[2+k, 2+l]); } } for l in 0..4 { for k in 0..4 { ar[1+k, 2+l] = tmp[k, l]; } } }
+  b[5..6, 1..6] = b[1..2, 2..7];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..5 { for k in 0..1 { tmp[k, l] = br[1+k, 2+l]; } } for l in 0..5 { for k in 0..1 { br[5+k, 1+l] = tmp[k, l]; } } }
+  c[5..6, 5..8] = (c[3..4, 3..6] + a[1..2, 1..4]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..3 { for k in 0..1 { tmp[k, l] = (cr[3+k, 3+l] + ar[1+k, 1+l]); } } for l in 0..3 { for k in 0..1 { cr[5+k, 5+l] = tmp[k, l]; } } }
+  c[3..6, 6..8] = c[1..4, 5..7];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..2 { for k in 0..3 { tmp[k, l] = cr[1+k, 5+l]; } } for l in 0..2 { for k in 0..3 { cr[3+k, 6+l] = tmp[k, l]; } } }
+  for i in 0..7, j in 0..9 { if a[i, j] != ar[i, j] { return 46; } }
+  for i in 0..7, j in 0..9 { if b[i, j] != br[i, j] { return 47; } }
+  for i in 0..7, j in 0..9 { if c[i, j] != cr[i, j] { return 48; } }
+  b[0..5, 0..8] = c[1..6, 1..9];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..8 { for k in 0..5 { tmp[k, l] = cr[1+k, 1+l]; } } for l in 0..8 { for k in 0..5 { br[0+k, 0+l] = tmp[k, l]; } } }
+  c[2..4, 1..2] = ((a[2..4, 1..2] + a[3..5, 6..7]) - a[2..4, 6..7]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..1 { for k in 0..2 { tmp[k, l] = ((ar[2+k, 1+l] + ar[3+k, 6+l]) - ar[2+k, 6+l]); } } for l in 0..1 { for k in 0..2 { cr[2+k, 1+l] = tmp[k, l]; } } }
+  b[0..1, 5..7] = ((b[5..6, 7..9] - a[1..2, 4..6]) + b[6..7, 2..4]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..2 { for k in 0..1 { tmp[k, l] = ((br[5+k, 7+l] - ar[1+k, 4+l]) + br[6+k, 2+l]); } } for l in 0..2 { for k in 0..1 { br[0+k, 5+l] = tmp[k, l]; } } }
+  a[1..7, 3..6] = (b[0..6, 5..8] + -1);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..3 { for k in 0..6 { tmp[k, l] = (br[0+k, 5+l] + -1); } } for l in 0..3 { for k in 0..6 { ar[1+k, 3+l] = tmp[k, l]; } } }
+  c[6..7, 1..9] = ((a[3..4, 1..9] * b[1..2, 0..8]) - -1);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..8 { for k in 0..1 { tmp[k, l] = ((ar[3+k, 1+l] * br[1+k, 0+l]) - -1); } } for l in 0..8 { for k in 0..1 { cr[6+k, 1+l] = tmp[k, l]; } } }
+  c[4..7, 1..9] = (a[4..7, 1..9] * c[3..6, 0..8]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..8 { for k in 0..3 { tmp[k, l] = (ar[4+k, 1+l] * cr[3+k, 0+l]); } } for l in 0..8 { for k in 0..3 { cr[4+k, 1+l] = tmp[k, l]; } } }
+  a[1..7, 2..5] = c[0..6, 0..3];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..3 { for k in 0..6 { tmp[k, l] = cr[0+k, 0+l]; } } for l in 0..3 { for k in 0..6 { ar[1+k, 2+l] = tmp[k, l]; } } }
+  b[1..7, 5..8] = (b[0..6, 6..9] + 3);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..3 { for k in 0..6 { tmp[k, l] = (br[0+k, 6+l] + 3); } } for l in 0..3 { for k in 0..6 { br[1+k, 5+l] = tmp[k, l]; } } }
+  for i in 0..7, j in 0..9 { if a[i, j] != ar[i, j] { return 70; } }
+  for i in 0..7, j in 0..9 { if b[i, j] != br[i, j] { return 71; } }
+  for i in 0..7, j in 0..9 { if c[i, j] != cr[i, j] { return 72; } }
+  a[5..7, 0..8] = a[5..7, 0..8];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..8 { for k in 0..2 { tmp[k, l] = ar[5+k, 0+l]; } } for l in 0..8 { for k in 0..2 { ar[5+k, 0+l] = tmp[k, l]; } } }
+  c[1..7, 4..9] = b[1..7, 2..7];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..5 { for k in 0..6 { tmp[k, l] = br[1+k, 2+l]; } } for l in 0..5 { for k in 0..6 { cr[1+k, 4+l] = tmp[k, l]; } } }
+  a[1..7, 3..9] = ((b[1..7, 2..8] - b[0..6, 2..8]) - a[1..7, 2..8]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..6 { for k in 0..6 { tmp[k, l] = ((br[1+k, 2+l] - br[0+k, 2+l]) - ar[1+k, 2+l]); } } for l in 0..6 { for k in 0..6 { ar[1+k, 3+l] = tmp[k, l]; } } }
+  c[4..5, 0..3] = (c[4..5, 6..9] - b[6..7, 2..5]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..3 { for k in 0..1 { tmp[k, l] = (cr[4+k, 6+l] - br[6+k, 2+l]); } } for l in 0..3 { for k in 0..1 { cr[4+k, 0+l] = tmp[k, l]; } } }
+  a[0..6, 0..8] = a[0..6, 0..8];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..8 { for k in 0..6 { tmp[k, l] = ar[0+k, 0+l]; } } for l in 0..8 { for k in 0..6 { ar[0+k, 0+l] = tmp[k, l]; } } }
+  b[0..5, 4..9] = a[0..5, 0..5];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..5 { for k in 0..5 { tmp[k, l] = ar[0+k, 0+l]; } } for l in 0..5 { for k in 0..5 { br[0+k, 4+l] = tmp[k, l]; } } }
+  b[2..3, 0..2] = ((b[5..6, 2..4] * 0) - a[5..6, 1..3]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..2 { for k in 0..1 { tmp[k, l] = ((br[5+k, 2+l] * 0) - ar[5+k, 1+l]); } } for l in 0..2 { for k in 0..1 { br[2+k, 0+l] = tmp[k, l]; } } }
+  c[4..5, 3..6] = a[3..4, 4..7];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..3 { for k in 0..1 { tmp[k, l] = ar[3+k, 4+l]; } } for l in 0..3 { for k in 0..1 { cr[4+k, 3+l] = tmp[k, l]; } } }
+  for i in 0..7, j in 0..9 { if a[i, j] != ar[i, j] { return 94; } }
+  for i in 0..7, j in 0..9 { if b[i, j] != br[i, j] { return 95; } }
+  for i in 0..7, j in 0..9 { if c[i, j] != cr[i, j] { return 96; } }
+  a[1..5, 6..9] = (c[2..6, 6..9] - b[3..7, 0..3]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..3 { for k in 0..4 { tmp[k, l] = (cr[2+k, 6+l] - br[3+k, 0+l]); } } for l in 0..3 { for k in 0..4 { ar[1+k, 6+l] = tmp[k, l]; } } }
+  a[2..5, 2..3] = a[0..3, 3..4];
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..1 { for k in 0..3 { tmp[k, l] = ar[0+k, 3+l]; } } for l in 0..1 { for k in 0..3 { ar[2+k, 2+l] = tmp[k, l]; } } }
+  c[5..6, 0..8] = (c[5..6, 1..9] + b[6..7, 0..8]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..8 { for k in 0..1 { tmp[k, l] = (cr[5+k, 1+l] + br[6+k, 0+l]); } } for l in 0..8 { for k in 0..1 { cr[5+k, 0+l] = tmp[k, l]; } } }
+  b[1..6, 3..9] = ((2 + a[2..7, 2..8]) - b[1..6, 0..6]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..6 { for k in 0..5 { tmp[k, l] = ((2 + ar[2+k, 2+l]) - br[1+k, 0+l]); } } for l in 0..6 { for k in 0..5 { br[1+k, 3+l] = tmp[k, l]; } } }
+  a[1..7, 8..9] = (b[0..6, 0..1] + b[0..6, 0..1]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..1 { for k in 0..6 { tmp[k, l] = (br[0+k, 0+l] + br[0+k, 0+l]); } } for l in 0..1 { for k in 0..6 { ar[1+k, 8+l] = tmp[k, l]; } } }
+  c[6..7, 1..7] = ((3 + c[0..1, 1..7]) - c[0..1, 0..6]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..6 { for k in 0..1 { tmp[k, l] = ((3 + cr[0+k, 1+l]) - cr[0+k, 0+l]); } } for l in 0..6 { for k in 0..1 { cr[6+k, 1+l] = tmp[k, l]; } } }
+  c[2..4, 1..5] = ((c[2..4, 3..7] * c[0..2, 1..5]) - b[0..2, 4..8]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..4 { for k in 0..2 { tmp[k, l] = ((cr[2+k, 3+l] * cr[0+k, 1+l]) - br[0+k, 4+l]); } } for l in 0..4 { for k in 0..2 { cr[2+k, 1+l] = tmp[k, l]; } } }
+  c[0..6, 3..8] = (a[1..7, 3..8] - b[1..7, 3..8]);
+  { let mut tmp = Array::<i64, 2>::new(7, 9); for l in 0..5 { for k in 0..6 { tmp[k, l] = (ar[1+k, 3+l] - br[1+k, 3+l]); } } for l in 0..5 { for k in 0..6 { cr[0+k, 3+l] = tmp[k, l]; } } }
+  for i in 0..7, j in 0..9 { if a[i, j] != ar[i, j] { return 118; } }
+  for i in 0..7, j in 0..9 { if b[i, j] != br[i, j] { return 119; } }
+  for i in 0..7, j in 0..9 { if c[i, j] != cr[i, j] { return 120; } }
+  return 0;
+}

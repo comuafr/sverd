@@ -1,0 +1,5 @@
+// A huge array literal [v; N] in a const fn hits the step limit instead of allocating.
+// error: more than 20000000 steps
+const fn f() -> i64 { let a: [1000000000]i64 = [1; 1000000000]; return a[5]; }
+const X: i64 = f();
+fn main() -> i32 { return 0; }

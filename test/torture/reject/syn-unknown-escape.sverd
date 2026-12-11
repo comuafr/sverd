@@ -1,0 +1,6 @@
+// An unknown escape in a string literal is refused.
+// error: unknown escape sequence
+fn main() -> i32 {
+    let s: *u8 = "bad \q escape";
+    return 0;
+}

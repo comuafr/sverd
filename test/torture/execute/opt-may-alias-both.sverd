@@ -1,0 +1,32 @@
+// [[may_alias]] on both parameters: the same array as read view and write view, shifted loop-carried dependency
+[[noinline]] fn run([[may_alias]] x: View<i64, 1>, [[may_alias]] y: View<mut i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..y.len() { y[i] = i as i64 + 1; s += x[0]; }
+    return s;
+}
+[[noinline]] fn rs([[may_alias]] a: &i64, [[may_alias]] b: &mut i64) -> i64 {
+    *b = 1;
+    let r = *a;
+    *b = 2;
+    return r * 10 + *a;
+}
+[[noinline]] fn carry([[may_alias]] x: View<i64, 1>, [[may_alias]] y: View<mut i64, 1>) {
+    for i in 0..x.len() { y[i] = x[i] + 1; }
+}
+fn main() -> i32 {
+    let mut v = Array::<i64, 1>::new(4);
+    v[..] = 0;
+    if run(v.view(), v.view_mut()) != 4 { return 1; }
+    let mut x: i64 = 0;
+    if rs(&x, &mut x) != 12 { return 2; }
+    // y[i] = x[i] + 1 with x == y: each element becomes old + 1
+    v[..] = 5;
+    carry(v.view(), v.view_mut());
+    for i in 0..4 { if v[i] != 6 { return 3; } }
+    // a section shifted by one: x = v[0..3], y = v[1..4] share memory; the loop is carried
+    let mut w = Array::<i64, 1>::new(5);
+    for i in 0..5 { w[i] = 0; }
+    carry(w[0..4], w[1..5]);
+    for i in 0..5 { if w[i] != i as i64 { return 4 + i as i32; } }
+    return 0;
+}

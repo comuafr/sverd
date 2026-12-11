@@ -1,0 +1,3 @@
+import ops;
+pub fn left_sum(v: View<i64, 1>) -> i64 { return total(v, 0) + total_i(v); }
+[[inline]] pub fn left_shift(a: View<mut i64, 1>) { carry(a[0..a.len() - 1], a[1..a.len()]); }

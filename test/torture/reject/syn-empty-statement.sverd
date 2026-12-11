@@ -1,0 +1,6 @@
+// A stray `;` after a block is an empty statement, which the grammar does not have.
+// error: empty statement
+fn main() -> i32 {
+    if true { };
+    return 0;
+}

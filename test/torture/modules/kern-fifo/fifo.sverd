@@ -1,0 +1,25 @@
+// library: generic ring-buffer queue and stack owning their storage, Option results
+pub struct Fifo<T> { buf: Array<T, 1>, head: isize, len: isize }
+pub struct Stk<T> { buf: Array<T, 1>, top: isize }
+pub fn fifo<T>(cap: isize) -> Fifo<T> where T: Copy { return Fifo::<T> { buf: Array::<T, 1>::new(cap), head: 0, len: 0 }; }
+pub fn stk<T>(cap: isize) -> Stk<T> where T: Copy { return Stk::<T> { buf: Array::<T, 1>::new(cap), top: 0 }; }
+pub fn enq<T>(q: &mut Fifo<T>, v: T) -> bool where T: Copy {
+  let n = q.buf.len();
+  if q.len == n { return false; }
+  q.buf[(q.head + q.len) % n] = v; q.len += 1;
+  return true;
+}
+pub fn deq<T>(q: &mut Fifo<T>) -> Option<T> where T: Copy {
+  if q.len == 0 { return Option::None; }
+  let v = q.buf[q.head];
+  q.head = (q.head + 1) % q.buf.len(); q.len -= 1;
+  return Option::Some(v);
+}
+pub fn push<T>(s: &mut Stk<T>, v: T) -> bool where T: Copy {
+  if s.top == s.buf.len() { return false; }
+  s.buf[s.top] = v; s.top += 1; return true;
+}
+pub fn pop<T>(s: &mut Stk<T>) -> Option<T> where T: Copy {
+  if s.top == 0 { return Option::None; }
+  s.top -= 1; return Option::Some(s.buf[s.top]);
+}

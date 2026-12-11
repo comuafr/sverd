@@ -1,0 +1,8 @@
+// A 'i16' passed to a variadic C function is refused (no implicit promotion).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let x: i16 = 1;
+    unsafe { printf("%d\n", x); }
+    return 0;
+}
+// error: cannot pass 'i16' to a variadic function

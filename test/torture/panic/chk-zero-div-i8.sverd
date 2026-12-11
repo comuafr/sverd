@@ -1,0 +1,9 @@
+// Integer div by zero on i8.
+// panic: chk-zero-div-i8.sverd:6:22: panic: division by zero
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i8(x: i8) -> i8 { return x; }
+fn main() -> i32 {
+    let c = id_i8(7) / id_i8(0);
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

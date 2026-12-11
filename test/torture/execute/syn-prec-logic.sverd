@@ -1,0 +1,60 @@
+// Precedence table, every ordered pair `a op1 b op2 c` with op1 in {&& ||}: no parentheses must group as the plan section 4 promises.
+[[noinline]] fn iv(x: i64) -> i64 { return x; }
+[[noinline]] fn bv(x: bool) -> bool { return x; }
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let mut bad: i32 = 0;
+    if !((bv(true) && iv(8) < iv(4)) == false) { unsafe { printf("FAIL 1: true && 8 < 4\n"); } bad += 1; }
+    if !((bv(false) && iv(1) < iv(5)) == false) { unsafe { printf("FAIL 2: false && 1 < 5\n"); } bad += 1; }
+    if !((bv(true) && iv(4) <= iv(6)) == true) { unsafe { printf("FAIL 3: true && 4 <= 6\n"); } bad += 1; }
+    if !((bv(false) && iv(4) <= iv(9)) == false) { unsafe { printf("FAIL 4: false && 4 <= 9\n"); } bad += 1; }
+    if !((bv(false) && iv(7) > iv(3)) == false) { unsafe { printf("FAIL 5: false && 7 > 3\n"); } bad += 1; }
+    if !((bv(true) && iv(8) > iv(6)) == true) { unsafe { printf("FAIL 6: true && 8 > 6\n"); } bad += 1; }
+    if !((bv(true) && iv(8) >= iv(5)) == true) { unsafe { printf("FAIL 7: true && 8 >= 5\n"); } bad += 1; }
+    if !((bv(false) && iv(5) >= iv(7)) == false) { unsafe { printf("FAIL 8: false && 5 >= 7\n"); } bad += 1; }
+    if !((bv(true) && iv(8) == iv(4)) == false) { unsafe { printf("FAIL 9: true && 8 == 4\n"); } bad += 1; }
+    if !((bv(true) && iv(5) == iv(4)) == false) { unsafe { printf("FAIL 10: true && 5 == 4\n"); } bad += 1; }
+    if !((bv(false) && bv(false) == bv(true)) == false) { unsafe { printf("FAIL 11: false && false == true\n"); } bad += 1; }
+    if !((bv(true) && bv(true) == bv(true)) == true) { unsafe { printf("FAIL 12: true && true == true\n"); } bad += 1; }
+    if !((bv(false) && bv(true) == bv(false)) == false) { unsafe { printf("FAIL 13: false && true == false\n"); } bad += 1; }
+    if !((bv(false) && bv(false) == bv(true)) == false) { unsafe { printf("FAIL 14: false && false == true\n"); } bad += 1; }
+    if !((bv(false) && iv(9) != iv(4)) == false) { unsafe { printf("FAIL 15: false && 9 != 4\n"); } bad += 1; }
+    if !((bv(false) && iv(8) != iv(3)) == false) { unsafe { printf("FAIL 16: false && 8 != 3\n"); } bad += 1; }
+    if !((bv(true) && bv(false) != bv(false)) == false) { unsafe { printf("FAIL 17: true && false != false\n"); } bad += 1; }
+    if !((bv(true) && bv(false) != bv(false)) == false) { unsafe { printf("FAIL 18: true && false != false\n"); } bad += 1; }
+    if !((bv(false) && bv(false) != bv(true)) == false) { unsafe { printf("FAIL 19: false && false != true\n"); } bad += 1; }
+    if !((bv(false) && bv(true) != bv(true)) == false) { unsafe { printf("FAIL 20: false && true != true\n"); } bad += 1; }
+    if !((bv(true) && bv(false) && bv(true)) == false) { unsafe { printf("FAIL 21: true && false && true\n"); } bad += 1; }
+    if !((bv(true) && bv(true) && bv(false)) == false) { unsafe { printf("FAIL 22: true && true && false\n"); } bad += 1; }
+    if !((bv(false) && bv(true) || bv(false)) == false) { unsafe { printf("FAIL 23: false && true || false\n"); } bad += 1; }
+    if !((bv(true) && bv(true) || bv(false)) == true) { unsafe { printf("FAIL 24: true && true || false\n"); } bad += 1; }
+    if !((bv(false) && bv(true) || bv(true)) == true) { unsafe { printf("FAIL 25: false && true || true\n"); } bad += 1; }
+    if !((bv(false) && bv(false) || bv(false)) == false) { unsafe { printf("FAIL 26: false && false || false\n"); } bad += 1; }
+    if !((bv(false) || iv(8) < iv(9)) == true) { unsafe { printf("FAIL 27: false || 8 < 9\n"); } bad += 1; }
+    if !((bv(true) || iv(5) < iv(1)) == true) { unsafe { printf("FAIL 28: true || 5 < 1\n"); } bad += 1; }
+    if !((bv(false) || iv(7) <= iv(4)) == false) { unsafe { printf("FAIL 29: false || 7 <= 4\n"); } bad += 1; }
+    if !((bv(true) || iv(8) <= iv(7)) == true) { unsafe { printf("FAIL 30: true || 8 <= 7\n"); } bad += 1; }
+    if !((bv(true) || iv(3) > iv(6)) == true) { unsafe { printf("FAIL 31: true || 3 > 6\n"); } bad += 1; }
+    if !((bv(false) || iv(9) > iv(3)) == true) { unsafe { printf("FAIL 32: false || 9 > 3\n"); } bad += 1; }
+    if !((bv(true) || iv(3) >= iv(1)) == true) { unsafe { printf("FAIL 33: true || 3 >= 1\n"); } bad += 1; }
+    if !((bv(true) || iv(4) >= iv(1)) == true) { unsafe { printf("FAIL 34: true || 4 >= 1\n"); } bad += 1; }
+    if !((bv(false) || iv(3) == iv(3)) == true) { unsafe { printf("FAIL 35: false || 3 == 3\n"); } bad += 1; }
+    if !((bv(true) || iv(8) == iv(5)) == true) { unsafe { printf("FAIL 36: true || 8 == 5\n"); } bad += 1; }
+    if !((bv(true) || bv(false) == bv(false)) == true) { unsafe { printf("FAIL 37: true || false == false\n"); } bad += 1; }
+    if !((bv(false) || bv(true) == bv(false)) == false) { unsafe { printf("FAIL 38: false || true == false\n"); } bad += 1; }
+    if !((bv(true) || bv(false) == bv(false)) == true) { unsafe { printf("FAIL 39: true || false == false\n"); } bad += 1; }
+    if !((bv(false) || bv(false) == bv(true)) == false) { unsafe { printf("FAIL 40: false || false == true\n"); } bad += 1; }
+    if !((bv(true) || iv(7) != iv(7)) == true) { unsafe { printf("FAIL 41: true || 7 != 7\n"); } bad += 1; }
+    if !((bv(false) || iv(8) != iv(7)) == true) { unsafe { printf("FAIL 42: false || 8 != 7\n"); } bad += 1; }
+    if !((bv(true) || bv(false) != bv(false)) == true) { unsafe { printf("FAIL 43: true || false != false\n"); } bad += 1; }
+    if !((bv(true) || bv(false) != bv(false)) == true) { unsafe { printf("FAIL 44: true || false != false\n"); } bad += 1; }
+    if !((bv(true) || bv(false) != bv(true)) == true) { unsafe { printf("FAIL 45: true || false != true\n"); } bad += 1; }
+    if !((bv(false) || bv(false) != bv(false)) == false) { unsafe { printf("FAIL 46: false || false != false\n"); } bad += 1; }
+    if !((bv(true) || bv(true) && bv(true)) == true) { unsafe { printf("FAIL 47: true || true && true\n"); } bad += 1; }
+    if !((bv(false) || bv(true) && bv(false)) == false) { unsafe { printf("FAIL 48: false || true && false\n"); } bad += 1; }
+    if !((bv(true) || bv(false) && bv(false)) == true) { unsafe { printf("FAIL 49: true || false && false\n"); } bad += 1; }
+    if !((bv(true) || bv(true) && bv(true)) == true) { unsafe { printf("FAIL 50: true || true && true\n"); } bad += 1; }
+    if !((bv(false) || bv(true) || bv(false)) == true) { unsafe { printf("FAIL 51: false || true || false\n"); } bad += 1; }
+    if !((bv(true) || bv(true) || bv(false)) == true) { unsafe { printf("FAIL 52: true || true || false\n"); } bad += 1; }
+    return bad;
+}

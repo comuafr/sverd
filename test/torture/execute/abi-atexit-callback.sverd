@@ -1,0 +1,15 @@
+// A Sverd function registered with atexit runs after main returns, in reverse registration order, and can read state through a C-owned buffer.
+extern "C" { fn atexit(f: fn()) -> i32; fn printf(f: *u8, ...) -> i32; fn malloc(n: usize) -> *mut void; }
+pub extern "C" fn first() { unsafe { printf("first registered, runs last\n"); } }
+pub extern "C" fn second() { unsafe { printf("second registered, runs first\n"); } }
+fn main() -> i32 {
+    unsafe {
+        if atexit(first) != 0 { return 1; }
+        if atexit(second) != 0 { return 2; }
+        printf("main done\n");
+    }
+    return 0;
+}
+// stdout: main done
+// stdout: second registered, runs first
+// stdout: first registered, runs last

@@ -1,0 +1,6 @@
+// A for step of zero panics at run time (an error at compile time).
+// panic: step
+const fn sum(s: isize) -> isize { let mut t: isize = 0; for i in 0..10 step s { t += i; } return t; }
+const OK: isize = sum(3);
+[[noinline]] fn opaque(i: isize) -> isize { return i; }
+fn main() -> i32 { return (OK + sum(opaque(0))) as i32; }

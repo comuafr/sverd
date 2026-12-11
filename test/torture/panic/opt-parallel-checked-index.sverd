@@ -1,0 +1,10 @@
+// parallel for body with a checked index: the out-of-bounds iteration panics even though earlier ones wrote
+// panic: out of bounds
+[[noinline]] fn run(a: View<mut i64, 1>, k: isize) {
+    parallel for i in 0..a.len() { a[i + k] = i as i64; }
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(17);
+    run(a.view_mut(), 1);
+    return 0;
+}

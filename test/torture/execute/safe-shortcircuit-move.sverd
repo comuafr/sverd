@@ -1,0 +1,24 @@
+// A move on the right of && / ||: drop at the use when taken, at scope end otherwise.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn malloc(n: usize) -> *mut void; fn free(p: *mut void); }
+struct Box { id: i32, p: *mut i32 }
+fn drop(b: &mut Box) { unsafe { printf("~%d\n", b.id); free(b.p as *mut void); } }
+fn newb(id: i32) -> Box { unsafe { let p = malloc(4) as *mut i32; *p = id * 10; return Box { id: id, p: p }; } }
+fn val(b: &Box) -> i32 { unsafe { return *b.p; } }
+fn eat(b: Box) -> i32 { return val(&b); }
+fn gate(b: Box, c: bool) -> bool { return c; }
+fn main() -> i32 {
+    let a = newb(1);
+    let b = newb(2);
+    let r1 = false && gate(a, true);
+    let r2 = true || gate(b, true);
+    unsafe { printf("r %d %d\n", r1 as i32, r2 as i32); }
+    let c = newb(3);
+    let r3 = true && gate(c, true);
+    unsafe { printf("r3 %d\n", r3 as i32); }
+    return 0;
+}
+// stdout: r 0 1
+// stdout: ~3
+// stdout: r3 1
+// stdout: ~2
+// stdout: ~1

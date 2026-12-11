@@ -1,0 +1,9 @@
+// Integer div by zero on usize.
+// panic: chk-zero-div-usize.sverd:6:25: panic: division by zero
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_usize(x: usize) -> usize { return x; }
+fn main() -> i32 {
+    let c = id_usize(7) / id_usize(0);
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

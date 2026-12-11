@@ -1,0 +1,6 @@
+// A range is only a loop bound or a section index, never a value (plan 4).
+// error: expected
+fn main() -> i32 {
+    let r = 0..3;
+    return 0;
+}

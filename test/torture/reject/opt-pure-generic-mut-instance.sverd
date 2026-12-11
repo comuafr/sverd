@@ -1,0 +1,8 @@
+// A [[pure]] generic instantiated with &mut i64 is refused at the call that makes the instance
+// error: cannot take a '&mut i64'
+[[pure]] fn f<T>(x: T) -> i64 where T: Copy { return 1; }
+fn main() -> i32 {
+    let mut a: i64 = 0;
+    let r = f(&mut a);
+    return r as i32;
+}

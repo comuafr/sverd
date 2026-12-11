@@ -1,0 +1,12 @@
+// A generic store through &mut T of a view of an inner local.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn put<T>(o: &mut T, x: T) { *o = x; }
+fn main() -> i32 {
+    let a = mk(3);
+    let mut o = [a.view()];
+    { let b = mk(3); put(&mut o[0], b.view()); }
+    unsafe { printf("%d\n", o[0][0]); }
+    return 0;
+}
+// error: use of 'o' after 'b', which it refers to, went out of scope

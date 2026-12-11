@@ -1,0 +1,37 @@
+// pairwise forces with parallel for over particles and reduce inside; momentum conservation is checked exactly with dyadic values
+struct Bodies { x: Array<f64, 1>, v: Array<f64, 1>, m: Array<f64, 1> }
+[[noinline]] fn force(b: &Bodies, f: View<mut f64, 1>) {
+  let n = b.x.len();
+  parallel for i in 0..n {
+    let mut s = 0.0;
+    for j in 0..n { if j != i { s += b.m[j] * (b.x[j] - b.x[i]); } }
+    f[i] = s * b.m[i];
+  }
+}
+fn total(v: View<f64, 1>, m: View<f64, 1>) -> f64 {
+  let mut p = 0.0;
+  reduce(+: p) for i in 0..v.len() { p += v[i] * m[i]; }
+  return p;
+}
+fn main() -> i32 {
+  let n: isize = 16;
+  let mut b = Bodies { x: Array::<f64, 1>::new(n), v: Array::<f64, 1>::new(n), m: Array::<f64, 1>::new(n) };
+  for i in 0..n { b.x[i] = ((i * 5) % 16) as f64 * 0.25; b.v[i] = 0.0; b.m[i] = (1 << (i % 4)) as f64; }
+  let mut f = Array::<f64, 1>::new(n);
+  for it in 0..20 {
+    force(&b, f);
+    // force is antisymmetric: its sum is exactly zero with these dyadic values
+    let mut s = 0.0;
+    for i in 0..n { s += f[i]; }
+    if abs(s) > 1e-9 { return 1; }
+    for i in 0..n { b.v[i] += 0.015625 * f[i] / b.m[i]; }
+    b.x[..] = b.x + 0.015625 * b.v;
+  }
+  if abs(total(b.v, b.m)) > 1e-9 { return 2; }
+  let mut c = 0.0;
+  for i in 0..n { c += b.m[i] * b.x[i]; }
+  let mut c0 = 0.0;
+  for i in 0..n { c0 += b.m[i] * (((i * 5) % 16) as f64 * 0.25); }
+  if abs(c - c0) > 1e-9 { return 3; }
+  return 0;
+}

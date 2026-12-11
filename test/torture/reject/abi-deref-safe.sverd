@@ -1,0 +1,9 @@
+// Dereferencing a raw pointer outside unsafe, in a nested block after an unsafe one.
+fn main() -> i32 {
+    let x: i32 = 1;
+    let p = &x as *i32;
+    unsafe { let a = *p; }
+    { let b = *p; }
+    return 0;
+}
+// error: dereferencing a raw pointer requires an 'unsafe' block

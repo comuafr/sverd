@@ -1,0 +1,7 @@
+// A pointer converts to usize only, not to i32.
+fn main() -> i32 {
+    let mut x: i32 = 5;
+    unsafe { let p = &mut x as *mut i32; let q = p as i32; }
+    return 0;
+}
+// error: cannot cast '*mut i32' to 'i32'

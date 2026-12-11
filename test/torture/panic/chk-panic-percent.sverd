@@ -1,0 +1,10 @@
+// A panic message with a percent sign is printed literally.
+// panic: chk-panic-percent.sverd:7:5: panic: 100%s %d done
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    panic("100%s %d done");
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

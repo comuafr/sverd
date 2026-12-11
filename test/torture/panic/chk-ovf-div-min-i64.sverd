@@ -1,0 +1,9 @@
+// MIN / -1 on i64 overflows.
+// panic: chk-ovf-div-min-i64.sverd:6:52: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i64(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    let c = id_i64(-9223372036854775807i64 - 1i64) / id_i64(-1);
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

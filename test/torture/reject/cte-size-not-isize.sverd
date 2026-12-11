@@ -1,0 +1,4 @@
+// A constant of type i32 used as an array size.
+// error: expected 'isize', found 'i32'
+const A: i32 = 3;
+fn main() -> i32 { let a: [A]i32 = [0; 3]; return 0; }

@@ -1,0 +1,18 @@
+// library: a pub constant used as an array size, a const fn table and kernels that use them; a private constant used by a pub generic
+pub const N: isize = 16;
+const SCALE: i64 = 3;
+pub const fn tri(n: isize) -> isize { return n * (n + 1) / 2; }
+pub const TRI: [16]i64 = mk_tri();
+const fn mk_tri() -> [16]i64 {
+  let mut t: [16]i64 = [0; 16];
+  for i in 0..16 { t[i] = tri(i) as i64; }
+  return t;
+}
+pub fn prefix(x: View<mut i64, 1>) { for i in 1..x.len() { x[i] += x[i - 1]; } }
+pub fn scaled<T>(x: T) -> T where T: Copy { return pick(x, SCALE); }
+fn pick<T>(x: T, k: i64) -> T where T: Copy { return x; }
+pub fn weighted_sum(x: View<i64, 1>) -> i64 {
+  let mut s: i64 = 0;
+  reduce(+: s) for i in 0..x.len() { s += x[i] * SCALE; }
+  return s;
+}

@@ -1,0 +1,11 @@
+// Range MIN..MAX.
+// panic: chk-for-range-extreme.sverd:8:5: panic: the range of the loop is too long for 'isize'
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut n = 0;
+    for i in id(-9223372036854775807 - 1)..id(9223372036854775807) { n += 1; if n > 3 { break; } }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

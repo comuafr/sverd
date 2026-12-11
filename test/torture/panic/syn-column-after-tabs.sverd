@@ -1,0 +1,10 @@
+// Line and column of a panic after a block comment, a string with escapes, tabs and a non-ASCII comment on the earlier lines.
+// panic: syn-column-after-tabs.sverd:8:26: panic: division by zero
+extern "C" { fn puts(s: *u8) -> i32; }
+[[noinline]] fn d(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    let s: *u8 = "a\nb\\"; /* é */ // 日本語
+	/* x
+	  y */ let k: i64 = 100 / d(0);
+    return k as i32;
+}

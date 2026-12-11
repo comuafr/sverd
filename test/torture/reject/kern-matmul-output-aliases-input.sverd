@@ -1,0 +1,15 @@
+// c = a * b with the output the same array as an input: refused as an overlap of arguments (3.4 rule 1)
+// error: arguments 1 and 3 may overlap
+fn matmul(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+  for i in 0..c.extent(0), j in 0..c.extent(1) {
+    let mut s = 0.0;
+    for k in 0..a.extent(1) { s += a[i, k] * b[k, j]; }
+    c[i, j] = s;
+  }
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(3, 3);
+  let b = Array::<f64, 2>::new(3, 3);
+  matmul(a, b, a);
+  return 0;
+}

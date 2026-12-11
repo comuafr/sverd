@@ -1,0 +1,42 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/prog.sverd
+// RUN: bash -c '%sverdc %t.d/nonexistent.sverd > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=NOFILE --input-file=%t.err
+// RUN: bash -c '%sverdc %t.d > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=DIR --input-file=%t.err
+// RUN: cp %t.d/prog.sverd %t.d/unreadable.sverd && chmod 000 %t.d/unreadable.sverd
+// RUN: bash -c '%sverdc %t.d/unreadable.sverd > %t.out 2> %t.err; test $? -eq 2'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=PERM --input-file=%t.err
+// RUN: chmod 644 %t.d/unreadable.sverd
+// RUN: cp /dev/null %t.d/empty.sverd
+// RUN: bash -c '%sverdc %t.d/empty.sverd -o %t.d/empty > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=EMPTY --input-file=%t.err
+// RUN: %sverdc -c %t.d/empty.sverd -o %t.d/empty.o
+// RUN: %sverdc --emit-ast %t.d/empty.sverd | %FileCheck %s --check-prefix=EMPTYAST
+// RUN: %sverdc --emit-hir %t.d/empty.sverd | %FileCheck %s --check-prefix=EMPTYHIR
+// RUN: %sverdc --emit-llvm %t.d/empty.sverd | %FileCheck %s --check-prefix=EMPTYLL
+// RUN: cp %t.d/prog.sverd %t.d/noext && %sverdc %t.d/noext -o %t.d/noext.x && %t.d/noext.x | %FileCheck %s --check-prefix=OUT
+// RUN: cp %t.d/prog.sverd %t.d/prog.txt && %sverdc %t.d/prog.txt -o %t.d/txt.x && %t.d/txt.x | %FileCheck %s --check-prefix=OUT
+
+// Inputs that cannot be read are usage errors (status 2); an empty file is a valid
+// module with no main (status 1 only when a program is to be linked); a name
+// without the .sverd extension is accepted.
+
+// NOFILE: sverdc: error: cannot read '{{.*}}nonexistent.sverd': No such file or directory
+// DIR: sverdc: error: cannot read '{{.*}}': Is a directory
+// PERM: sverdc: error: cannot read '{{.*}}unreadable.sverd': Permission denied
+// EMPTY: sverdc: error: '{{.*}}empty.sverd' has no 'main' function: nothing to link a program from (use '-c' for an object file)
+// EMPTYAST: (module empty)
+// EMPTYHIR: module empty
+// EMPTYLL: ModuleID
+// OUT: hello
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("hello\n"); }
+    return 0;
+}

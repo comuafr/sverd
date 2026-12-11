@@ -1,0 +1,33 @@
+// x = f(&mut x) / x = f(&x) with an aggregate result: the result is built apart from the destination
+struct P { a: i64, b: i64, c: i64 }
+struct O { p: P, n: i64 }
+[[noinline]] fn adv(q: &mut P) -> P { q.a += 1; let r = P { a: q.b, b: q.a, c: q.c }; q.c = 99; return r; }
+[[noinline]] fn peek(q: &P) -> P { return P { a: q.c, b: q.a, c: q.b }; }
+[[noinline]] fn mk(q: &P, r: &P) -> P { return P { a: q.a + r.a, b: q.b + r.b, c: q.c + r.c }; }
+fn main() -> i32 {
+    let mut p = P { a: 1, b: 2, c: 3 };
+    p = adv(&mut p);
+    if p.a != 2 || p.b != 2 || p.c != 3 { return 1; }
+    p = peek(&p);
+    if p.a != 3 || p.b != 2 || p.c != 2 { return 2; }
+    p = mk(&p, &p);
+    if p.a != 6 || p.b != 4 || p.c != 4 { return 3; }
+    let mut o = O { p: P { a: 1, b: 2, c: 3 }, n: 5 };
+    o.p = adv(&mut o.p);
+    if o.p.a != 2 || o.p.b != 2 || o.p.c != 3 || o.n != 5 { return 4; }
+    o.p = peek(&o.p);
+    if o.p.a != 3 || o.p.b != 2 || o.p.c != 2 { return 5; }
+    let mut arr = [P { a: 1, b: 2, c: 3 }, P { a: 4, b: 5, c: 6 }];
+    arr[1] = adv(&mut arr[1]);
+    if arr[1].a != 5 || arr[1].b != 5 || arr[1].c != 6 { return 6; }
+    arr[0] = mk(&arr[0], &arr[1]);
+    if arr[0].a != 6 || arr[0].b != 7 || arr[0].c != 9 { return 7; }
+    let r = &mut o.p;
+    *r = peek(r);
+    if o.p.a != 2 || o.p.b != 3 || o.p.c != 2 { return 8; }
+    let mut h = Array::<P, 1>::new(2);
+    h[0] = P { a: 1, b: 2, c: 3 };
+    h[0] = adv(&mut h[0]);
+    if h[0].a != 2 || h[0].b != 2 || h[0].c != 3 { return 9; }
+    return 0;
+}

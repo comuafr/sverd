@@ -1,0 +1,12 @@
+// Assigning through a &mut to the root invalidates a live view (3.4 rule 3 extension).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn main() -> i32 {
+    let mut a = mk(1000);
+    let v = a.view();
+    let r = &mut a;
+    *r = mk(1);
+    unsafe { printf("%d\n", v[0]); }
+    return 0;
+}
+// error: use of 'v' after 'a', which it refers to, was assigned

@@ -1,0 +1,32 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/prog.sverd
+// RUN: %sverdc  %t.d/prog.sverd -o %t.d/out.x > %t.stdout 2> %t.stderr && test ! -s %t.stdout && test ! -s %t.stderr && test -s %t.d/out.x
+// RUN: %sverdc -c %t.d/prog.sverd -o %t.d/out.o > %t.stdout 2> %t.stderr && test ! -s %t.stdout && test ! -s %t.stderr && test -s %t.d/out.o
+// RUN: %sverdc -S %t.d/prog.sverd -o %t.d/out.s > %t.stdout 2> %t.stderr && test ! -s %t.stdout && test ! -s %t.stderr && test -s %t.d/out.s
+// RUN: %sverdc --emit-ast %t.d/prog.sverd -o %t.d/out.ast > %t.stdout 2> %t.stderr && test ! -s %t.stdout && test ! -s %t.stderr && test -s %t.d/out.ast
+// RUN: %sverdc --emit-hir %t.d/prog.sverd -o %t.d/out.hir > %t.stdout 2> %t.stderr && test ! -s %t.stdout && test ! -s %t.stderr && test -s %t.d/out.hir
+// RUN: %sverdc --emit-llvm %t.d/prog.sverd -o %t.d/out.ll > %t.stdout 2> %t.stderr && test ! -s %t.stdout && test ! -s %t.stderr && test -s %t.d/out.ll
+// RUN: %t.d/out.x | %FileCheck %s --check-prefix=OUT
+// RUN: nm %t.d/out.o | %FileCheck %s --check-prefix=OBJ
+// RUN: %FileCheck %s --check-prefix=ASM --input-file=%t.d/out.s
+// RUN: %FileCheck %s --check-prefix=AST --input-file=%t.d/out.ast
+// RUN: %FileCheck %s --check-prefix=HIR --input-file=%t.d/out.hir
+// RUN: %FileCheck %s --check-prefix=LL --input-file=%t.d/out.ll
+// RUN: %sverdc -c %t.d/prog.sverd -o %t.d/a1.o -o %t.d/a2.o && test ! -e %t.d/a1.o && test -f %t.d/a2.o
+// RUN: %sverdc %t.d/prog.sverd -o %t.d/-c && test -x %t.d/-c
+
+// -o with each action writes the file named, nothing on stdout or stderr; the last
+// -o wins; the word after -o is a file name even when it looks like an option.
+
+// OUT: hello
+// OBJ: T main
+// ASM: main:
+// AST: (module prog)
+// HIR: module prog
+// LL: define {{.*}}i32 @main()
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("hello\n"); }
+    return 0;
+}

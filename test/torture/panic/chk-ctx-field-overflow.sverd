@@ -1,0 +1,13 @@
+// Overflow of a struct field of type i8.
+// panic: chk-ctx-field-overflow.sverd:9:5: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+struct P { x: i8 }
+fn main() -> i32 {
+    let mut p = P { x: id(127) as i8 };
+    p.x += 1;
+    unsafe { printf("%d\n", p.x as i32); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

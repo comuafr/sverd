@@ -1,0 +1,518 @@
+// Every binary operator on 8 and 16 bit integers at boundary values, compile time against run time (3.10).
+[[noinline]] fn o_i8(x: i8) -> i8 { return x; }
+const fn op_i8(a: i8, b: i8, k: i32) -> i8 {
+    if k == 0 { return a + b; }
+    if k == 1 { return a - b; }
+    if k == 2 { return a * b; }
+    if k == 3 { return a / b; }
+    if k == 4 { return a % b; }
+    if k == 5 { return a & b; }
+    if k == 6 { return a | b; }
+    if k == 7 { return a ^ b; }
+    if k == 8 { return a << b; }
+    if k == 9 { return a >> b; }
+    return 0;
+}
+const fn cmp_i8(a: i8, b: i8) -> i32 {
+    return (a == b) as i32 + (a != b) as i32 * 2 + (a < b) as i32 * 4 + (a <= b) as i32 * 8 + (a > b) as i32 * 16 + (a >= b) as i32 * 32;
+}
+[[noinline]] fn o_i16(x: i16) -> i16 { return x; }
+const fn op_i16(a: i16, b: i16, k: i32) -> i16 {
+    if k == 0 { return a + b; }
+    if k == 1 { return a - b; }
+    if k == 2 { return a * b; }
+    if k == 3 { return a / b; }
+    if k == 4 { return a % b; }
+    if k == 5 { return a & b; }
+    if k == 6 { return a | b; }
+    if k == 7 { return a ^ b; }
+    if k == 8 { return a << b; }
+    if k == 9 { return a >> b; }
+    return 0;
+}
+const fn cmp_i16(a: i16, b: i16) -> i32 {
+    return (a == b) as i32 + (a != b) as i32 * 2 + (a < b) as i32 * 4 + (a <= b) as i32 * 8 + (a > b) as i32 * 16 + (a >= b) as i32 * 32;
+}
+[[noinline]] fn o_u8(x: u8) -> u8 { return x; }
+const fn op_u8(a: u8, b: u8, k: i32) -> u8 {
+    if k == 0 { return a + b; }
+    if k == 1 { return a - b; }
+    if k == 2 { return a * b; }
+    if k == 3 { return a / b; }
+    if k == 4 { return a % b; }
+    if k == 5 { return a & b; }
+    if k == 6 { return a | b; }
+    if k == 7 { return a ^ b; }
+    if k == 8 { return a << b; }
+    if k == 9 { return a >> b; }
+    return 0;
+}
+const fn cmp_u8(a: u8, b: u8) -> i32 {
+    return (a == b) as i32 + (a != b) as i32 * 2 + (a < b) as i32 * 4 + (a <= b) as i32 * 8 + (a > b) as i32 * 16 + (a >= b) as i32 * 32;
+}
+[[noinline]] fn o_u16(x: u16) -> u16 { return x; }
+const fn op_u16(a: u16, b: u16, k: i32) -> u16 {
+    if k == 0 { return a + b; }
+    if k == 1 { return a - b; }
+    if k == 2 { return a * b; }
+    if k == 3 { return a / b; }
+    if k == 4 { return a % b; }
+    if k == 5 { return a & b; }
+    if k == 6 { return a | b; }
+    if k == 7 { return a ^ b; }
+    if k == 8 { return a << b; }
+    if k == 9 { return a >> b; }
+    return 0;
+}
+const fn cmp_u16(a: u16, b: u16) -> i32 {
+    return (a == b) as i32 + (a != b) as i32 * 2 + (a < b) as i32 * 4 + (a <= b) as i32 * 8 + (a > b) as i32 * 16 + (a >= b) as i32 * 32;
+}
+const K1: i8 = op_i8((-1), 3, 0);
+const K2: i8 = op_i8(63, 63, 0);
+const K3: i8 = op_i8((-127 - 1), 3, 0);
+const K4: i8 = op_i8(7, 3, 0);
+const K5: i8 = op_i8((-127), 7, 0);
+const K6: i8 = op_i8((-127 - 1), 0, 1);
+const K7: i8 = op_i8(63, 63, 1);
+const K8: i8 = op_i8(63, 126, 1);
+const K9: i8 = op_i8(126, 127, 1);
+const K10: i8 = op_i8(3, 7, 1);
+const K11: i8 = op_i8(126, 0, 2);
+const K12: i8 = op_i8(0, 127, 2);
+const K13: i8 = op_i8((-1), 127, 2);
+const K14: i8 = op_i8(1, 7, 2);
+const K15: i8 = op_i8(7, (-1), 2);
+const K16: i8 = op_i8((-1), 63, 3);
+const K17: i8 = op_i8((-127), 63, 3);
+const K18: i8 = op_i8(1, 126, 3);
+const K19: i8 = op_i8(3, (-127 - 1), 3);
+const K20: i8 = op_i8((-127), 1, 3);
+const K21: i8 = op_i8(1, 3, 4);
+const K22: i8 = op_i8(127, 127, 4);
+const K23: i8 = op_i8(7, (-127), 4);
+const K24: i8 = op_i8((-127), 126, 4);
+const K25: i8 = op_i8(7, (-127 - 1), 4);
+const K26: i8 = op_i8((-127), 0, 5);
+const K27: i8 = op_i8(1, 63, 5);
+const K28: i8 = op_i8(3, 3, 5);
+const K29: i8 = op_i8(7, 7, 5);
+const K30: i8 = op_i8(3, (-127 - 1), 5);
+const K31: i8 = op_i8(126, 126, 6);
+const K32: i8 = op_i8(0, 1, 6);
+const K33: i8 = op_i8(7, 3, 6);
+const K34: i8 = op_i8((-1), 3, 6);
+const K35: i8 = op_i8(1, 1, 6);
+const K36: i8 = op_i8(3, 63, 7);
+const K37: i8 = op_i8(1, (-1), 7);
+const K38: i8 = op_i8(1, 63, 7);
+const K39: i8 = op_i8(127, 1, 7);
+const K40: i8 = op_i8(126, 63, 7);
+const K41: i8 = op_i8((-1), 3, 8);
+const K42: i8 = op_i8(7, 0, 8);
+const K43: i8 = op_i8(3, 0, 8);
+const K44: i8 = op_i8((-127), 0, 8);
+const K45: i8 = op_i8((-1), 0, 8);
+const K46: i8 = op_i8(0, 3, 9);
+const K47: i8 = op_i8(0, 7, 9);
+const K48: i8 = op_i8(7, 3, 9);
+const K49: i8 = op_i8((-127 - 1), 1, 9);
+const K50: i8 = op_i8((-1), 3, 9);
+const K51: i32 = cmp_i8((-127 - 1), 127);
+const K52: i32 = cmp_i8(127, (-127 - 1));
+const K53: i32 = cmp_i8(0, 0);
+const K54: i32 = cmp_i8(1, 3);
+const K55: i32 = cmp_i8(127, 127);
+const K56: i32 = cmp_i8((-127 - 1), (-127 - 1));
+const K57: i16 = op_i16((-32767 - 1), 32767, 0);
+const K58: i16 = op_i16((-32767 - 1), 32766, 0);
+const K59: i16 = op_i16(32767, (-1), 0);
+const K60: i16 = op_i16(3, (-32767 - 1), 0);
+const K61: i16 = op_i16(7, 16383, 0);
+const K62: i16 = op_i16(0, 1, 1);
+const K63: i16 = op_i16(1, 32767, 1);
+const K64: i16 = op_i16(32766, 1, 1);
+const K65: i16 = op_i16(32766, 3, 1);
+const K66: i16 = op_i16(7, 16383, 1);
+const K67: i16 = op_i16(0, 1, 2);
+const K68: i16 = op_i16((-1), 0, 2);
+const K69: i16 = op_i16(7, (-1), 2);
+const K70: i16 = op_i16(1, 0, 2);
+const K71: i16 = op_i16(1, 7, 2);
+const K72: i16 = op_i16(1, (-32767), 3);
+const K73: i16 = op_i16(3, 32766, 3);
+const K74: i16 = op_i16(3, 16383, 3);
+const K75: i16 = op_i16(32766, 32767, 3);
+const K76: i16 = op_i16(32766, 16383, 3);
+const K78: i16 = op_i16(3, (-32767), 4);
+const K79: i16 = op_i16((-32767 - 1), (-32767 - 1), 4);
+const K80: i16 = op_i16(0, (-32767), 4);
+const K81: i16 = op_i16((-1), 32767, 4);
+const K82: i16 = op_i16((-32767 - 1), 1, 5);
+const K83: i16 = op_i16((-32767), 16383, 5);
+const K84: i16 = op_i16(3, 32767, 5);
+const K85: i16 = op_i16((-1), 32767, 5);
+const K86: i16 = op_i16((-32767 - 1), 0, 5);
+const K87: i16 = op_i16(0, 16383, 6);
+const K88: i16 = op_i16(7, 16383, 6);
+const K89: i16 = op_i16((-32767), 1, 6);
+const K90: i16 = op_i16((-32767 - 1), (-1), 6);
+const K91: i16 = op_i16(7, (-32767 - 1), 6);
+const K92: i16 = op_i16(32766, 16383, 7);
+const K93: i16 = op_i16((-32767 - 1), 7, 7);
+const K94: i16 = op_i16((-1), 32766, 7);
+const K95: i16 = op_i16((-1), 3, 7);
+const K96: i16 = op_i16((-32767), 16383, 7);
+const K97: i16 = op_i16((-1), 1, 8);
+const K98: i16 = op_i16(1, 7, 8);
+const K99: i16 = op_i16(16383, 1, 8);
+const K100: i16 = op_i16(0, 0, 8);
+const K101: i16 = op_i16(3, 1, 8);
+const K102: i16 = op_i16((-1), 3, 9);
+const K103: i16 = op_i16((-1), 7, 9);
+const K104: i16 = op_i16(3, 7, 9);
+const K105: i16 = op_i16(0, 0, 9);
+const K106: i16 = op_i16(7, 0, 9);
+const K107: i32 = cmp_i16((-32767 - 1), 32767);
+const K108: i32 = cmp_i16(32767, (-32767 - 1));
+const K109: i32 = cmp_i16(0, 0);
+const K110: i32 = cmp_i16(1, 3);
+const K111: i32 = cmp_i16(32767, 32767);
+const K112: i32 = cmp_i16((-32767 - 1), (-32767 - 1));
+const K113: u8 = op_u8(2, 3, 0);
+const K114: u8 = op_u8(127, 1, 0);
+const K115: u8 = op_u8(127, 0, 0);
+const K116: u8 = op_u8(2, 0, 0);
+const K117: u8 = op_u8(3, 1, 0);
+const K118: u8 = op_u8(254, 254, 1);
+const K119: u8 = op_u8(7, 0, 1);
+const K120: u8 = op_u8(255, 127, 1);
+const K121: u8 = op_u8(3, 3, 1);
+const K122: u8 = op_u8(254, 0, 1);
+const K123: u8 = op_u8(255, 0, 2);
+const K124: u8 = op_u8(0, 7, 2);
+const K125: u8 = op_u8(1, 3, 2);
+const K126: u8 = op_u8(1, 0, 2);
+const K127: u8 = op_u8(7, 7, 2);
+const K128: u8 = op_u8(1, 255, 3);
+const K129: u8 = op_u8(7, 127, 3);
+const K130: u8 = op_u8(255, 255, 3);
+const K131: u8 = op_u8(1, 7, 3);
+const K132: u8 = op_u8(2, 127, 3);
+const K133: u8 = op_u8(127, 7, 4);
+const K134: u8 = op_u8(2, 127, 4);
+const K135: u8 = op_u8(1, 127, 4);
+const K136: u8 = op_u8(7, 7, 4);
+const K137: u8 = op_u8(2, 255, 4);
+const K138: u8 = op_u8(3, 254, 5);
+const K139: u8 = op_u8(1, 2, 5);
+const K140: u8 = op_u8(1, 3, 5);
+const K141: u8 = op_u8(7, 1, 5);
+const K142: u8 = op_u8(127, 127, 5);
+const K143: u8 = op_u8(127, 1, 6);
+const K144: u8 = op_u8(255, 255, 6);
+const K145: u8 = op_u8(255, 0, 6);
+const K146: u8 = op_u8(0, 127, 6);
+const K147: u8 = op_u8(7, 3, 6);
+const K148: u8 = op_u8(127, 0, 7);
+const K149: u8 = op_u8(0, 3, 7);
+const K150: u8 = op_u8(254, 3, 7);
+const K151: u8 = op_u8(254, 1, 7);
+const K152: u8 = op_u8(127, 1, 7);
+const K153: u8 = op_u8(3, 0, 8);
+const K154: u8 = op_u8(0, 3, 8);
+const K155: u8 = op_u8(0, 2, 8);
+const K156: u8 = op_u8(255, 0, 8);
+const K157: u8 = op_u8(1, 2, 8);
+const K158: u8 = op_u8(2, 3, 9);
+const K159: u8 = op_u8(0, 3, 9);
+const K160: u8 = op_u8(255, 2, 9);
+const K161: u8 = op_u8(1, 2, 9);
+const K162: u8 = op_u8(3, 0, 9);
+const K163: i32 = cmp_u8(0, 255);
+const K164: i32 = cmp_u8(255, 0);
+const K165: i32 = cmp_u8(0, 0);
+const K166: i32 = cmp_u8(1, 3);
+const K167: i32 = cmp_u8(255, 255);
+const K168: i32 = cmp_u8(0, 0);
+const K169: u16 = op_u16(1, 3, 0);
+const K170: u16 = op_u16(1, 7, 0);
+const K171: u16 = op_u16(7, 0, 0);
+const K172: u16 = op_u16(2, 7, 0);
+const K173: u16 = op_u16(7, 7, 0);
+const K174: u16 = op_u16(7, 2, 1);
+const K175: u16 = op_u16(65534, 7, 1);
+const K176: u16 = op_u16(32767, 0, 1);
+const K177: u16 = op_u16(32767, 7, 1);
+const K178: u16 = op_u16(65535, 32767, 1);
+const K179: u16 = op_u16(3, 2, 2);
+const K180: u16 = op_u16(0, 7, 2);
+const K181: u16 = op_u16(1, 0, 2);
+const K182: u16 = op_u16(3, 3, 2);
+const K183: u16 = op_u16(0, 3, 2);
+const K184: u16 = op_u16(1, 3, 3);
+const K185: u16 = op_u16(7, 2, 3);
+const K186: u16 = op_u16(3, 2, 3);
+const K187: u16 = op_u16(2, 65535, 3);
+const K188: u16 = op_u16(3, 3, 3);
+const K189: u16 = op_u16(32767, 2, 4);
+const K190: u16 = op_u16(2, 2, 4);
+const K191: u16 = op_u16(65534, 2, 4);
+const K192: u16 = op_u16(7, 1, 4);
+const K193: u16 = op_u16(2, 65535, 4);
+const K194: u16 = op_u16(65534, 0, 5);
+const K195: u16 = op_u16(1, 65535, 5);
+const K196: u16 = op_u16(1, 3, 5);
+const K197: u16 = op_u16(32767, 7, 5);
+const K198: u16 = op_u16(3, 65534, 5);
+const K199: u16 = op_u16(1, 2, 6);
+const K200: u16 = op_u16(7, 32767, 6);
+const K201: u16 = op_u16(1, 0, 6);
+const K202: u16 = op_u16(65535, 65534, 6);
+const K203: u16 = op_u16(0, 0, 6);
+const K204: u16 = op_u16(1, 2, 7);
+const K205: u16 = op_u16(0, 65534, 7);
+const K206: u16 = op_u16(32767, 32767, 7);
+const K207: u16 = op_u16(65535, 65535, 7);
+const K208: u16 = op_u16(7, 3, 7);
+const K209: u16 = op_u16(1, 1, 8);
+const K210: u16 = op_u16(7, 3, 8);
+const K211: u16 = op_u16(2, 3, 8);
+const K212: u16 = op_u16(3, 3, 8);
+const K213: u16 = op_u16(0, 0, 8);
+const K214: u16 = op_u16(0, 2, 9);
+const K215: u16 = op_u16(65535, 3, 9);
+const K216: u16 = op_u16(65534, 0, 9);
+const K217: u16 = op_u16(65534, 2, 9);
+const K218: u16 = op_u16(2, 2, 9);
+const K219: i32 = cmp_u16(0, 65535);
+const K220: i32 = cmp_u16(65535, 0);
+const K221: i32 = cmp_u16(0, 0);
+const K222: i32 = cmp_u16(1, 3);
+const K223: i32 = cmp_u16(65535, 65535);
+const K224: i32 = cmp_u16(0, 0);
+fn main() -> i32 {
+    if K1 != op_i8(o_i8((-1)), o_i8(3), 0) { return 1; }
+    if K2 != op_i8(o_i8(63), o_i8(63), 0) { return 2; }
+    if K3 != op_i8(o_i8((-127 - 1)), o_i8(3), 0) { return 3; }
+    if K4 != op_i8(o_i8(7), o_i8(3), 0) { return 4; }
+    if K5 != op_i8(o_i8((-127)), o_i8(7), 0) { return 5; }
+    if K6 != op_i8(o_i8((-127 - 1)), o_i8(0), 1) { return 6; }
+    if K7 != op_i8(o_i8(63), o_i8(63), 1) { return 7; }
+    if K8 != op_i8(o_i8(63), o_i8(126), 1) { return 8; }
+    if K9 != op_i8(o_i8(126), o_i8(127), 1) { return 9; }
+    if K10 != op_i8(o_i8(3), o_i8(7), 1) { return 10; }
+    if K11 != op_i8(o_i8(126), o_i8(0), 2) { return 11; }
+    if K12 != op_i8(o_i8(0), o_i8(127), 2) { return 12; }
+    if K13 != op_i8(o_i8((-1)), o_i8(127), 2) { return 13; }
+    if K14 != op_i8(o_i8(1), o_i8(7), 2) { return 14; }
+    if K15 != op_i8(o_i8(7), o_i8((-1)), 2) { return 15; }
+    if K16 != op_i8(o_i8((-1)), o_i8(63), 3) { return 16; }
+    if K17 != op_i8(o_i8((-127)), o_i8(63), 3) { return 17; }
+    if K18 != op_i8(o_i8(1), o_i8(126), 3) { return 18; }
+    if K19 != op_i8(o_i8(3), o_i8((-127 - 1)), 3) { return 19; }
+    if K20 != op_i8(o_i8((-127)), o_i8(1), 3) { return 20; }
+    if K21 != op_i8(o_i8(1), o_i8(3), 4) { return 21; }
+    if K22 != op_i8(o_i8(127), o_i8(127), 4) { return 22; }
+    if K23 != op_i8(o_i8(7), o_i8((-127)), 4) { return 23; }
+    if K24 != op_i8(o_i8((-127)), o_i8(126), 4) { return 24; }
+    if K25 != op_i8(o_i8(7), o_i8((-127 - 1)), 4) { return 25; }
+    if K26 != op_i8(o_i8((-127)), o_i8(0), 5) { return 26; }
+    if K27 != op_i8(o_i8(1), o_i8(63), 5) { return 27; }
+    if K28 != op_i8(o_i8(3), o_i8(3), 5) { return 28; }
+    if K29 != op_i8(o_i8(7), o_i8(7), 5) { return 29; }
+    if K30 != op_i8(o_i8(3), o_i8((-127 - 1)), 5) { return 30; }
+    if K31 != op_i8(o_i8(126), o_i8(126), 6) { return 31; }
+    if K32 != op_i8(o_i8(0), o_i8(1), 6) { return 32; }
+    if K33 != op_i8(o_i8(7), o_i8(3), 6) { return 33; }
+    if K34 != op_i8(o_i8((-1)), o_i8(3), 6) { return 34; }
+    if K35 != op_i8(o_i8(1), o_i8(1), 6) { return 35; }
+    if K36 != op_i8(o_i8(3), o_i8(63), 7) { return 36; }
+    if K37 != op_i8(o_i8(1), o_i8((-1)), 7) { return 37; }
+    if K38 != op_i8(o_i8(1), o_i8(63), 7) { return 38; }
+    if K39 != op_i8(o_i8(127), o_i8(1), 7) { return 39; }
+    if K40 != op_i8(o_i8(126), o_i8(63), 7) { return 40; }
+    if K41 != op_i8(o_i8((-1)), o_i8(3), 8) { return 41; }
+    if K42 != op_i8(o_i8(7), o_i8(0), 8) { return 42; }
+    if K43 != op_i8(o_i8(3), o_i8(0), 8) { return 43; }
+    if K44 != op_i8(o_i8((-127)), o_i8(0), 8) { return 44; }
+    if K45 != op_i8(o_i8((-1)), o_i8(0), 8) { return 45; }
+    if K46 != op_i8(o_i8(0), o_i8(3), 9) { return 46; }
+    if K47 != op_i8(o_i8(0), o_i8(7), 9) { return 47; }
+    if K48 != op_i8(o_i8(7), o_i8(3), 9) { return 48; }
+    if K49 != op_i8(o_i8((-127 - 1)), o_i8(1), 9) { return 49; }
+    if K50 != op_i8(o_i8((-1)), o_i8(3), 9) { return 50; }
+    if K51 != cmp_i8(o_i8((-127 - 1)), o_i8(127)) { return 51; }
+    if K52 != cmp_i8(o_i8(127), o_i8((-127 - 1))) { return 52; }
+    if K53 != cmp_i8(o_i8(0), o_i8(0)) { return 53; }
+    if K54 != cmp_i8(o_i8(1), o_i8(3)) { return 54; }
+    if K55 != cmp_i8(o_i8(127), o_i8(127)) { return 55; }
+    if K56 != cmp_i8(o_i8((-127 - 1)), o_i8((-127 - 1))) { return 56; }
+    if K57 != op_i16(o_i16((-32767 - 1)), o_i16(32767), 0) { return 57; }
+    if K58 != op_i16(o_i16((-32767 - 1)), o_i16(32766), 0) { return 58; }
+    if K59 != op_i16(o_i16(32767), o_i16((-1)), 0) { return 59; }
+    if K60 != op_i16(o_i16(3), o_i16((-32767 - 1)), 0) { return 60; }
+    if K61 != op_i16(o_i16(7), o_i16(16383), 0) { return 61; }
+    if K62 != op_i16(o_i16(0), o_i16(1), 1) { return 62; }
+    if K63 != op_i16(o_i16(1), o_i16(32767), 1) { return 63; }
+    if K64 != op_i16(o_i16(32766), o_i16(1), 1) { return 64; }
+    if K65 != op_i16(o_i16(32766), o_i16(3), 1) { return 65; }
+    if K66 != op_i16(o_i16(7), o_i16(16383), 1) { return 66; }
+    if K67 != op_i16(o_i16(0), o_i16(1), 2) { return 67; }
+    if K68 != op_i16(o_i16((-1)), o_i16(0), 2) { return 68; }
+    if K69 != op_i16(o_i16(7), o_i16((-1)), 2) { return 69; }
+    if K70 != op_i16(o_i16(1), o_i16(0), 2) { return 70; }
+    if K71 != op_i16(o_i16(1), o_i16(7), 2) { return 71; }
+    if K72 != op_i16(o_i16(1), o_i16((-32767)), 3) { return 72; }
+    if K73 != op_i16(o_i16(3), o_i16(32766), 3) { return 73; }
+    if K74 != op_i16(o_i16(3), o_i16(16383), 3) { return 74; }
+    if K75 != op_i16(o_i16(32766), o_i16(32767), 3) { return 75; }
+    if K76 != op_i16(o_i16(32766), o_i16(16383), 3) { return 76; }
+    if K78 != op_i16(o_i16(3), o_i16((-32767)), 4) { return 78; }
+    if K79 != op_i16(o_i16((-32767 - 1)), o_i16((-32767 - 1)), 4) { return 79; }
+    if K80 != op_i16(o_i16(0), o_i16((-32767)), 4) { return 80; }
+    if K81 != op_i16(o_i16((-1)), o_i16(32767), 4) { return 81; }
+    if K82 != op_i16(o_i16((-32767 - 1)), o_i16(1), 5) { return 82; }
+    if K83 != op_i16(o_i16((-32767)), o_i16(16383), 5) { return 83; }
+    if K84 != op_i16(o_i16(3), o_i16(32767), 5) { return 84; }
+    if K85 != op_i16(o_i16((-1)), o_i16(32767), 5) { return 85; }
+    if K86 != op_i16(o_i16((-32767 - 1)), o_i16(0), 5) { return 86; }
+    if K87 != op_i16(o_i16(0), o_i16(16383), 6) { return 87; }
+    if K88 != op_i16(o_i16(7), o_i16(16383), 6) { return 88; }
+    if K89 != op_i16(o_i16((-32767)), o_i16(1), 6) { return 89; }
+    if K90 != op_i16(o_i16((-32767 - 1)), o_i16((-1)), 6) { return 90; }
+    if K91 != op_i16(o_i16(7), o_i16((-32767 - 1)), 6) { return 91; }
+    if K92 != op_i16(o_i16(32766), o_i16(16383), 7) { return 92; }
+    if K93 != op_i16(o_i16((-32767 - 1)), o_i16(7), 7) { return 93; }
+    if K94 != op_i16(o_i16((-1)), o_i16(32766), 7) { return 94; }
+    if K95 != op_i16(o_i16((-1)), o_i16(3), 7) { return 95; }
+    if K96 != op_i16(o_i16((-32767)), o_i16(16383), 7) { return 96; }
+    if K97 != op_i16(o_i16((-1)), o_i16(1), 8) { return 97; }
+    if K98 != op_i16(o_i16(1), o_i16(7), 8) { return 98; }
+    if K99 != op_i16(o_i16(16383), o_i16(1), 8) { return 99; }
+    if K100 != op_i16(o_i16(0), o_i16(0), 8) { return 100; }
+    if K101 != op_i16(o_i16(3), o_i16(1), 8) { return 101; }
+    if K102 != op_i16(o_i16((-1)), o_i16(3), 9) { return 102; }
+    if K103 != op_i16(o_i16((-1)), o_i16(7), 9) { return 103; }
+    if K104 != op_i16(o_i16(3), o_i16(7), 9) { return 104; }
+    if K105 != op_i16(o_i16(0), o_i16(0), 9) { return 105; }
+    if K106 != op_i16(o_i16(7), o_i16(0), 9) { return 106; }
+    if K107 != cmp_i16(o_i16((-32767 - 1)), o_i16(32767)) { return 107; }
+    if K108 != cmp_i16(o_i16(32767), o_i16((-32767 - 1))) { return 108; }
+    if K109 != cmp_i16(o_i16(0), o_i16(0)) { return 109; }
+    if K110 != cmp_i16(o_i16(1), o_i16(3)) { return 110; }
+    if K111 != cmp_i16(o_i16(32767), o_i16(32767)) { return 111; }
+    if K112 != cmp_i16(o_i16((-32767 - 1)), o_i16((-32767 - 1))) { return 112; }
+    if K113 != op_u8(o_u8(2), o_u8(3), 0) { return 113; }
+    if K114 != op_u8(o_u8(127), o_u8(1), 0) { return 114; }
+    if K115 != op_u8(o_u8(127), o_u8(0), 0) { return 115; }
+    if K116 != op_u8(o_u8(2), o_u8(0), 0) { return 116; }
+    if K117 != op_u8(o_u8(3), o_u8(1), 0) { return 117; }
+    if K118 != op_u8(o_u8(254), o_u8(254), 1) { return 118; }
+    if K119 != op_u8(o_u8(7), o_u8(0), 1) { return 119; }
+    if K120 != op_u8(o_u8(255), o_u8(127), 1) { return 120; }
+    if K121 != op_u8(o_u8(3), o_u8(3), 1) { return 121; }
+    if K122 != op_u8(o_u8(254), o_u8(0), 1) { return 122; }
+    if K123 != op_u8(o_u8(255), o_u8(0), 2) { return 123; }
+    if K124 != op_u8(o_u8(0), o_u8(7), 2) { return 124; }
+    if K125 != op_u8(o_u8(1), o_u8(3), 2) { return 125; }
+    if K126 != op_u8(o_u8(1), o_u8(0), 2) { return 126; }
+    if K127 != op_u8(o_u8(7), o_u8(7), 2) { return 127; }
+    if K128 != op_u8(o_u8(1), o_u8(255), 3) { return 128; }
+    if K129 != op_u8(o_u8(7), o_u8(127), 3) { return 129; }
+    if K130 != op_u8(o_u8(255), o_u8(255), 3) { return 130; }
+    if K131 != op_u8(o_u8(1), o_u8(7), 3) { return 131; }
+    if K132 != op_u8(o_u8(2), o_u8(127), 3) { return 132; }
+    if K133 != op_u8(o_u8(127), o_u8(7), 4) { return 133; }
+    if K134 != op_u8(o_u8(2), o_u8(127), 4) { return 134; }
+    if K135 != op_u8(o_u8(1), o_u8(127), 4) { return 135; }
+    if K136 != op_u8(o_u8(7), o_u8(7), 4) { return 136; }
+    if K137 != op_u8(o_u8(2), o_u8(255), 4) { return 137; }
+    if K138 != op_u8(o_u8(3), o_u8(254), 5) { return 138; }
+    if K139 != op_u8(o_u8(1), o_u8(2), 5) { return 139; }
+    if K140 != op_u8(o_u8(1), o_u8(3), 5) { return 140; }
+    if K141 != op_u8(o_u8(7), o_u8(1), 5) { return 141; }
+    if K142 != op_u8(o_u8(127), o_u8(127), 5) { return 142; }
+    if K143 != op_u8(o_u8(127), o_u8(1), 6) { return 143; }
+    if K144 != op_u8(o_u8(255), o_u8(255), 6) { return 144; }
+    if K145 != op_u8(o_u8(255), o_u8(0), 6) { return 145; }
+    if K146 != op_u8(o_u8(0), o_u8(127), 6) { return 146; }
+    if K147 != op_u8(o_u8(7), o_u8(3), 6) { return 147; }
+    if K148 != op_u8(o_u8(127), o_u8(0), 7) { return 148; }
+    if K149 != op_u8(o_u8(0), o_u8(3), 7) { return 149; }
+    if K150 != op_u8(o_u8(254), o_u8(3), 7) { return 150; }
+    if K151 != op_u8(o_u8(254), o_u8(1), 7) { return 151; }
+    if K152 != op_u8(o_u8(127), o_u8(1), 7) { return 152; }
+    if K153 != op_u8(o_u8(3), o_u8(0), 8) { return 153; }
+    if K154 != op_u8(o_u8(0), o_u8(3), 8) { return 154; }
+    if K155 != op_u8(o_u8(0), o_u8(2), 8) { return 155; }
+    if K156 != op_u8(o_u8(255), o_u8(0), 8) { return 156; }
+    if K157 != op_u8(o_u8(1), o_u8(2), 8) { return 157; }
+    if K158 != op_u8(o_u8(2), o_u8(3), 9) { return 158; }
+    if K159 != op_u8(o_u8(0), o_u8(3), 9) { return 159; }
+    if K160 != op_u8(o_u8(255), o_u8(2), 9) { return 160; }
+    if K161 != op_u8(o_u8(1), o_u8(2), 9) { return 161; }
+    if K162 != op_u8(o_u8(3), o_u8(0), 9) { return 162; }
+    if K163 != cmp_u8(o_u8(0), o_u8(255)) { return 163; }
+    if K164 != cmp_u8(o_u8(255), o_u8(0)) { return 164; }
+    if K165 != cmp_u8(o_u8(0), o_u8(0)) { return 165; }
+    if K166 != cmp_u8(o_u8(1), o_u8(3)) { return 166; }
+    if K167 != cmp_u8(o_u8(255), o_u8(255)) { return 167; }
+    if K168 != cmp_u8(o_u8(0), o_u8(0)) { return 168; }
+    if K169 != op_u16(o_u16(1), o_u16(3), 0) { return 169; }
+    if K170 != op_u16(o_u16(1), o_u16(7), 0) { return 170; }
+    if K171 != op_u16(o_u16(7), o_u16(0), 0) { return 171; }
+    if K172 != op_u16(o_u16(2), o_u16(7), 0) { return 172; }
+    if K173 != op_u16(o_u16(7), o_u16(7), 0) { return 173; }
+    if K174 != op_u16(o_u16(7), o_u16(2), 1) { return 174; }
+    if K175 != op_u16(o_u16(65534), o_u16(7), 1) { return 175; }
+    if K176 != op_u16(o_u16(32767), o_u16(0), 1) { return 176; }
+    if K177 != op_u16(o_u16(32767), o_u16(7), 1) { return 177; }
+    if K178 != op_u16(o_u16(65535), o_u16(32767), 1) { return 178; }
+    if K179 != op_u16(o_u16(3), o_u16(2), 2) { return 179; }
+    if K180 != op_u16(o_u16(0), o_u16(7), 2) { return 180; }
+    if K181 != op_u16(o_u16(1), o_u16(0), 2) { return 181; }
+    if K182 != op_u16(o_u16(3), o_u16(3), 2) { return 182; }
+    if K183 != op_u16(o_u16(0), o_u16(3), 2) { return 183; }
+    if K184 != op_u16(o_u16(1), o_u16(3), 3) { return 184; }
+    if K185 != op_u16(o_u16(7), o_u16(2), 3) { return 185; }
+    if K186 != op_u16(o_u16(3), o_u16(2), 3) { return 186; }
+    if K187 != op_u16(o_u16(2), o_u16(65535), 3) { return 187; }
+    if K188 != op_u16(o_u16(3), o_u16(3), 3) { return 188; }
+    if K189 != op_u16(o_u16(32767), o_u16(2), 4) { return 189; }
+    if K190 != op_u16(o_u16(2), o_u16(2), 4) { return 190; }
+    if K191 != op_u16(o_u16(65534), o_u16(2), 4) { return 191; }
+    if K192 != op_u16(o_u16(7), o_u16(1), 4) { return 192; }
+    if K193 != op_u16(o_u16(2), o_u16(65535), 4) { return 193; }
+    if K194 != op_u16(o_u16(65534), o_u16(0), 5) { return 194; }
+    if K195 != op_u16(o_u16(1), o_u16(65535), 5) { return 195; }
+    if K196 != op_u16(o_u16(1), o_u16(3), 5) { return 196; }
+    if K197 != op_u16(o_u16(32767), o_u16(7), 5) { return 197; }
+    if K198 != op_u16(o_u16(3), o_u16(65534), 5) { return 198; }
+    if K199 != op_u16(o_u16(1), o_u16(2), 6) { return 199; }
+    if K200 != op_u16(o_u16(7), o_u16(32767), 6) { return 200; }
+    if K201 != op_u16(o_u16(1), o_u16(0), 6) { return 201; }
+    if K202 != op_u16(o_u16(65535), o_u16(65534), 6) { return 202; }
+    if K203 != op_u16(o_u16(0), o_u16(0), 6) { return 203; }
+    if K204 != op_u16(o_u16(1), o_u16(2), 7) { return 204; }
+    if K205 != op_u16(o_u16(0), o_u16(65534), 7) { return 205; }
+    if K206 != op_u16(o_u16(32767), o_u16(32767), 7) { return 206; }
+    if K207 != op_u16(o_u16(65535), o_u16(65535), 7) { return 207; }
+    if K208 != op_u16(o_u16(7), o_u16(3), 7) { return 208; }
+    if K209 != op_u16(o_u16(1), o_u16(1), 8) { return 209; }
+    if K210 != op_u16(o_u16(7), o_u16(3), 8) { return 210; }
+    if K211 != op_u16(o_u16(2), o_u16(3), 8) { return 211; }
+    if K212 != op_u16(o_u16(3), o_u16(3), 8) { return 212; }
+    if K213 != op_u16(o_u16(0), o_u16(0), 8) { return 213; }
+    if K214 != op_u16(o_u16(0), o_u16(2), 9) { return 214; }
+    if K215 != op_u16(o_u16(65535), o_u16(3), 9) { return 215; }
+    if K216 != op_u16(o_u16(65534), o_u16(0), 9) { return 216; }
+    if K217 != op_u16(o_u16(65534), o_u16(2), 9) { return 217; }
+    if K218 != op_u16(o_u16(2), o_u16(2), 9) { return 218; }
+    if K219 != cmp_u16(o_u16(0), o_u16(65535)) { return 219; }
+    if K220 != cmp_u16(o_u16(65535), o_u16(0)) { return 220; }
+    if K221 != cmp_u16(o_u16(0), o_u16(0)) { return 221; }
+    if K222 != cmp_u16(o_u16(1), o_u16(3)) { return 222; }
+    if K223 != cmp_u16(o_u16(65535), o_u16(65535)) { return 223; }
+    if K224 != cmp_u16(o_u16(0), o_u16(0)) { return 224; }
+    return 0;
+}

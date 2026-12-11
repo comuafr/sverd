@@ -1,0 +1,32 @@
+// 2D five-point stencil by sections versus explicit loops, boundary rows and columns untouched
+[[noinline]] fn step_sec(u: View<f64, 2>, v: View<mut f64, 2>) {
+  let n = u.extent(0); let m = u.extent(1);
+  v[1..n - 1, 1..m - 1] = 0.25 * (u[0..n - 2, 1..m - 1] + u[2..n, 1..m - 1] + u[1..n - 1, 0..m - 2] + u[1..n - 1, 2..m]);
+}
+[[noinline]] fn step_loop(u: View<f64, 2>, v: View<mut f64, 2>) {
+  for j in 1..u.extent(1) - 1, i in 1..u.extent(0) - 1 {
+    v[i, j] = 0.25 * (u[i - 1, j] + u[i + 1, j] + u[i, j - 1] + u[i, j + 1]);
+  }
+}
+[[noinline]] fn inplace(u: View<mut f64, 2>) {
+  // a 2D section assigned from an overlapping shifted section of itself: Fortran semantics
+  let n = u.extent(0); let m = u.extent(1);
+  u[1..n, 1..m] = u[0..n - 1, 0..m - 1] + 1.0;
+}
+fn main() -> i32 {
+  let n: isize = 8; let m: isize = 11;
+  let mut a = Array::<f64, 2>::new(n, m);
+  let mut b = Array::<f64, 2>::new(n, m);
+  let mut c = Array::<f64, 2>::new(n, m);
+  for i in 0..n, j in 0..m { a[i, j] = ((i * 7 + j * 3) % 5) as f64; }
+  b = a; c = a;
+  for k in 0..5 { step_sec(a, b); step_loop(a, c); a = b; }
+  for i in 0..n, j in 0..m { if b[i, j] != c[i, j] { return 1; } }
+  for i in 0..n { if b[i, 0] != ((i * 7) % 5) as f64 { return 2; } }
+  let mut e = Array::<f64, 2>::new(4, 4);
+  for i in 0..4, j in 0..4 { e[i, j] = (i * 4 + j) as f64; }
+  inplace(e);
+  for i in 1..4, j in 1..4 { if e[i, j] != ((i - 1) * 4 + j - 1) as f64 + 1.0 { return 3; } }
+  if e[0, 3] != 3.0 || e[3, 0] != 12.0 { return 4; }
+  return 0;
+}

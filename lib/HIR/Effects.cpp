@@ -207,6 +207,8 @@ class Analysis {
       I->Fx.Panics = true;
       return value(cast<PanicExpr>(E)->Message);
     case Expr::EK_Math:
+      if (cast<MathExpr>(E)->Checked && E->Ty->isSignedInteger())
+        I->Fx.Panics = true;
       return values(cast<MathExpr>(E)->Args);
     case Expr::EK_ArrayNew:
       // An allocation, which fails with a panic.

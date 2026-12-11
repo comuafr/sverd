@@ -1,0 +1,27 @@
+// min, max, floor, ceil, sqrt, abs, fma with NaN and signed zero: sign and NaN-ness agree between compile time and run time (3.10, 3.11).
+const fn nan() -> f64 { return 0.0 / 0.0; }
+const fn sg(x: f64) -> i32 { if x != x { return 9; } if x == 0.0 { return 1.0 / x < 0.0 ? 1 : 2; } return x < 0.0 ? 3 : 4; }
+const fn t(k: i32, x: f64, y: f64) -> i32 {
+  if k == 0 { return sg(min(x, y)); }
+  if k == 1 { return sg(max(x, y)); }
+  if k == 2 { return sg(floor(x)); }
+  if k == 3 { return sg(ceil(x)); }
+  if k == 4 { return sg(sqrt(x)); }
+  if k == 5 { return sg(abs(x)); }
+  if k == 6 { return sg(fma(x, y, -0.0)); }
+  return 0;
+}
+[[noinline]] fn o(x: f64) -> f64 { return x; }
+const fn code(k: i32) -> i32 { let n = nan(); return (k < 2 ? 0 : t(k, 0.0, -0.0)*10000 + t(k, -0.0, 0.0)*1000) + t(k, n, 1.0)*100 + t(k, 1.0, n)*10 + (k < 2 ? 0 : t(k, -0.5, -0.0)); }
+fn codeo(k: i32) -> i32 { let n = o(nan()); return (k < 2 ? 0 : t(k, o(0.0), o(-0.0))*10000 + t(k, o(-0.0), o(0.0))*1000) + t(k, n, o(1.0))*100 + t(k, o(1.0), n)*10 + (k < 2 ? 0 : t(k, o(-0.5), o(-0.0))); }
+const C0: i32 = code(0); const C1: i32 = code(1); const C2: i32 = code(2); const C3: i32 = code(3); const C4: i32 = code(4); const C5: i32 = code(5); const C6: i32 = code(6);
+fn main() -> i32 {
+    if C0 != codeo(0) { return 1; }
+    if C1 != codeo(1) { return 2; }
+    if C2 != codeo(2) { return 3; }
+    if C3 != codeo(3) { return 4; }
+    if C4 != codeo(4) { return 5; }
+    if C5 != codeo(5) { return 6; }
+    if C6 != codeo(6) { return 7; }
+    return 0;
+}

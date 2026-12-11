@@ -1,0 +1,33 @@
+// Many integer and float arguments (some on the stack): a Sverd function, via pointer, and snprintf.
+extern "C" { fn snprintf(buf: *mut u8, n: usize, fmt: *u8, ...) -> i32; fn strcmp(a: *u8, b: *u8) -> i32; }
+
+[[noinline]] fn ints(a: i32, b: i64, c: i8, d: u16, e: u8, f: i16, g: i32, h: i64, i: u32, j: i8, k: u64, l: i32) -> i64 {
+    return a as i64 + b * 2 + c as i64 * 3 + d as i64 * 4 + e as i64 * 5 + f as i64 * 6
+         + g as i64 * 7 + h * 8 + i as i64 * 9 + j as i64 * 10 + k as i64 * 11 + l as i64 * 12;
+}
+[[noinline]] fn floats(a: f64, b: f32, c: f64, d: f64, e: f32, f: f64, g: f64, h: f64, i: f64, j: f32, k: f64, l: f64) -> f64 {
+    return a + b as f64 * 2.0 + c * 3.0 + d * 4.0 + e as f64 * 5.0 + f * 6.0 + g * 7.0 + h * 8.0
+         + i * 9.0 + j as f64 * 10.0 + k * 11.0 + l * 12.0;
+}
+[[noinline]] fn mixed(a: i32, b: f64, c: i8, d: f32, e: i64, f: f64, g: u8, h: f64, i: i32, j: f64, k: i64, l: f64,
+                      m: i32, n: f64, o: i16, p: f64, q: i64, r: f64, s: i32, t: f64, u: i64, v: f64) -> f64 {
+    return (a + c as i32 + g as i32 + i + m + o as i32 + s) as f64 + (e + k + q + u) as f64
+         + b + d as f64 + f + h + j + l + n + p + r + t + v;
+}
+fn main() -> i32 {
+    // 1 + 2*2 + (-3)*3 + 4*4 + 5*5 + (-6)*6 + 7*7 + 8*8 + 9*9 + (-10)*10 + 11*11 + 12*12
+    let want: i64 = 1 + 4 - 9 + 16 + 25 - 36 + 49 + 64 + 81 - 100 + 121 + 144;
+    if ints(1, 2, -3, 4, 5, -6, 7, 8, 9, -10, 11, 12) != want { return 1; }
+    let fp: fn(i32, i64, i8, u16, u8, i16, i32, i64, u32, i8, u64, i32) -> i64 = ints;
+    if fp(1, 2, -3, 4, 5, -6, 7, 8, 9, -10, 11, 12) != want { return 2; }
+    if floats(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0) != 650.0 { return 3; }
+    if mixed(1, 0.5, 2, 0.25, 3, 0.125, 4, 1.0, 5, 2.0, 6, 3.0, 7, 4.0, 8, 5.0, 9, 6.0, 10, 7.0, 11, 8.0) != 102.875 { return 4; }
+    let mut buf: [64]u8 = [0u8; 64];
+    unsafe {
+        let n = snprintf(&mut buf as *mut [64]u8 as *mut u8, 64, "%d %ld %d %d %d %d %d %d %g %g %g %g %g %g %g %g %g %g",
+                         1, 2i64, 3, 4, 5, 6, 7, 8, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5);
+        if n != 56 { return 5; }
+        if strcmp(&buf as *[64]u8 as *u8, "1 2 3 4 5 6 7 8 1.5 2.5 3.5 4.5 5.5 6.5 7.5 8.5 9.5 10.5") != 0 { return 6; }
+    }
+    return 0;
+}

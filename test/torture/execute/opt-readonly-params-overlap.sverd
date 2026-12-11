@@ -1,0 +1,28 @@
+// read-only parameters legally alias: same view twice, overlapping sections, same reference twice, a read-only view next to an unrelated mut view
+struct Q { a: i64, b: i64 }
+[[noinline]] fn dot(x: View<i64, 1>, y: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..x.len() { s += x[i] * y[i]; } return s; }
+[[pure]] [[noinline]] fn pdot(x: View<i64, 1>, y: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..x.len() { s += x[i] * y[i]; } return s; }
+[[noinline]] fn cmp(a: &Q, b: &Q) -> i64 { return (a.a - b.a) * 100 + (a.b - b.b); }
+[[noinline]] fn into(o: View<mut i64, 1>, x: View<i64, 1>, y: View<i64, 1>) { for i in 0..o.len() { o[i] = x[i] - y[i]; } }
+fn main() -> i32 {
+    let n = 50;
+    let mut a = Array::<i64, 1>::new(n);
+    for i in 0..n { a[i] = (i * i % 17) as i64; }
+    let mut e1: i64 = 0; let mut e2: i64 = 0;
+    for i in 0..n { e1 += a[i] * a[i]; }
+    for i in 0..n - 1 { e2 += a[i] * a[i + 1]; }
+    if dot(a, a) != e1 { return 1; }
+    if pdot(a, a) != e1 { return 2; }
+    if dot(a[0..n - 1], a[1..n]) != e2 { return 3; }
+    if pdot(a[0..n - 1], a[1..n]) != e2 { return 4; }
+    let q = Q { a: 5, b: 7 };
+    if cmp(&q, &q) != 0 { return 5; }
+    let r = Q { a: 6, b: 4 };
+    if cmp(&r, &q) != 97 { return 6; }
+    let mut o = Array::<i64, 1>::new(n);
+    into(o.view_mut(), a, a);
+    for i in 0..n { if o[i] != 0 { return 7; } }
+    into(o[0..n - 1], a[1..n], a[0..n - 1]);
+    for i in 0..n - 1 { if o[i] != a[i + 1] - a[i] { return 8; } }
+    return 0;
+}

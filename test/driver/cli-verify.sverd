@@ -1,0 +1,22 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/prog.sverd
+// RUN: cd %t.d && %sverdc --verify %S/Inputs/cli/verify_ok.sverd -o v.out > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err
+// RUN: cd %t.d && %sverdc --verify %S/Inputs/cli/verify_clean.sverd -o v.out > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err
+// RUN: bash -c '%sverdc --verify %S/Inputs/cli/verify_unexpected.sverd > %t.out 2> %t.err; test $? -eq 1'
+// RUN: %FileCheck %s --check-prefix=UNEXP --input-file=%t.err
+// RUN: bash -c '%sverdc --verify %S/Inputs/cli/verify_missing.sverd > %t.out 2> %t.err; test $? -eq 1'
+// RUN: %FileCheck %s --check-prefix=MISS --input-file=%t.err
+// RUN: test ! -e %t.d/v.out && test ! -e %t.d/a.out && test ! -e %t.d/verify_clean.o
+
+// --verify compares the diagnostics with the expected-error comments: silent and
+// status 0 when they agree; status 1 with one line per difference otherwise; it
+// produces no output file.
+
+// UNEXP: verify_unexpected.sverd:1: unexpected diagnostic: expected 'i32', found 'f64'
+// MISS: verify_missing.sverd:1: expected diagnostic not produced: never happens
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("hello\n"); }
+    return 0;
+}

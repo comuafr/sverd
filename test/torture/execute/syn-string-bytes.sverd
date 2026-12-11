@@ -1,0 +1,19 @@
+// String literal bytes: every escape (\n \t \r \0 \\ \" \' \xNN), embedded NUL, high bytes, and non-escape bytes, read back one by one.
+[[noinline]] fn at(s: *u8, i: usize) -> i32 {
+    unsafe { return *((s as usize + i) as *u8) as i32; }
+}
+fn main() -> i32 {
+    let s: *u8 = "a\0b\xff\x80\r\t\"\\\'z\n\x7f\x00!";
+    let want: [16]i32 = [97, 0, 98, 255, 128, 13, 9, 34, 92, 39, 122, 10, 127, 0, 33, 0];
+    for i in 0..16 {
+        if at(s, i as usize) != want[i] { return 1 + i as i32; }
+    }
+    let e: *u8 = "";
+    if at(e, 0) != 0 { return 20; }
+    let h: *u8 = "\x41\x42\x43";
+    if at(h, 0) != 65 || at(h, 1) != 66 || at(h, 2) != 67 || at(h, 3) != 0 { return 21; }
+    let u: *u8 = "\xc3\xa9";
+    let v: *u8 = "é";
+    if at(u, 0) != at(v, 0) || at(u, 1) != at(v, 1) || at(v, 2) != 0 { return 22; }
+    return 0;
+}

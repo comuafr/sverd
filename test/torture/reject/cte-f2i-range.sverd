@@ -1,0 +1,5 @@
+// Float 256.0 does not fit u8.
+// error: the conversion of 256 to 'u8' is out of range
+const fn f(a: f64) -> u8 { return a as u8; }
+const X: u8 = f(256.0);
+fn main() -> i32 { return 0; }

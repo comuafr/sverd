@@ -1,0 +1,10 @@
+// a view returned by a function from a struct field is rooted in the struct: moving the struct invalidates it
+// error: after 'q', which it refers to, was moved
+struct Q { d: Array<i32, 1>, h: isize }
+fn peek(q: &Q) -> View<i32, 1> { return q.d[0..1]; }
+fn main() -> i32 {
+  let q = Q { d: Array::<i32, 1>::new(3), h: 0 };
+  let v = peek(&q);
+  let w = q;
+  return v[0];
+}

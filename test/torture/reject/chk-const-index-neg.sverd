@@ -1,0 +1,5 @@
+// Negative index of a const array.
+// error: index -1 is out of bounds
+const T: [3]i32 = [1, 2, 3];
+const K: i32 = T[-1];
+fn main() -> i32 { return 0; }

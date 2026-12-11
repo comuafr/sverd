@@ -1,0 +1,47 @@
+// Pascal's triangle by an in-place shifted self-addition (Fortran semantics), knapsack and longest common subsequence DP
+[[noinline]] fn pascal_row(r: View<mut i64, 1>) {
+  let n = r.len();
+  r[1..n] = r[1..n] + r[0..n - 1];
+}
+[[noinline]] fn knap(w: View<isize, 1>, v: View<i64, 1>, cap: isize) -> i64 {
+  let mut best = Array::<i64, 1>::new(cap + 1);
+  best[..] = 0;
+  for i in 0..w.len() {
+    for c in 0..cap + 1 - w[i] {
+      let cc = cap - c;     // downward over capacities
+      if cc >= w[i] && best[cc - w[i]] + v[i] > best[cc] { best[cc] = best[cc - w[i]] + v[i]; }
+    }
+  }
+  return best[cap];
+}
+fn lcs(a: View<u8, 1>, b: View<u8, 1>) -> isize {
+  let mut t = Array::<isize, 2>::new(a.len() + 1, b.len() + 1);
+  t[.., ..] = 0;
+  for i in 1..a.len() + 1, j in 1..b.len() + 1 {
+    if a[i - 1] == b[j - 1] { t[i, j] = t[i - 1, j - 1] + 1; }
+    else { t[i, j] = t[i - 1, j] > t[i, j - 1] ? t[i - 1, j] : t[i, j - 1]; }
+  }
+  return t[a.len(), b.len()];
+}
+fn main() -> i32 {
+  let mut r = Array::<i64, 1>::new(21);
+  r[..] = 0; r[0] = 1;
+  for k in 1..21 { pascal_row(r[0..k + 1]); }
+  if r[10] != 184756 || r[0] != 1 || r[20] != 1 || r[1] != 20 { return 1; }
+  let mut s: i64 = 0;
+  for i in 0..21 { s += r[i]; }
+  if s != 1048576 { return 2; }
+  let w = [12, 2, 1, 1, 4];
+  let v = [4, 2, 1, 2, 10];
+  let mut wa = Array::<isize, 1>::new(5);
+  let mut va = Array::<i64, 1>::new(5);
+  for i in 0..5 { wa[i] = w[i]; va[i] = v[i] as i64; }
+  if knap(wa, va, 15) != 15 { return 3; }
+  if knap(wa, va, 0) != 0 { return 4; }
+  if knap(wa[0..0], va[0..0], 5) != 0 { return 5; }
+  let mut a = Array::<u8, 1>::new(6); let mut b = Array::<u8, 1>::new(6);
+  let sa = [65u8, 66, 67, 66, 68, 65]; let sb = [66u8, 68, 67, 65, 66, 65];
+  for i in 0..6 { a[i] = sa[i]; b[i] = sb[i]; }
+  if lcs(a, b) != 4 || lcs(a, a) != 6 || lcs(a[0..0], b) != 0 { return 6; }
+  return 0;
+}

@@ -1,0 +1,29 @@
+// pure functions: reads through a struct holding a view; aggregate return; loop; recursion; calls another pure with panic
+struct H { v: View<i64, 1>, k: i64 }
+[[pure]] [[noinline]] fn viaH(h: &H) -> i64 { return h.v[0] + h.k; }
+[[pure]] [[noinline]] fn viaHv(h: H) -> i64 { return h.v[1] + h.k; }
+struct P { a: i64, b: i64 }
+[[pure]] [[noinline]] fn mk(v: View<i64, 1>) -> P { return P { a: v[0], b: v[1] }; }
+[[pure]] [[noinline]] fn chk(x: i64) -> i64 { if x > 100 { panic("big"); } return x + 1; }
+[[pure]] [[noinline]] fn viaC(x: i64) -> i64 { return chk(x) * 2; }
+[[noinline]] fn setv(v: View<mut i64, 1>, x: i64) { v[0] = x; v[1] = x + 1; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(3);
+    a[0] = 5; a[1] = 6; a[2] = 7;
+    let h = H { v: a.view(), k: 100 };
+    let mut t: i64 = 0;
+    for i in 0..3 {
+        let p = mk(a.view());
+        t += viaH(&h) + viaHv(h) + p.a * 3 + p.b;
+        setv(a.view_mut(), (i as i64) * 10);
+        t += viaH(&h) + viaHv(h) + viaC(i as i64);
+        let q = mk(a.view());
+        t += q.a + q.b;
+    }
+    // compute expected by hand: iteration i: a before = (5,6) first, then (0,1)->..
+    // i=0: before (5,6): 105+106+15+6=232; set (0,1): 100+101+2=203; q 0+1=1 => 436
+    // i=1: before (0,1): 100+101+0+1=202; set (10,11): 110+111+4=225; q 21 => 448
+    // i=2: before (10,11): 110+111+30+11=262; set (20,21): 120+121+6=247; q 41 => 550
+    if t != 1434 { return 1; }
+    return 0;
+}

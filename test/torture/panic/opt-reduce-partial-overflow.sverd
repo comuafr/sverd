@@ -1,0 +1,12 @@
+// An i32 reduce(+) whose partial sum overflows (the final sum would not): the check still fires
+// panic: overflow
+[[noinline]] fn sum(v: View<i32, 1>) -> i32 {
+    let mut s: i32 = 0;
+    reduce(+: s) for i in 0..v.len() { s += v[i]; }
+    return s;
+}
+fn main() -> i32 {
+    let mut v = Array::<i32, 1>::new(6);
+    v[0] = 2000000000; v[1] = 2000000000; v[2] = -2000000000; v[3] = -2000000000; v[4] = 1; v[5] = 1;
+    return sum(v.view());
+}

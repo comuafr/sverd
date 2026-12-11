@@ -1,0 +1,28 @@
+// A block-like statement (block, if, while, for, unsafe, match) ends at its closing brace: the next line starting with `*`, `-`, `&`, `(` or `[` is a new statement, not a continuation.
+[[noinline]] fn iv(x: i64) -> i64 { return x; }
+fn side(p: &mut i64) -> i64 { *p += 1; return *p; }
+fn main() -> i32 {
+    let mut x: i64 = iv(1);
+    let p = &mut x;
+    { }
+    *p = 5;
+    if true { }
+    *p += 1;
+    if false { } else { }
+    -*p;
+    while false { }
+    &*p;
+    for i in 0..0 { }
+    [*p, 2][0];
+    unsafe { }
+    (*p);
+    match *p { _ => { } }
+    *p *= 2;
+    { } { } -iv(1);
+    if true { } [1, 2];
+    if true { } (*p);
+    if true { } *p -= 1;
+    if true { } &mut *p;
+    if true { } !true;
+    return *p as i32 - 11;
+}

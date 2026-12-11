@@ -1,0 +1,12 @@
+// A const fn with a fixed array indexed out of bounds at run time.
+// panic: chk-ctx-constfn-runtime-index.sverd:6:70: panic: index 3 is out of bounds for extent 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+const fn pick(i: isize) -> i32 { let t: [3]i32 = [1, 2, 3]; return t[i]; }
+fn main() -> i32 {
+    let y = pick(id(3));
+    unsafe { printf("%d\n", y); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

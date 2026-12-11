@@ -1,0 +1,13 @@
+// Overflow inside a lambda with a captured value.
+// panic: chk-ctx-lambda-overflow.sverd:8:43: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let k: i32 = 2147483647;
+    let f = [k](x: i32) -> i32 { return x + k; };
+    let y = f(id(1) as i32);
+    unsafe { printf("%d\n", y); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

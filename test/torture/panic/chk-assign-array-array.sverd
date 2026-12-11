@@ -1,0 +1,12 @@
+// Whole-array assignment `a = b` of two Arrays with extents 3 and 4.
+// panic: chk-assign-array-array.sverd:9:5: panic: the arrays of an assignment have different extents
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(3);
+    let b = Array::<f64, 1>::new(id(4));
+    a = b;
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

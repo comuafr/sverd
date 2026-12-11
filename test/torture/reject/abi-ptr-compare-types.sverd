@@ -1,0 +1,10 @@
+// Pointers to different pointee types do not compare.
+fn main() -> i32 {
+    unsafe {
+        let p = 0usize as *mut u8;
+        let q = 0usize as *mut i32;
+        if p == q { return 1; }
+    }
+    return 0;
+}
+// error: have different types

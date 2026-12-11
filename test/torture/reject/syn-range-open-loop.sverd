@@ -1,0 +1,7 @@
+// A loop range needs both bounds: `0..` alone is refused.
+// error: expected an expression
+fn main() -> i32 {
+    let n: isize = 3;
+    for i in 0.. { }
+    return 0;
+}

@@ -1,0 +1,930 @@
+// f32 arithmetic, comparisons, infinities, NaN and signed zero: compile time against run time (3.10, 3.11).
+[[noinline]] fn o(x: f32) -> f32 { return x; }
+const fn ar(a: f32, b: f32, k: i32) -> f32 {
+    if k == 0 { return a + b; }
+    if k == 1 { return a - b; }
+    if k == 2 { return a * b; }
+    if k == 3 { return a / b; }
+    if k == 4 { return -a; }
+    return 0.0;
+}
+const fn cls(x: f32) -> i32 {
+    if x != x { return 1; }
+    if x == 0.0 { return 1.0 / x < 0.0 ? 2 : 3; }
+    let big: f32 = 3.4028235e38;
+    if x > big { return 4; }
+    if x < -big { return 5; }
+    return 6;
+}
+const fn cmp(a: f32, b: f32) -> i32 {
+    return (a == b) as i32 + (a != b) as i32 * 2 + (a < b) as i32 * 4 + (a <= b) as i32 * 8 + (a > b) as i32 * 16 + (a >= b) as i32 * 32;
+}
+const K1: i32 = cls(ar(0.0 as f32, 16777217.0 as f32, 0));
+const K2: f32 = ar(0.0 as f32, 16777217.0 as f32, 0);
+const K3: i32 = cls(ar(1.0 as f32, -1.5 as f32, 0));
+const K4: f32 = ar(1.0 as f32, -1.5 as f32, 0);
+const K5: i32 = cls(ar(1.0 as f32, 16777217.0 as f32, 0));
+const K6: f32 = ar(1.0 as f32, 16777217.0 as f32, 0);
+const K7: i32 = cls(ar(-1.5 as f32, 16777217.0 as f32, 0));
+const K8: f32 = ar(-1.5 as f32, 16777217.0 as f32, 0);
+const K9: i32 = cls(ar(0.1 as f32, 1.0 as f32, 0));
+const K10: f32 = ar(0.1 as f32, 1.0 as f32, 0);
+const K11: i32 = cls(ar(0.1 as f32, 3.4028235e38 as f32, 0));
+const K12: f32 = ar(0.1 as f32, 3.4028235e38 as f32, 0);
+const K13: i32 = cls(ar(0.1 as f32, 1.4e-45 as f32, 0));
+const K14: f32 = ar(0.1 as f32, 1.4e-45 as f32, 0);
+const K15: i32 = cls(ar(3.0 as f32, 0.0 as f32, 0));
+const K16: f32 = ar(3.0 as f32, 0.0 as f32, 0);
+const K17: i32 = cls(ar(3.0 as f32, -0.0 as f32, 0));
+const K18: f32 = ar(3.0 as f32, -0.0 as f32, 0);
+const K19: i32 = cls(ar(3.0 as f32, -1.5 as f32, 0));
+const K20: f32 = ar(3.0 as f32, -1.5 as f32, 0);
+const K21: i32 = cls(ar(3.0 as f32, 0.1 as f32, 0));
+const K22: f32 = ar(3.0 as f32, 0.1 as f32, 0);
+const K23: i32 = cls(ar(3.0 as f32, 3.0 as f32, 0));
+const K24: f32 = ar(3.0 as f32, 3.0 as f32, 0);
+const K25: i32 = cls(ar(3.0 as f32, 1.17549435e-38 as f32, 0));
+const K26: f32 = ar(3.0 as f32, 1.17549435e-38 as f32, 0);
+const K27: i32 = cls(ar(3.0 as f32, 0.3333333 as f32, 0));
+const K28: f32 = ar(3.0 as f32, 0.3333333 as f32, 0);
+const K29: i32 = cls(ar(3.4028235e38 as f32, -1.5 as f32, 0));
+const K30: f32 = ar(3.4028235e38 as f32, -1.5 as f32, 0);
+const K31: i32 = cls(ar(1.17549435e-38 as f32, 0.0 as f32, 0));
+const K32: f32 = ar(1.17549435e-38 as f32, 0.0 as f32, 0);
+const K33: i32 = cls(ar(1.17549435e-38 as f32, -0.0 as f32, 0));
+const K34: f32 = ar(1.17549435e-38 as f32, -0.0 as f32, 0);
+const K35: i32 = cls(ar(1.17549435e-38 as f32, -1.5 as f32, 0));
+const K36: f32 = ar(1.17549435e-38 as f32, -1.5 as f32, 0);
+const K37: i32 = cls(ar(1.17549435e-38 as f32, 0.1 as f32, 0));
+const K38: f32 = ar(1.17549435e-38 as f32, 0.1 as f32, 0);
+const K39: i32 = cls(ar(1.17549435e-38 as f32, 3.0 as f32, 0));
+const K40: f32 = ar(1.17549435e-38 as f32, 3.0 as f32, 0);
+const K41: i32 = cls(ar(1.17549435e-38 as f32, 1.17549435e-38 as f32, 0));
+const K42: f32 = ar(1.17549435e-38 as f32, 1.17549435e-38 as f32, 0);
+const K43: i32 = cls(ar(1.17549435e-38 as f32, 0.3333333 as f32, 0));
+const K44: f32 = ar(1.17549435e-38 as f32, 0.3333333 as f32, 0);
+const K45: i32 = cls(ar(16777217.0 as f32, 16777217.0 as f32, 0));
+const K46: f32 = ar(16777217.0 as f32, 16777217.0 as f32, 0);
+const K47: i32 = cls(ar(0.3333333 as f32, -1.5 as f32, 0));
+const K48: f32 = ar(0.3333333 as f32, -1.5 as f32, 0);
+const K49: i32 = cls(ar(0.0 as f32, 0.0 as f32, 1));
+const K50: f32 = ar(0.0 as f32, 0.0 as f32, 1);
+const K51: i32 = cls(ar(0.0 as f32, -0.0 as f32, 1));
+const K52: f32 = ar(0.0 as f32, -0.0 as f32, 1);
+const K53: i32 = cls(ar(0.0 as f32, 0.1 as f32, 1));
+const K54: f32 = ar(0.0 as f32, 0.1 as f32, 1);
+const K55: i32 = cls(ar(0.0 as f32, 3.0 as f32, 1));
+const K56: f32 = ar(0.0 as f32, 3.0 as f32, 1);
+const K57: i32 = cls(ar(0.0 as f32, 3.4028235e38 as f32, 1));
+const K58: f32 = ar(0.0 as f32, 3.4028235e38 as f32, 1);
+const K59: i32 = cls(ar(0.0 as f32, 1.4e-45 as f32, 1));
+const K60: f32 = ar(0.0 as f32, 1.4e-45 as f32, 1);
+const K61: i32 = cls(ar(0.0 as f32, 1.17549435e-38 as f32, 1));
+const K62: f32 = ar(0.0 as f32, 1.17549435e-38 as f32, 1);
+const K63: i32 = cls(ar(0.0 as f32, 0.3333333 as f32, 1));
+const K64: f32 = ar(0.0 as f32, 0.3333333 as f32, 1);
+const K65: i32 = cls(ar(-0.0 as f32, 0.0 as f32, 1));
+const K66: f32 = ar(-0.0 as f32, 0.0 as f32, 1);
+const K67: i32 = cls(ar(-0.0 as f32, -0.0 as f32, 1));
+const K68: f32 = ar(-0.0 as f32, -0.0 as f32, 1);
+const K69: i32 = cls(ar(-0.0 as f32, -1.5 as f32, 1));
+const K70: f32 = ar(-0.0 as f32, -1.5 as f32, 1);
+const K71: i32 = cls(ar(-0.0 as f32, 0.1 as f32, 1));
+const K72: f32 = ar(-0.0 as f32, 0.1 as f32, 1);
+const K73: i32 = cls(ar(-0.0 as f32, 3.0 as f32, 1));
+const K74: f32 = ar(-0.0 as f32, 3.0 as f32, 1);
+const K75: i32 = cls(ar(-0.0 as f32, 1.17549435e-38 as f32, 1));
+const K76: f32 = ar(-0.0 as f32, 1.17549435e-38 as f32, 1);
+const K77: i32 = cls(ar(-0.0 as f32, 0.3333333 as f32, 1));
+const K78: f32 = ar(-0.0 as f32, 0.3333333 as f32, 1);
+const K79: i32 = cls(ar(1.0 as f32, 1.0 as f32, 1));
+const K80: f32 = ar(1.0 as f32, 1.0 as f32, 1);
+const K81: i32 = cls(ar(1.0 as f32, 3.4028235e38 as f32, 1));
+const K82: f32 = ar(1.0 as f32, 3.4028235e38 as f32, 1);
+const K83: i32 = cls(ar(1.0 as f32, 1.4e-45 as f32, 1));
+const K84: f32 = ar(1.0 as f32, 1.4e-45 as f32, 1);
+const K85: i32 = cls(ar(-1.5 as f32, 1.0 as f32, 1));
+const K86: f32 = ar(-1.5 as f32, 1.0 as f32, 1);
+const K87: i32 = cls(ar(-1.5 as f32, 1.4e-45 as f32, 1));
+const K88: f32 = ar(-1.5 as f32, 1.4e-45 as f32, 1);
+const K89: i32 = cls(ar(0.1 as f32, 16777217.0 as f32, 1));
+const K90: f32 = ar(0.1 as f32, 16777217.0 as f32, 1);
+const K91: i32 = cls(ar(3.0 as f32, 1.0 as f32, 1));
+const K92: f32 = ar(3.0 as f32, 1.0 as f32, 1);
+const K93: i32 = cls(ar(3.4028235e38 as f32, -1.5 as f32, 1));
+const K94: f32 = ar(3.4028235e38 as f32, -1.5 as f32, 1);
+const K95: i32 = cls(ar(3.4028235e38 as f32, 0.1 as f32, 1));
+const K96: f32 = ar(3.4028235e38 as f32, 0.1 as f32, 1);
+const K97: i32 = cls(ar(1.4e-45 as f32, -1.5 as f32, 1));
+const K98: f32 = ar(1.4e-45 as f32, -1.5 as f32, 1);
+const K99: i32 = cls(ar(16777217.0 as f32, 0.0 as f32, 1));
+const K100: f32 = ar(16777217.0 as f32, 0.0 as f32, 1);
+const K101: i32 = cls(ar(16777217.0 as f32, 1.0 as f32, 1));
+const K102: f32 = ar(16777217.0 as f32, 1.0 as f32, 1);
+const K103: i32 = cls(ar(16777217.0 as f32, 3.4028235e38 as f32, 1));
+const K104: f32 = ar(16777217.0 as f32, 3.4028235e38 as f32, 1);
+const K105: i32 = cls(ar(16777217.0 as f32, 1.4e-45 as f32, 1));
+const K106: f32 = ar(16777217.0 as f32, 1.4e-45 as f32, 1);
+const K107: i32 = cls(ar(16777217.0 as f32, 1.17549435e-38 as f32, 1));
+const K108: f32 = ar(16777217.0 as f32, 1.17549435e-38 as f32, 1);
+const K109: i32 = cls(ar(16777217.0 as f32, 0.3333333 as f32, 1));
+const K110: f32 = ar(16777217.0 as f32, 0.3333333 as f32, 1);
+const K111: i32 = cls(ar(0.3333333 as f32, 1.0 as f32, 1));
+const K112: f32 = ar(0.3333333 as f32, 1.0 as f32, 1);
+const K113: i32 = cls(ar(0.3333333 as f32, 1.4e-45 as f32, 1));
+const K114: f32 = ar(0.3333333 as f32, 1.4e-45 as f32, 1);
+const K115: i32 = cls(ar(0.0 as f32, 16777217.0 as f32, 2));
+const K116: f32 = ar(0.0 as f32, 16777217.0 as f32, 2);
+const K117: i32 = cls(ar(-0.0 as f32, 16777217.0 as f32, 2));
+const K118: f32 = ar(-0.0 as f32, 16777217.0 as f32, 2);
+const K119: i32 = cls(ar(1.0 as f32, -1.5 as f32, 2));
+const K120: f32 = ar(1.0 as f32, -1.5 as f32, 2);
+const K121: i32 = cls(ar(-1.5 as f32, -1.5 as f32, 2));
+const K122: f32 = ar(-1.5 as f32, -1.5 as f32, 2);
+const K123: i32 = cls(ar(-1.5 as f32, 16777217.0 as f32, 2));
+const K124: f32 = ar(-1.5 as f32, 16777217.0 as f32, 2);
+const K125: i32 = cls(ar(0.1 as f32, 1.0 as f32, 2));
+const K126: f32 = ar(0.1 as f32, 1.0 as f32, 2);
+const K127: i32 = cls(ar(0.1 as f32, 1.4e-45 as f32, 2));
+const K128: f32 = ar(0.1 as f32, 1.4e-45 as f32, 2);
+const K129: i32 = cls(ar(3.0 as f32, 0.0 as f32, 2));
+const K130: f32 = ar(3.0 as f32, 0.0 as f32, 2);
+const K131: i32 = cls(ar(3.0 as f32, -0.0 as f32, 2));
+const K132: f32 = ar(3.0 as f32, -0.0 as f32, 2);
+const K133: i32 = cls(ar(3.0 as f32, 0.1 as f32, 2));
+const K134: f32 = ar(3.0 as f32, 0.1 as f32, 2);
+const K135: i32 = cls(ar(3.0 as f32, 3.0 as f32, 2));
+const K136: f32 = ar(3.0 as f32, 3.0 as f32, 2);
+const K137: i32 = cls(ar(3.0 as f32, 3.4028235e38 as f32, 2));
+const K138: f32 = ar(3.0 as f32, 3.4028235e38 as f32, 2);
+const K139: i32 = cls(ar(3.0 as f32, 1.17549435e-38 as f32, 2));
+const K140: f32 = ar(3.0 as f32, 1.17549435e-38 as f32, 2);
+const K141: i32 = cls(ar(3.0 as f32, 0.3333333 as f32, 2));
+const K142: f32 = ar(3.0 as f32, 0.3333333 as f32, 2);
+const K143: i32 = cls(ar(3.4028235e38 as f32, -0.0 as f32, 2));
+const K144: f32 = ar(3.4028235e38 as f32, -0.0 as f32, 2);
+const K145: i32 = cls(ar(3.4028235e38 as f32, -1.5 as f32, 2));
+const K146: f32 = ar(3.4028235e38 as f32, -1.5 as f32, 2);
+const K147: i32 = cls(ar(3.4028235e38 as f32, 0.1 as f32, 2));
+const K148: f32 = ar(3.4028235e38 as f32, 0.1 as f32, 2);
+const K149: i32 = cls(ar(3.4028235e38 as f32, 3.0 as f32, 2));
+const K150: f32 = ar(3.4028235e38 as f32, 3.0 as f32, 2);
+const K151: i32 = cls(ar(1.17549435e-38 as f32, 0.0 as f32, 2));
+const K152: f32 = ar(1.17549435e-38 as f32, 0.0 as f32, 2);
+const K153: i32 = cls(ar(1.17549435e-38 as f32, -0.0 as f32, 2));
+const K154: f32 = ar(1.17549435e-38 as f32, -0.0 as f32, 2);
+const K155: i32 = cls(ar(1.17549435e-38 as f32, 0.1 as f32, 2));
+const K156: f32 = ar(1.17549435e-38 as f32, 0.1 as f32, 2);
+const K157: i32 = cls(ar(1.17549435e-38 as f32, 3.0 as f32, 2));
+const K158: f32 = ar(1.17549435e-38 as f32, 3.0 as f32, 2);
+const K159: i32 = cls(ar(1.17549435e-38 as f32, 3.4028235e38 as f32, 2));
+const K160: f32 = ar(1.17549435e-38 as f32, 3.4028235e38 as f32, 2);
+const K161: i32 = cls(ar(1.17549435e-38 as f32, 1.17549435e-38 as f32, 2));
+const K162: f32 = ar(1.17549435e-38 as f32, 1.17549435e-38 as f32, 2);
+const K163: i32 = cls(ar(1.17549435e-38 as f32, 0.3333333 as f32, 2));
+const K164: f32 = ar(1.17549435e-38 as f32, 0.3333333 as f32, 2);
+const K165: i32 = cls(ar(16777217.0 as f32, -1.5 as f32, 2));
+const K166: f32 = ar(16777217.0 as f32, -1.5 as f32, 2);
+const K167: i32 = cls(ar(16777217.0 as f32, 16777217.0 as f32, 2));
+const K168: f32 = ar(16777217.0 as f32, 16777217.0 as f32, 2);
+const K169: i32 = cls(ar(0.3333333 as f32, -0.0 as f32, 2));
+const K170: f32 = ar(0.3333333 as f32, -0.0 as f32, 2);
+const K171: i32 = cls(ar(0.3333333 as f32, -1.5 as f32, 2));
+const K172: f32 = ar(0.3333333 as f32, -1.5 as f32, 2);
+const K173: i32 = cls(ar(0.3333333 as f32, 0.1 as f32, 2));
+const K174: f32 = ar(0.3333333 as f32, 0.1 as f32, 2);
+const K175: i32 = cls(ar(0.3333333 as f32, 3.0 as f32, 2));
+const K176: f32 = ar(0.3333333 as f32, 3.0 as f32, 2);
+const K177: i32 = cls(ar(0.3333333 as f32, 1.17549435e-38 as f32, 2));
+const K178: f32 = ar(0.3333333 as f32, 1.17549435e-38 as f32, 2);
+const K179: i32 = cls(ar(0.3333333 as f32, 0.3333333 as f32, 2));
+const K180: f32 = ar(0.3333333 as f32, 0.3333333 as f32, 2);
+const K181: i32 = cls(ar(0.0 as f32, 0.0 as f32, 3));
+const K182: f32 = ar(0.0 as f32, 0.0 as f32, 3);
+const K183: i32 = cls(ar(0.0 as f32, 1.0 as f32, 3));
+const K184: f32 = ar(0.0 as f32, 1.0 as f32, 3);
+const K185: i32 = cls(ar(0.0 as f32, 3.4028235e38 as f32, 3));
+const K186: f32 = ar(0.0 as f32, 3.4028235e38 as f32, 3);
+const K187: i32 = cls(ar(0.0 as f32, 1.4e-45 as f32, 3));
+const K188: f32 = ar(0.0 as f32, 1.4e-45 as f32, 3);
+const K189: i32 = cls(ar(0.0 as f32, 1.17549435e-38 as f32, 3));
+const K190: f32 = ar(0.0 as f32, 1.17549435e-38 as f32, 3);
+const K191: i32 = cls(ar(0.0 as f32, 0.3333333 as f32, 3));
+const K192: f32 = ar(0.0 as f32, 0.3333333 as f32, 3);
+const K193: i32 = cls(ar(-0.0 as f32, 0.0 as f32, 3));
+const K194: f32 = ar(-0.0 as f32, 0.0 as f32, 3);
+const K195: i32 = cls(ar(-0.0 as f32, -0.0 as f32, 3));
+const K196: f32 = ar(-0.0 as f32, -0.0 as f32, 3);
+const K197: i32 = cls(ar(-0.0 as f32, -1.5 as f32, 3));
+const K198: f32 = ar(-0.0 as f32, -1.5 as f32, 3);
+const K199: i32 = cls(ar(-0.0 as f32, 0.1 as f32, 3));
+const K200: f32 = ar(-0.0 as f32, 0.1 as f32, 3);
+const K201: i32 = cls(ar(-0.0 as f32, 3.0 as f32, 3));
+const K202: f32 = ar(-0.0 as f32, 3.0 as f32, 3);
+const K203: i32 = cls(ar(-0.0 as f32, 1.17549435e-38 as f32, 3));
+const K204: f32 = ar(-0.0 as f32, 1.17549435e-38 as f32, 3);
+const K205: i32 = cls(ar(-0.0 as f32, 0.3333333 as f32, 3));
+const K206: f32 = ar(-0.0 as f32, 0.3333333 as f32, 3);
+const K207: i32 = cls(ar(1.0 as f32, 1.0 as f32, 3));
+const K208: f32 = ar(1.0 as f32, 1.0 as f32, 3);
+const K209: i32 = cls(ar(1.0 as f32, 3.4028235e38 as f32, 3));
+const K210: f32 = ar(1.0 as f32, 3.4028235e38 as f32, 3);
+const K211: i32 = cls(ar(1.0 as f32, 1.4e-45 as f32, 3));
+const K212: f32 = ar(1.0 as f32, 1.4e-45 as f32, 3);
+const K213: i32 = cls(ar(-1.5 as f32, 0.0 as f32, 3));
+const K214: f32 = ar(-1.5 as f32, 0.0 as f32, 3);
+const K215: i32 = cls(ar(-1.5 as f32, 1.0 as f32, 3));
+const K216: f32 = ar(-1.5 as f32, 1.0 as f32, 3);
+const K217: i32 = cls(ar(-1.5 as f32, 3.4028235e38 as f32, 3));
+const K218: f32 = ar(-1.5 as f32, 3.4028235e38 as f32, 3);
+const K219: i32 = cls(ar(-1.5 as f32, 1.4e-45 as f32, 3));
+const K220: f32 = ar(-1.5 as f32, 1.4e-45 as f32, 3);
+const K221: i32 = cls(ar(-1.5 as f32, 1.17549435e-38 as f32, 3));
+const K222: f32 = ar(-1.5 as f32, 1.17549435e-38 as f32, 3);
+const K223: i32 = cls(ar(-1.5 as f32, 0.3333333 as f32, 3));
+const K224: f32 = ar(-1.5 as f32, 0.3333333 as f32, 3);
+const K225: i32 = cls(ar(0.1 as f32, 16777217.0 as f32, 3));
+const K226: f32 = ar(0.1 as f32, 16777217.0 as f32, 3);
+const K227: i32 = cls(ar(3.4028235e38 as f32, -0.0 as f32, 3));
+const K228: f32 = ar(3.4028235e38 as f32, -0.0 as f32, 3);
+const K229: i32 = cls(ar(3.4028235e38 as f32, -1.5 as f32, 3));
+const K230: f32 = ar(3.4028235e38 as f32, -1.5 as f32, 3);
+const K231: i32 = cls(ar(3.4028235e38 as f32, 0.1 as f32, 3));
+const K232: f32 = ar(3.4028235e38 as f32, 0.1 as f32, 3);
+const K233: i32 = cls(ar(3.4028235e38 as f32, 3.0 as f32, 3));
+const K234: f32 = ar(3.4028235e38 as f32, 3.0 as f32, 3);
+const K235: i32 = cls(ar(1.4e-45 as f32, -0.0 as f32, 3));
+const K236: f32 = ar(1.4e-45 as f32, -0.0 as f32, 3);
+const K237: i32 = cls(ar(1.4e-45 as f32, -1.5 as f32, 3));
+const K238: f32 = ar(1.4e-45 as f32, -1.5 as f32, 3);
+const K239: i32 = cls(ar(1.4e-45 as f32, 0.1 as f32, 3));
+const K240: f32 = ar(1.4e-45 as f32, 0.1 as f32, 3);
+const K241: i32 = cls(ar(1.4e-45 as f32, 3.0 as f32, 3));
+const K242: f32 = ar(1.4e-45 as f32, 3.0 as f32, 3);
+const K243: i32 = cls(ar(16777217.0 as f32, 1.0 as f32, 3));
+const K244: f32 = ar(16777217.0 as f32, 1.0 as f32, 3);
+const K245: i32 = cls(ar(16777217.0 as f32, 3.4028235e38 as f32, 3));
+const K246: f32 = ar(16777217.0 as f32, 3.4028235e38 as f32, 3);
+const K247: i32 = cls(ar(16777217.0 as f32, 1.4e-45 as f32, 3));
+const K248: f32 = ar(16777217.0 as f32, 1.4e-45 as f32, 3);
+const K249: i32 = cls(ar(0.3333333 as f32, 1.0 as f32, 3));
+const K250: f32 = ar(0.3333333 as f32, 1.0 as f32, 3);
+const K251: i32 = cls(ar(0.3333333 as f32, 1.4e-45 as f32, 3));
+const K252: f32 = ar(0.3333333 as f32, 1.4e-45 as f32, 3);
+const K253: i32 = cls(ar(0.0 as f32, -1.5 as f32, 4));
+const K254: f32 = ar(0.0 as f32, -1.5 as f32, 4);
+const K255: i32 = cls(ar(0.0 as f32, 16777217.0 as f32, 4));
+const K256: f32 = ar(0.0 as f32, 16777217.0 as f32, 4);
+const K257: i32 = cls(ar(-0.0 as f32, 16777217.0 as f32, 4));
+const K258: f32 = ar(-0.0 as f32, 16777217.0 as f32, 4);
+const K259: i32 = cls(ar(1.0 as f32, -0.0 as f32, 4));
+const K260: f32 = ar(1.0 as f32, -0.0 as f32, 4);
+const K261: i32 = cls(ar(1.0 as f32, -1.5 as f32, 4));
+const K262: f32 = ar(1.0 as f32, -1.5 as f32, 4);
+const K263: i32 = cls(ar(1.0 as f32, 0.1 as f32, 4));
+const K264: f32 = ar(1.0 as f32, 0.1 as f32, 4);
+const K265: i32 = cls(ar(1.0 as f32, 3.0 as f32, 4));
+const K266: f32 = ar(1.0 as f32, 3.0 as f32, 4);
+const K267: i32 = cls(ar(-1.5 as f32, -1.5 as f32, 4));
+const K268: f32 = ar(-1.5 as f32, -1.5 as f32, 4);
+const K269: i32 = cls(ar(-1.5 as f32, 16777217.0 as f32, 4));
+const K270: f32 = ar(-1.5 as f32, 16777217.0 as f32, 4);
+const K271: i32 = cls(ar(0.1 as f32, 1.0 as f32, 4));
+const K272: f32 = ar(0.1 as f32, 1.0 as f32, 4);
+const K273: i32 = cls(ar(3.0 as f32, 0.0 as f32, 4));
+const K274: f32 = ar(3.0 as f32, 0.0 as f32, 4);
+const K275: i32 = cls(ar(3.0 as f32, -0.0 as f32, 4));
+const K276: f32 = ar(3.0 as f32, -0.0 as f32, 4);
+const K277: i32 = cls(ar(3.0 as f32, 0.1 as f32, 4));
+const K278: f32 = ar(3.0 as f32, 0.1 as f32, 4);
+const K279: i32 = cls(ar(3.0 as f32, 3.0 as f32, 4));
+const K280: f32 = ar(3.0 as f32, 3.0 as f32, 4);
+const K281: i32 = cls(ar(3.0 as f32, 3.4028235e38 as f32, 4));
+const K282: f32 = ar(3.0 as f32, 3.4028235e38 as f32, 4);
+const K283: i32 = cls(ar(3.0 as f32, 1.17549435e-38 as f32, 4));
+const K284: f32 = ar(3.0 as f32, 1.17549435e-38 as f32, 4);
+const K285: i32 = cls(ar(3.0 as f32, 0.3333333 as f32, 4));
+const K286: f32 = ar(3.0 as f32, 0.3333333 as f32, 4);
+const K287: i32 = cls(ar(3.4028235e38 as f32, 0.0 as f32, 4));
+const K288: f32 = ar(3.4028235e38 as f32, 0.0 as f32, 4);
+const K289: i32 = cls(ar(3.4028235e38 as f32, -0.0 as f32, 4));
+const K290: f32 = ar(3.4028235e38 as f32, -0.0 as f32, 4);
+const K291: i32 = cls(ar(3.4028235e38 as f32, -1.5 as f32, 4));
+const K292: f32 = ar(3.4028235e38 as f32, -1.5 as f32, 4);
+const K293: i32 = cls(ar(3.4028235e38 as f32, 0.1 as f32, 4));
+const K294: f32 = ar(3.4028235e38 as f32, 0.1 as f32, 4);
+const K295: i32 = cls(ar(3.4028235e38 as f32, 3.0 as f32, 4));
+const K296: f32 = ar(3.4028235e38 as f32, 3.0 as f32, 4);
+const K297: i32 = cls(ar(3.4028235e38 as f32, 1.17549435e-38 as f32, 4));
+const K298: f32 = ar(3.4028235e38 as f32, 1.17549435e-38 as f32, 4);
+const K299: i32 = cls(ar(3.4028235e38 as f32, 0.3333333 as f32, 4));
+const K300: f32 = ar(3.4028235e38 as f32, 0.3333333 as f32, 4);
+const K301: i32 = cls(ar(1.17549435e-38 as f32, 0.0 as f32, 4));
+const K302: f32 = ar(1.17549435e-38 as f32, 0.0 as f32, 4);
+const K303: i32 = cls(ar(1.17549435e-38 as f32, -0.0 as f32, 4));
+const K304: f32 = ar(1.17549435e-38 as f32, -0.0 as f32, 4);
+const K305: i32 = cls(ar(1.17549435e-38 as f32, 0.1 as f32, 4));
+const K306: f32 = ar(1.17549435e-38 as f32, 0.1 as f32, 4);
+const K307: i32 = cls(ar(1.17549435e-38 as f32, 3.0 as f32, 4));
+const K308: f32 = ar(1.17549435e-38 as f32, 3.0 as f32, 4);
+const K309: i32 = cls(ar(1.17549435e-38 as f32, 3.4028235e38 as f32, 4));
+const K310: f32 = ar(1.17549435e-38 as f32, 3.4028235e38 as f32, 4);
+const K311: i32 = cls(ar(1.17549435e-38 as f32, 1.4e-45 as f32, 4));
+const K312: f32 = ar(1.17549435e-38 as f32, 1.4e-45 as f32, 4);
+const K313: i32 = cls(ar(1.17549435e-38 as f32, 1.17549435e-38 as f32, 4));
+const K314: f32 = ar(1.17549435e-38 as f32, 1.17549435e-38 as f32, 4);
+const K315: i32 = cls(ar(1.17549435e-38 as f32, 0.3333333 as f32, 4));
+const K316: f32 = ar(1.17549435e-38 as f32, 0.3333333 as f32, 4);
+const K317: i32 = cls(ar(16777217.0 as f32, -1.5 as f32, 4));
+const K318: f32 = ar(16777217.0 as f32, -1.5 as f32, 4);
+const K319: i32 = cls(ar(0.3333333 as f32, 0.0 as f32, 4));
+const K320: f32 = ar(0.3333333 as f32, 0.0 as f32, 4);
+const K321: i32 = cls(ar(0.3333333 as f32, -0.0 as f32, 4));
+const K322: f32 = ar(0.3333333 as f32, -0.0 as f32, 4);
+const K323: i32 = cls(ar(0.3333333 as f32, -1.5 as f32, 4));
+const K324: f32 = ar(0.3333333 as f32, -1.5 as f32, 4);
+const K325: i32 = cls(ar(0.3333333 as f32, 0.1 as f32, 4));
+const K326: f32 = ar(0.3333333 as f32, 0.1 as f32, 4);
+const K327: i32 = cls(ar(0.3333333 as f32, 3.0 as f32, 4));
+const K328: f32 = ar(0.3333333 as f32, 3.0 as f32, 4);
+const K329: i32 = cls(ar(0.3333333 as f32, 1.17549435e-38 as f32, 4));
+const K330: f32 = ar(0.3333333 as f32, 1.17549435e-38 as f32, 4);
+const K331: i32 = cls(ar(0.3333333 as f32, 0.3333333 as f32, 4));
+const K332: f32 = ar(0.3333333 as f32, 0.3333333 as f32, 4);
+const K333: i32 = cmp(0.0 as f32, 0.0 as f32);
+const K334: i32 = cmp(0.0 as f32, -0.0 as f32);
+const K335: i32 = cmp(0.0 as f32, 1.0 as f32);
+const K336: i32 = cmp(0.0 as f32, -1.5 as f32);
+const K337: i32 = cmp(0.0 as f32, 0.1 as f32);
+const K338: i32 = cmp(0.0 as f32, 3.0 as f32);
+const K339: i32 = cmp(0.0 as f32, 3.4028235e38 as f32);
+const K340: i32 = cmp(0.0 as f32, 1.4e-45 as f32);
+const K341: i32 = cmp(0.0 as f32, 1.17549435e-38 as f32);
+const K342: i32 = cmp(0.0 as f32, 16777217.0 as f32);
+const K343: i32 = cmp(0.0 as f32, 0.3333333 as f32);
+const K344: i32 = cmp(-0.0 as f32, 0.0 as f32);
+const K345: i32 = cmp(-0.0 as f32, -0.0 as f32);
+const K346: i32 = cmp(-0.0 as f32, 1.0 as f32);
+const K347: i32 = cmp(-0.0 as f32, -1.5 as f32);
+const K348: i32 = cmp(-0.0 as f32, 0.1 as f32);
+const K349: i32 = cmp(-0.0 as f32, 3.0 as f32);
+const K350: i32 = cmp(-0.0 as f32, 3.4028235e38 as f32);
+const K351: i32 = cmp(-0.0 as f32, 1.4e-45 as f32);
+const K352: i32 = cmp(-0.0 as f32, 1.17549435e-38 as f32);
+const K353: i32 = cmp(-0.0 as f32, 16777217.0 as f32);
+const K354: i32 = cmp(-0.0 as f32, 0.3333333 as f32);
+const K355: i32 = cmp(1.0 as f32, 0.0 as f32);
+const K356: i32 = cmp(1.0 as f32, -0.0 as f32);
+const K357: i32 = cmp(1.0 as f32, 1.0 as f32);
+const K358: i32 = cmp(1.0 as f32, -1.5 as f32);
+const K359: i32 = cmp(1.0 as f32, 0.1 as f32);
+const K360: i32 = cmp(1.0 as f32, 3.0 as f32);
+const K361: i32 = cmp(1.0 as f32, 3.4028235e38 as f32);
+const K362: i32 = cmp(1.0 as f32, 1.4e-45 as f32);
+const K363: i32 = cmp(1.0 as f32, 1.17549435e-38 as f32);
+const K364: i32 = cmp(1.0 as f32, 16777217.0 as f32);
+const K365: i32 = cmp(1.0 as f32, 0.3333333 as f32);
+const K366: i32 = cmp(-1.5 as f32, 0.0 as f32);
+const K367: i32 = cmp(-1.5 as f32, -0.0 as f32);
+const K368: i32 = cmp(-1.5 as f32, 1.0 as f32);
+const K369: i32 = cmp(-1.5 as f32, -1.5 as f32);
+const K370: i32 = cmp(-1.5 as f32, 0.1 as f32);
+const K371: i32 = cmp(-1.5 as f32, 3.0 as f32);
+const K372: i32 = cmp(-1.5 as f32, 3.4028235e38 as f32);
+const K373: i32 = cmp(-1.5 as f32, 1.4e-45 as f32);
+const K374: i32 = cmp(-1.5 as f32, 1.17549435e-38 as f32);
+const K375: i32 = cmp(-1.5 as f32, 16777217.0 as f32);
+const K376: i32 = cmp(-1.5 as f32, 0.3333333 as f32);
+const K377: i32 = cmp(0.1 as f32, 0.0 as f32);
+const K378: i32 = cmp(0.1 as f32, -0.0 as f32);
+const K379: i32 = cmp(0.1 as f32, 1.0 as f32);
+const K380: i32 = cmp(0.1 as f32, -1.5 as f32);
+const K381: i32 = cmp(0.1 as f32, 0.1 as f32);
+const K382: i32 = cmp(0.1 as f32, 3.0 as f32);
+const K383: i32 = cmp(0.1 as f32, 3.4028235e38 as f32);
+const K384: i32 = cmp(0.1 as f32, 1.4e-45 as f32);
+const K385: i32 = cmp(0.1 as f32, 1.17549435e-38 as f32);
+const K386: i32 = cmp(0.1 as f32, 16777217.0 as f32);
+const K387: i32 = cmp(0.1 as f32, 0.3333333 as f32);
+const K388: i32 = cmp(3.0 as f32, 0.0 as f32);
+const K389: i32 = cmp(3.0 as f32, -0.0 as f32);
+const K390: i32 = cmp(3.0 as f32, 1.0 as f32);
+const K391: i32 = cmp(3.0 as f32, -1.5 as f32);
+const K392: i32 = cmp(3.0 as f32, 0.1 as f32);
+const K393: i32 = cmp(3.0 as f32, 3.0 as f32);
+const K394: i32 = cmp(3.0 as f32, 3.4028235e38 as f32);
+const K395: i32 = cmp(3.0 as f32, 1.4e-45 as f32);
+const K396: i32 = cmp(3.0 as f32, 1.17549435e-38 as f32);
+const K397: i32 = cmp(3.0 as f32, 16777217.0 as f32);
+const K398: i32 = cmp(3.0 as f32, 0.3333333 as f32);
+const K399: i32 = cmp(3.4028235e38 as f32, 0.0 as f32);
+const K400: i32 = cmp(3.4028235e38 as f32, -0.0 as f32);
+const K401: i32 = cmp(3.4028235e38 as f32, 1.0 as f32);
+const K402: i32 = cmp(3.4028235e38 as f32, -1.5 as f32);
+const K403: i32 = cmp(3.4028235e38 as f32, 0.1 as f32);
+const K404: i32 = cmp(3.4028235e38 as f32, 3.0 as f32);
+const K405: i32 = cmp(3.4028235e38 as f32, 3.4028235e38 as f32);
+const K406: i32 = cmp(3.4028235e38 as f32, 1.4e-45 as f32);
+const K407: i32 = cmp(3.4028235e38 as f32, 1.17549435e-38 as f32);
+const K408: i32 = cmp(3.4028235e38 as f32, 16777217.0 as f32);
+const K409: i32 = cmp(3.4028235e38 as f32, 0.3333333 as f32);
+const K410: i32 = cmp(1.4e-45 as f32, 0.0 as f32);
+const K411: i32 = cmp(1.4e-45 as f32, -0.0 as f32);
+const K412: i32 = cmp(1.4e-45 as f32, 1.0 as f32);
+const K413: i32 = cmp(1.4e-45 as f32, -1.5 as f32);
+const K414: i32 = cmp(1.4e-45 as f32, 0.1 as f32);
+const K415: i32 = cmp(1.4e-45 as f32, 3.0 as f32);
+const K416: i32 = cmp(1.4e-45 as f32, 3.4028235e38 as f32);
+const K417: i32 = cmp(1.4e-45 as f32, 1.4e-45 as f32);
+const K418: i32 = cmp(1.4e-45 as f32, 1.17549435e-38 as f32);
+const K419: i32 = cmp(1.4e-45 as f32, 16777217.0 as f32);
+const K420: i32 = cmp(1.4e-45 as f32, 0.3333333 as f32);
+const K421: i32 = cmp(1.17549435e-38 as f32, 0.0 as f32);
+const K422: i32 = cmp(1.17549435e-38 as f32, -0.0 as f32);
+const K423: i32 = cmp(1.17549435e-38 as f32, 1.0 as f32);
+const K424: i32 = cmp(1.17549435e-38 as f32, -1.5 as f32);
+const K425: i32 = cmp(1.17549435e-38 as f32, 0.1 as f32);
+const K426: i32 = cmp(1.17549435e-38 as f32, 3.0 as f32);
+const K427: i32 = cmp(1.17549435e-38 as f32, 3.4028235e38 as f32);
+const K428: i32 = cmp(1.17549435e-38 as f32, 1.4e-45 as f32);
+const K429: i32 = cmp(1.17549435e-38 as f32, 1.17549435e-38 as f32);
+const K430: i32 = cmp(1.17549435e-38 as f32, 16777217.0 as f32);
+const K431: i32 = cmp(1.17549435e-38 as f32, 0.3333333 as f32);
+const K432: i32 = cmp(16777217.0 as f32, 0.0 as f32);
+const K433: i32 = cmp(16777217.0 as f32, -0.0 as f32);
+const K434: i32 = cmp(16777217.0 as f32, 1.0 as f32);
+const K435: i32 = cmp(16777217.0 as f32, -1.5 as f32);
+const K436: i32 = cmp(16777217.0 as f32, 0.1 as f32);
+const K437: i32 = cmp(16777217.0 as f32, 3.0 as f32);
+const K438: i32 = cmp(16777217.0 as f32, 3.4028235e38 as f32);
+const K439: i32 = cmp(16777217.0 as f32, 1.4e-45 as f32);
+const K440: i32 = cmp(16777217.0 as f32, 1.17549435e-38 as f32);
+const K441: i32 = cmp(16777217.0 as f32, 16777217.0 as f32);
+const K442: i32 = cmp(16777217.0 as f32, 0.3333333 as f32);
+const K443: i32 = cmp(0.3333333 as f32, 0.0 as f32);
+const K444: i32 = cmp(0.3333333 as f32, -0.0 as f32);
+const K445: i32 = cmp(0.3333333 as f32, 1.0 as f32);
+const K446: i32 = cmp(0.3333333 as f32, -1.5 as f32);
+const K447: i32 = cmp(0.3333333 as f32, 0.1 as f32);
+const K448: i32 = cmp(0.3333333 as f32, 3.0 as f32);
+const K449: i32 = cmp(0.3333333 as f32, 3.4028235e38 as f32);
+const K450: i32 = cmp(0.3333333 as f32, 1.4e-45 as f32);
+const K451: i32 = cmp(0.3333333 as f32, 1.17549435e-38 as f32);
+const K452: i32 = cmp(0.3333333 as f32, 16777217.0 as f32);
+const K453: i32 = cmp(0.3333333 as f32, 0.3333333 as f32);
+fn main() -> i32 {
+    if K1 != cls(ar(o(0.0 as f32), o(16777217.0 as f32), 0)) { return 1; }
+    if K2 != ar(o(0.0 as f32), o(16777217.0 as f32), 0) && K2 == K2 { return 2; }
+    if K3 != cls(ar(o(1.0 as f32), o(-1.5 as f32), 0)) { return 3; }
+    if K4 != ar(o(1.0 as f32), o(-1.5 as f32), 0) && K4 == K4 { return 4; }
+    if K5 != cls(ar(o(1.0 as f32), o(16777217.0 as f32), 0)) { return 5; }
+    if K6 != ar(o(1.0 as f32), o(16777217.0 as f32), 0) && K6 == K6 { return 6; }
+    if K7 != cls(ar(o(-1.5 as f32), o(16777217.0 as f32), 0)) { return 7; }
+    if K8 != ar(o(-1.5 as f32), o(16777217.0 as f32), 0) && K8 == K8 { return 8; }
+    if K9 != cls(ar(o(0.1 as f32), o(1.0 as f32), 0)) { return 9; }
+    if K10 != ar(o(0.1 as f32), o(1.0 as f32), 0) && K10 == K10 { return 10; }
+    if K11 != cls(ar(o(0.1 as f32), o(3.4028235e38 as f32), 0)) { return 11; }
+    if K12 != ar(o(0.1 as f32), o(3.4028235e38 as f32), 0) && K12 == K12 { return 12; }
+    if K13 != cls(ar(o(0.1 as f32), o(1.4e-45 as f32), 0)) { return 13; }
+    if K14 != ar(o(0.1 as f32), o(1.4e-45 as f32), 0) && K14 == K14 { return 14; }
+    if K15 != cls(ar(o(3.0 as f32), o(0.0 as f32), 0)) { return 15; }
+    if K16 != ar(o(3.0 as f32), o(0.0 as f32), 0) && K16 == K16 { return 16; }
+    if K17 != cls(ar(o(3.0 as f32), o(-0.0 as f32), 0)) { return 17; }
+    if K18 != ar(o(3.0 as f32), o(-0.0 as f32), 0) && K18 == K18 { return 18; }
+    if K19 != cls(ar(o(3.0 as f32), o(-1.5 as f32), 0)) { return 19; }
+    if K20 != ar(o(3.0 as f32), o(-1.5 as f32), 0) && K20 == K20 { return 20; }
+    if K21 != cls(ar(o(3.0 as f32), o(0.1 as f32), 0)) { return 21; }
+    if K22 != ar(o(3.0 as f32), o(0.1 as f32), 0) && K22 == K22 { return 22; }
+    if K23 != cls(ar(o(3.0 as f32), o(3.0 as f32), 0)) { return 23; }
+    if K24 != ar(o(3.0 as f32), o(3.0 as f32), 0) && K24 == K24 { return 24; }
+    if K25 != cls(ar(o(3.0 as f32), o(1.17549435e-38 as f32), 0)) { return 25; }
+    if K26 != ar(o(3.0 as f32), o(1.17549435e-38 as f32), 0) && K26 == K26 { return 26; }
+    if K27 != cls(ar(o(3.0 as f32), o(0.3333333 as f32), 0)) { return 27; }
+    if K28 != ar(o(3.0 as f32), o(0.3333333 as f32), 0) && K28 == K28 { return 28; }
+    if K29 != cls(ar(o(3.4028235e38 as f32), o(-1.5 as f32), 0)) { return 29; }
+    if K30 != ar(o(3.4028235e38 as f32), o(-1.5 as f32), 0) && K30 == K30 { return 30; }
+    if K31 != cls(ar(o(1.17549435e-38 as f32), o(0.0 as f32), 0)) { return 31; }
+    if K32 != ar(o(1.17549435e-38 as f32), o(0.0 as f32), 0) && K32 == K32 { return 32; }
+    if K33 != cls(ar(o(1.17549435e-38 as f32), o(-0.0 as f32), 0)) { return 33; }
+    if K34 != ar(o(1.17549435e-38 as f32), o(-0.0 as f32), 0) && K34 == K34 { return 34; }
+    if K35 != cls(ar(o(1.17549435e-38 as f32), o(-1.5 as f32), 0)) { return 35; }
+    if K36 != ar(o(1.17549435e-38 as f32), o(-1.5 as f32), 0) && K36 == K36 { return 36; }
+    if K37 != cls(ar(o(1.17549435e-38 as f32), o(0.1 as f32), 0)) { return 37; }
+    if K38 != ar(o(1.17549435e-38 as f32), o(0.1 as f32), 0) && K38 == K38 { return 38; }
+    if K39 != cls(ar(o(1.17549435e-38 as f32), o(3.0 as f32), 0)) { return 39; }
+    if K40 != ar(o(1.17549435e-38 as f32), o(3.0 as f32), 0) && K40 == K40 { return 40; }
+    if K41 != cls(ar(o(1.17549435e-38 as f32), o(1.17549435e-38 as f32), 0)) { return 41; }
+    if K42 != ar(o(1.17549435e-38 as f32), o(1.17549435e-38 as f32), 0) && K42 == K42 { return 42; }
+    if K43 != cls(ar(o(1.17549435e-38 as f32), o(0.3333333 as f32), 0)) { return 43; }
+    if K44 != ar(o(1.17549435e-38 as f32), o(0.3333333 as f32), 0) && K44 == K44 { return 44; }
+    if K45 != cls(ar(o(16777217.0 as f32), o(16777217.0 as f32), 0)) { return 45; }
+    if K46 != ar(o(16777217.0 as f32), o(16777217.0 as f32), 0) && K46 == K46 { return 46; }
+    if K47 != cls(ar(o(0.3333333 as f32), o(-1.5 as f32), 0)) { return 47; }
+    if K48 != ar(o(0.3333333 as f32), o(-1.5 as f32), 0) && K48 == K48 { return 48; }
+    if K49 != cls(ar(o(0.0 as f32), o(0.0 as f32), 1)) { return 49; }
+    if K50 != ar(o(0.0 as f32), o(0.0 as f32), 1) && K50 == K50 { return 50; }
+    if K51 != cls(ar(o(0.0 as f32), o(-0.0 as f32), 1)) { return 51; }
+    if K52 != ar(o(0.0 as f32), o(-0.0 as f32), 1) && K52 == K52 { return 52; }
+    if K53 != cls(ar(o(0.0 as f32), o(0.1 as f32), 1)) { return 53; }
+    if K54 != ar(o(0.0 as f32), o(0.1 as f32), 1) && K54 == K54 { return 54; }
+    if K55 != cls(ar(o(0.0 as f32), o(3.0 as f32), 1)) { return 55; }
+    if K56 != ar(o(0.0 as f32), o(3.0 as f32), 1) && K56 == K56 { return 56; }
+    if K57 != cls(ar(o(0.0 as f32), o(3.4028235e38 as f32), 1)) { return 57; }
+    if K58 != ar(o(0.0 as f32), o(3.4028235e38 as f32), 1) && K58 == K58 { return 58; }
+    if K59 != cls(ar(o(0.0 as f32), o(1.4e-45 as f32), 1)) { return 59; }
+    if K60 != ar(o(0.0 as f32), o(1.4e-45 as f32), 1) && K60 == K60 { return 60; }
+    if K61 != cls(ar(o(0.0 as f32), o(1.17549435e-38 as f32), 1)) { return 61; }
+    if K62 != ar(o(0.0 as f32), o(1.17549435e-38 as f32), 1) && K62 == K62 { return 62; }
+    if K63 != cls(ar(o(0.0 as f32), o(0.3333333 as f32), 1)) { return 63; }
+    if K64 != ar(o(0.0 as f32), o(0.3333333 as f32), 1) && K64 == K64 { return 64; }
+    if K65 != cls(ar(o(-0.0 as f32), o(0.0 as f32), 1)) { return 65; }
+    if K66 != ar(o(-0.0 as f32), o(0.0 as f32), 1) && K66 == K66 { return 66; }
+    if K67 != cls(ar(o(-0.0 as f32), o(-0.0 as f32), 1)) { return 67; }
+    if K68 != ar(o(-0.0 as f32), o(-0.0 as f32), 1) && K68 == K68 { return 68; }
+    if K69 != cls(ar(o(-0.0 as f32), o(-1.5 as f32), 1)) { return 69; }
+    if K70 != ar(o(-0.0 as f32), o(-1.5 as f32), 1) && K70 == K70 { return 70; }
+    if K71 != cls(ar(o(-0.0 as f32), o(0.1 as f32), 1)) { return 71; }
+    if K72 != ar(o(-0.0 as f32), o(0.1 as f32), 1) && K72 == K72 { return 72; }
+    if K73 != cls(ar(o(-0.0 as f32), o(3.0 as f32), 1)) { return 73; }
+    if K74 != ar(o(-0.0 as f32), o(3.0 as f32), 1) && K74 == K74 { return 74; }
+    if K75 != cls(ar(o(-0.0 as f32), o(1.17549435e-38 as f32), 1)) { return 75; }
+    if K76 != ar(o(-0.0 as f32), o(1.17549435e-38 as f32), 1) && K76 == K76 { return 76; }
+    if K77 != cls(ar(o(-0.0 as f32), o(0.3333333 as f32), 1)) { return 77; }
+    if K78 != ar(o(-0.0 as f32), o(0.3333333 as f32), 1) && K78 == K78 { return 78; }
+    if K79 != cls(ar(o(1.0 as f32), o(1.0 as f32), 1)) { return 79; }
+    if K80 != ar(o(1.0 as f32), o(1.0 as f32), 1) && K80 == K80 { return 80; }
+    if K81 != cls(ar(o(1.0 as f32), o(3.4028235e38 as f32), 1)) { return 81; }
+    if K82 != ar(o(1.0 as f32), o(3.4028235e38 as f32), 1) && K82 == K82 { return 82; }
+    if K83 != cls(ar(o(1.0 as f32), o(1.4e-45 as f32), 1)) { return 83; }
+    if K84 != ar(o(1.0 as f32), o(1.4e-45 as f32), 1) && K84 == K84 { return 84; }
+    if K85 != cls(ar(o(-1.5 as f32), o(1.0 as f32), 1)) { return 85; }
+    if K86 != ar(o(-1.5 as f32), o(1.0 as f32), 1) && K86 == K86 { return 86; }
+    if K87 != cls(ar(o(-1.5 as f32), o(1.4e-45 as f32), 1)) { return 87; }
+    if K88 != ar(o(-1.5 as f32), o(1.4e-45 as f32), 1) && K88 == K88 { return 88; }
+    if K89 != cls(ar(o(0.1 as f32), o(16777217.0 as f32), 1)) { return 89; }
+    if K90 != ar(o(0.1 as f32), o(16777217.0 as f32), 1) && K90 == K90 { return 90; }
+    if K91 != cls(ar(o(3.0 as f32), o(1.0 as f32), 1)) { return 91; }
+    if K92 != ar(o(3.0 as f32), o(1.0 as f32), 1) && K92 == K92 { return 92; }
+    if K93 != cls(ar(o(3.4028235e38 as f32), o(-1.5 as f32), 1)) { return 93; }
+    if K94 != ar(o(3.4028235e38 as f32), o(-1.5 as f32), 1) && K94 == K94 { return 94; }
+    if K95 != cls(ar(o(3.4028235e38 as f32), o(0.1 as f32), 1)) { return 95; }
+    if K96 != ar(o(3.4028235e38 as f32), o(0.1 as f32), 1) && K96 == K96 { return 96; }
+    if K97 != cls(ar(o(1.4e-45 as f32), o(-1.5 as f32), 1)) { return 97; }
+    if K98 != ar(o(1.4e-45 as f32), o(-1.5 as f32), 1) && K98 == K98 { return 98; }
+    if K99 != cls(ar(o(16777217.0 as f32), o(0.0 as f32), 1)) { return 99; }
+    if K100 != ar(o(16777217.0 as f32), o(0.0 as f32), 1) && K100 == K100 { return 100; }
+    if K101 != cls(ar(o(16777217.0 as f32), o(1.0 as f32), 1)) { return 101; }
+    if K102 != ar(o(16777217.0 as f32), o(1.0 as f32), 1) && K102 == K102 { return 102; }
+    if K103 != cls(ar(o(16777217.0 as f32), o(3.4028235e38 as f32), 1)) { return 103; }
+    if K104 != ar(o(16777217.0 as f32), o(3.4028235e38 as f32), 1) && K104 == K104 { return 104; }
+    if K105 != cls(ar(o(16777217.0 as f32), o(1.4e-45 as f32), 1)) { return 105; }
+    if K106 != ar(o(16777217.0 as f32), o(1.4e-45 as f32), 1) && K106 == K106 { return 106; }
+    if K107 != cls(ar(o(16777217.0 as f32), o(1.17549435e-38 as f32), 1)) { return 107; }
+    if K108 != ar(o(16777217.0 as f32), o(1.17549435e-38 as f32), 1) && K108 == K108 { return 108; }
+    if K109 != cls(ar(o(16777217.0 as f32), o(0.3333333 as f32), 1)) { return 109; }
+    if K110 != ar(o(16777217.0 as f32), o(0.3333333 as f32), 1) && K110 == K110 { return 110; }
+    if K111 != cls(ar(o(0.3333333 as f32), o(1.0 as f32), 1)) { return 111; }
+    if K112 != ar(o(0.3333333 as f32), o(1.0 as f32), 1) && K112 == K112 { return 112; }
+    if K113 != cls(ar(o(0.3333333 as f32), o(1.4e-45 as f32), 1)) { return 113; }
+    if K114 != ar(o(0.3333333 as f32), o(1.4e-45 as f32), 1) && K114 == K114 { return 114; }
+    if K115 != cls(ar(o(0.0 as f32), o(16777217.0 as f32), 2)) { return 115; }
+    if K116 != ar(o(0.0 as f32), o(16777217.0 as f32), 2) && K116 == K116 { return 116; }
+    if K117 != cls(ar(o(-0.0 as f32), o(16777217.0 as f32), 2)) { return 117; }
+    if K118 != ar(o(-0.0 as f32), o(16777217.0 as f32), 2) && K118 == K118 { return 118; }
+    if K119 != cls(ar(o(1.0 as f32), o(-1.5 as f32), 2)) { return 119; }
+    if K120 != ar(o(1.0 as f32), o(-1.5 as f32), 2) && K120 == K120 { return 120; }
+    if K121 != cls(ar(o(-1.5 as f32), o(-1.5 as f32), 2)) { return 121; }
+    if K122 != ar(o(-1.5 as f32), o(-1.5 as f32), 2) && K122 == K122 { return 122; }
+    if K123 != cls(ar(o(-1.5 as f32), o(16777217.0 as f32), 2)) { return 123; }
+    if K124 != ar(o(-1.5 as f32), o(16777217.0 as f32), 2) && K124 == K124 { return 124; }
+    if K125 != cls(ar(o(0.1 as f32), o(1.0 as f32), 2)) { return 125; }
+    if K126 != ar(o(0.1 as f32), o(1.0 as f32), 2) && K126 == K126 { return 126; }
+    if K127 != cls(ar(o(0.1 as f32), o(1.4e-45 as f32), 2)) { return 127; }
+    if K128 != ar(o(0.1 as f32), o(1.4e-45 as f32), 2) && K128 == K128 { return 128; }
+    if K129 != cls(ar(o(3.0 as f32), o(0.0 as f32), 2)) { return 129; }
+    if K130 != ar(o(3.0 as f32), o(0.0 as f32), 2) && K130 == K130 { return 130; }
+    if K131 != cls(ar(o(3.0 as f32), o(-0.0 as f32), 2)) { return 131; }
+    if K132 != ar(o(3.0 as f32), o(-0.0 as f32), 2) && K132 == K132 { return 132; }
+    if K133 != cls(ar(o(3.0 as f32), o(0.1 as f32), 2)) { return 133; }
+    if K134 != ar(o(3.0 as f32), o(0.1 as f32), 2) && K134 == K134 { return 134; }
+    if K135 != cls(ar(o(3.0 as f32), o(3.0 as f32), 2)) { return 135; }
+    if K136 != ar(o(3.0 as f32), o(3.0 as f32), 2) && K136 == K136 { return 136; }
+    if K137 != cls(ar(o(3.0 as f32), o(3.4028235e38 as f32), 2)) { return 137; }
+    if K138 != ar(o(3.0 as f32), o(3.4028235e38 as f32), 2) && K138 == K138 { return 138; }
+    if K139 != cls(ar(o(3.0 as f32), o(1.17549435e-38 as f32), 2)) { return 139; }
+    if K140 != ar(o(3.0 as f32), o(1.17549435e-38 as f32), 2) && K140 == K140 { return 140; }
+    if K141 != cls(ar(o(3.0 as f32), o(0.3333333 as f32), 2)) { return 141; }
+    if K142 != ar(o(3.0 as f32), o(0.3333333 as f32), 2) && K142 == K142 { return 142; }
+    if K143 != cls(ar(o(3.4028235e38 as f32), o(-0.0 as f32), 2)) { return 143; }
+    if K144 != ar(o(3.4028235e38 as f32), o(-0.0 as f32), 2) && K144 == K144 { return 144; }
+    if K145 != cls(ar(o(3.4028235e38 as f32), o(-1.5 as f32), 2)) { return 145; }
+    if K146 != ar(o(3.4028235e38 as f32), o(-1.5 as f32), 2) && K146 == K146 { return 146; }
+    if K147 != cls(ar(o(3.4028235e38 as f32), o(0.1 as f32), 2)) { return 147; }
+    if K148 != ar(o(3.4028235e38 as f32), o(0.1 as f32), 2) && K148 == K148 { return 148; }
+    if K149 != cls(ar(o(3.4028235e38 as f32), o(3.0 as f32), 2)) { return 149; }
+    if K150 != ar(o(3.4028235e38 as f32), o(3.0 as f32), 2) && K150 == K150 { return 150; }
+    if K151 != cls(ar(o(1.17549435e-38 as f32), o(0.0 as f32), 2)) { return 151; }
+    if K152 != ar(o(1.17549435e-38 as f32), o(0.0 as f32), 2) && K152 == K152 { return 152; }
+    if K153 != cls(ar(o(1.17549435e-38 as f32), o(-0.0 as f32), 2)) { return 153; }
+    if K154 != ar(o(1.17549435e-38 as f32), o(-0.0 as f32), 2) && K154 == K154 { return 154; }
+    if K155 != cls(ar(o(1.17549435e-38 as f32), o(0.1 as f32), 2)) { return 155; }
+    if K156 != ar(o(1.17549435e-38 as f32), o(0.1 as f32), 2) && K156 == K156 { return 156; }
+    if K157 != cls(ar(o(1.17549435e-38 as f32), o(3.0 as f32), 2)) { return 157; }
+    if K158 != ar(o(1.17549435e-38 as f32), o(3.0 as f32), 2) && K158 == K158 { return 158; }
+    if K159 != cls(ar(o(1.17549435e-38 as f32), o(3.4028235e38 as f32), 2)) { return 159; }
+    if K160 != ar(o(1.17549435e-38 as f32), o(3.4028235e38 as f32), 2) && K160 == K160 { return 160; }
+    if K161 != cls(ar(o(1.17549435e-38 as f32), o(1.17549435e-38 as f32), 2)) { return 161; }
+    if K162 != ar(o(1.17549435e-38 as f32), o(1.17549435e-38 as f32), 2) && K162 == K162 { return 162; }
+    if K163 != cls(ar(o(1.17549435e-38 as f32), o(0.3333333 as f32), 2)) { return 163; }
+    if K164 != ar(o(1.17549435e-38 as f32), o(0.3333333 as f32), 2) && K164 == K164 { return 164; }
+    if K165 != cls(ar(o(16777217.0 as f32), o(-1.5 as f32), 2)) { return 165; }
+    if K166 != ar(o(16777217.0 as f32), o(-1.5 as f32), 2) && K166 == K166 { return 166; }
+    if K167 != cls(ar(o(16777217.0 as f32), o(16777217.0 as f32), 2)) { return 167; }
+    if K168 != ar(o(16777217.0 as f32), o(16777217.0 as f32), 2) && K168 == K168 { return 168; }
+    if K169 != cls(ar(o(0.3333333 as f32), o(-0.0 as f32), 2)) { return 169; }
+    if K170 != ar(o(0.3333333 as f32), o(-0.0 as f32), 2) && K170 == K170 { return 170; }
+    if K171 != cls(ar(o(0.3333333 as f32), o(-1.5 as f32), 2)) { return 171; }
+    if K172 != ar(o(0.3333333 as f32), o(-1.5 as f32), 2) && K172 == K172 { return 172; }
+    if K173 != cls(ar(o(0.3333333 as f32), o(0.1 as f32), 2)) { return 173; }
+    if K174 != ar(o(0.3333333 as f32), o(0.1 as f32), 2) && K174 == K174 { return 174; }
+    if K175 != cls(ar(o(0.3333333 as f32), o(3.0 as f32), 2)) { return 175; }
+    if K176 != ar(o(0.3333333 as f32), o(3.0 as f32), 2) && K176 == K176 { return 176; }
+    if K177 != cls(ar(o(0.3333333 as f32), o(1.17549435e-38 as f32), 2)) { return 177; }
+    if K178 != ar(o(0.3333333 as f32), o(1.17549435e-38 as f32), 2) && K178 == K178 { return 178; }
+    if K179 != cls(ar(o(0.3333333 as f32), o(0.3333333 as f32), 2)) { return 179; }
+    if K180 != ar(o(0.3333333 as f32), o(0.3333333 as f32), 2) && K180 == K180 { return 180; }
+    if K181 != cls(ar(o(0.0 as f32), o(0.0 as f32), 3)) { return 181; }
+    if K182 != ar(o(0.0 as f32), o(0.0 as f32), 3) && K182 == K182 { return 182; }
+    if K183 != cls(ar(o(0.0 as f32), o(1.0 as f32), 3)) { return 183; }
+    if K184 != ar(o(0.0 as f32), o(1.0 as f32), 3) && K184 == K184 { return 184; }
+    if K185 != cls(ar(o(0.0 as f32), o(3.4028235e38 as f32), 3)) { return 185; }
+    if K186 != ar(o(0.0 as f32), o(3.4028235e38 as f32), 3) && K186 == K186 { return 186; }
+    if K187 != cls(ar(o(0.0 as f32), o(1.4e-45 as f32), 3)) { return 187; }
+    if K188 != ar(o(0.0 as f32), o(1.4e-45 as f32), 3) && K188 == K188 { return 188; }
+    if K189 != cls(ar(o(0.0 as f32), o(1.17549435e-38 as f32), 3)) { return 189; }
+    if K190 != ar(o(0.0 as f32), o(1.17549435e-38 as f32), 3) && K190 == K190 { return 190; }
+    if K191 != cls(ar(o(0.0 as f32), o(0.3333333 as f32), 3)) { return 191; }
+    if K192 != ar(o(0.0 as f32), o(0.3333333 as f32), 3) && K192 == K192 { return 192; }
+    if K193 != cls(ar(o(-0.0 as f32), o(0.0 as f32), 3)) { return 193; }
+    if K194 != ar(o(-0.0 as f32), o(0.0 as f32), 3) && K194 == K194 { return 194; }
+    if K195 != cls(ar(o(-0.0 as f32), o(-0.0 as f32), 3)) { return 195; }
+    if K196 != ar(o(-0.0 as f32), o(-0.0 as f32), 3) && K196 == K196 { return 196; }
+    if K197 != cls(ar(o(-0.0 as f32), o(-1.5 as f32), 3)) { return 197; }
+    if K198 != ar(o(-0.0 as f32), o(-1.5 as f32), 3) && K198 == K198 { return 198; }
+    if K199 != cls(ar(o(-0.0 as f32), o(0.1 as f32), 3)) { return 199; }
+    if K200 != ar(o(-0.0 as f32), o(0.1 as f32), 3) && K200 == K200 { return 200; }
+    if K201 != cls(ar(o(-0.0 as f32), o(3.0 as f32), 3)) { return 201; }
+    if K202 != ar(o(-0.0 as f32), o(3.0 as f32), 3) && K202 == K202 { return 202; }
+    if K203 != cls(ar(o(-0.0 as f32), o(1.17549435e-38 as f32), 3)) { return 203; }
+    if K204 != ar(o(-0.0 as f32), o(1.17549435e-38 as f32), 3) && K204 == K204 { return 204; }
+    if K205 != cls(ar(o(-0.0 as f32), o(0.3333333 as f32), 3)) { return 205; }
+    if K206 != ar(o(-0.0 as f32), o(0.3333333 as f32), 3) && K206 == K206 { return 206; }
+    if K207 != cls(ar(o(1.0 as f32), o(1.0 as f32), 3)) { return 207; }
+    if K208 != ar(o(1.0 as f32), o(1.0 as f32), 3) && K208 == K208 { return 208; }
+    if K209 != cls(ar(o(1.0 as f32), o(3.4028235e38 as f32), 3)) { return 209; }
+    if K210 != ar(o(1.0 as f32), o(3.4028235e38 as f32), 3) && K210 == K210 { return 210; }
+    if K211 != cls(ar(o(1.0 as f32), o(1.4e-45 as f32), 3)) { return 211; }
+    if K212 != ar(o(1.0 as f32), o(1.4e-45 as f32), 3) && K212 == K212 { return 212; }
+    if K213 != cls(ar(o(-1.5 as f32), o(0.0 as f32), 3)) { return 213; }
+    if K214 != ar(o(-1.5 as f32), o(0.0 as f32), 3) && K214 == K214 { return 214; }
+    if K215 != cls(ar(o(-1.5 as f32), o(1.0 as f32), 3)) { return 215; }
+    if K216 != ar(o(-1.5 as f32), o(1.0 as f32), 3) && K216 == K216 { return 216; }
+    if K217 != cls(ar(o(-1.5 as f32), o(3.4028235e38 as f32), 3)) { return 217; }
+    if K218 != ar(o(-1.5 as f32), o(3.4028235e38 as f32), 3) && K218 == K218 { return 218; }
+    if K219 != cls(ar(o(-1.5 as f32), o(1.4e-45 as f32), 3)) { return 219; }
+    if K220 != ar(o(-1.5 as f32), o(1.4e-45 as f32), 3) && K220 == K220 { return 220; }
+    if K221 != cls(ar(o(-1.5 as f32), o(1.17549435e-38 as f32), 3)) { return 221; }
+    if K222 != ar(o(-1.5 as f32), o(1.17549435e-38 as f32), 3) && K222 == K222 { return 222; }
+    if K223 != cls(ar(o(-1.5 as f32), o(0.3333333 as f32), 3)) { return 223; }
+    if K224 != ar(o(-1.5 as f32), o(0.3333333 as f32), 3) && K224 == K224 { return 224; }
+    if K225 != cls(ar(o(0.1 as f32), o(16777217.0 as f32), 3)) { return 225; }
+    if K226 != ar(o(0.1 as f32), o(16777217.0 as f32), 3) && K226 == K226 { return 226; }
+    if K227 != cls(ar(o(3.4028235e38 as f32), o(-0.0 as f32), 3)) { return 227; }
+    if K228 != ar(o(3.4028235e38 as f32), o(-0.0 as f32), 3) && K228 == K228 { return 228; }
+    if K229 != cls(ar(o(3.4028235e38 as f32), o(-1.5 as f32), 3)) { return 229; }
+    if K230 != ar(o(3.4028235e38 as f32), o(-1.5 as f32), 3) && K230 == K230 { return 230; }
+    if K231 != cls(ar(o(3.4028235e38 as f32), o(0.1 as f32), 3)) { return 231; }
+    if K232 != ar(o(3.4028235e38 as f32), o(0.1 as f32), 3) && K232 == K232 { return 232; }
+    if K233 != cls(ar(o(3.4028235e38 as f32), o(3.0 as f32), 3)) { return 233; }
+    if K234 != ar(o(3.4028235e38 as f32), o(3.0 as f32), 3) && K234 == K234 { return 234; }
+    if K235 != cls(ar(o(1.4e-45 as f32), o(-0.0 as f32), 3)) { return 235; }
+    if K236 != ar(o(1.4e-45 as f32), o(-0.0 as f32), 3) && K236 == K236 { return 236; }
+    if K237 != cls(ar(o(1.4e-45 as f32), o(-1.5 as f32), 3)) { return 237; }
+    if K238 != ar(o(1.4e-45 as f32), o(-1.5 as f32), 3) && K238 == K238 { return 238; }
+    if K239 != cls(ar(o(1.4e-45 as f32), o(0.1 as f32), 3)) { return 239; }
+    if K240 != ar(o(1.4e-45 as f32), o(0.1 as f32), 3) && K240 == K240 { return 240; }
+    if K241 != cls(ar(o(1.4e-45 as f32), o(3.0 as f32), 3)) { return 241; }
+    if K242 != ar(o(1.4e-45 as f32), o(3.0 as f32), 3) && K242 == K242 { return 242; }
+    if K243 != cls(ar(o(16777217.0 as f32), o(1.0 as f32), 3)) { return 243; }
+    if K244 != ar(o(16777217.0 as f32), o(1.0 as f32), 3) && K244 == K244 { return 244; }
+    if K245 != cls(ar(o(16777217.0 as f32), o(3.4028235e38 as f32), 3)) { return 245; }
+    if K246 != ar(o(16777217.0 as f32), o(3.4028235e38 as f32), 3) && K246 == K246 { return 246; }
+    if K247 != cls(ar(o(16777217.0 as f32), o(1.4e-45 as f32), 3)) { return 247; }
+    if K248 != ar(o(16777217.0 as f32), o(1.4e-45 as f32), 3) && K248 == K248 { return 248; }
+    if K249 != cls(ar(o(0.3333333 as f32), o(1.0 as f32), 3)) { return 249; }
+    if K250 != ar(o(0.3333333 as f32), o(1.0 as f32), 3) && K250 == K250 { return 250; }
+    if K251 != cls(ar(o(0.3333333 as f32), o(1.4e-45 as f32), 3)) { return 251; }
+    if K252 != ar(o(0.3333333 as f32), o(1.4e-45 as f32), 3) && K252 == K252 { return 252; }
+    if K253 != cls(ar(o(0.0 as f32), o(-1.5 as f32), 4)) { return 253; }
+    if K254 != ar(o(0.0 as f32), o(-1.5 as f32), 4) && K254 == K254 { return 254; }
+    if K255 != cls(ar(o(0.0 as f32), o(16777217.0 as f32), 4)) { return 255; }
+    if K256 != ar(o(0.0 as f32), o(16777217.0 as f32), 4) && K256 == K256 { return 256; }
+    if K257 != cls(ar(o(-0.0 as f32), o(16777217.0 as f32), 4)) { return 257; }
+    if K258 != ar(o(-0.0 as f32), o(16777217.0 as f32), 4) && K258 == K258 { return 258; }
+    if K259 != cls(ar(o(1.0 as f32), o(-0.0 as f32), 4)) { return 259; }
+    if K260 != ar(o(1.0 as f32), o(-0.0 as f32), 4) && K260 == K260 { return 260; }
+    if K261 != cls(ar(o(1.0 as f32), o(-1.5 as f32), 4)) { return 261; }
+    if K262 != ar(o(1.0 as f32), o(-1.5 as f32), 4) && K262 == K262 { return 262; }
+    if K263 != cls(ar(o(1.0 as f32), o(0.1 as f32), 4)) { return 263; }
+    if K264 != ar(o(1.0 as f32), o(0.1 as f32), 4) && K264 == K264 { return 264; }
+    if K265 != cls(ar(o(1.0 as f32), o(3.0 as f32), 4)) { return 265; }
+    if K266 != ar(o(1.0 as f32), o(3.0 as f32), 4) && K266 == K266 { return 266; }
+    if K267 != cls(ar(o(-1.5 as f32), o(-1.5 as f32), 4)) { return 267; }
+    if K268 != ar(o(-1.5 as f32), o(-1.5 as f32), 4) && K268 == K268 { return 268; }
+    if K269 != cls(ar(o(-1.5 as f32), o(16777217.0 as f32), 4)) { return 269; }
+    if K270 != ar(o(-1.5 as f32), o(16777217.0 as f32), 4) && K270 == K270 { return 270; }
+    if K271 != cls(ar(o(0.1 as f32), o(1.0 as f32), 4)) { return 271; }
+    if K272 != ar(o(0.1 as f32), o(1.0 as f32), 4) && K272 == K272 { return 272; }
+    if K273 != cls(ar(o(3.0 as f32), o(0.0 as f32), 4)) { return 273; }
+    if K274 != ar(o(3.0 as f32), o(0.0 as f32), 4) && K274 == K274 { return 274; }
+    if K275 != cls(ar(o(3.0 as f32), o(-0.0 as f32), 4)) { return 275; }
+    if K276 != ar(o(3.0 as f32), o(-0.0 as f32), 4) && K276 == K276 { return 276; }
+    if K277 != cls(ar(o(3.0 as f32), o(0.1 as f32), 4)) { return 277; }
+    if K278 != ar(o(3.0 as f32), o(0.1 as f32), 4) && K278 == K278 { return 278; }
+    if K279 != cls(ar(o(3.0 as f32), o(3.0 as f32), 4)) { return 279; }
+    if K280 != ar(o(3.0 as f32), o(3.0 as f32), 4) && K280 == K280 { return 280; }
+    if K281 != cls(ar(o(3.0 as f32), o(3.4028235e38 as f32), 4)) { return 281; }
+    if K282 != ar(o(3.0 as f32), o(3.4028235e38 as f32), 4) && K282 == K282 { return 282; }
+    if K283 != cls(ar(o(3.0 as f32), o(1.17549435e-38 as f32), 4)) { return 283; }
+    if K284 != ar(o(3.0 as f32), o(1.17549435e-38 as f32), 4) && K284 == K284 { return 284; }
+    if K285 != cls(ar(o(3.0 as f32), o(0.3333333 as f32), 4)) { return 285; }
+    if K286 != ar(o(3.0 as f32), o(0.3333333 as f32), 4) && K286 == K286 { return 286; }
+    if K287 != cls(ar(o(3.4028235e38 as f32), o(0.0 as f32), 4)) { return 287; }
+    if K288 != ar(o(3.4028235e38 as f32), o(0.0 as f32), 4) && K288 == K288 { return 288; }
+    if K289 != cls(ar(o(3.4028235e38 as f32), o(-0.0 as f32), 4)) { return 289; }
+    if K290 != ar(o(3.4028235e38 as f32), o(-0.0 as f32), 4) && K290 == K290 { return 290; }
+    if K291 != cls(ar(o(3.4028235e38 as f32), o(-1.5 as f32), 4)) { return 291; }
+    if K292 != ar(o(3.4028235e38 as f32), o(-1.5 as f32), 4) && K292 == K292 { return 292; }
+    if K293 != cls(ar(o(3.4028235e38 as f32), o(0.1 as f32), 4)) { return 293; }
+    if K294 != ar(o(3.4028235e38 as f32), o(0.1 as f32), 4) && K294 == K294 { return 294; }
+    if K295 != cls(ar(o(3.4028235e38 as f32), o(3.0 as f32), 4)) { return 295; }
+    if K296 != ar(o(3.4028235e38 as f32), o(3.0 as f32), 4) && K296 == K296 { return 296; }
+    if K297 != cls(ar(o(3.4028235e38 as f32), o(1.17549435e-38 as f32), 4)) { return 297; }
+    if K298 != ar(o(3.4028235e38 as f32), o(1.17549435e-38 as f32), 4) && K298 == K298 { return 298; }
+    if K299 != cls(ar(o(3.4028235e38 as f32), o(0.3333333 as f32), 4)) { return 299; }
+    if K300 != ar(o(3.4028235e38 as f32), o(0.3333333 as f32), 4) && K300 == K300 { return 300; }
+    if K301 != cls(ar(o(1.17549435e-38 as f32), o(0.0 as f32), 4)) { return 301; }
+    if K302 != ar(o(1.17549435e-38 as f32), o(0.0 as f32), 4) && K302 == K302 { return 302; }
+    if K303 != cls(ar(o(1.17549435e-38 as f32), o(-0.0 as f32), 4)) { return 303; }
+    if K304 != ar(o(1.17549435e-38 as f32), o(-0.0 as f32), 4) && K304 == K304 { return 304; }
+    if K305 != cls(ar(o(1.17549435e-38 as f32), o(0.1 as f32), 4)) { return 305; }
+    if K306 != ar(o(1.17549435e-38 as f32), o(0.1 as f32), 4) && K306 == K306 { return 306; }
+    if K307 != cls(ar(o(1.17549435e-38 as f32), o(3.0 as f32), 4)) { return 307; }
+    if K308 != ar(o(1.17549435e-38 as f32), o(3.0 as f32), 4) && K308 == K308 { return 308; }
+    if K309 != cls(ar(o(1.17549435e-38 as f32), o(3.4028235e38 as f32), 4)) { return 309; }
+    if K310 != ar(o(1.17549435e-38 as f32), o(3.4028235e38 as f32), 4) && K310 == K310 { return 310; }
+    if K311 != cls(ar(o(1.17549435e-38 as f32), o(1.4e-45 as f32), 4)) { return 311; }
+    if K312 != ar(o(1.17549435e-38 as f32), o(1.4e-45 as f32), 4) && K312 == K312 { return 312; }
+    if K313 != cls(ar(o(1.17549435e-38 as f32), o(1.17549435e-38 as f32), 4)) { return 313; }
+    if K314 != ar(o(1.17549435e-38 as f32), o(1.17549435e-38 as f32), 4) && K314 == K314 { return 314; }
+    if K315 != cls(ar(o(1.17549435e-38 as f32), o(0.3333333 as f32), 4)) { return 315; }
+    if K316 != ar(o(1.17549435e-38 as f32), o(0.3333333 as f32), 4) && K316 == K316 { return 316; }
+    if K317 != cls(ar(o(16777217.0 as f32), o(-1.5 as f32), 4)) { return 317; }
+    if K318 != ar(o(16777217.0 as f32), o(-1.5 as f32), 4) && K318 == K318 { return 318; }
+    if K319 != cls(ar(o(0.3333333 as f32), o(0.0 as f32), 4)) { return 319; }
+    if K320 != ar(o(0.3333333 as f32), o(0.0 as f32), 4) && K320 == K320 { return 320; }
+    if K321 != cls(ar(o(0.3333333 as f32), o(-0.0 as f32), 4)) { return 321; }
+    if K322 != ar(o(0.3333333 as f32), o(-0.0 as f32), 4) && K322 == K322 { return 322; }
+    if K323 != cls(ar(o(0.3333333 as f32), o(-1.5 as f32), 4)) { return 323; }
+    if K324 != ar(o(0.3333333 as f32), o(-1.5 as f32), 4) && K324 == K324 { return 324; }
+    if K325 != cls(ar(o(0.3333333 as f32), o(0.1 as f32), 4)) { return 325; }
+    if K326 != ar(o(0.3333333 as f32), o(0.1 as f32), 4) && K326 == K326 { return 326; }
+    if K327 != cls(ar(o(0.3333333 as f32), o(3.0 as f32), 4)) { return 327; }
+    if K328 != ar(o(0.3333333 as f32), o(3.0 as f32), 4) && K328 == K328 { return 328; }
+    if K329 != cls(ar(o(0.3333333 as f32), o(1.17549435e-38 as f32), 4)) { return 329; }
+    if K330 != ar(o(0.3333333 as f32), o(1.17549435e-38 as f32), 4) && K330 == K330 { return 330; }
+    if K331 != cls(ar(o(0.3333333 as f32), o(0.3333333 as f32), 4)) { return 331; }
+    if K332 != ar(o(0.3333333 as f32), o(0.3333333 as f32), 4) && K332 == K332 { return 332; }
+    if K333 != cmp(o(0.0 as f32), o(0.0 as f32)) { return 333; }
+    if K334 != cmp(o(0.0 as f32), o(-0.0 as f32)) { return 334; }
+    if K335 != cmp(o(0.0 as f32), o(1.0 as f32)) { return 335; }
+    if K336 != cmp(o(0.0 as f32), o(-1.5 as f32)) { return 336; }
+    if K337 != cmp(o(0.0 as f32), o(0.1 as f32)) { return 337; }
+    if K338 != cmp(o(0.0 as f32), o(3.0 as f32)) { return 338; }
+    if K339 != cmp(o(0.0 as f32), o(3.4028235e38 as f32)) { return 339; }
+    if K340 != cmp(o(0.0 as f32), o(1.4e-45 as f32)) { return 340; }
+    if K341 != cmp(o(0.0 as f32), o(1.17549435e-38 as f32)) { return 341; }
+    if K342 != cmp(o(0.0 as f32), o(16777217.0 as f32)) { return 342; }
+    if K343 != cmp(o(0.0 as f32), o(0.3333333 as f32)) { return 343; }
+    if K344 != cmp(o(-0.0 as f32), o(0.0 as f32)) { return 344; }
+    if K345 != cmp(o(-0.0 as f32), o(-0.0 as f32)) { return 345; }
+    if K346 != cmp(o(-0.0 as f32), o(1.0 as f32)) { return 346; }
+    if K347 != cmp(o(-0.0 as f32), o(-1.5 as f32)) { return 347; }
+    if K348 != cmp(o(-0.0 as f32), o(0.1 as f32)) { return 348; }
+    if K349 != cmp(o(-0.0 as f32), o(3.0 as f32)) { return 349; }
+    if K350 != cmp(o(-0.0 as f32), o(3.4028235e38 as f32)) { return 350; }
+    if K351 != cmp(o(-0.0 as f32), o(1.4e-45 as f32)) { return 351; }
+    if K352 != cmp(o(-0.0 as f32), o(1.17549435e-38 as f32)) { return 352; }
+    if K353 != cmp(o(-0.0 as f32), o(16777217.0 as f32)) { return 353; }
+    if K354 != cmp(o(-0.0 as f32), o(0.3333333 as f32)) { return 354; }
+    if K355 != cmp(o(1.0 as f32), o(0.0 as f32)) { return 355; }
+    if K356 != cmp(o(1.0 as f32), o(-0.0 as f32)) { return 356; }
+    if K357 != cmp(o(1.0 as f32), o(1.0 as f32)) { return 357; }
+    if K358 != cmp(o(1.0 as f32), o(-1.5 as f32)) { return 358; }
+    if K359 != cmp(o(1.0 as f32), o(0.1 as f32)) { return 359; }
+    if K360 != cmp(o(1.0 as f32), o(3.0 as f32)) { return 360; }
+    if K361 != cmp(o(1.0 as f32), o(3.4028235e38 as f32)) { return 361; }
+    if K362 != cmp(o(1.0 as f32), o(1.4e-45 as f32)) { return 362; }
+    if K363 != cmp(o(1.0 as f32), o(1.17549435e-38 as f32)) { return 363; }
+    if K364 != cmp(o(1.0 as f32), o(16777217.0 as f32)) { return 364; }
+    if K365 != cmp(o(1.0 as f32), o(0.3333333 as f32)) { return 365; }
+    if K366 != cmp(o(-1.5 as f32), o(0.0 as f32)) { return 366; }
+    if K367 != cmp(o(-1.5 as f32), o(-0.0 as f32)) { return 367; }
+    if K368 != cmp(o(-1.5 as f32), o(1.0 as f32)) { return 368; }
+    if K369 != cmp(o(-1.5 as f32), o(-1.5 as f32)) { return 369; }
+    if K370 != cmp(o(-1.5 as f32), o(0.1 as f32)) { return 370; }
+    if K371 != cmp(o(-1.5 as f32), o(3.0 as f32)) { return 371; }
+    if K372 != cmp(o(-1.5 as f32), o(3.4028235e38 as f32)) { return 372; }
+    if K373 != cmp(o(-1.5 as f32), o(1.4e-45 as f32)) { return 373; }
+    if K374 != cmp(o(-1.5 as f32), o(1.17549435e-38 as f32)) { return 374; }
+    if K375 != cmp(o(-1.5 as f32), o(16777217.0 as f32)) { return 375; }
+    if K376 != cmp(o(-1.5 as f32), o(0.3333333 as f32)) { return 376; }
+    if K377 != cmp(o(0.1 as f32), o(0.0 as f32)) { return 377; }
+    if K378 != cmp(o(0.1 as f32), o(-0.0 as f32)) { return 378; }
+    if K379 != cmp(o(0.1 as f32), o(1.0 as f32)) { return 379; }
+    if K380 != cmp(o(0.1 as f32), o(-1.5 as f32)) { return 380; }
+    if K381 != cmp(o(0.1 as f32), o(0.1 as f32)) { return 381; }
+    if K382 != cmp(o(0.1 as f32), o(3.0 as f32)) { return 382; }
+    if K383 != cmp(o(0.1 as f32), o(3.4028235e38 as f32)) { return 383; }
+    if K384 != cmp(o(0.1 as f32), o(1.4e-45 as f32)) { return 384; }
+    if K385 != cmp(o(0.1 as f32), o(1.17549435e-38 as f32)) { return 385; }
+    if K386 != cmp(o(0.1 as f32), o(16777217.0 as f32)) { return 386; }
+    if K387 != cmp(o(0.1 as f32), o(0.3333333 as f32)) { return 387; }
+    if K388 != cmp(o(3.0 as f32), o(0.0 as f32)) { return 388; }
+    if K389 != cmp(o(3.0 as f32), o(-0.0 as f32)) { return 389; }
+    if K390 != cmp(o(3.0 as f32), o(1.0 as f32)) { return 390; }
+    if K391 != cmp(o(3.0 as f32), o(-1.5 as f32)) { return 391; }
+    if K392 != cmp(o(3.0 as f32), o(0.1 as f32)) { return 392; }
+    if K393 != cmp(o(3.0 as f32), o(3.0 as f32)) { return 393; }
+    if K394 != cmp(o(3.0 as f32), o(3.4028235e38 as f32)) { return 394; }
+    if K395 != cmp(o(3.0 as f32), o(1.4e-45 as f32)) { return 395; }
+    if K396 != cmp(o(3.0 as f32), o(1.17549435e-38 as f32)) { return 396; }
+    if K397 != cmp(o(3.0 as f32), o(16777217.0 as f32)) { return 397; }
+    if K398 != cmp(o(3.0 as f32), o(0.3333333 as f32)) { return 398; }
+    if K399 != cmp(o(3.4028235e38 as f32), o(0.0 as f32)) { return 399; }
+    if K400 != cmp(o(3.4028235e38 as f32), o(-0.0 as f32)) { return 400; }
+    if K401 != cmp(o(3.4028235e38 as f32), o(1.0 as f32)) { return 401; }
+    if K402 != cmp(o(3.4028235e38 as f32), o(-1.5 as f32)) { return 402; }
+    if K403 != cmp(o(3.4028235e38 as f32), o(0.1 as f32)) { return 403; }
+    if K404 != cmp(o(3.4028235e38 as f32), o(3.0 as f32)) { return 404; }
+    if K405 != cmp(o(3.4028235e38 as f32), o(3.4028235e38 as f32)) { return 405; }
+    if K406 != cmp(o(3.4028235e38 as f32), o(1.4e-45 as f32)) { return 406; }
+    if K407 != cmp(o(3.4028235e38 as f32), o(1.17549435e-38 as f32)) { return 407; }
+    if K408 != cmp(o(3.4028235e38 as f32), o(16777217.0 as f32)) { return 408; }
+    if K409 != cmp(o(3.4028235e38 as f32), o(0.3333333 as f32)) { return 409; }
+    if K410 != cmp(o(1.4e-45 as f32), o(0.0 as f32)) { return 410; }
+    if K411 != cmp(o(1.4e-45 as f32), o(-0.0 as f32)) { return 411; }
+    if K412 != cmp(o(1.4e-45 as f32), o(1.0 as f32)) { return 412; }
+    if K413 != cmp(o(1.4e-45 as f32), o(-1.5 as f32)) { return 413; }
+    if K414 != cmp(o(1.4e-45 as f32), o(0.1 as f32)) { return 414; }
+    if K415 != cmp(o(1.4e-45 as f32), o(3.0 as f32)) { return 415; }
+    if K416 != cmp(o(1.4e-45 as f32), o(3.4028235e38 as f32)) { return 416; }
+    if K417 != cmp(o(1.4e-45 as f32), o(1.4e-45 as f32)) { return 417; }
+    if K418 != cmp(o(1.4e-45 as f32), o(1.17549435e-38 as f32)) { return 418; }
+    if K419 != cmp(o(1.4e-45 as f32), o(16777217.0 as f32)) { return 419; }
+    if K420 != cmp(o(1.4e-45 as f32), o(0.3333333 as f32)) { return 420; }
+    if K421 != cmp(o(1.17549435e-38 as f32), o(0.0 as f32)) { return 421; }
+    if K422 != cmp(o(1.17549435e-38 as f32), o(-0.0 as f32)) { return 422; }
+    if K423 != cmp(o(1.17549435e-38 as f32), o(1.0 as f32)) { return 423; }
+    if K424 != cmp(o(1.17549435e-38 as f32), o(-1.5 as f32)) { return 424; }
+    if K425 != cmp(o(1.17549435e-38 as f32), o(0.1 as f32)) { return 425; }
+    if K426 != cmp(o(1.17549435e-38 as f32), o(3.0 as f32)) { return 426; }
+    if K427 != cmp(o(1.17549435e-38 as f32), o(3.4028235e38 as f32)) { return 427; }
+    if K428 != cmp(o(1.17549435e-38 as f32), o(1.4e-45 as f32)) { return 428; }
+    if K429 != cmp(o(1.17549435e-38 as f32), o(1.17549435e-38 as f32)) { return 429; }
+    if K430 != cmp(o(1.17549435e-38 as f32), o(16777217.0 as f32)) { return 430; }
+    if K431 != cmp(o(1.17549435e-38 as f32), o(0.3333333 as f32)) { return 431; }
+    if K432 != cmp(o(16777217.0 as f32), o(0.0 as f32)) { return 432; }
+    if K433 != cmp(o(16777217.0 as f32), o(-0.0 as f32)) { return 433; }
+    if K434 != cmp(o(16777217.0 as f32), o(1.0 as f32)) { return 434; }
+    if K435 != cmp(o(16777217.0 as f32), o(-1.5 as f32)) { return 435; }
+    if K436 != cmp(o(16777217.0 as f32), o(0.1 as f32)) { return 436; }
+    if K437 != cmp(o(16777217.0 as f32), o(3.0 as f32)) { return 437; }
+    if K438 != cmp(o(16777217.0 as f32), o(3.4028235e38 as f32)) { return 438; }
+    if K439 != cmp(o(16777217.0 as f32), o(1.4e-45 as f32)) { return 439; }
+    if K440 != cmp(o(16777217.0 as f32), o(1.17549435e-38 as f32)) { return 440; }
+    if K441 != cmp(o(16777217.0 as f32), o(16777217.0 as f32)) { return 441; }
+    if K442 != cmp(o(16777217.0 as f32), o(0.3333333 as f32)) { return 442; }
+    if K443 != cmp(o(0.3333333 as f32), o(0.0 as f32)) { return 443; }
+    if K444 != cmp(o(0.3333333 as f32), o(-0.0 as f32)) { return 444; }
+    if K445 != cmp(o(0.3333333 as f32), o(1.0 as f32)) { return 445; }
+    if K446 != cmp(o(0.3333333 as f32), o(-1.5 as f32)) { return 446; }
+    if K447 != cmp(o(0.3333333 as f32), o(0.1 as f32)) { return 447; }
+    if K448 != cmp(o(0.3333333 as f32), o(3.0 as f32)) { return 448; }
+    if K449 != cmp(o(0.3333333 as f32), o(3.4028235e38 as f32)) { return 449; }
+    if K450 != cmp(o(0.3333333 as f32), o(1.4e-45 as f32)) { return 450; }
+    if K451 != cmp(o(0.3333333 as f32), o(1.17549435e-38 as f32)) { return 451; }
+    if K452 != cmp(o(0.3333333 as f32), o(16777217.0 as f32)) { return 452; }
+    if K453 != cmp(o(0.3333333 as f32), o(0.3333333 as f32)) { return 453; }
+    return 0;
+}

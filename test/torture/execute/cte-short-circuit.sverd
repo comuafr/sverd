@@ -1,0 +1,27 @@
+// Short-circuit and conditional expression in a const fn skip the dead side (division by zero, overflow, index) at compile time as at run time (3.10).
+const fn sc(z: i32, i: isize) -> i32 {
+    let a: [3]i32 = [1, 2, 3];
+    let mut r: i32 = 0;
+    if z != 0 && 10 / z > 1 { r += 1; }
+    if z == 0 || 10 / z > 1 { r += 2; }
+    if i < 3 && a[i] == 3 { r += 4; }
+    if i >= 3 || a[i] == 3 { r += 8; }
+    r += z == 0 ? 100 : 1000 / z;
+    r += i > 2 ? 10000 : a[i] * 10000;
+    r += (z != 0 && (2147483646 - z) + z > 0) as i32 * 100000;
+    return r;
+}
+const A: i32 = sc(0, 3);
+const B: i32 = sc(5, 2);
+const C: i32 = sc(1, 0);
+const D: i32 = sc(-1, 7);
+[[noinline]] fn o(x: i32) -> i32 { return x; }
+[[noinline]] fn oi(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    if A != sc(o(0), oi(3)) { return 1; }
+    if B != sc(o(5), oi(2)) { return 2; }
+    if C != sc(o(1), oi(0)) { return 3; }
+    if D != sc(o(-1), oi(7)) { return 4; }
+    if A != 10110 { return 5; }
+    return 0;
+}

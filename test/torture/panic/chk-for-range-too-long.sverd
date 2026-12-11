@@ -1,0 +1,12 @@
+// Range -big..big overflows isize in length.
+// panic: chk-for-range-too-long.sverd:9:5: panic: the range of the loop is too long for 'isize'
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let big: isize = 6000000000000000000;
+    let mut n = 0;
+    for i in id(-big)..id(big) { n += 1; if n > 3 { break; } }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

@@ -1,0 +1,34 @@
+// C qsort with a Sverd comparator on a malloc'd buffer viewed through from_raw; results compared to an own insertion sort on an Array
+extern "C" {
+  fn malloc(n: usize) -> *mut u8;
+  fn free(p: *mut u8);
+  fn qsort(base: *mut i32, n: usize, size: usize, cmp: fn(*i32, *i32) -> i32);
+}
+fn cmp(a: *i32, b: *i32) -> i32 {
+  unsafe { if *a < *b { return -1; } if *a > *b { return 1; } }
+  return 0;
+}
+fn main() -> i32 {
+  let n: isize = 257;
+  let mut ref_ = Array::<i32, 1>::new(n);
+  let mut x: u32 = 2024;
+  for i in 0..n { x = x * 1664525 + 1013904223; ref_[i] = (x >> 8) as i32 % 1000 - 500; }
+  unsafe {
+    let raw = malloc(n as usize * 4) as *mut i32;
+    let v = View::<mut i32, 1>::from_raw(raw, n);
+    v[..] = ref_;
+    qsort(raw, n as usize, 4, cmp);
+    for i in 1..n { if v[i - 1] > v[i] { free(raw as *mut u8); return 1; } }
+    for i in 1..n {
+      let k = ref_[i];
+      let mut j = i;
+      while j > 0 && ref_[j - 1] > k { ref_[j] = ref_[j - 1]; j -= 1; }
+      ref_[j] = k;
+    }
+    for i in 0..n { if v[i] != ref_[i] { free(raw as *mut u8); return 2; } }
+    let w = View::<mut i32, 1>::from_raw(raw, 0);
+    if w.len() != 0 { return 3; }
+    free(raw as *mut u8);
+  }
+  return 0;
+}

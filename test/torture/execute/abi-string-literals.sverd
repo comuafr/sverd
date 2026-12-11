@@ -1,0 +1,22 @@
+// String literals: escapes, embedded zero, length through strlen, pointer walking.
+extern "C" { fn strlen(s: *u8) -> usize; fn strcmp(a: *u8, b: *u8) -> i32; fn printf(f: *u8, ...) -> i32; }
+fn at(s: *u8, i: usize) -> u8 { unsafe { return *((s as usize + i) as *u8); } }
+fn main() -> i32 {
+    let a: *u8 = "a\tb\n\\\"q\"";
+    unsafe {
+        if strlen(a) != 8 { return 1; }
+        if at(a, 1) != 9 || at(a, 3) != 10 || at(a, 4) != 92 || at(a, 5) != 34 { return 2; }
+        let z: *u8 = "ab\0cd";
+        if strlen(z) != 2 { return 3; }
+        if at(z, 3) != 99 || at(z, 4) != 100 || at(z, 5) != 0 { return 4; }
+        if strlen("") != 0 || at("", 0) != 0 { return 5; }
+        if strcmp("x\x41", "xA") != 0 { return 6; }
+        if strlen("\0") != 0 { return 7; }
+        if strlen("\\0") != 2 { return 8; }
+        printf("%s|%s|%d\n", "q\"r", "\x48\x49", strlen("tab\there") as i32);
+        if strlen("é") != 2 { return 9; }
+        if at("é", 0) != 195 || at("é", 1) != 169 { return 10; }
+    }
+    return 0;
+}
+// stdout: q"r|HI|8

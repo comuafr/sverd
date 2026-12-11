@@ -1,0 +1,12 @@
+// unwrap of Err.
+// panic: panic: unwrap of a Result that is Err
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[noinline]] fn bad() -> Result<isize, i32> { return Result::Err(3); }
+fn main() -> i32 {
+    let x = unwrap(bad());
+    unsafe { printf("%ld\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

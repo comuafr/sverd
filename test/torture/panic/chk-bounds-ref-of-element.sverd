@@ -1,0 +1,12 @@
+// Taking &mut of an out-of-bounds element is checked.
+// panic: chk-bounds-ref-of-element.sverd:9:19: panic: index 2 is out of bounds for extent 2
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn bump(p: &mut i32) { *p += 1; }
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(2);
+    bump(&mut a[id(2)]);
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

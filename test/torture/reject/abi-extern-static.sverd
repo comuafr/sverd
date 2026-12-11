@@ -1,0 +1,4 @@
+// Only functions can be declared in an extern block.
+extern "C" { static X: i32; }
+fn main() -> i32 { return 0; }
+// error: expected 'fn' in extern block

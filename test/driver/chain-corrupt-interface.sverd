@@ -1,0 +1,89 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm %t.d/b/lib.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=COR1
+// RUN: %t | %FileCheck %s --check-prefix=COR1R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: head -c 10 %t.d/b/lib.sverdi > %t.d/tmp && mv %t.d/tmp %t.d/b/lib.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=COR2
+// RUN: %t | %FileCheck %s --check-prefix=COR2R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: echo garbage > %t.d/b/lib.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=COR3
+// RUN: %t | %FileCheck %s --check-prefix=COR3R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: cp /dev/null %t.d/b/lib.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=COR4
+// RUN: %t | %FileCheck %s --check-prefix=COR4R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: rm %t.d/b/mid.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=COR5
+// RUN: %t | %FileCheck %s --check-prefix=COR5R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: head -c 10 %t.d/b/mid.sverdi > %t.d/tmp && mv %t.d/tmp %t.d/b/mid.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=COR6
+// RUN: %t | %FileCheck %s --check-prefix=COR6R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: echo garbage > %t.d/b/mid.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=COR7
+// RUN: %t | %FileCheck %s --check-prefix=COR7R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: cp /dev/null %t.d/b/mid.sverdi
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=COR8
+// RUN: %t | %FileCheck %s --check-prefix=COR8R
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// The .sverdi of a module deleted, truncated, replaced by garbage or emptied:
+// that module is compiled again and the interface rewritten; its importers, whose
+// imports did not change, are left alone.
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: mid
+// FIRST-NEXT: compiling: main
+// FIRSTR: 1132 4 6
+// COR1: compiling: lib
+// COR1-NEXT: up to date: mid
+// COR1-NEXT: up to date: main
+// COR1R: 1132 4 6
+// COR2: compiling: lib
+// COR2-NEXT: up to date: mid
+// COR2-NEXT: up to date: main
+// COR2R: 1132 4 6
+// COR3: compiling: lib
+// COR3-NEXT: up to date: mid
+// COR3-NEXT: up to date: main
+// COR3R: 1132 4 6
+// COR4: compiling: lib
+// COR4-NEXT: up to date: mid
+// COR4-NEXT: up to date: main
+// COR4R: 1132 4 6
+// COR5: up to date: lib
+// COR5-NEXT: compiling: mid
+// COR5-NEXT: up to date: main
+// COR5R: 1132 4 6
+// COR6: up to date: lib
+// COR6-NEXT: compiling: mid
+// COR6-NEXT: up to date: main
+// COR6R: 1132 4 6
+// COR7: up to date: lib
+// COR7-NEXT: compiling: mid
+// COR7-NEXT: up to date: main
+// COR7R: 1132 4 6
+// COR8: up to date: lib
+// COR8-NEXT: compiling: mid
+// COR8-NEXT: up to date: main
+// COR8R: 1132 4 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

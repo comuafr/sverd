@@ -1,0 +1,31 @@
+// Minimal whitespace: keywords directly followed by punctuation, operators glued to operands, tokens glued to comments.
+struct P{a:isize,b:isize}
+fn f(x:isize,y:isize)->isize{return(x+y);}
+fn g()->[2]isize{return[1,2];}
+fn h(p:&isize)->isize{return*p;}
+fn k(x:bool)->bool{return!x;}
+[[noinline]]fn iv(x:isize)->isize{return x;}
+fn main()->i32{
+let a=iv(5);let b=iv(3);let mut c:isize=0;
+if(a>b){c+=1;}else{c+=100;}
+while(c<3){c+=1;}
+for i in(0)..(3)step(1){c+=i;}
+for i in 0..=2{c+=i;}
+match(a){5=>{c+=1;}_=>{}}
+let p=P{a:a,b:b};
+let q=&p;
+c+=q.a-q.b;
+c+=f(a,b)+g()[1]+h(&a);
+c+=(k(false)?1:0);
+let d=a-b-1;let e=a- -b;let u=-a+-b;
+let s=a>>1<<2;
+let t=a<b==b>a;
+let m:Option<Option<isize>>=Option::Some(Option::Some(1));
+let w=[a,b,];
+let z=[0;3];
+let l=[](x:isize)->isize{return x+1;}(2);
+c+=d+e+u+s+l+w[0]+z[2];
+c/*glued*/+=/*glued*/1;
+if t{c+=1;}
+return(c-47)as i32;
+}

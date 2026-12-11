@@ -1,0 +1,11 @@
+// A mutable view of a field and a reference to the whole struct.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+struct S { a: Array<i32, 1> }
+fn two(x: View<mut i32, 1>, y: &S) { x[0] = 1; }
+fn main() -> i32 {
+    let mut s = S { a: mk(10) };
+    two(s.a.view_mut(), &s);
+    return 0;
+}
+// error: arguments 1 and 2 may overlap: both refer to 's'

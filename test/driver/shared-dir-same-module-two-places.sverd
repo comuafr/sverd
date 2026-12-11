@@ -1,0 +1,31 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v -I %S/Inputs/common1 --build-dir %t.d/b %t.d/src/main.sverd -o %t.x 2>&1 | %FileCheck %s --check-prefix=V0
+// RUN: %t.x | %FileCheck %s --check-prefix=V0R
+// RUN: %sverdc -v -I %S/Inputs/common2 --build-dir %t.d/b %t.d/src/main.sverd -o %t.x 2>&1 | %FileCheck %s --check-prefix=V1
+// RUN: %t.x | %FileCheck %s --check-prefix=V1R
+// RUN: %sverdc -v -I %S/Inputs/common1 --build-dir %t.d/b %t.d/src/main.sverd -o %t.x 2>&1 | %FileCheck %s --check-prefix=V2
+// RUN: %t.x | %FileCheck %s --check-prefix=V2R
+// RUN: %sverdc -v -I %S/Inputs/common2 --build-dir %t.d/b %t.d/src/main.sverd -o %t.x 2>&1 | %FileCheck %s --check-prefix=V3
+// RUN: %t.x | %FileCheck %s --check-prefix=V3R
+
+// The module 'c' is found in a different -I directory at each build, with the
+// same interface and a different body: the object of c is made again each time and
+// the program uses the one of the directory given.
+
+// V0: compiling: c
+// V0-NEXT: compiling: main
+// V0R: c=7
+// V1: compiling: c
+// V1-NEXT: up to date: main
+// V1R: c=9
+// V2: compiling: c
+// V2-NEXT: up to date: main
+// V2R: c=7
+// V3: compiling: c
+// V3-NEXT: up to date: main
+// V3R: c=9
+
+import c;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 { unsafe { printf("c=%d\n", c()); } return 0; }

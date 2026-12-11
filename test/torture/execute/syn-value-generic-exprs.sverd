@@ -1,0 +1,21 @@
+// Value generic arguments written as expressions: `f::<1 + 2>`, `f::<(1 + 2)>`, `Vec<i64, 2 + 2>`, nested `Vec<Vec<i64, 2>, 3>` and `N * 2` inside a generic body (3.9).
+struct Vec<T, N: isize> { d: [N]T }
+fn n_of<N: isize>(a: &[N]i64) -> isize { return N; }
+fn size<T, N: isize>(v: &Vec<T, N>) -> isize { return N; }
+fn pair<N: isize, M: isize>(a: &[N]i64, b: &[M]i64) -> isize { return N * 10 + M; }
+fn dbl<N: isize>(a: &[N]i64) -> isize { let z: [N * 2]i64 = [0; N * 2]; return n_of::<N * 2>(&z); }
+fn main() -> i32 {
+    let a: [3]i64 = [1, 2, 3];
+    if n_of(&a) != 3 { return 1; }
+    if n_of::<3>(&a) != 3 { return 2; }
+    if n_of::<1 + 2>(&a) != 3 { return 3; }
+    if n_of::<(1 + 2)>(&a) != 3 { return 4; }
+    let v: Vec<i64, 2 + 2> = Vec { d: [1, 2, 3, 4] };
+    if size(&v) != 4 { return 5; }
+    let w: Vec<Vec<i64, 2>, 3> = Vec { d: [Vec { d: [1, 2] }, Vec { d: [3, 4] }, Vec { d: [5, 6] }] };
+    if size(&w) != 3 { return 6; }
+    let two: [2]i64 = [1, 2];
+    if pair(&a, &two) != 32 { return 7; }
+    if dbl(&a) != 6 { return 8; }
+    return 0;
+}

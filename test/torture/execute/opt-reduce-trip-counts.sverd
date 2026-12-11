@@ -1,0 +1,44 @@
+// reduce / vectorised loops with every trip count around the vector widths; integer results exact
+[[noinline]] fn sum(v: View<i32, 1>) -> i32 { let mut s: i32 = 0; reduce(+: s) for i in 0..v.len() { s += v[i]; } return s; }
+[[noinline]] fn mx(v: View<i32, 1>) -> i32 { let mut s: i32 = -2000000000; reduce(max: s) for i in 0..v.len() { s = max(s, v[i]); } return s; }
+[[noinline]] fn mn(v: View<i32, 1>) -> i32 { let mut s: i32 = 2000000000; reduce(min: s) for i in 0..v.len() { s = min(s, v[i]); } return s; }
+[[noinline]] fn cnt(v: View<i32, 1>) -> i64 { let mut c: i64 = 0; reduce(+: c) for i in 0..v.len() { if v[i] % 3 == 0 { c += 1; } } return c; }
+[[noinline]] fn fsum(v: View<f64, 1>) -> f64 { let mut s: f64 = 0.0; reduce(+: s) for i in 0..v.len() { s += v[i]; } return s; }
+[[noinline]] fn fmx(v: View<f64, 1>) -> f64 { let mut s: f64 = -1.0e300; reduce(max: s) for i in 0..v.len() { s = max(s, v[i]); } return s; }
+[[noinline]] fn fmn(v: View<f64, 1>) -> f64 { let mut s: f64 = 1.0e300; reduce(min: s) for i in 0..v.len() { s = min(s, v[i]); } return s; }
+[[noinline]] fn prod(v: View<i64, 1>) -> i64 { let mut s: i64 = 1; reduce(*: s) for i in 0..v.len() { s *= v[i]; } return s; }
+fn main() -> i32 {
+    for n in 0..70 {
+        let mut a = Array::<i32, 1>::new(n);
+        let mut f = Array::<f64, 1>::new(n);
+        let mut p = Array::<i64, 1>::new(n);
+        let mut es: i32 = 0; let mut emx: i32 = -2000000000; let mut emn: i32 = 2000000000; let mut ec: i64 = 0;
+        let mut efs: f64 = 0.0; let mut efmx: f64 = -1.0e300; let mut efmn: f64 = 1.0e300; let mut ep: i64 = 1;
+        for i in 0..n {
+            a[i] = ((i * 37 + 11) % 101) as i32 - 50;
+            f[i] = (a[i] as f64) * 0.25;
+            p[i] = i % 5 == 0 ? -1 : 1;
+            es += a[i]; if a[i] > emx { emx = a[i]; } if a[i] < emn { emn = a[i]; }
+            if a[i] % 3 == 0 { ec += 1; }
+            efs += f[i]; if f[i] > efmx { efmx = f[i]; } if f[i] < efmn { efmn = f[i]; }
+            ep *= p[i];
+        }
+        if sum(a.view()) != es { return 1; }
+        if mx(a.view()) != emx { return 2; }
+        if mn(a.view()) != emn { return 3; }
+        if cnt(a.view()) != ec { return 4; }
+        if fsum(f.view()) != efs { return 5; }
+        if fmx(f.view()) != efmx { return 6; }
+        if fmn(f.view()) != efmn { return 7; }
+        if prod(p.view()) != ep { return 8; }
+        // the same on an odd-aligned section
+        if n > 3 {
+            let m = n - 3;
+            let mut e2: i32 = 0;
+            for i in 1..n - 2 { e2 += a[i]; }
+            if sum(a[1..n - 2]) != e2 { return 9; }
+            if m < 1 { return 10; }
+        }
+    }
+    return 0;
+}

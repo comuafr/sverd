@@ -1,0 +1,11 @@
+// Allocation with a negative extent (checked even without -fchecks).
+// panic: chk-alloc-new-min.sverd:7:33: panic: extent -9223372036854775808 of an array is negative
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(id(-9223372036854775807 - 1));
+    unsafe { printf("%d\n", a.len() as i32); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

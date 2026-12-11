@@ -1,0 +1,4 @@
+// Negation of the minimum i8 in a const.
+// error: overflow of 'i8' in '-'
+const K: i8 = -(-127i8 - 1i8);
+fn main() -> i32 { return 0; }

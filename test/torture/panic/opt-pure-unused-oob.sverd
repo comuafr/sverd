@@ -1,0 +1,11 @@
+// panic: index 6
+// A check inside a pure callee still fires when the result is unused and the callee is nested in another pure function.
+[[pure]] [[noinline]] fn rd(v: View<i64, 1>, i: isize) -> i64 { return v[i]; }
+[[pure]] [[noinline]] fn rd2(v: View<i64, 1>, i: isize) -> i64 { return rd(v, i) + 1; }
+fn main() -> i32 {
+    let a = Array::<i64, 1>::new(3);
+    let k = 1;
+    rd2(a.view(), k);
+    rd2(a.view(), k + 5);   // result unused, must still panic
+    return 0;
+}

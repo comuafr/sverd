@@ -1,0 +1,42 @@
+// Every compound assignment operator, compound right-hand sides with lower-precedence operators, assignment of a ternary, assignment through places.
+struct S { a: i64, b: i64 }
+[[noinline]] fn iv(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    let mut x = iv(100);
+    x += 5; if x != 105 { return 1; }
+    x -= 3; if x != 102 { return 2; }
+    x *= 2; if x != 204 { return 3; }
+    x /= 4; if x != 51 { return 4; }
+    x %= 10; if x != 1 { return 5; }
+    x <<= 5; if x != 32 { return 6; }
+    x >>= 2; if x != 8 { return 7; }
+    x |= 5; if x != 13 { return 8; }
+    x &= 6; if x != 4 { return 9; }
+    x ^= 7; if x != 3 { return 10; }
+    x += 2 * 3; if x != 9 { return 11; }
+    x -= 1 + 1; if x != 7 { return 12; }
+    x *= 1 + 2; if x != 21 { return 13; }
+    x <<= 1 + 1; if x != 84 { return 14; }
+    x &= 0xF0 | 0x0F; if x != 84 { return 15; }
+    x ^= x; if x != 0 { return 16; }
+    let mut y = iv(0);
+    let mut z = iv(0);
+    y = 7; z = 7;
+    if y != 7 || z != 7 { return 17; }
+    let mut s = S { a: 1, b: 2 };
+    s.a = 9; s.b = 9;
+    if s.a != 9 || s.b != 9 { return 18; }
+    s.b -= 4; s.a += s.b;
+    if s.a != 14 || s.b != 5 { return 19; }
+    let mut t = iv(1);
+    t = iv(1) < 2 ? 10 : 20;
+    t += iv(0) > 1 ? 1 : 2;
+    if t != 12 { return 20; }
+    let mut f = false;
+    f = t == 12 && y == 7;
+    if !f { return 21; }
+    let mut arr = [1, 2, 3];
+    arr[1] += arr[2]; arr[0] += arr[1];
+    if arr[0] != 6 || arr[1] != 5 { return 22; }
+    return 0;
+}

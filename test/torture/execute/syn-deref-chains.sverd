@@ -1,0 +1,38 @@
+// Prefix `*`, `&`, `&mut`, `-`, `!`, `~` stacked on postfix chains: `*f(x).g` is `*(f(x).g)`, `*p as f64` is `(*p) as f64`, `&*p`, `&mut *p`, `**pp`, `-*&x`, `!*&b`.
+struct In { n: i64 }
+struct S { r: In, k: i64 }
+[[noinline]] fn pick(a: &In) -> S { return S { r: In { n: a.n }, k: 1 }; }
+fn rf(a: &i64) -> &i64 { return a; }
+fn inc(p: &mut i64) { *p += 1; }
+fn main() -> i32 {
+    let mut x: i64 = 5;
+    let b = true;
+    let inn = In { n: 8 };
+    let s = pick(&inn);
+    if s.r.n != 8 { return 1; }
+    let r = &x;
+    let rr = &r;
+    if **rr != 5 { return 2; }
+    if *rf(&x) != 5 { return 4; }
+    if -*&x != -5 { return 5; }
+    if !*&b != false { return 6; }
+    if ~*&x != -6 { return 7; }
+    if *r as f64 != 5.0 { return 8; }
+    if (*r + 1) as f64 != 6.0 { return 9; }
+    if *r + 1 != 6 || -*r - -*r != 0 { return 10; }
+    {
+        let p = &mut x;
+        inc(&mut *p);
+        inc(p);
+        *&mut *p += 10;
+        let q = &mut *p;
+        *q *= 2;
+    }
+    if x != 34 { return 11; }
+    let arr = [1, 2, 3];
+    let ra = &arr;
+    if *&ra[1] != 2 || -ra[2] != -3 || *&arr[0] + 1 != 2 { return 12; }
+    let k = s.k;
+    if -s.k != -1 || ~s.k != -2 || !(s.k == 1) { return 13; }
+    return 0;
+}

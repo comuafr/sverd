@@ -1,0 +1,7 @@
+// A reference to a local goes through an identity generic and is returned.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn id<T>(x: T) -> T { return x; }
+fn h() -> &i32 { let x: i32 = 4; return id(&x); }
+fn main() -> i32 { return 0; }
+// error: cannot return a reference to the local variable 'x'

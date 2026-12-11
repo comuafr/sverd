@@ -1,0 +1,17 @@
+// a module's pub constant as an array size in main, its table, const fn evaluated in main, and kernels over arrays of that size
+import tables;
+const M: isize = tables::N * 2;
+const T5: isize = tables::tri(5);
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(tables::N);
+  let mut b: [M]i64 = [1; M];
+  for i in 0..tables::N { a[i] = 1; }
+  tables::prefix(a);
+  for i in 0..tables::N { if a[i] != (i + 1) as i64 { return 1; } }
+  for i in 0..M { if b[i] != 1 { return 2; } }
+  if T5 != 15 || tables::TRI[5] != 15 || tables::TRI[15] != 120 { return 3; }
+  if tables::weighted_sum(a) != 3 * 136 { return 4; }
+  if tables::scaled(7) != 7 || tables::scaled(2.5) != 2.5 { return 5; }
+  if tables::weighted_sum(a[0..0]) != 0 { return 6; }
+  return 0;
+}

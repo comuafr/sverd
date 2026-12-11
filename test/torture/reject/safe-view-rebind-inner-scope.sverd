@@ -1,0 +1,11 @@
+// A view rebound (=>) to an array of an inner block is used after the block ended.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn main() -> i32 {
+    let a = mk(2);
+    let mut v = a.view();
+    { let b = mk(3); v => b.view(); }
+    unsafe { printf("%d\n", v[0]); }
+    return 0;
+}
+// error: use of 'v' after 'b', which it refers to, went out of scope

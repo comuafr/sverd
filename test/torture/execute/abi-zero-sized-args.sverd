@@ -1,0 +1,18 @@
+// Zero-sized aggregates (empty struct, [0]i32 field) as parameters and results: direct, through a fn pointer and a generic.
+struct E { }
+struct Z { a: [0]i32 }
+struct W { e: E, x: i32, z: Z }
+[[noinline]] fn pe(e: E, x: i32) -> E { return e; }
+[[noinline]] fn pz(z: Z, x: i32) -> Z { return z; }
+[[noinline]] fn pw(w: W, y: i64) -> W { return W { e: w.e, x: w.x + y as i32, z: w.z }; }
+fn id<T>(x: T) -> T { return x; }
+fn main() -> i32 {
+    let e = pe(E { }, 3);
+    let z = pz(Z { a: [] }, 4);
+    let f: fn(W, i64) -> W = pw;
+    let w = id(f(W { e: e, x: 1, z: z }, 41));
+    if w.x != 42 { return 1; }
+    let arr: [3]E = [E { }; 3];
+    let a2 = id(arr);
+    return 0;
+}

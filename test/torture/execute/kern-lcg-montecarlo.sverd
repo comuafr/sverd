@@ -1,0 +1,37 @@
+// 64-bit LCG with wrapping multiplication, stream checked against a reference computed by jump-ahead and by integer-only counts
+[[noinline]] fn next(s: u64) -> u64 { return s * 6364136223846793005 + 1442695040888963407; }
+fn jump(s: u64, n: u64) -> u64 {
+  // affine map composition: x -> a x + c applied n times by squaring
+  let mut a: u64 = 6364136223846793005; let mut c: u64 = 1442695040888963407;
+  let mut ra: u64 = 1; let mut rc: u64 = 0;
+  let mut k = n;
+  while k > 0 {
+    if k & 1 == 1 { rc = rc * a + c; ra = ra * a; }
+    c = c * a + c; a = a * a;
+    k = k >> 1;
+  }
+  return ra * s + rc;
+}
+fn main() -> i32 {
+  let mut s: u64 = 42;
+  let mut inside: i64 = 0;
+  let total: i64 = 20000;
+  for i in 0..20000 {
+    s = next(s); let x = (s >> 33) as i64;
+    s = next(s); let y = (s >> 33) as i64;
+    let one: i64 = 1 << 31;
+    if x * x + y * y < one * one { inside += 1; }
+  }
+  if s != jump(42, 40000) { return 1; }
+  // pi estimate within 3 percent: 4*inside/total
+  let est = 4 * inside * 1000 / total;
+  if est < 3050 || est > 3230 { return 2; }
+  let mut h = Array::<i32, 1>::new(16);
+  h[..] = 0;
+  let mut t: u64 = 7;
+  for i in 0..16000 { t = next(t); h[(t >> 60) as isize] += 1; }
+  let mut sum: i32 = 0;
+  for k in 0..16 { sum += h[k]; if h[k] < 800 || h[k] > 1200 { return 3; } }
+  if sum != 16000 { return 4; }
+  return 0;
+}

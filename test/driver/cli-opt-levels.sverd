@@ -1,0 +1,45 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/prog.sverd
+// RUN: cp %s %t.d/prog.sverd
+// RUN: %sverdc -O0 %t.d/prog.sverd -o %t.d/x0 && %t.d/x0 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -O1 %t.d/prog.sverd -o %t.d/x1 && %t.d/x1 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -O2 %t.d/prog.sverd -o %t.d/x2 && %t.d/x2 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -O3 %t.d/prog.sverd -o %t.d/x3 && %t.d/x3 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -O3 -O0 %t.d/prog.sverd -o %t.d/x4 && %t.d/x4 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -O0 -O3 %t.d/prog.sverd -o %t.d/x5 && %t.d/x5 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -O0 -fno-checks %t.d/prog.sverd -o %t.d/x6 && %t.d/x6 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -O2 -fchecks %t.d/prog.sverd -o %t.d/x7 && %t.d/x7 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -O3 -fno-checks -fchecks %t.d/prog.sverd -o %t.d/x8 && %t.d/x8 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -O0 --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=CHK
+// RUN: %sverdc -O0 -fno-checks --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=NOCHK
+// RUN: %sverdc -O2 --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=NOCHK
+// RUN: %sverdc -O1 --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=NOCHK
+// RUN: %sverdc --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=NOCHK
+// RUN: %sverdc -O2 -fchecks --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=CHK
+// RUN: %sverdc -O3 -fchecks -fno-checks --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=NOCHK
+// RUN: %sverdc -O0 -fno-checks -fchecks --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=CHK
+// RUN: %sverdc -O3 --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=OPT
+// RUN: %sverdc -O0 --emit-llvm %t.d/prog.sverd | %FileCheck %s --check-prefix=ZERO
+
+// Every optimisation level builds the same program; the last of -O0..-O3 wins; the
+// debug checks are on at -O0 and off elsewhere unless -fchecks / -fno-checks, the
+// last of which wins.
+
+// OUT: 42
+// CHK: define {{.*}}@{{.*}}addii
+// CHK: llvm.sadd.with.overflow
+// NOCHK: define {{.*}}@{{.*}}addii
+// NOCHK-NOT: with.overflow
+// NOCHK: define {{.*}}@main
+// OPT: define {{.*}}i32 @main()
+// OPT-NEXT: entry:
+// OPT-NEXT: {{.*}}@printf
+// ZERO: define {{.*}}@main
+// ZERO: {{alloca|call}}
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn add(a: i32, b: i32) -> i32 { return a + b; }
+pub fn main() -> i32 {
+    unsafe { printf("%d\n", add(40, 2)); }
+    return 0;
+}

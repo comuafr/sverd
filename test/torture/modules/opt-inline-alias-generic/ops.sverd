@@ -1,0 +1,4 @@
+concept Add<T> { fn operator+(a: T, b: T) -> T; }
+[[inline]] pub fn carry([[may_alias]] x: View<i64, 1>, [[may_alias]] y: View<mut i64, 1>) { for i in 0..x.len() { y[i] = x[i] + 1; } }
+[[pure]] pub fn total<T>(v: View<T, 1>, z: T) -> T where T: Copy, T: Add { let mut s = z; for i in 0..v.len() { s = s + v[i]; } return s; }
+[[pure]] [[noinline]] pub fn total_i(v: View<i64, 1>) -> i64 { return total(v, 0); }

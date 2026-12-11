@@ -1,0 +1,6 @@
+// A const fn whose constant use is fine panics at run time on signed overflow.
+// panic: overflow
+const fn sq(x: i32) -> i32 { return x * x; }
+const OK: i32 = sq(46340);
+[[noinline]] fn opaque(i: i32) -> i32 { return i; }
+fn main() -> i32 { return OK + sq(opaque(46341)); }

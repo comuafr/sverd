@@ -1,0 +1,47 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/diamond/base.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc --build-dir %t.d/new/nested/dir %t.d/src/main.sverd -o %t.d/x && %t.d/x | %FileCheck %s --check-prefix=OUT
+// RUN: ls %t.d/new/nested/dir | %FileCheck %s --check-prefix=LS
+// RUN: %sverdc --build-dir %t.d/new/nested/dir %t.d/src/main.sverd -o %t.d/x2 && %t.d/x2 | %FileCheck %s --check-prefix=OUT
+// RUN: cp %t.d/src/main.sverd %t.d/afile
+// RUN: bash -c '%sverdc --build-dir %t.d/afile %t.d/src/main.sverd -o %t.d/y > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=FILE --input-file=%t.err
+// RUN: bash -c '%sverdc --build-dir %t.d/afile/sub %t.d/src/main.sverd -o %t.d/y > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=UNDERFILE --input-file=%t.err
+// RUN: bash -c '%sverdc --build-dir /dev/null %t.d/src/main.sverd -o %t.d/y > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=NULL --input-file=%t.err
+// RUN: mkdir %t.d/ro && chmod 555 %t.d/ro
+// RUN: bash -c '%sverdc --build-dir %t.d/ro/sub %t.d/src/main.sverd -o %t.d/y > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=RO --input-file=%t.err
+// RUN: bash -c '%sverdc --build-dir %t.d/ro %t.d/src/main.sverd -o %t.d/y > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=ROIN --input-file=%t.err
+// RUN: chmod 755 %t.d/ro && test ! -e %t.d/y
+
+// The build directory is created, with its parents, when it does not exist; one
+// that is a file, lies under a file, is /dev/null or cannot be written is a clean
+// error (status 1, nothing on stdout) and no program is produced.
+
+// FILE: sverdc: error: cannot write '{{.*}}afile/base.sverdi{{.*}}': Not a directory
+// UNDERFILE: sverdc: error: cannot create '{{.*}}afile/sub': Not a directory
+// NULL: sverdc: error: cannot write '/dev/null/base.sverdi{{.*}}': Not a directory
+// RO: sverdc: error: cannot create '{{.*}}ro/sub': Permission denied
+// ROIN: sverdc: error: cannot write '{{.*}}ro/base.sverdi{{.*}}': Permission denied
+// OUT: b=1
+// LS: base.key
+// LS-NEXT: base.o
+// LS-NEXT: base.sverdi
+// LS-NEXT: main.key
+// LS-NEXT: main.o
+
+import base;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("b=%d\n", b()); }
+    return 0;
+}

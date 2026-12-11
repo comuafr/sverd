@@ -1,0 +1,4 @@
+// A signed overflow in a const is a compile error, as it is a panic at run time (plan 3.10).
+// error: overflow of 'i8' in '+'
+const K: i8 = 127i8 + 1i8;
+fn main() -> i32 { return 0; }

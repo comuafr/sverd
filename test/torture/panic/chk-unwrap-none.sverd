@@ -1,0 +1,12 @@
+// unwrap of None (the message points into the prelude).
+// panic: panic: unwrap of an Option that is None
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[noinline]] fn none() -> Option<isize> { return Option::None; }
+fn main() -> i32 {
+    let x = unwrap(none());
+    unsafe { printf("%ld\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

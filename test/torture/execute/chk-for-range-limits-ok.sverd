@@ -1,0 +1,36 @@
+// The longest legal ranges: length exactly isize::MAX, the last value of an inclusive range at isize::MAX / MIN (no wrap of the counter), plan 3.10.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    let mx: isize = 9223372036854775807;
+    let mn: isize = -9223372036854775807 - 1;
+    let mut n: isize = 0;
+    let mut last: isize = 0;
+    for i in id(-1)..id(mx - 1) { n += 1; last = i; if n == 3 { break; } }
+    if n != 3 || last != 1 { return 1; }
+    n = 0;
+    for i in id(mx - 2)..=id(mx) { n += 1; last = i; }
+    if n != 3 || last != mx { return 2; }
+    n = 0;
+    for i in id(mn + 2)..=id(mn) step id(-1) { n += 1; last = i; }
+    if n != 3 || last != mn { return 3; }
+    n = 0;
+    for i in id(0)..=id(mx) step id(mx) { n += 1; last = i; }
+    if n != 2 || last != mx { return 4; }
+    n = 0;
+    for i in id(mn)..id(-1) step id(4611686018427387904) { n += 1; last = i; }
+    if n != 2 || last != -4611686018427387904 { return 5; }
+    n = 0;
+    for i in id(mx)..id(0) step id(-mx) { n += 1; last = i; }
+    if n != 1 || last != mx { return 6; }
+    n = 0;
+    for i in id(mx)..id(mx) { n += 1; }
+    if n != 0 { return 7; }
+    for i in id(mn)..id(mn) { n += 1; }
+    if n != 0 { return 8; }
+    for i in id(mx)..=id(mx) { n += 1; last = i; }
+    if n != 1 || last != mx { return 9; }
+    for i in id(mn)..=id(mn) { n += 1; last = i; }
+    if n != 2 || last != mn { return 10; }
+    return 0;
+}

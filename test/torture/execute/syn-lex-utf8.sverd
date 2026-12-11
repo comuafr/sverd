@@ -1,0 +1,12 @@
+// Non-ASCII bytes: accents in comments (é à ü), CJK (日本語), emoji, inside block comments and in a string passed to printf.
+// stdout: é日😀
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn strlen(s: *u8) -> usize; }
+/* commentaire accentué : « guillemets », naïve, 日本語 😀 */
+fn main() -> i32 {
+    let s: *u8 = "é日😀";
+    let mut n: usize = 0;
+    unsafe { n = strlen(s); }
+    if n != 9 { return 1; }
+    unsafe { printf("%s\n", s); }
+    return 0; // fin é
+}

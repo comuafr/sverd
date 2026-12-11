@@ -1,0 +1,5 @@
+// A constant initialiser calls a plain fn.
+// error: cannot call 'g' in a constant expression
+const X: i32 = g();
+fn g() -> i32 { return 1; }
+fn main() -> i32 { return 0; }

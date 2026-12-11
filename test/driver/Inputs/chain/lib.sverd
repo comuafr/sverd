@@ -1,0 +1,9 @@
+pub const K: i32 = 10;
+pub struct P { x: i32 }
+pub fn body(a: i32) -> i32 { return a + 1; }
+pub fn gen<T>(x: T) -> T where T: Copy { return x; }
+pub fn gen2<T>(x: T) -> i32 where T: Copy { return 7; }
+pub const fn cf(a: i32) -> i32 { return a + a; }
+[[inline]] pub fn inl(a: i32) -> i32 { return a + 100; }
+fn priv(a: i32) -> i32 { return a + 1000; }
+pub fn callpriv() -> i32 { return priv(1); }

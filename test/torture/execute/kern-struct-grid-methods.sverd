@@ -1,0 +1,35 @@
+// a struct owning a rank-2 array with free functions as methods: borders by sections, interior update, copy swap, checksum over sections
+struct Grid { nx: isize, ny: isize, u: Array<f64, 2> }
+fn make(nx: isize, ny: isize) -> Grid { return Grid { nx: nx, ny: ny, u: Array::<f64, 2>::new(nx, ny) }; }
+fn borders(g: &mut Grid, top: f64, bottom: f64, left: f64, right: f64) {
+  g.u[.., ..] = 0.0;
+  g.u[0, ..] = top; g.u[g.nx - 1, ..] = bottom;
+  g.u[1..g.nx - 1, 0] = left; g.u[1..g.nx - 1, g.ny - 1] = right;
+}
+fn relax(g: &mut Grid, tmp: &mut Grid) {
+  let nx = g.nx; let ny = g.ny;
+  tmp.u = g.u;
+  tmp.u[1..nx - 1, 1..ny - 1] = 0.25 * (g.u[0..nx - 2, 1..ny - 1] + g.u[2..nx, 1..ny - 1] + g.u[1..nx - 1, 0..ny - 2] + g.u[1..nx - 1, 2..ny]);
+  g.u = tmp.u;
+}
+fn mean(g: &Grid) -> f64 {
+  let mut s = 0.0;
+  reduce(+: s) for j in 0..g.ny, i in 0..g.nx { s += g.u[i, j]; }
+  return s / ((g.nx * g.ny) as f64);
+}
+fn main() -> i32 {
+  let mut g = make(12, 10);
+  let mut t = make(12, 10);
+  borders(&mut g, 1.0, 1.0, 1.0, 1.0);
+  for it in 0..2500 { relax(&mut g, &mut t); }
+  // all boundaries 1: the solution is the constant 1
+  for i in 0..12, j in 0..10 { if abs(g.u[i, j] - 1.0) > 1e-9 { return 1; } }
+  borders(&mut g, 0.0, 2.0, 1.0, 1.0);
+  for it in 0..3000 { relax(&mut g, &mut t); }
+  // symmetric under left-right mirror
+  for i in 0..12, j in 0..10 { if abs(g.u[i, j] - g.u[i, 9 - j]) > 1e-9 { return 2; } }
+  if g.u[0, 4] != 0.0 || g.u[11, 4] != 2.0 { return 3; }
+  let m = mean(&g);
+  if m < 0.5 || m > 1.6 { return 4; }
+  return 0;
+}

@@ -1,0 +1,56 @@
+// Raw pointers to bool, to enums, to structs holding pointers; arrays of pointers; pointers as generic arguments and captures.
+extern "C" { fn strlen(s: *u8) -> usize; }
+enum Color { Red, Green, Blue }
+struct Node { val: i32, next: *mut Node, ok: bool, c: Color }
+struct Holder<T> { p: *mut T, n: isize }
+
+fn store<T>(p: *mut T, v: T) { unsafe { *p = v; } }
+fn load<T>(p: *T) -> T where T: Copy { unsafe { return *p; } }
+fn swap_through<T>(a: *mut T, b: *mut T) where T: Copy { unsafe { let t = *a; *a = *b; *b = t; } }
+
+fn null_node() -> *mut Node { unsafe { return 0usize as *mut Node; } }
+fn main() -> i32 {
+    let mut flags: [4]bool = [false, true, false, false];
+    unsafe {
+        let pf = &mut flags as *mut [4]bool as *mut bool;
+        let p2 = (pf as usize + 2) as *mut bool;
+        *p2 = true;
+        if !flags[2] || flags[3] || !flags[1] { return 1; }
+        let pu = pf as *mut u8;
+        *pu = 1;
+        if !flags[0] { return 2; }
+        store(&mut flags[3] as *mut bool, true);
+        if !load(&flags[3] as *bool) { return 3; }
+    }
+    let null = null_node();
+    let mut n2 = Node { val: 2, next: null, ok: true, c: Color::Blue };
+    let mut n1 = Node { val: 1, next: &mut n2 as *mut Node, ok: false, c: Color::Green };
+    unsafe {
+        let mut p: *mut Node = &mut n1 as *mut Node;
+        let mut sum: i32 = 0;
+        let mut cnt: i32 = 0;
+        while p as usize != 0 {
+            sum += (*p).val;
+            if (*p).ok { cnt += 1; }
+            (*p).val = 10 * (*p).val;
+            p = (*p).next;
+        }
+        if sum != 3 || cnt != 1 || n1.val != 10 || n2.val != 20 { return 4; }
+        (*n1.next).c = Color::Red;
+        if n2.c != Color::Red { return 5; }
+    }
+    let strs: [3]*u8 = ["a", "bcd", ""];
+    let mut total: usize = 0;
+    unsafe { for i in 0..3 { total += strlen(strs[i]); } }
+    if total != 4 { return 6; }
+    let mut x = 10i64;
+    let mut y = 20i64;
+    unsafe { swap_through(&mut x as *mut i64, &mut y as *mut i64); }
+    if x != 20 || y != 10 { return 7; }
+    let h = Holder::<i64> { p: &mut x as *mut i64, n: 1 };
+    unsafe { *h.p += h.n as i64; }
+    if x != 21 { return 8; }
+    let cap = [h](k: i64) -> i64 { unsafe { return *h.p + k; } };
+    if cap(1) != 22 { return 9; }
+    return 0;
+}

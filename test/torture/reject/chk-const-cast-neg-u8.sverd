@@ -1,0 +1,4 @@
+// -1.0 as u8 in a const.
+// error: is out of range
+const K: u8 = -1.0 as u8;
+fn main() -> i32 { return 0; }

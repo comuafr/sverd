@@ -1,0 +1,4 @@
+// Shift by the width in a const.
+// error: shift by 32 is out of range
+const K: i32 = 1i32 << 32i32;
+fn main() -> i32 { return 0; }

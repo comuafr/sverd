@@ -1,0 +1,11 @@
+// Overflow when computing an extent.
+// panic: chk-ctx-extent-arith-overflow.sverd:7:58: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(id(9223372036854775807) + 1);
+    unsafe { printf("%d\n", 1); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

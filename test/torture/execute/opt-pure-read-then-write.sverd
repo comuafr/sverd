@@ -1,0 +1,23 @@
+// A pure function reading through a view and a reference: calls must not be hoisted over writes made between them.
+struct Box { x: i64, y: i64 }
+[[pure]] [[noinline]] fn rd(v: View<i64, 1>, i: isize) -> i64 { return v[i]; }
+[[pure]] [[noinline]] fn rb(b: &Box) -> i64 { return b.x * 10 + b.y; }
+[[pure]] [[noinline]] fn sum(v: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..v.len() { s += v[i]; } return s; }
+[[noinline]] fn bump(v: View<mut i64, 1>, b: &mut Box) { for i in 0..v.len() { v[i] += 1; } b.x += 1; b.y += 2; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(5);
+    for i in 0..5 { a[i] = i as i64; }
+    let mut b = Box { x: 1, y: 2 };
+    let mut t: i64 = 0;
+    for k in 0..4 {
+        let before = rd(a.view(), 2) + rb(&b) + sum(a.view());
+        bump(a.view_mut(), &mut b);
+        let after = rd(a.view(), 2) + rb(&b) + sum(a.view());
+        t += after - before;
+        a[3] = a[3] * 2;
+        if sum(a.view()) == before { return 9; }
+    }
+    // each bump: +1 (rd) + 10 (x) + 2 (y) + 5 (sum) = 18
+    if t != 72 { return 1; }
+    return 0;
+}

@@ -429,6 +429,10 @@ class Elaborator {
   };
   std::vector<Loop> Loops;
   std::set<unsigned> Reported;
+  std::set<Local *> DropReported;
+  /// What the values already computed in the expression being walked
+  /// refer to: a later operand may not move it away.
+  std::vector<Root> Pending;
 
   void error(SourceLoc Loc, const llvm::Twine &Message) {
     if (Final && !S.Dead && Reported.insert(Loc.Offset).second)
@@ -797,6 +801,30 @@ class Elaborator {
     }
   }
 
+  /// The destructor of a value may read what it refers to: \p L is
+  /// destroyed at \p Loc, and what it points into must still be there.
+  void checkDrop(const State &St, Local *L, SourceLoc Loc) {
+    auto It = St.Roots.find(L);
+    if (It == St.Roots.end() || !Final || !L->Ty->isMoveOnly())
+      return;
+    for (const Root &X : It->second) {
+      if (X.K != Root::Dead || !X.L)
+        continue;
+      if (!DropReported.insert(L).second)
+        return;
+      const DeathInfo &D = Deaths[X.L];
+      const char *Why = D.Why == Death::Scope   ? "is destroyed"
+                        : D.Why == Death::Moved ? "was moved"
+                                                : "was assigned";
+      Diags.error(Loc, "'" + L->Name + "' is destroyed here, after '" +
+                           X.L->Name + "', which it refers to, " + Why);
+      if (D.Why != Death::Scope)
+        Diags.note(D.Loc,
+                   D.Why == Death::Moved ? "moved here" : "assigned here");
+      return;
+    }
+  }
+
   void use(Local *L, SourceLoc Loc) {
     checkLive(L, Loc);
     auto It = S.Vars.find(L);
@@ -867,6 +895,14 @@ class Elaborator {
       return;
     }
     use(LE->L, E->Loc);
+    if (Final && !S.Dead)
+      for (const Root &X : Pending)
+        if (X.L == LE->L && (X.K == Root::Storage || X.K == Root::Pointee) &&
+            Reported.insert(E->Loc.Offset).second)
+          Diags.error(E->Loc, "cannot move '" + LE->L->Name +
+                                  "' here: a reference or a view made "
+                                  "earlier in the same expression refers to "
+                                  "it");
     if (!S.Dead) {
       S.Vars[LE->L] = {Init::Moved, E->Loc};
       kill(S, {LE->L, Root::Storage}, Death::Moved, E->Loc);
@@ -874,8 +910,16 @@ class Elaborator {
   }
 
   void values(const std::vector<Expr *> &List) {
-    for (Expr *E : List)
+    size_t Mark = Pending.size();
+    for (Expr *E : List) {
       value(E);
+      if (!E->Ty->hasBorrow() || List.size() == 1)
+        continue;
+      RootSet R;
+      valueRoots(E, R);
+      Pending.insert(Pending.end(), R.begin(), R.end());
+    }
+    Pending.resize(Mark);
   }
 
   void value(Expr *E) {
@@ -1063,12 +1107,16 @@ class Elaborator {
   void dropScopes(size_t From, std::vector<Stmt *> &Out, SourceLoc Loc) {
     if (S.Dead)
       return;
+    // What a local destroyed before another one leaves dangling in it.
+    State T = S;
     for (size_t D = Scopes.size(); D-- > From;)
       for (auto It = Scopes[D].rbegin(), E = Scopes[D].rend(); It != E; ++It) {
         Local *L = *It;
         Init I = S.Vars[L].I;
         if (I == Init::Moved || !Final)
           continue;
+        checkDrop(T, L, Loc);
+        kill(T, {L, Root::Storage}, Death::Scope, Loc);
         if (I == Init::Maybe)
           ensureFlag(L);
         Out.push_back(Ctx.make<DropStmt>(L, I == Init::Maybe, Loc));
@@ -1167,6 +1215,9 @@ class Elaborator {
     case Stmt::SK_Assign: {
       auto *A = cast<AssignStmt>(St);
       value(A->Value);
+      if (auto *LE = dyn_cast<LocalExpr>(A->Place))
+        if (!S.Dead && S.Vars.count(LE->L) && S.Vars[LE->L].I != Init::Moved)
+          checkDrop(S, LE->L, A->Loc);
       assignRoots(A);
       if (!A->Place->Ty->isMoveOnly()) {
         // Giving a new value to a reference or a view is not a use of the

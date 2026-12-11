@@ -1,0 +1,6 @@
+// A failed assert in a const fn is a run-time panic when called at run time.
+// panic: assertion failed
+const fn chk(x: i32) -> i32 { assert(x < 10); return x; }
+const OK: i32 = chk(3);
+[[noinline]] fn opaque(i: i32) -> i32 { return i; }
+fn main() -> i32 { return OK + chk(opaque(11)); }

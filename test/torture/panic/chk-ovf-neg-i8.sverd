@@ -1,0 +1,10 @@
+// Negation of the minimum i8 overflows.
+// panic: chk-ovf-neg-i8.sverd:7:13: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i8(x: i8) -> i8 { return x; }
+fn main() -> i32 {
+    let a = id_i8(-127i8 - 1i8);
+    let c = -a;
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

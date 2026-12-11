@@ -1,0 +1,21 @@
+// A view and a reference returned by another module keep the roots of their arguments; reassignment through the module's function happens only while none is live.
+import store;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let mut s = store::make(1, 6);
+    let w = store::window(&s, 2, 5);
+    let f = store::first(&s);
+    let t = w[0] + w[2] + *f;
+    unsafe { printf("t %d\n", t); }
+    if t != 102 + 104 + 100 { return 1; }
+    store::refill(&mut s, 3);
+    let g = store::window(&s, 1, 3);
+    unsafe { printf("g %d %d\n", g[0], g[1]); }
+    if g[0] != -1 || g[1] != -2 { return 2; }
+    let u = store::make(2, 1);
+    return 0;
+}
+// stdout: t 306
+// stdout: g -1 -2
+// stdout: drop store 2
+// stdout: drop store 1

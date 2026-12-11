@@ -1,0 +1,6 @@
+// A `;` after an item is not part of the grammar.
+// error: expected a function or a struct
+struct S { a: i32 };
+fn main() -> i32 {
+    return 0;
+}

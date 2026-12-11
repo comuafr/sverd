@@ -1,0 +1,11 @@
+// A closure capturing a view by value dies with its root: roots flow through the capture list.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn main() -> i32 {
+    let a = mk(1000);
+    let v = a.view();
+    let f = [v]() -> i32 { return v[0]; };
+    let b = a;
+    return f();
+}
+// error: use of 'f' after 'a', which it refers to, was moved

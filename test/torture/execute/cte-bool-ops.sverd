@@ -1,0 +1,30 @@
+// bool operators, comparisons and casts in a const fn, against run time (3.10).
+const fn b(a: bool, c: bool, k: i32) -> bool {
+    if k == 0 { return a && c; }
+    if k == 1 { return a || c; }
+    if k == 2 { return a == c; }
+    if k == 3 { return a != c; }
+    if k == 4 { return !a; }
+    return false;
+}
+const fn code(k: i32) -> i32 {
+    let mut r: i32 = 0;
+    for a in 0..2, c in 0..2 {
+        r = r * 2 + b(a == 1, c == 1, k) as i32;
+    }
+    return r + (true as i32) * 100 + (false as i32) * 1000 + (true as u8) as i32 * 7;
+}
+const C0: i32 = code(0);
+const C1: i32 = code(1);
+const C2: i32 = code(2);
+const C3: i32 = code(3);
+const C4: i32 = code(4);
+[[noinline]] fn o(k: i32) -> i32 { return k; }
+fn main() -> i32 {
+    if C0 != code(o(0)) { return 1; }
+    if C1 != code(o(1)) { return 2; }
+    if C2 != code(o(2)) { return 3; }
+    if C3 != code(o(3)) { return 4; }
+    if C4 != code(o(4)) { return 5; }
+    return 0;
+}

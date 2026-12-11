@@ -1,0 +1,26 @@
+// parallel for with a fixed-size local array indexed dynamically (stack scratch reused every iteration)
+struct S { v: [4]i64, n: i64 }
+[[noinline]] fn k(a: View<mut i64, 1>, b: View<i64, 1>, sel: View<i64, 1>) {
+    parallel for i in 0..a.len() {
+        let mut t: [4]i64 = [0, 0, 0, 0];
+        let mut s = S { v: [0, 0, 0, 0], n: 0 };
+        let q = (sel[i] % 4) as isize;
+        t[q] = b[i] + 1;
+        s.v[(q + 1) % 4] = b[i] * 2;
+        s.n = t[q] + s.v[(q + 1) % 4];
+        a[i] = s.n + t[(q + 2) % 4];
+    }
+}
+fn main() -> i32 {
+    let n = 103;
+    let mut a = Array::<i64, 1>::new(n);
+    let mut b = Array::<i64, 1>::new(n);
+    let mut sel = Array::<i64, 1>::new(n);
+    for i in 0..n { b[i] = i as i64; sel[i] = (i * 7 % 13) as i64; a[i] = -1; }
+    k(a.view_mut(), b.view(), sel.view());
+    for i in 0..n {
+        let e = (b[i] + 1) + b[i] * 2;
+        if a[i] != e { return 1 + i as i32; }
+    }
+    return 0;
+}

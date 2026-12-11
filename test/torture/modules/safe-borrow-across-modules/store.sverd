@@ -1,0 +1,12 @@
+// Module with a destructor type, a view-returning function and a mutating function.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub struct Store { pub data: Array<i32, 1>, pub tag: i32 }
+pub fn drop(s: &mut Store) { unsafe { printf("drop store %d\n", s.tag); } }
+pub fn make(tag: i32, n: isize) -> Store {
+    let mut d = Array::<i32, 1>::new(n);
+    for i in 0..n { d[i] = tag * 100 + i as i32; }
+    return Store { data: d, tag: tag };
+}
+pub fn window(s: &Store, lo: isize, hi: isize) -> View<i32, 1> { return s.data[lo..hi]; }
+pub fn first(s: &Store) -> &i32 { return &s.data[0]; }
+pub fn refill(s: &mut Store, n: isize) { s.data = Array::<i32, 1>::new(n); for i in 0..n { s.data[i] = -i as i32; } }

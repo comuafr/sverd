@@ -1,0 +1,41 @@
+// pub extern "C" functions exported under a name and called through an extern "C" declaration of it (full C path), small ints, bool, floats, many args.
+extern "C" {
+    fn sv_neg8(x: i8) -> i8;
+    fn sv_widen(x: u8, y: i16, z: bool) -> i32;
+    fn sv_flag(x: i32) -> bool;
+    fn sv_ret16(x: i32) -> u16;
+    fn sv_many(a: i32, b: f64, c: i8, d: i64, e: f32, f: i32, g: i32, h: i32, i: i32, j: u8, k: f64, l: f64, m: f64, n: f64, o: f64, p: f64, q: f64, r: f64, s: f64, t: i16) -> f64;
+    fn sv_cb(f: fn(i32) -> i32, x: i32) -> i32;
+}
+[[export_name("sv_neg8")]] pub extern "C" fn neg8(x: i8) -> i8 { return -x; }
+[[export_name("sv_widen")]] pub extern "C" fn widen(x: u8, y: i16, z: bool) -> i32 {
+    let mut r = x as i32 * 1000 + y as i32;
+    if z { r += 1000000; }
+    return r;
+}
+[[export_name("sv_flag")]] pub extern "C" fn flag(x: i32) -> bool { return x > 3; }
+[[export_name("sv_ret16")]] pub extern "C" fn ret16(x: i32) -> u16 { return x as u16; }
+[[export_name("sv_many")]] pub extern "C" fn many(a: i32, b: f64, c: i8, d: i64, e: f32, f: i32, g: i32, h: i32, i: i32, j: u8,
+        k: f64, l: f64, m: f64, n: f64, o: f64, p: f64, q: f64, r: f64, s: f64, t: i16) -> f64 {
+    return (a + c as i32 + f + g + h + i + j as i32 + t as i32) as f64 + d as f64 + e as f64 + b + k + l + m + n + o + p + q + r + s;
+}
+[[export_name("sv_cb")]] pub extern "C" fn cb(f: fn(i32) -> i32, x: i32) -> i32 { return f(f(x)); }
+fn inc(x: i32) -> i32 { return x + 1; }
+[[noinline]] fn n8(x: i8) -> i8 { return x; }
+[[noinline]] fn nu8(x: u8) -> u8 { return x; }
+[[noinline]] fn n16(x: i16) -> i16 { return x; }
+
+fn main() -> i32 {
+    unsafe {
+        if sv_neg8(n8(-127)) != 127 || sv_neg8(n8(5)) != -5 { return 1; }
+        if sv_widen(nu8(255), n16(-1), true) != 1254999 { return 2; }
+        if sv_widen(nu8(0), n16(-32768), false) != -32768 { return 3; }
+        if !sv_flag(4) || sv_flag(3) { return 4; }
+        if sv_ret16(65537) != 1 || sv_ret16(-1) != 65535 { return 5; }
+        let v = sv_many(1, 0.5, -2, 4, 0.25, 5, 6, 7, 8, 200, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, -9);
+        if v != 1.0 - 2.0 + 5.0 + 6.0 + 7.0 + 8.0 + 200.0 - 9.0 + 4.0 + 0.25 + 0.5 + 45.0 { return 6; }
+        if sv_cb(inc, 5) != 7 { return 7; }
+    }
+    if neg8(n8(3)) != -3 || widen(nu8(1), n16(2), false) != 1002 { return 8; }
+    return 0;
+}

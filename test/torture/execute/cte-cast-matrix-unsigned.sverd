@@ -1,0 +1,159 @@
+// Casts from every unsigned width to every integer type and to floats at the boundaries, compile time against run time (3.10).
+const fn c_u8(x: u8) -> u64 {
+    let mut h: u64 = 0;
+    h = h * 31 + ((x as i8) as u64);
+    h = h * 31 + ((x as i16) as u64);
+    h = h * 31 + ((x as i32) as u64);
+    h = h * 31 + ((x as i64) as u64);
+    h = h * 31 + ((x as isize) as u64);
+    h = h * 31 + ((x as u8) as u64);
+    h = h * 31 + ((x as u16) as u64);
+    h = h * 31 + ((x as u32) as u64);
+    h = h * 31 + ((x as u64) as u64);
+    h = h * 31 + ((x as usize) as u64);
+    let f = (x as f32) as f64 + (x as f64) * 0.5;
+    let g = f / 65536.0 / 65536.0 * 1024.0;
+    return h ^ ((g as i64) as u64) ^ (((x as f32) as f64 != (x as f64)) as u64);
+}
+[[noinline]] fn o_u8(x: u8) -> u8 { return x; }
+const fn c_u16(x: u16) -> u64 {
+    let mut h: u64 = 0;
+    h = h * 31 + ((x as i8) as u64);
+    h = h * 31 + ((x as i16) as u64);
+    h = h * 31 + ((x as i32) as u64);
+    h = h * 31 + ((x as i64) as u64);
+    h = h * 31 + ((x as isize) as u64);
+    h = h * 31 + ((x as u8) as u64);
+    h = h * 31 + ((x as u16) as u64);
+    h = h * 31 + ((x as u32) as u64);
+    h = h * 31 + ((x as u64) as u64);
+    h = h * 31 + ((x as usize) as u64);
+    let f = (x as f32) as f64 + (x as f64) * 0.5;
+    let g = f / 65536.0 / 65536.0 * 1024.0;
+    return h ^ ((g as i64) as u64) ^ (((x as f32) as f64 != (x as f64)) as u64);
+}
+[[noinline]] fn o_u16(x: u16) -> u16 { return x; }
+const fn c_u32(x: u32) -> u64 {
+    let mut h: u64 = 0;
+    h = h * 31 + ((x as i8) as u64);
+    h = h * 31 + ((x as i16) as u64);
+    h = h * 31 + ((x as i32) as u64);
+    h = h * 31 + ((x as i64) as u64);
+    h = h * 31 + ((x as isize) as u64);
+    h = h * 31 + ((x as u8) as u64);
+    h = h * 31 + ((x as u16) as u64);
+    h = h * 31 + ((x as u32) as u64);
+    h = h * 31 + ((x as u64) as u64);
+    h = h * 31 + ((x as usize) as u64);
+    let f = (x as f32) as f64 + (x as f64) * 0.5;
+    let g = f / 65536.0 / 65536.0 * 1024.0;
+    return h ^ ((g as i64) as u64) ^ (((x as f32) as f64 != (x as f64)) as u64);
+}
+[[noinline]] fn o_u32(x: u32) -> u32 { return x; }
+const fn c_u64(x: u64) -> u64 {
+    let mut h: u64 = 0;
+    h = h * 31 + ((x as i8) as u64);
+    h = h * 31 + ((x as i16) as u64);
+    h = h * 31 + ((x as i32) as u64);
+    h = h * 31 + ((x as i64) as u64);
+    h = h * 31 + ((x as isize) as u64);
+    h = h * 31 + ((x as u8) as u64);
+    h = h * 31 + ((x as u16) as u64);
+    h = h * 31 + ((x as u32) as u64);
+    h = h * 31 + ((x as u64) as u64);
+    h = h * 31 + ((x as usize) as u64);
+    let f = (x as f32) as f64 + (x as f64) * 0.5;
+    let g = f / 65536.0 / 65536.0 * 1024.0;
+    return h ^ ((g as i64) as u64) ^ (((x as f32) as f64 != (x as f64)) as u64);
+}
+[[noinline]] fn o_u64(x: u64) -> u64 { return x; }
+const fn c_usize(x: usize) -> u64 {
+    let mut h: u64 = 0;
+    h = h * 31 + ((x as i8) as u64);
+    h = h * 31 + ((x as i16) as u64);
+    h = h * 31 + ((x as i32) as u64);
+    h = h * 31 + ((x as i64) as u64);
+    h = h * 31 + ((x as isize) as u64);
+    h = h * 31 + ((x as u8) as u64);
+    h = h * 31 + ((x as u16) as u64);
+    h = h * 31 + ((x as u32) as u64);
+    h = h * 31 + ((x as u64) as u64);
+    h = h * 31 + ((x as usize) as u64);
+    let f = (x as f32) as f64 + (x as f64) * 0.5;
+    let g = f / 65536.0 / 65536.0 * 1024.0;
+    return h ^ ((g as i64) as u64) ^ (((x as f32) as f64 != (x as f64)) as u64);
+}
+[[noinline]] fn o_usize(x: usize) -> usize { return x; }
+const K1: u64 = c_u8(0 as u8);
+const K2: u64 = c_u8(255 as u8);
+const K3: u64 = c_u8(0 as u8);
+const K4: u64 = c_u8(1 as u8);
+const K5: u64 = c_u8(254 as u8);
+const K6: u64 = c_u8(127 as u8);
+const K7: u64 = c_u8(128 as u8);
+const K8: u64 = c_u16(0 as u16);
+const K9: u64 = c_u16(65535 as u16);
+const K10: u64 = c_u16(0 as u16);
+const K11: u64 = c_u16(1 as u16);
+const K12: u64 = c_u16(65534 as u16);
+const K13: u64 = c_u16(32767 as u16);
+const K14: u64 = c_u16(32768 as u16);
+const K15: u64 = c_u32(0 as u32);
+const K16: u64 = c_u32(4294967295 as u32);
+const K17: u64 = c_u32(0 as u32);
+const K18: u64 = c_u32(1 as u32);
+const K19: u64 = c_u32(4294967294 as u32);
+const K20: u64 = c_u32(2147483647 as u32);
+const K21: u64 = c_u32(2147483648 as u32);
+const K22: u64 = c_u64(0 as u64);
+const K23: u64 = c_u64(18446744073709551615u64);
+const K24: u64 = c_u64(0 as u64);
+const K25: u64 = c_u64(1 as u64);
+const K26: u64 = c_u64(18446744073709551614u64);
+const K27: u64 = c_u64(9223372036854775807u64);
+const K28: u64 = c_u64(9223372036854775808u64);
+const K29: u64 = c_usize(0 as usize);
+const K30: u64 = c_usize(18446744073709551615usize);
+const K31: u64 = c_usize(0 as usize);
+const K32: u64 = c_usize(1 as usize);
+const K33: u64 = c_usize(18446744073709551614usize);
+const K34: u64 = c_usize(9223372036854775807usize);
+const K35: u64 = c_usize(9223372036854775808usize);
+fn main() -> i32 {
+    if K1 != c_u8(o_u8(0 as u8)) { return 1; }
+    if K2 != c_u8(o_u8(255 as u8)) { return 2; }
+    if K3 != c_u8(o_u8(0 as u8)) { return 3; }
+    if K4 != c_u8(o_u8(1 as u8)) { return 4; }
+    if K5 != c_u8(o_u8(254 as u8)) { return 5; }
+    if K6 != c_u8(o_u8(127 as u8)) { return 6; }
+    if K7 != c_u8(o_u8(128 as u8)) { return 7; }
+    if K8 != c_u16(o_u16(0 as u16)) { return 8; }
+    if K9 != c_u16(o_u16(65535 as u16)) { return 9; }
+    if K10 != c_u16(o_u16(0 as u16)) { return 10; }
+    if K11 != c_u16(o_u16(1 as u16)) { return 11; }
+    if K12 != c_u16(o_u16(65534 as u16)) { return 12; }
+    if K13 != c_u16(o_u16(32767 as u16)) { return 13; }
+    if K14 != c_u16(o_u16(32768 as u16)) { return 14; }
+    if K15 != c_u32(o_u32(0 as u32)) { return 15; }
+    if K16 != c_u32(o_u32(4294967295 as u32)) { return 16; }
+    if K17 != c_u32(o_u32(0 as u32)) { return 17; }
+    if K18 != c_u32(o_u32(1 as u32)) { return 18; }
+    if K19 != c_u32(o_u32(4294967294 as u32)) { return 19; }
+    if K20 != c_u32(o_u32(2147483647 as u32)) { return 20; }
+    if K21 != c_u32(o_u32(2147483648 as u32)) { return 21; }
+    if K22 != c_u64(o_u64(0 as u64)) { return 22; }
+    if K23 != c_u64(o_u64(18446744073709551615u64)) { return 23; }
+    if K24 != c_u64(o_u64(0 as u64)) { return 24; }
+    if K25 != c_u64(o_u64(1 as u64)) { return 25; }
+    if K26 != c_u64(o_u64(18446744073709551614u64)) { return 26; }
+    if K27 != c_u64(o_u64(9223372036854775807u64)) { return 27; }
+    if K28 != c_u64(o_u64(9223372036854775808u64)) { return 28; }
+    if K29 != c_usize(o_usize(0 as usize)) { return 29; }
+    if K30 != c_usize(o_usize(18446744073709551615usize)) { return 30; }
+    if K31 != c_usize(o_usize(0 as usize)) { return 31; }
+    if K32 != c_usize(o_usize(1 as usize)) { return 32; }
+    if K33 != c_usize(o_usize(18446744073709551614usize)) { return 33; }
+    if K34 != c_usize(o_usize(9223372036854775807usize)) { return 34; }
+    if K35 != c_usize(o_usize(9223372036854775808usize)) { return 35; }
+    return 0;
+}

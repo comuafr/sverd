@@ -1,0 +1,37 @@
+// Generic argument lists versus comparisons: `f(a < b, c > d)`, `a < b == c > d`, `>>` and `>>>` closing nested lists, turbofish everywhere.
+struct Pair<T, U> { first: T, second: U }
+impl<T, U> Pair<T, U> {
+    fn new(a: T, b: U) -> Pair<T, U> { return Pair { first: a, second: b }; }
+}
+fn id<T>(x: T) -> T where T: Copy { return x; }
+fn two(a: bool, b: bool) -> i32 { return (a ? 10 : 0) + (b ? 1 : 0); }
+[[noinline]] fn iv(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    let a = iv(1); let b = iv(2); let c = iv(3); let d = iv(2);
+    if two(a < b, c > d) != 11 { return 1; }
+    if two(a > b, c < d) != 0 { return 2; }
+    if (a < b == c > d) != true { return 3; }
+    if (a < b != c < d) != true { return 4; }
+    if (a < b && c > d) != true { return 5; }
+    if (a >= b || c <= d) != false { return 6; }
+    let p: Pair<Pair<i32, i32>, i32> = Pair { first: Pair { first: 1, second: 2 }, second: 3 };
+    if p.first.second != 2 { return 7; }
+    let q: Pair<Pair<Pair<i32, i64>, i32>, Pair<i32, Pair<i32, i32>>> =
+        Pair::new(Pair::new(Pair::new(1 as i32, 2 as i64), 3 as i32), Pair::new(4 as i32, Pair::new(5 as i32, 6 as i32)));
+    if q.second.second.second != 6 || q.first.first.second != 2 { return 8; }
+    let r = Pair::<Pair<i32, i32>, i32>::new(Pair::<i32, i32>::new(7, 8), 9);
+    if r.first.first + r.first.second + r.second != 24 { return 9; }
+    let s = id::<Pair<Pair<i32, i32>, i32>>(r);
+    if s.first.second != 8 { return 10; }
+    let t = id::<i64>(c) >> 1;
+    if t != 1 { return 11; }
+    let u = id::<i64>(c) < id::<i64>(b + 2);
+    if !u { return 12; }
+    let w = Array::<Pair<i32, i32>, 1>::new(2);
+    if w.len() != 2 { return 13; }
+    let x = Array::<f64, 2>::new(2, 3);
+    if x.extent(1) != 3 { return 14; }
+    let o: Option<Option<Option<i32>>> = Option::Some(Option::Some(Option::Some(5)));
+    match o { Option::Some(i) => { match i { Option::Some(j) => { match j { Option::Some(k) => { if k != 5 { return 15; } } Option::None => { return 16; } } } Option::None => { return 17; } } } Option::None => { return 18; } }
+    return 0;
+}

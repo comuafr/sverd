@@ -1,0 +1,15 @@
+// View::from_raw: an index past the extent given.
+// panic: chk-ctx-from-raw-bounds.sverd:11:13: panic: index 4 is out of bounds for extent 4
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+extern "C" { fn malloc(n: usize) -> *mut void; }
+fn main() -> i32 {
+    unsafe {
+        let p = malloc(64) as *mut f64;
+        let v = View::<mut f64, 1>::from_raw(p, 4);
+        v[id(4)] = 1.0;
+    }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

@@ -295,8 +295,10 @@ class Cloner {
                                       ty(E->Ty, Loc), Loc);
     case hir::Expr::EK_Math: {
       const auto *Mx = cast<hir::MathExpr>(E);
-      return Ctx.make<hir::MathExpr>(Mx->Fn, exprs(Mx->Args), ty(E->Ty, Loc),
-                                     Loc);
+      auto *New =
+          Ctx.make<hir::MathExpr>(Mx->Fn, exprs(Mx->Args), ty(E->Ty, Loc), Loc);
+      New->Checked = Mx->Checked;
+      return New;
     }
     case hir::Expr::EK_ArrayClone:
       return Ctx.make<hir::ArrayCloneExpr>(

@@ -1,0 +1,4 @@
+// An array size computed by a const fn disagrees with the literal's length.
+// error: expected '[6]i32'
+const fn f(n: isize) -> isize { return n * 2; }
+fn main() -> i32 { let a: [f(3)]i32 = [0; 5]; return 0; }

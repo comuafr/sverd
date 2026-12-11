@@ -1,0 +1,53 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/prog.sverd
+// RUN: bash -c '%sverdc -c %t.d/prog.sverd -o %t.d/nodir/out.o > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=OBJ --input-file=%t.err
+// RUN: bash -c '%sverdc -S %t.d/prog.sverd -o %t.d/nodir/out.s > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=ASM --input-file=%t.err
+// RUN: bash -c '%sverdc --emit-ast %t.d/prog.sverd -o %t.d/nodir/out.ast > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=AST --input-file=%t.err
+// RUN: bash -c '%sverdc --emit-hir %t.d/prog.sverd -o %t.d/nodir/out.hir > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=HIR --input-file=%t.err
+// RUN: bash -c '%sverdc --emit-llvm %t.d/prog.sverd -o %t.d/nodir/out.ll > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=LL --input-file=%t.err
+// RUN: bash -c '%sverdc %t.d/prog.sverd -o %t.d/nodir/out > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=LINK --input-file=%t.err
+// RUN: bash -c '%sverdc %t.d/prog.sverd -o %t.d > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=ISDIR --input-file=%t.err
+// RUN: bash -c '%sverdc -c %t.d/prog.sverd -o %t.d > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=OBJDIR --input-file=%t.err
+// RUN: mkdir %t.d/ro && chmod 555 %t.d/ro
+// RUN: bash -c '%sverdc -c %t.d/prog.sverd -o %t.d/ro/x.o > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=RO --input-file=%t.err
+// RUN: chmod 755 %t.d/ro
+
+// An output that cannot be written (directory that does not exist, is not
+// writable, or is the output itself a directory): status 1, a message naming the
+// file, nothing on stdout, no crash.
+
+// OBJ: sverdc: error: cannot write '{{.*}}nodir/out.o': No such file or directory
+// ASM: sverdc: error: cannot write '{{.*}}nodir/out.s': No such file or directory
+// AST: sverdc: error: cannot write '{{.*}}nodir/out.ast': No such file or directory
+// HIR: sverdc: error: cannot write '{{.*}}nodir/out.hir': No such file or directory
+// LL: sverdc: error: cannot write '{{.*}}nodir/out.ll': No such file or directory
+// LINK: {{.*}}cannot open output file {{.*}}nodir/out: No such file or directory
+// LINK: sverdc: error: linking failed
+// ISDIR: {{.*}}cannot open output file {{.*}}: Is a directory
+// ISDIR: sverdc: error: linking failed
+// OBJDIR: sverdc: error: cannot write '{{.*}}': Is a directory
+// RO: sverdc: error: cannot write '{{.*}}ro/x.o': Permission denied
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("hello\n"); }
+    return 0;
+}

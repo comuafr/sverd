@@ -1,0 +1,30 @@
+// parallel for body with an inner sequential loop that carries a body-local variable in memory (address taken), a while loop and break
+struct Acc { s: i64, n: i64 }
+[[noinline]] fn add(a: &mut Acc, x: i64) { a.s += x; a.n += 1; }
+[[noinline]] fn run(out: View<mut i64, 1>, m: View<i64, 2>) {
+    parallel for i in 0..out.len() {
+        let mut acc = Acc { s: 0, n: 0 };
+        for j in 0..m.extent(1) {
+            if m[i, j] < 0 { break; }
+            add(&mut acc, m[i, j]);
+        }
+        let mut w: i64 = acc.s;
+        let mut k: i64 = 0;
+        while k < acc.n { w += k; k += 1; }
+        out[i] = w * 1000 + acc.n;
+    }
+}
+fn main() -> i32 {
+    let n = 41;
+    let mut m = Array::<i64, 2>::new(n, 7);
+    let mut out = Array::<i64, 1>::new(n);
+    for j in 0..7, i in 0..n { m[i, j] = ((i * 3 + j * j) % 11) as i64 - ((i + j) % 5 == 4 ? 20 : 0); }
+    run(out.view_mut(), m.view());
+    for i in 0..n {
+        let mut s: i64 = 0; let mut c: i64 = 0;
+        for j in 0..7 { if m[i, j] < 0 { break; } s += m[i, j]; c += 1; }
+        let mut w = s; for k in 0..c as isize { w += k as i64; }
+        if out[i] != w * 1000 + c { return 1 + i as i32; }
+    }
+    return 0;
+}

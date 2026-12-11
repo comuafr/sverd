@@ -1,0 +1,27 @@
+// library: generic insertion and merge sort over a concept with a comparison, plus an impl for a user struct
+pub concept Ord<T> requires Copy<T> { fn less(a: T, b: T) -> bool; }
+impl Ord<i32> for i32 { fn less(a: i32, b: i32) -> bool { return a < b; } }
+impl Ord<f64> for f64 { fn less(a: f64, b: f64) -> bool { return a < b; } }
+pub struct Rec { key: i32, tag: i32 }
+impl Ord<Rec> for Rec { fn less(a: Rec, b: Rec) -> bool { return a.key < b.key; } }
+pub fn insertion<T>(a: View<mut T, 1>) where T: Ord {
+  for i in 1..a.len() {
+    let k = a[i];
+    let mut j = i;
+    while j > 0 && less(k, a[j - 1]) { a[j] = a[j - 1]; j -= 1; }
+    a[j] = k;
+  }
+}
+pub fn msort<T>(a: View<mut T, 1>, t: View<mut T, 1>) where T: Ord {
+  let n = a.len();
+  if n < 2 { return; }
+  let m = n / 2;
+  msort(a[0..m], t[0..m]);
+  msort(a[m..n], t[m..n]);
+  let mut i: isize = 0; let mut j: isize = m; let mut k: isize = 0;
+  while i < m || j < n {
+    if j >= n || (i < m && !less(a[j], a[i])) { t[k] = a[i]; i += 1; } else { t[k] = a[j]; j += 1; }
+    k += 1;
+  }
+  for q in 0..n { a[q] = t[q]; }
+}

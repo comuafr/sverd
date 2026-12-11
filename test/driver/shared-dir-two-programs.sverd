@@ -1,0 +1,52 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: mkdir -p %t.d/src2 && cp %S/Inputs/second/main.sverd %t.d/src2/main.sverd
+// RUN: %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t.a 2>&1 | %FileCheck %s --check-prefix=A0
+// RUN: %t.a | %FileCheck %s --check-prefix=AR
+// RUN: %sverdc -v -I %t.d/src --build-dir %t.d/b %t.d/src2/main.sverd -o %t.b 2>&1 | %FileCheck %s --check-prefix=B0
+// RUN: %t.b | %FileCheck %s --check-prefix=BR
+// RUN: %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t.a 2>&1 | %FileCheck %s --check-prefix=A1
+// RUN: %t.a | %FileCheck %s --check-prefix=AR
+// RUN: %sverdc -v -I %t.d/src --build-dir %t.d/b %t.d/src2/main.sverd -o %t.b 2>&1 | %FileCheck %s --check-prefix=B1
+// RUN: %t.b | %FileCheck %s --check-prefix=BR
+// RUN: sed -i "s|return a + 1;|return a + 2;|" %t.d/src/lib.sverd
+// RUN: %sverdc -v -I %t.d/src --build-dir %t.d/b %t.d/src2/main.sverd -o %t.b 2>&1 | %FileCheck %s --check-prefix=BNEW
+// RUN: %t.b | %FileCheck %s --check-prefix=BNEWR
+// RUN: %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t.a 2>&1 | %FileCheck %s --check-prefix=ANEW
+// RUN: %t.a | %FileCheck %s --check-prefix=ANEWR
+
+// Two programs with a root of the same name share a build directory and their
+// modules: each build recompiles the root, reuses the modules and links its own
+// program, whatever the order.
+
+// A0: compiling: lib
+// A0: compiling: mid
+// A0: compiling: main
+// B0: up to date: lib
+// B0-NEXT: up to date: mid
+// B0-NEXT: compiling: main
+// A1: up to date: lib
+// A1-NEXT: up to date: mid
+// A1-NEXT: compiling: main
+// B1: compiling: main
+// AR: 1132 4 6
+// BR: second 1142
+// BNEW: compiling: lib
+// BNEW-NEXT: up to date: mid
+// BNEW-NEXT: up to date: main
+// BNEWR: second 1143
+// ANEW: up to date: lib
+// ANEW-NEXT: up to date: mid
+// ANEW-NEXT: compiling: main
+// ANEWR: 1133 5 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

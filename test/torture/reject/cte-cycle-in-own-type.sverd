@@ -1,0 +1,4 @@
+// A constant array whose size is the constant itself.
+// error: depends on itself
+const A: [A]i32 = [0; 1];
+fn main() -> i32 { return 0; }

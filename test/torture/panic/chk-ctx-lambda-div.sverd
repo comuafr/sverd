@@ -1,0 +1,14 @@
+// Division by zero inside a lambda passed to a function.
+// panic: chk-ctx-lambda-div.sverd:9:48: panic: division by zero
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn apply(f: fn(isize) -> isize, x: isize) -> isize { return f(x); }
+fn main() -> i32 {
+    let k: isize = id(0);
+    let f = [k](x: isize) -> isize { return 10 / k + x; };
+    let y = f(1);
+    unsafe { printf("%ld\n", y); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

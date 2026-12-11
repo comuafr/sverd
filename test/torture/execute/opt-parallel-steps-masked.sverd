@@ -1,0 +1,46 @@
+// parallel for with steps (positive, negative, large), continue, conditional stores (masked), inclusive ranges, counts around vector widths
+[[noinline]] fn run(a: View<mut i64, 1>, lo: isize, hi: isize, st: isize) {
+    parallel for i in lo..hi step st {
+        if i % 5 == 0 { continue; }
+        if i % 3 == 0 { a[i] = -i as i64; } else { a[i] = 2 * i as i64; }
+    }
+}
+[[noinline]] fn runi(a: View<mut i64, 1>, lo: isize, hi: isize, st: isize) {
+    parallel for i in lo..=hi step st {
+        if i % 5 == 0 { continue; }
+        a[i] += i as i64 + 1;
+    }
+}
+fn ref_run(a: View<mut i64, 1>, lo: isize, hi: isize, st: isize, incl: bool) {
+    let mut i = lo;
+    while st > 0 ? (incl ? i <= hi : i < hi) : (incl ? i >= hi : i > hi) {
+        if i % 5 != 0 {
+            if incl { a[i] += i as i64 + 1; } else if i % 3 == 0 { a[i] = -i as i64; } else { a[i] = 2 * i as i64; }
+        }
+        i += st;
+    }
+}
+fn main() -> i32 {
+    let n = 67;
+    let los = [0, 1, 7, 66, 3];
+    let lens = [0, 1, 2, 3, 4, 5, 8, 9, 15, 16, 17, 31, 33, 63];
+    let sts = [1, 2, 3, -1, -4, 5, 16, 100];
+    for li in 0..5 { for si in 0..8 { for lk in 0..14 {
+        let len = lens[lk];
+        let st = sts[si];
+        let lo = st > 0 ? los[li] : n - 1 - los[li];
+        let hi = st > 0 ? lo + len : lo - len;
+        if hi > n || hi < -1 { continue; }
+        let mut a = Array::<i64, 1>::new(n);
+        let mut b = Array::<i64, 1>::new(n);
+        for k in 0..n { a[k] = 1000 + k as i64; b[k] = 1000 + k as i64; }
+        run(a.view_mut(), lo, hi, st);
+        ref_run(b.view_mut(), lo, hi, st, false);
+        for k in 0..n { if a[k] != b[k] { return 1; } }
+        let hi2 = hi < 0 ? 0 : (hi < n ? hi : n - 1);
+        runi(a.view_mut(), lo, hi2, st);
+        ref_run(b.view_mut(), lo, hi2, st, true);
+        for k in 0..n { if a[k] != b[k] { return 2; } }
+    } } }
+    return 0;
+}

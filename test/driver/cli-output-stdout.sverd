@@ -1,0 +1,39 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/prog.sverd
+// RUN: cd %t.d && %sverdc -c prog.sverd -o - > out.OBJ 2> err.OBJ && test ! -s err.OBJ
+// RUN: cd %t.d && %sverdc -S prog.sverd -o - > out.ASM 2> err.ASM && test ! -s err.ASM
+// RUN: cd %t.d && %sverdc --emit-ast prog.sverd -o - > out.AST 2> err.AST && test ! -s err.AST
+// RUN: cd %t.d && %sverdc --emit-hir prog.sverd -o - > out.HIR 2> err.HIR && test ! -s err.HIR
+// RUN: cd %t.d && %sverdc --emit-llvm prog.sverd -o - > out.LL 2> err.LL && test ! -s err.LL
+// RUN: cd %t.d && ls | %FileCheck %s --check-prefix=LS
+// RUN: nm %t.d/out.OBJ | %FileCheck %s --check-prefix=OBJ
+// RUN: %FileCheck %s --check-prefix=ASM --input-file=%t.d/out.ASM
+// RUN: %FileCheck %s --check-prefix=AST --input-file=%t.d/out.AST
+// RUN: %FileCheck %s --check-prefix=HIR --input-file=%t.d/out.HIR
+// RUN: %FileCheck %s --check-prefix=LL --input-file=%t.d/out.LL
+
+// -o - sends the object, the assembly, the syntax tree, the HIR and the LLVM IR to
+// stdout and creates no file of that name.
+
+// OBJ: T main
+// ASM: main:
+// AST: (module prog)
+// HIR: module prog
+// LL: define {{.*}}i32 @main()
+// LS: err.ASM
+// LS-NEXT: err.AST
+// LS-NEXT: err.HIR
+// LS-NEXT: err.LL
+// LS-NEXT: err.OBJ
+// LS-NEXT: out.ASM
+// LS-NEXT: out.AST
+// LS-NEXT: out.HIR
+// LS-NEXT: out.LL
+// LS-NEXT: out.OBJ
+// LS-NEXT: prog.sverd
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("hello\n"); }
+    return 0;
+}

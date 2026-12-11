@@ -1,0 +1,13 @@
+// unwrap of None inside a generic function over T.
+// panic: panic: unwrap of an Option that is None
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn force<T>(o: Option<T>) -> T { return unwrap(o); }
+[[noinline]] fn none() -> Option<i32> { return Option::None; }
+fn main() -> i32 {
+    let x = force(none());
+    unsafe { printf("%d\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

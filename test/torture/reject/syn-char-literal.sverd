@@ -1,0 +1,6 @@
+// There are no character literals.
+// error: unexpected character
+fn main() -> i32 {
+    let c = 'x';
+    return 0;
+}

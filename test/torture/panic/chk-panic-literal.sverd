@@ -1,0 +1,10 @@
+// panic with a message.
+// panic: chk-panic-literal.sverd:7:5: panic: torture message
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    panic("torture message");
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

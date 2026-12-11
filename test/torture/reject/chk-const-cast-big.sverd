@@ -1,0 +1,4 @@
+// A float that does not fit i32, in a const.
+// error: is out of range
+const K: i32 = 3e9 as i32;
+fn main() -> i32 { return 0; }

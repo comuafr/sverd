@@ -1,0 +1,42 @@
+// sparse matrix in CSR form times a vector, against the dense product; struct of arrays, views of rows by sections
+struct Csr { n: isize, ptr: Array<isize, 1>, col: Array<isize, 1>, val: Array<f64, 1> }
+fn from_dense(a: View<f64, 2>) -> Csr {
+  let n = a.extent(0);
+  let mut nnz: isize = 0;
+  for i in 0..n, j in 0..a.extent(1) { if a[i, j] != 0.0 { nnz += 1; } }
+  let mut m = Csr { n: n, ptr: Array::<isize, 1>::new(n + 1), col: Array::<isize, 1>::new(nnz), val: Array::<f64, 1>::new(nnz) };
+  let mut k: isize = 0;
+  m.ptr[0] = 0;
+  for i in 0..n {
+    for j in 0..a.extent(1) { if a[i, j] != 0.0 { m.col[k] = j; m.val[k] = a[i, j]; k += 1; } }
+    m.ptr[i + 1] = k;
+  }
+  return m;
+}
+[[noinline]] fn spmv(m: &Csr, x: View<f64, 1>, y: View<mut f64, 1>) {
+  parallel for i in 0..m.n {
+    let mut s = 0.0;
+    for k in m.ptr[i]..m.ptr[i + 1] { s += m.val[k] * x[m.col[k]]; }
+    y[i] = s;
+  }
+}
+fn main() -> i32 {
+  let n: isize = 13;
+  let mut a = Array::<f64, 2>::new(n, n);
+  a[.., ..] = 0.0;
+  for i in 0..n { a[i, i] = 4.0; if i > 0 { a[i, i - 1] = -1.0; } if i + 3 < n { a[i, i + 3] = 2.0; } }
+  a[5, ..] = 0.0;
+  let m = from_dense(a);
+  if m.ptr[5] != m.ptr[6] { return 1; }
+  let mut x = Array::<f64, 1>::new(n);
+  for i in 0..n { x[i] = (i + 1) as f64; }
+  let mut y = Array::<f64, 1>::new(n);
+  let mut z = Array::<f64, 1>::new(n);
+  spmv(&m, x, y);
+  for i in 0..n { let mut s = 0.0; for j in 0..n { s += a[i, j] * x[j]; } z[i] = s; }
+  for i in 0..n { if y[i] != z[i] { return 2; } }
+  if y[5] != 0.0 { return 3; }
+  let z0 = from_dense(a[0..0, ..]);
+  if z0.n != 0 || z0.val.len() != 0 { return 4; }
+  return 0;
+}

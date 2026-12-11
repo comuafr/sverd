@@ -1,0 +1,12 @@
+// A view stored as an enum payload outlives the move of its array.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+enum E { N, V(View<i32, 1>) }
+fn main() -> i32 {
+    let a = mk(4);
+    let e = E::V(a.view());
+    let b = a;
+    match e { E::V(v) => { unsafe { printf("%d\n", v[0]); } } E::N => {} }
+    return 0;
+}
+// error: use of 'e' after 'a', which it refers to, was moved

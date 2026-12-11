@@ -1,0 +1,7 @@
+// A `*/` outside any comment is the operators `*` and `/`, not a comment end.
+// error: expected an expression
+fn main() -> i32 {
+    let a: i64 = 1;
+    a */ 2;
+    return 0;
+}

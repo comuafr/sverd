@@ -1,0 +1,6 @@
+// An empty section at the far corner: the offset of its first element is 16 elements into a 12-element array
+[[noinline]] fn cnt(v: View<f64, 2>) -> isize { return v.extent(0) * 100 + v.extent(1); }
+fn main() -> i32 {
+    let a = Array::<f64, 2>::new(4, 3);
+    return cnt(a[4..4, 3..3]) as i32;
+}

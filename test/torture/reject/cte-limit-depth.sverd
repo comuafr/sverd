@@ -1,0 +1,5 @@
+// Recursion one level past the limit of 256 nested calls is refused cleanly.
+// error: more than 256 nested calls
+const fn depth(n: isize) -> isize { if n == 0 { return 0; } return 1 + depth(n - 1); }
+const D: isize = depth(256);
+fn main() -> i32 { return 0; }

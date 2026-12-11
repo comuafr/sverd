@@ -1,0 +1,36 @@
+// parallel for: body-local struct scratch handed by &mut to an opaque function, then read back; also a local &mut passed on
+struct S { a: i64, b: i64 }
+[[noinline]] fn fill(s: &mut S, x: i64) { s.a = x * 2; s.b = x + 3; }
+[[noinline]] fn use2(s: &S) -> i64 { return s.a * 100 + s.b; }
+[[noinline]] fn run(a: View<mut i64, 1>, b: View<i64, 1>) {
+    parallel for i in 0..a.len() {
+        let mut s = S { a: 0, b: 0 };
+        fill(&mut s, b[i]);
+        a[i] = use2(&s);
+    }
+}
+[[noinline]] fn run2(a: View<mut i64, 2>, b: View<i64, 2>) {
+    parallel for j in 0..a.extent(1), i in 0..a.extent(0) {
+        let mut s = S { a: 0, b: 0 };
+        fill(&mut s, b[i, j]);
+        if (i + j) % 2 == 0 { s.a += 1; }
+        a[i, j] = use2(&s);
+    }
+}
+fn main() -> i32 {
+    let n = 67;
+    let mut a = Array::<i64, 1>::new(n);
+    let mut b = Array::<i64, 1>::new(n);
+    for i in 0..n { b[i] = i as i64 - 20; }
+    run(a.view_mut(), b.view());
+    for i in 0..n { if a[i] != (b[i] * 2) * 100 + b[i] + 3 { return 1 + i as i32; } }
+    let mut c = Array::<i64, 2>::new(9, 11);
+    let mut d = Array::<i64, 2>::new(9, 11);
+    for j in 0..11, i in 0..9 { d[i, j] = (i * 11 + j) as i64; }
+    run2(c.view_mut(), d.view());
+    for j in 0..11 { for i in 0..9 {
+        let e = (d[i, j] * 2 + ((i + j) % 2 == 0 ? 1 : 0)) * 100 + d[i, j] + 3;
+        if c[i, j] != e { return 100 + i as i32; }
+    } }
+    return 0;
+}

@@ -1,0 +1,5 @@
+// A constant whose const fn reads the constant.
+// error: depends on itself
+const fn f() -> isize { return N; }
+const N: isize = f();
+fn main() -> i32 { return 0; }

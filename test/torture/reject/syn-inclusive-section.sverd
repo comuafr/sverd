@@ -1,0 +1,8 @@
+// `..=` is only a loop range, not a section (plan 4: index = [expr] ".." [expr]).
+// error: expected ']' after index
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(4);
+    let v = a.view();
+    let w = v[0..=1];
+    return 0;
+}

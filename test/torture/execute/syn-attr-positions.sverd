@@ -1,0 +1,31 @@
+// Attributes: stacked, on separate lines, with spaces and arguments, on methods, parameters, `pub fn`, `const fn`, and an exported function.
+[[inline]] [[pure]] fn sq(x: i64) -> i64 { return x * x; }
+[[noinline]]
+[[cold]]
+fn rare(x: i64) -> i64 { return x + 1; }
+[[ pure ]] fn spaced(x: i64) -> i64 { return x; }
+[[pure]] pub fn publicf(x: i64) -> i64 { return x; }
+[[pure]] const fn cf(x: i64) -> i64 { return x * 3; }
+[[export_name("syn_attr_exported")]] fn exported(x: i64) -> i64 { return x + 100; }
+struct S { v: i64 }
+impl S {
+    [[inline]] fn get(s: &S) -> i64 { return s.v; }
+    [[noinline]] [[pure]] fn pget(s: &S) -> i64 { return s.v; }
+}
+fn may(a: &mut i64, [[may_alias]] b: &mut i64) { *a += 1; *b += 2; }
+const K: i64 = cf(4);
+[[noinline]] fn iv(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    if sq(iv(5)) != 25 { return 1; }
+    if rare(1) != 2 { return 2; }
+    if spaced(3) != 3 || publicf(4) != 4 { return 3; }
+    if K != 12 { return 4; }
+    if exported(1) != 101 { return 5; }
+    let s = S { v: 8 };
+    if (&s).get() != 8 || (&s).pget() != 8 { return 8; }
+    let mut x: i64 = 1;
+    let mut y: i64 = 1;
+    may(&mut x, &mut y);
+    if x != 2 || y != 3 { return 9; }
+    return 0;
+}

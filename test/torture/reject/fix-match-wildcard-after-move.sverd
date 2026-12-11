@@ -1,0 +1,9 @@
+// A match with a single wildcard arm still reads its subject.
+// error: use of 'e' after it was moved
+enum E { A(Array<i32, 1>), B }
+fn main() -> i32 {
+    let e = E::B;
+    let f = e;
+    match e { _ => {} }
+    return 0;
+}

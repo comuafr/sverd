@@ -1,0 +1,27 @@
+// Declarations with every optional piece absent: empty impl blocks, empty extern block, empty concept and its impl, generic empty struct, void function forms, a block-bodied function with no statement.
+struct S { }
+struct G<T> { }
+concept Marker<T> { }
+impl S { }
+impl S { }
+impl Marker<S> for S { }
+extern "C" { }
+extern "C" { fn abs(x: i32,) -> i32; fn labs(x: i64) -> i64; }
+fn f() -> void { return; }
+fn g() { return; }
+fn h() -> void { }
+fn k() { }
+fn m<T>() { }
+fn id<T>(x: T) -> T where T: Copy { return x; }
+fn main() -> i32 {
+    f(); g(); h(); k(); m::<i32>(); m::<S>(); m::<G<G<i32>>>();
+    let s = S { };
+    let t: G<i32> = G { };
+    let u = G::<S> { };
+    let w = id(s);
+    unsafe {
+        if abs(-3) != 3 { return 1; }
+        if labs(-4) != 4 { return 2; }
+    }
+    return 0;
+}

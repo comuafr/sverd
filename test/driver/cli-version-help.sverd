@@ -1,0 +1,38 @@
+// RUN: %sverdc --version > %t.out 2> %t.err
+// RUN: test ! -s %t.err
+// RUN: %FileCheck %s --check-prefix=VERSION --input-file=%t.out
+// RUN: %sverdc --help > %t.out 2> %t.err
+// RUN: test ! -s %t.err
+// RUN: %FileCheck %s --check-prefix=HELP --input-file=%t.out
+// RUN: %sverdc -h > %t.h 2> %t.err && test ! -s %t.err && cmp %t.h %t.out
+// RUN: %sverdc --help %s > %t.h2 && cmp %t.h2 %t.out
+// RUN: %sverdc --version %s --bogus > %t.v2 && %sverdc --version > %t.v1 && cmp %t.v1 %t.v2
+
+// --version and --help print on stdout, exit with status 0, write nothing on
+// stderr; -h is --help, and they win over the rest of the command line.
+
+// VERSION: {{.*}}sverdc{{.*}}
+// HELP: usage: sverdc [options] <file.sverd>
+// HELP: -o <file>
+// HELP: -c
+// HELP: -S
+// HELP: --emit-ast
+// HELP: --emit-hir
+// HELP: --emit-llvm
+// HELP: -O0 -O1 -O2 -O3
+// HELP: -march=<cpu>
+// HELP: -fchecks, -fno-checks
+// HELP: -I <dir>
+// HELP: --build-dir <dir>
+// HELP: -v
+// HELP: --emit-interface <file>
+// HELP: --interfaces <dir>
+// HELP: -g
+// HELP: --verify
+// HELP: --version, --help
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("hello\n"); }
+    return 0;
+}

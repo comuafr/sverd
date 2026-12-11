@@ -1,0 +1,38 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|pub fn body(a: i32) -> i32 { return a + 1; }|pub fn body(a: i32) -> i64 { return (a + 1) as i64; }|" %t.d/src/lib.sverd
+// RUN: %not %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t.fail 2>&1 | %FileCheck %s --check-prefix=SIG
+// RUN: sed -i "s|body(1)|(body(1) as i32)|" %t.d/src/mid.sverd
+// RUN: sed -i "s|body(0)|(body(0) as i32)|" %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIXED
+// RUN: %t | %FileCheck %s --check-prefix=FIXEDR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// A pub signature changes: the callers are refused, the build fails with an error
+// (never a stale program), then the callers are fixed and the next build is right.
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: mid
+// FIRST-NEXT: compiling: main
+// FIRSTR: 1132 4 6
+// SIG: compiling: lib
+// SIG: compiling: mid
+// SIG: mid.sverd:{{.*}}: error:
+// FIXED: up to date: lib
+// FIXED-NEXT: compiling: mid
+// FIXED-NEXT: compiling: main
+// FIXEDR: 1132 4 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

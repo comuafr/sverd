@@ -1,0 +1,13 @@
+// View::from_raw of a null pointer with elements.
+// panic: chk-ctx-from-raw-null.sverd:9:42: panic: a view with elements is made from a null pointer
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    unsafe {
+        let p = 0usize as *f64;
+        let v = View::<f64, 1>::from_raw(p, id(2));
+    }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

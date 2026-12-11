@@ -1,0 +1,5 @@
+// A failed assert in a const fn.
+// error: assertion failed
+const fn f(a: i32) -> i32 { assert(a < 2); return a; }
+const X: i32 = f(3);
+fn main() -> i32 { return 0; }

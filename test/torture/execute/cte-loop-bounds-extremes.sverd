@@ -1,0 +1,18 @@
+// Loops whose bounds touch isize::MIN and isize::MAX (inclusive, with steps) do not overflow the iterator, compile time against run time (3.10, 3.13).
+const fn f(a: isize) -> isize {
+    let mut s: isize = 0; let mut c: isize = 0;
+    for i in (9223372036854775807 - 2)..=9223372036854775807 { s += i % 7; c += 1; }
+    for i in (-9223372036854775807 - 1)..=(-9223372036854775807 - 1 + 2) step 1 { s += i % 5; c += 10; }
+    for i in 9223372036854775807..=(9223372036854775807 - 4) step -2 { s += i % 3; c += 100; }
+    for i in (-9223372036854775807 - 1)..(-9223372036854775807 - 1 + 7) step 3 { c += 1000; }
+    for i in (9223372036854775807 - 7)..9223372036854775807 step 4 { c += 10000; }
+    return s * 100000 + c + a;
+}
+const X: isize = f(0);
+[[noinline]] fn o(x: isize) -> isize { return x; }
+
+fn main() -> i32 {
+    if X != f(o(0)) { return 1; }
+    if X != 823333 { return 2; }
+    return 0;
+}

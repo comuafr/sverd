@@ -1,0 +1,16 @@
+// Same-named private constants and const fns in two modules (qualified calls), each evaluated in its own scope, and a main constant built from both (3.10, 3.14).
+import a;
+import b;
+const N: isize = 7;
+const MIX: isize = a::A_SIZE * 1000 + b::B_SIZE + b::useN() * 100000 + a::scale(1) * 10000000;
+const fn mine(x: isize) -> isize { return x * N; }
+[[noinline]] fn o(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    if a::A_SIZE != 36 || b::B_SIZE != 510 { return 1; }
+    if MIX != 33 * 10000000 + 5 * 100000 + 36000 + 510 { return 2; }
+    if a::scale(o(1)) != 33 || b::scale(o(1)) != 505 { return 3; }
+    let t: [a::A_SIZE]u8 = [1; 36];
+    let u: [mine(2)]u8 = [2; 14];
+    if t[35] != 1 || u[13] != 2 { return 4; }
+    return 0;
+}

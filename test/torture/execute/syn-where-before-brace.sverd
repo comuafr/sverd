@@ -1,0 +1,13 @@
+// A `where` condition ending in a name or constant right before the function's brace (not a struct literal), several predicates.
+const K: isize = 2;
+fn f<N: isize, M: isize>(a: &[N]i64, b: &[M]i64) -> isize where N > M { return N - M; }
+fn g<N: isize>(a: &[N]i64) -> isize where N > K { return N; }
+fn h<N: isize, M: isize>(a: &[N]i64, b: &[M]i64) -> isize where N > 0 && M > 1, N > M { return N * M; }
+fn main() -> i32 {
+    let a: [4]i64 = [1, 2, 3, 4];
+    let b: [2]i64 = [1, 2];
+    if f(&a, &b) != 2 { return 1; }
+    if g(&a) != 4 { return 2; }
+    if h(&a, &b) != 8 { return 3; }
+    return 0;
+}

@@ -1,0 +1,8 @@
+// Pointer plus integer is not an operator (pointer arithmetic goes through usize).
+fn main() -> i32 {
+    let mut x: i32 = 5;
+    let p = &mut x as *mut i32;
+    unsafe { let q = p + 1; }
+    return 0;
+}
+// error: operands of '+' have different types

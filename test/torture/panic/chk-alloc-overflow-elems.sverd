@@ -1,0 +1,11 @@
+// The number of elements overflows isize.
+// panic: chk-alloc-overflow-elems.sverd:7:32: panic: the size of an array overflows
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<i8, 3>::new(id(4294967296), id(4294967296), id(4294967296));
+    unsafe { printf("%d\n", 1); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

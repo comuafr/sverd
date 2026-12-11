@@ -1,0 +1,40 @@
+// big-number addition and multiplication by a small number on base-10 digit arrays, via fibonacci and factorial
+[[noinline]] fn add(a: View<u8, 1>, b: View<u8, 1>, out: View<mut u8, 1>) {
+  let mut carry: u8 = 0;
+  for i in 0..out.len() {
+    let s = a[i] + b[i] + carry;
+    out[i] = s % 10; carry = s / 10;
+  }
+}
+[[noinline]] fn mul_small(a: View<mut u8, 1>, k: u32) {
+  let mut carry: u32 = 0;
+  for i in 0..a.len() {
+    let p = a[i] as u32 * k + carry;
+    a[i] = (p % 10) as u8; carry = p / 10;
+  }
+}
+fn digit_sum(a: View<u8, 1>) -> u32 { let mut s: u32 = 0; for i in 0..a.len() { s += a[i] as u32; } return s; }
+fn main() -> i32 {
+  let n: isize = 120;
+  let mut a = Array::<u8, 1>::new(n);
+  let mut b = Array::<u8, 1>::new(n);
+  let mut c = Array::<u8, 1>::new(n);
+  for i in 0..n { a[i] = 0; b[i] = 0; c[i] = 0; }
+  a[0] = 0; b[0] = 1;
+  for k in 0..100 { add(a, b, c); a = b; b = c; }
+  // fib(100) = 354224848179261915075 : digit sum 
+  // b now holds fib(101) = 573147844013817084101; a holds fib(100)
+  if digit_sum(a) != 3+5+4+2+2+4+8+4+8+1+7+9+2+6+1+9+1+5+0+7+5 { return 1; }
+  if a[0] != 5 || a[20] != 3 || a[21] != 0 { return 2; }
+  let mut f = Array::<u8, 1>::new(n);
+  for i in 0..n { f[i] = 0; }
+  f[0] = 1;
+  for k in 2..26 { mul_small(f, k as u32); }
+  // 25! = 15511210043330985984000000
+  if digit_sum(f) != 1+5+5+1+1+2+1+0+0+4+3+3+3+0+9+8+5+9+8+4 { return 3; }
+  if f[0] != 0 || f[6] != 4 || f[25] != 1 || f[26] != 0 { return 4; }
+  // aliasing in unsafe: elementwise doubling in place
+  unsafe { add(f, f, f); }
+  if f[6] != 8 { return 5; }
+  return 0;
+}

@@ -1,0 +1,6 @@
+// A callee stores a view of its own local into the caller's memory through a reference parameter (3.4 rule 2, extended).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn keep(o: &mut View<i32, 1>) { let a = mk(3); let w = a.split_at(1); *o => w.left; }
+fn main() -> i32 { return 0; }
+// error: cannot store a view of the local variable 'a' in memory that outlives it

@@ -1,0 +1,8 @@
+// A 'f32' passed to a variadic C function is refused (no implicit promotion).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let x: f32 = 1.5;
+    unsafe { printf("%d\n", x); }
+    return 0;
+}
+// error: cannot pass 'f32' to a variadic function

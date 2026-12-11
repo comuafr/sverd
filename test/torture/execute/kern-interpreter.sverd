@@ -1,0 +1,51 @@
+// tiny stack machine over an enum of instructions with payloads, run from an array; Result for errors
+enum Ins { Push(i64), Add, Mul, Neg, Dup, Swap, Jz(isize), Jmp(isize), Halt }
+enum Fault { Underflow, Overflow, BadJump }
+fn pop(st: View<mut i64, 1>, sp: &mut isize) -> Result<i64, Fault> {
+  if *sp == 0 { return Result::Err(Fault::Underflow); }
+  *sp -= 1;
+  return Result::Ok(st[*sp]);
+}
+fn push(st: View<mut i64, 1>, sp: &mut isize, v: i64) -> Result<i64, Fault> {
+  if *sp == st.len() { return Result::Err(Fault::Overflow); }
+  st[*sp] = v; *sp += 1;
+  return Result::Ok(v);
+}
+fn run(code: View<Ins, 1>, st: View<mut i64, 1>) -> Result<i64, Fault> {
+  let mut sp: isize = 0; let mut pc: isize = 0;
+  while pc < code.len() {
+    let ins = code[pc];
+    pc += 1;
+    match ins {
+      Ins::Push(v) => { let r = try push(st, &mut sp, v); }
+      Ins::Add => { let b = try pop(st, &mut sp); let a = try pop(st, &mut sp); let r = try push(st, &mut sp, a + b); }
+      Ins::Mul => { let b = try pop(st, &mut sp); let a = try pop(st, &mut sp); let r = try push(st, &mut sp, a * b); }
+      Ins::Neg => { let a = try pop(st, &mut sp); let r = try push(st, &mut sp, -a); }
+      Ins::Dup => { let a = try pop(st, &mut sp); let r = try push(st, &mut sp, a); let r2 = try push(st, &mut sp, a); }
+      Ins::Swap => { let b = try pop(st, &mut sp); let a = try pop(st, &mut sp); let r = try push(st, &mut sp, b); let r2 = try push(st, &mut sp, a); }
+      Ins::Jz(t) => { let a = try pop(st, &mut sp); if a == 0 { if t < 0 || t > code.len() { return Result::Err(Fault::BadJump); } pc = t; } }
+      Ins::Jmp(t) => { if t < 0 || t > code.len() { return Result::Err(Fault::BadJump); } pc = t; }
+      Ins::Halt => { pc = code.len(); }
+    }
+  }
+  return pop(st, &mut sp);
+}
+fn code(v: View<mut Ins, 1>, k: i32) {
+  if k == 0 { v[0] = Ins::Push(6); v[1] = Ins::Push(7); v[2] = Ins::Mul; v[3] = Ins::Neg; v[4] = Ins::Halt; v[5] = Ins::Add; }
+  else if k == 1 { v[0] = Ins::Add; v[1] = Ins::Halt; v[2] = Ins::Halt; v[3] = Ins::Halt; v[4] = Ins::Halt; v[5] = Ins::Halt; }
+  else if k == 2 { v[0] = Ins::Push(0); v[1] = Ins::Jz(5); v[2] = Ins::Halt; v[3] = Ins::Halt; v[4] = Ins::Halt; v[5] = Ins::Jmp(99); }
+  else { v[0] = Ins::Push(1); v[1] = Ins::Dup; v[2] = Ins::Dup; v[3] = Ins::Dup; v[4] = Ins::Dup; v[5] = Ins::Swap; }
+}
+fn main() -> i32 {
+  let mut c = Array::<Ins, 1>::new(6);
+  let mut st = Array::<i64, 1>::new(4);
+  code(c, 0);
+  match run(c, st) { Result::Ok(v) => { if v != -42 { return 1; } } Result::Err(f) => { return 2; } }
+  code(c, 1);
+  match run(c, st) { Result::Ok(v) => { return 3; } Result::Err(f) => { match f { Fault::Underflow => {} Fault::Overflow => { return 4; } Fault::BadJump => { return 5; } } } }
+  code(c, 2);
+  match run(c, st) { Result::Ok(v) => { return 6; } Result::Err(f) => { match f { Fault::BadJump => {} Fault::Underflow => { return 7; } Fault::Overflow => { return 8; } } } }
+  code(c, 3);
+  match run(c, st) { Result::Ok(v) => { return 9; } Result::Err(f) => { match f { Fault::Overflow => {} Fault::Underflow => { return 10; } Fault::BadJump => { return 11; } } } }
+  return 0;
+}

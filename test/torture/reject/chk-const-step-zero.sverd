@@ -1,0 +1,5 @@
+// A zero loop step in a const fn.
+// error: loop step is zero
+const fn f(s: isize) -> isize { let mut n: isize = 0; for i in 0..4 step s { n += 1; } return n; }
+const K: isize = f(0);
+fn main() -> i32 { return 0; }

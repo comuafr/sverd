@@ -1,0 +1,5 @@
+// i32::MIN % -1 overflows at compile time (srem trap).
+// error: overflow of 'i32' in '%'
+const fn f(a: i32, b: i32) -> i32 { return a % b; }
+const X: i32 = f(-2147483647 - 1, -1);
+fn main() -> i32 { return 0; }

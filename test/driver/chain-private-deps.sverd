@@ -1,0 +1,44 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/private/lib.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|return a + 1;|return a + 5;|" %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=PRIVCONSTFN
+// RUN: %t | %FileCheck %s --check-prefix=PRIVCONSTFNR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|return a + 10;|return a + 50;|" %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=PRIVINLINE
+// RUN: %t | %FileCheck %s --check-prefix=PRIVINLINER
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|PRIV: i32 = 6|PRIV: i32 = 60|" %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=PRIVCONST
+// RUN: %t | %FileCheck %s --check-prefix=PRIVCONSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// A private item reached by a body of the interface (a const fn, an [[inline]]
+// function, a constant behind a pub constant) is part of what the importers
+// see: changing it must change their program.
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: main
+// FIRSTR: 8 7 13
+// PRIVCONSTFN: compiling: lib
+// PRIVCONSTFN-NEXT: compiling: main
+// PRIVCONSTFNR: 16 7 13
+// PRIVINLINE: compiling: lib
+// PRIVINLINE-NEXT: compiling: main
+// PRIVINLINER: 16 7 53
+// PRIVCONST: compiling: lib
+// PRIVCONST-NEXT: compiling: main
+// PRIVCONSTR: 16 61 53
+
+import lib;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+const C2: i32 = DER;
+pub fn main() -> i32 {
+    unsafe { printf("%d %d %d\n", C1, C2, usesinl(1.5)); }
+    return 0;
+}

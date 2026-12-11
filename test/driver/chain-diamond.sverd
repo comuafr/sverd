@@ -1,0 +1,56 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/diamond/base.sverd %S/Inputs/diamond/left.sverd %S/Inputs/diamond/right.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|return 1;|return 2;|" %t.d/src/base.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=BASEBODY
+// RUN: %t | %FileCheck %s --check-prefix=BASEBODYR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: echo 'pub fn b2() -> i32 { return 5; }' >> %t.d/src/base.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=BASEPUB
+// RUN: %t | %FileCheck %s --check-prefix=BASEPUBR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|+ 10;|+ 20;|" %t.d/src/left.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=ONESIDE
+// RUN: %t | %FileCheck %s --check-prefix=ONESIDER
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|b() + 100|b() + 200|" %t.d/src/right.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=OTHERSIDE
+// RUN: %t | %FileCheck %s --check-prefix=OTHERSIDER
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// A diamond (main imports left and right, which import base): a change on one side
+// leaves the other alone; a change of the interface of base reaches both.
+
+// FIRST: compiling: base
+// FIRST-NEXT: compiling: left
+// FIRST-NEXT: compiling: right
+// FIRST-NEXT: compiling: main
+// FIRSTR: 112
+// BASEBODY: compiling: base
+// BASEBODY-NEXT: up to date: left
+// BASEBODY-NEXT: up to date: right
+// BASEBODY-NEXT: up to date: main
+// BASEBODYR: 114
+// BASEPUB: compiling: base
+// BASEPUB-NEXT: compiling: left
+// BASEPUB-NEXT: compiling: right
+// BASEPUB-NEXT: compiling: main
+// BASEPUBR: 114
+// ONESIDE: up to date: base
+// ONESIDE-NEXT: compiling: left
+// ONESIDE-NEXT: up to date: right
+// ONESIDE-NEXT: up to date: main
+// ONESIDER: 124
+// OTHERSIDE: up to date: base
+// OTHERSIDE-NEXT: up to date: left
+// OTHERSIDE-NEXT: compiling: right
+// OTHERSIDE-NEXT: up to date: main
+// OTHERSIDER: 224
+
+import left;
+import right;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 { unsafe { printf("%d\n", l() + r()); } return 0; }

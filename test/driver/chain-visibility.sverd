@@ -1,0 +1,72 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|^fn priv|pub fn priv|" %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=TOPUB
+// RUN: %t | %FileCheck %s --check-prefix=TOPUBR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: echo 'fn extra() -> i32 { return 1; }' >> %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=ADDPRIV
+// RUN: %t | %FileCheck %s --check-prefix=ADDPRIVR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: echo 'pub fn extra2() -> i32 { return 1; }' >> %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=ADDPUB
+// RUN: %t | %FileCheck %s --check-prefix=ADDPUBR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|pub fn extra2.*||" %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=RMPUB
+// RUN: %t | %FileCheck %s --check-prefix=RMPUBR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|fn extra() .*||" %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=RMPRIV
+// RUN: %t | %FileCheck %s --check-prefix=RMPRIVR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|^pub fn priv|fn priv|" %t.d/src/lib.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=TOPRIV
+// RUN: %t | %FileCheck %s --check-prefix=TOPRIVR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// A private function made pub, a function added or removed: the interface changes
+// only when the function is pub (or reachable from a body of the interface).
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: mid
+// FIRST-NEXT: compiling: main
+// FIRSTR: 1132 4 6
+// TOPUB: compiling: lib
+// TOPUB-NEXT: compiling: mid
+// TOPUB-NEXT: compiling: main
+// TOPUBR: 1132 4 6
+// ADDPRIV: compiling: lib
+// ADDPRIV-NEXT: up to date: mid
+// ADDPRIV-NEXT: up to date: main
+// ADDPRIVR: 1132 4 6
+// ADDPUB: compiling: lib
+// ADDPUB-NEXT: compiling: mid
+// ADDPUB-NEXT: compiling: main
+// ADDPUBR: 1132 4 6
+// RMPUB: compiling: lib
+// RMPUB-NEXT: compiling: mid
+// RMPUB-NEXT: compiling: main
+// RMPUBR: 1132 4 6
+// RMPRIV: compiling: lib
+// RMPRIV-NEXT: up to date: mid
+// RMPRIV-NEXT: up to date: main
+// RMPRIVR: 1132 4 6
+// TOPRIV: compiling: lib
+// TOPRIV-NEXT: compiling: mid
+// TOPRIV-NEXT: compiling: main
+// TOPRIVR: 1132 4 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

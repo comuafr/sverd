@@ -1,0 +1,51 @@
+// generic kernels over a concept with an associated type: norm and scaled accumulation on f64 and on a complex struct; both instances agree
+struct Cx { re: f64, im: f64 }
+concept Scalar<T> requires Copy<T> {
+  type Real: Copy;
+  fn abs2(x: T) -> T::Real;
+  fn scale(x: T, r: T::Real) -> T;
+  fn plus(a: T, b: T) -> T;
+  fn zero() -> T;
+  fn rzero() -> T::Real;
+  fn radd(a: T::Real, b: T::Real) -> T::Real;
+}
+impl Scalar<f64> for f64 {
+  type Real = f64;
+  fn abs2(x: f64) -> f64 { return x * x; }
+  fn scale(x: f64, r: f64) -> f64 { return x * r; }
+  fn plus(a: f64, b: f64) -> f64 { return a + b; }
+  fn zero() -> f64 { return 0.0; }
+  fn rzero() -> f64 { return 0.0; }
+  fn radd(a: f64, b: f64) -> f64 { return a + b; }
+}
+impl Scalar<Cx> for Cx {
+  type Real = f64;
+  fn abs2(x: Cx) -> f64 { return x.re * x.re + x.im * x.im; }
+  fn scale(x: Cx, r: f64) -> Cx { return Cx { re: x.re * r, im: x.im * r }; }
+  fn plus(a: Cx, b: Cx) -> Cx { return Cx { re: a.re + b.re, im: a.im + b.im }; }
+  fn zero() -> Cx { return Cx { re: 0.0, im: 0.0 }; }
+  fn rzero() -> f64 { return 0.0; }
+  fn radd(a: f64, b: f64) -> f64 { return a + b; }
+}
+fn norm2<T>(x: View<T, 1>) -> T::Real where T: Scalar {
+  let mut s = T::rzero();
+  for i in 0..x.len() { s = radd(s, abs2(x[i])); }
+  return s;
+}
+fn weighted<T>(x: View<T, 1>, w: View<T::Real, 1>) -> T where T: Scalar {
+  let mut s = T::zero();
+  for i in 0..x.len() { s = plus(s, scale(x[i], w[i])); }
+  return s;
+}
+fn main() -> i32 {
+  let mut r = Array::<f64, 1>::new(5); let mut c = Array::<Cx, 1>::new(5); let mut w = Array::<f64, 1>::new(5);
+  for i in 0..5 { r[i] = i as f64 + 1.0; c[i] = Cx { re: i as f64 + 1.0, im: 0.0 }; w[i] = 0.5 * i as f64; }
+  if norm2(r) != 55.0 || norm2(c) != 55.0 { return 1; }
+  c[3].im = 2.0;
+  if norm2(c) != 59.0 { return 2; }
+  if weighted(r, w) != 0.0 + 1.0 + 3.0 + 6.0 + 10.0 { return 3; }
+  let z = weighted(c, w);
+  if z.re != 20.0 || z.im != 3.0 { return 4; }
+  if norm2(r[0..0]) != 0.0 || norm2(c[1..3]) != 13.0 { return 5; }
+  return 0;
+}

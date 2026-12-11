@@ -1,0 +1,39 @@
+// `..` and `..=` with full expressions as bounds and step, in `for` and in index sections; precedence of the bounds against operators.
+[[noinline]] fn iv(x: isize) -> isize { return x; }
+[[noinline]] fn bv(x: bool) -> bool { return x; }
+fn main() -> i32 {
+    let a = iv(2); let b = iv(5);
+    let mut s: isize = 0;
+    for i in a + 1..b * 2 { s += i; }
+    if s != 3 + 4 + 5 + 6 + 7 + 8 + 9 { return 1; }
+    s = 0;
+    for i in a << 1..=b + 3 step a + 1 { s += i; }
+    if s != 4 + 7 { return 2; }
+    s = 0;
+    for i in bv(true) ? 1 : 2..=3 { s += i; }
+    if s != 6 { return 3; }
+    s = 0;
+    for i in -a..=-a + 1 { s += i; }
+    if s != -2 + -1 { return 4; }
+    s = 0;
+    for i in (a)..(b) step (a) { s += i; }
+    if s != 2 + 4 { return 5; }
+    s = 0;
+    for i in a & 3..=b | 1 { s += i; }
+    if s != 2 + 3 + 4 + 5 { return 6; }
+    s = 0;
+    for i in iv(1)..iv(4), j in iv(10)..=iv(11) { s += i * j; }
+    if s != 6 * 21 { return 7; }
+    let mut m = Array::<isize, 1>::new(8);
+    for i in 0..8 { m[i] = i * i; }
+    let v = m.view();
+    if v[a..b].len() != 3 { return 8; }
+    if v[a + 1..b + 1].len() != 3 { return 9; }
+    if v[..b].len() != 5 { return 10; }
+    if v[a..].len() != 6 { return 11; }
+    if v[..].len() != 8 { return 12; }
+    let w = v[a..b + 1];
+    if w[0] != 4 || w[3] != 25 { return 15; }
+    if v[bv(false) ? 1 : 3..6][0] != 9 { return 16; }
+    return 0;
+}

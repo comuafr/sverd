@@ -1,0 +1,35 @@
+// Loop forms in const fn: steps, inclusive, negative step, empty ranges, nested break/continue, multi-index (3.10, 3.13).
+const fn loops(a: isize, b: isize) -> isize {
+    let mut s: isize = 0;
+    for i in a..b { s = s * 3 + i; }
+    for i in a..=b step 2 { s = s * 5 + i; }
+    for i in b..a step -3 { s = s * 7 - i; }
+    for i in b..=a step -1 { s = s * 2 + i; }
+    for i in 0..4, j in 0..3 {
+        if j == 1 { continue; }
+        if i == 3 { break; }
+        s += i * 10 + j;
+    }
+    let mut k: isize = 0;
+    while true {
+        k += 1;
+        if k % 2 == 0 { continue; }
+        if k > 9 { break; }
+        s += k;
+    }
+    return s % 1000003;
+}
+const A: isize = loops(0, 10);
+const B: isize = loops(5, 5);
+const C: isize = loops(7, 2);
+const D: isize = loops(-4, 3);
+const E: isize = loops(2, 3);
+[[noinline]] fn o(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    if A != loops(o(0), o(10)) { return 1; }
+    if B != loops(o(5), o(5)) { return 2; }
+    if C != loops(o(7), o(2)) { return 3; }
+    if D != loops(o(-4), o(3)) { return 4; }
+    if E != loops(o(2), o(3)) { return 5; }
+    return 0;
+}

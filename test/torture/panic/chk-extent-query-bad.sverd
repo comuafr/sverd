@@ -1,0 +1,12 @@
+// extent(d) with d out of range.
+// panic: chk-extent-query-bad.sverd:8:24: panic: index 2 is out of bounds for extent 2
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<f64, 2>::new(2, 2);
+    let e = a.extent(id(2));
+    unsafe { printf("%d\n", e as i32); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

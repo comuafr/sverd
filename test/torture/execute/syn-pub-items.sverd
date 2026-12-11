@@ -1,0 +1,25 @@
+// `pub` before every kind of item and on fields, with attributes written before it, and `pub` on an exported extern function.
+pub struct S { pub a: i64, b: i64 }
+pub struct G<T> { pub v: T }
+pub enum E { A, B(i64) }
+pub concept C<T> { fn zero() -> T; }
+pub const K: i64 = 4;
+pub const fn cf(x: i64) -> i64 { return x + K; }
+pub fn f() -> i64 { return 1; }
+[[inline]] pub fn g() -> i64 { return 2; }
+[[inline]] pub fn h() -> i64 { return 3; }
+[[noinline]] [[pure]] pub const fn k() -> i64 { return 4; }
+impl C<S> for S { fn zero() -> S { return S { a: 0, b: 0 }; } }
+impl S { pub fn get(s: &S) -> i64 { return s.a + s.b; } fn hidden() -> i64 { return 6; } }
+pub extern "C" fn exported(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    let s = S { a: 1, b: 2 };
+    let e = E::B(5);
+    let mut n: i64 = 0;
+    match e { E::A => { n = 100; } E::B(v) => { n = v; } }
+    if n != 5 || cf(1) != 5 || f() != 1 || g() != 2 || h() != 3 || k() != 4 { return 1; }
+    if S::get(&s) != 3 || S::hidden() != 6 || exported(7) != 7 { return 2; }
+    let z = G { v: 9 };
+    if z.v != 9 { return 3; }
+    return 0;
+}

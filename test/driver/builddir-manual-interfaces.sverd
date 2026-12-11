@@ -1,0 +1,34 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/diamond/base.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: mkdir %t.d/ifc
+// RUN: %sverdc -c %t.d/src/base.sverd -o %t.d/base.o --emit-interface %t.d/ifc/base.sverdi
+// RUN: %FileCheck %s --check-prefix=IFACE --input-file=%t.d/ifc/base.sverdi
+// RUN: %sverdc -c %t.d/src/main.sverd --interfaces %t.d/ifc -o %t.d/main.o
+// RUN: cc %t.d/main.o %t.d/base.o %rt -lm -o %t.d/prog && %t.d/prog | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -c %t.d/src/main.sverd --interfaces %t.d/ifc -I %t.d/nonexistent -o %t.d/main2.o && cmp %t.d/main.o %t.d/main2.o
+// RUN: %sverdc %t.d/src/main.sverd --interfaces %t.d/ifc -o %t.d/nolink 2>&1 | %FileCheck %s --check-prefix=UNDEF --allow-empty; test ! -e %t.d/nolink
+// RUN: %not %sverdc -c %t.d/src/main.sverd --interfaces %t.d/nodir -o %t.d/m3.o 2>&1 | %FileCheck %s --check-prefix=NOIF
+// RUN: %not cc %t.d/main.o %rt -lm -o %t.d/missing 2>&1 | %FileCheck %s --check-prefix=LD
+// RUN: %sverdc --emit-interface - -c %t.d/src/base.sverd -o %t.d/b3.o | %FileCheck %s --check-prefix=IFACE
+// RUN: %not %sverdc -c %t.d/src/main.sverd --interfaces %t.d/ifc -o %t.d/m4.o --emit-interface %t.d/ifc/main.sverdi 2>&1 | %FileCheck %s --check-prefix=NOMAIN
+
+// Separate compilation by hand: a module is compiled to an object and an
+// interface (--emit-interface), the program that imports it is compiled against
+// the interface alone (--interfaces) and the objects are linked with the system cc
+// and the runtime. A missing interface or object is an error, not a guess.
+
+// IFACE: // Interface of the module 'base', written by sverdc. Do not edit.
+// IFACE: pub fn b ( ) -> i32 ;
+// OUT: b=1
+// UNDEF: undefined reference to `_Sv4base1bv'
+// NOIF: error: cannot find the interface of the module 'base': no file 'base.sverdi' in '{{.*}}nodir'
+// LD: undefined reference to `_Sv4base1bv'
+// NOMAIN: error: an imported module cannot define 'main'
+
+import base;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("b=%d\n", b()); }
+    return 0;
+}

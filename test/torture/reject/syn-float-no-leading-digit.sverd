@@ -1,0 +1,6 @@
+// `.5` is not a literal: a float starts with a digit.
+// error: expected an expression, found '.'
+fn main() -> i32 {
+    let x: f64 = .5;
+    return 0;
+}

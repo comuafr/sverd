@@ -1,0 +1,6 @@
+const fn h(a: i32) -> i32 { return a + 1; }
+pub const fn cf(a: i32) -> i32 { return h(a) * 2; }
+[[inline]] fn pi(a: i32) -> i32 { return a + 10; }
+pub fn usesinl<T>(x: T) -> i32 where T: Copy { return pi(3); }
+const PRIV: i32 = 6;
+pub const DER: i32 = PRIV + 1;

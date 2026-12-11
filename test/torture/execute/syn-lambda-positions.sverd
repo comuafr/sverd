@@ -1,0 +1,35 @@
+// Non-capturing lambdas (fn pointers) in every expression position: argument, ternary branch, array element, struct field, return value, immediate call, nested, in a condition.
+struct Op { f: fn(i64) -> i64, k: i64 }
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 { return f(x); }
+fn make(neg: bool) -> fn(i64) -> i64 {
+    let a: fn(i64) -> i64 = [](x: i64) -> i64 { return -x; };
+    let b: fn(i64) -> i64 = [](x: i64) -> i64 { return x; };
+    return neg ? a : b;
+}
+[[noinline]] fn iv(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    if apply([](x: i64) -> i64 { return x + 1; }, 4) != 5 { return 1; }
+    let t = iv(1) == 1;
+    let g1: fn(i64) -> i64 = [](x: i64) -> i64 { return x * 2; };
+    let g = t ? g1 : [](x: i64) -> i64 { return x * 3; };
+    if g(5) != 10 { return 2; }
+    let f0: fn(i64) -> i64 = [](x: i64) -> i64 { return x + 10; };
+    let arr: [2]fn(i64) -> i64 = [f0, [](x: i64) -> i64 { return x + 20; }];
+    if arr[0](1) != 11 || arr[1](1) != 21 { return 3; }
+    let o = Op { f: [](x: i64) -> i64 { return x - 1; }, k: 7 };
+    if (o.f)(o.k) != 6 { return 4; }
+    if make(true)(3) != -3 || make(false)(3) != 3 { return 5; }
+    if [](x: i64) -> i64 { return x * x; }(6) != 36 { return 6; }
+    let outer = [](x: i64) -> i64 {
+        let inner = [](y: i64) -> i64 { return y + 1; };
+        return inner(x) * 2;
+    };
+    if outer(4) != 10 { return 7; }
+    if [](a: i64, b: i64,) -> bool { return a < b; }(1, 2,) { } else { return 8; }
+    let e = [](){ };
+    e();
+    let h = [] () -> i64 { return 99; };
+    if h() != 99 { return 9; }
+    if -[](x: i64) -> i64 { return x; }(5) != -5 { return 10; }
+    return 0;
+}

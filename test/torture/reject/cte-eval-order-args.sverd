@@ -1,0 +1,7 @@
+// Arguments are evaluated left to right at compile time: the first panic reported is the left one's.
+// error: panic: first
+const fn a(x: i32) -> i32 { if x > 0 { panic("first"); } return x; }
+const fn b(x: i32) -> i32 { if x > 0 { panic("second"); } return x; }
+const fn add(p: i32, q: i32) -> i32 { return p + q; }
+const X: i32 = add(a(1), b(1));
+fn main() -> i32 { return 0; }

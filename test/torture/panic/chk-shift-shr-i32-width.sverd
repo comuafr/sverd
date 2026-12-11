@@ -1,0 +1,10 @@
+// Shift shr of i32 by its width (32) is out of range.
+// panic: chk-shift-shr-i32-width.sverd:7:23: panic: shift amount out of range
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i32(x: i32) -> i32 { return x; }
+[[noinline]] fn cnt() -> i32 { return 32; }
+fn main() -> i32 {
+    let c = id_i32(1) >> cnt();
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

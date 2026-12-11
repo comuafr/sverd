@@ -1,0 +1,5 @@
+// Right shift by 64 of an i64.
+// error: shift by 64 is out of range for 'i64'
+const fn f(a: i64, b: i64) -> i64 { return a >> b; }
+const X: i64 = f(1, 64);
+fn main() -> i32 { return 0; }

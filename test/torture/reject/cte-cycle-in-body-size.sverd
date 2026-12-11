@@ -1,0 +1,5 @@
+// A const fn body that sizes an array by the constant being computed.
+// error: depends on itself
+const N: isize = g();
+const fn g() -> isize { let a: [N]i32 = [0; 2]; return 2; }
+fn main() -> i32 { return 0; }

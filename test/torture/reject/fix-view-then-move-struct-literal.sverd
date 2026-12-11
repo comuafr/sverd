@@ -1,0 +1,10 @@
+// The same between two fields of a struct literal.
+// error: cannot move 'a' here
+fn take(a: Array<i32, 1>) -> i32 { return 0; }
+struct S { v: View<i32, 1>, k: i32 }
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(4);
+    a[0] = 1;
+    let s = S { v: a.view(), k: take(a) };
+    return s.k;
+}

@@ -1,0 +1,11 @@
+// Bounds check inside a parallel for (one iteration writes past the end).
+// panic: chk-ctx-parallel-for-index.sverd:8:32: panic: index 4 is out of bounds for extent 4
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(4);
+    parallel for i in 0..5 { a[i] = 1.0; }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

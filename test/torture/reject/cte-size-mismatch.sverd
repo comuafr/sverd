@@ -1,0 +1,4 @@
+// A constant array size that disagrees with the literal's length.
+// error: expected '[3]i32', found '[4]i32'
+const A: isize = 3;
+fn main() -> i32 { let a: [A]i32 = [0; 4]; return 0; }

@@ -1,0 +1,12 @@
+// Section -1..2 of an extent-3 array.
+// panic: chk-section-neg-start.sverd:8:17: panic: range -1..2 is out of bounds for extent 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(3);
+    let s = a[id(-1)..id(2)];
+    unsafe { printf("%d\n", s.len() as i32); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

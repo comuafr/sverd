@@ -1,0 +1,10 @@
+// Compound assignment += overflows on i64.
+// panic: chk-ovf-compound-i64.sverd:7:5: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i64(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    let mut a = id_i64(9223372036854775807i64);
+    a += id_i64(1);
+    unsafe { printf("%d\n", a as i32); }
+    return 0;
+}

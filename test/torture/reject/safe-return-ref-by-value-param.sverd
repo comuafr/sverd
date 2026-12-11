@@ -1,0 +1,6 @@
+// A reference to a parameter taken by value cannot be returned.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn h(a: Array<i32, 1>) -> &i32 { return &a[0]; }
+fn main() -> i32 { return 0; }
+// error: cannot return a reference to the parameter 'a'

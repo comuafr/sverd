@@ -1,0 +1,6 @@
+// `5.` is not a literal either: a dot must be followed by a name.
+// error: expected 'identifier' after '.'
+fn main() -> i32 {
+    let x: f64 = 5.;
+    return 0;
+}

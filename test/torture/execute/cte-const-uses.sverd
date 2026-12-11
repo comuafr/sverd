@@ -1,0 +1,30 @@
+// Constants declared in reverse order, used as array sizes, in types of other constants, as generic value arguments and in where conditions (3.10).
+const fn sq(n: isize) -> isize { return n * n; }
+const TOTAL: isize = ROWS * COLS + sq(EXTRA);
+const GRID: [ROWS][COLS]i32 = fill();
+const EXTRA: isize = LIMIT - 1;
+const COLS: isize = 1 + ROWS;
+const ROWS: isize = LIMIT / 2;
+const LIMIT: isize = 6;
+const fn fill() -> [ROWS][COLS]i32 {
+    let mut g: [ROWS][COLS]i32 = [[0; COLS]; ROWS];
+    for i in 0..ROWS, j in 0..COLS { g[i][j] = (i * COLS + j) as i32; }
+    return g;
+}
+struct Buf { data: [ROWS * COLS + 25]u8, n: [ROWS]i32 }
+fn first<N: isize>(a: &[N]i32) -> i32 where N > 2, N % 2 == 1 { return a[0] + a[N - 1]; }
+fn sized<N: isize>() -> isize where N > ROWS { return N * 10; }
+[[noinline]] fn o(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    if TOTAL != 3 * 4 + 25 { return 1; }
+    let b = Buf { data: [1; TOTAL], n: [2; ROWS] };
+    if b.data[TOTAL - 1] != 1 || b.n[2] != 2 { return 2; }
+    if GRID[2][3] != 11 { return 3; }
+    let a: [ROWS]i32 = [4; ROWS];
+    if first(&a) != 8 { return 5; }
+    let c: [COLS + 1]i32 = [GRID[1][1]; COLS + 1];
+    if first(&c) != 10 { return 4; }
+    if sized::<4>() != 40 { return 6; }
+    if o(TOTAL) != TOTAL { return 7; }
+    return 0;
+}

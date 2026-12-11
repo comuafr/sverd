@@ -1,0 +1,26 @@
+// The largest and smallest floats that fit each integer type convert without a panic, and truncate toward zero (plan 3.10).
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[noinline]] fn ff(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    if (fd(2147483647.0) as i32) != 2147483647 { return 1; }
+    if (fd(2147483647.99) as i32) != 2147483647 { return 2; }
+    if (fd(-2147483648.0) as i32) != (-2147483647 - 1) { return 3; }
+    if (fd(-2147483648.99) as i32) != (-2147483647 - 1) { return 4; }
+    if (fd(255.99) as u8) != 255 { return 5; }
+    if (fd(-0.99) as u8) != 0 { return 6; }
+    if (fd(-0.0) as u32) != 0 { return 7; }
+    if (fd(65535.5) as u16) != 65535 { return 8; }
+    if (fd(4294967295.5) as u32) != 4294967295 { return 9; }
+    if (fd(9223372036854774784.0) as i64) != 9223372036854774784 { return 10; }
+    if (fd(-9223372036854775808.0) as i64) != (-9223372036854775807 - 1) { return 11; }
+    if (fd(18446744073709549568.0) as u64) != 18446744073709549568 { return 12; }
+    if (ff(2147483520.0f32) as i32) != 2147483520 { return 13; }
+    if (ff(-2147483648.0f32) as i32) != (-2147483647 - 1) { return 14; }
+    if (ff(255.5f32) as u8) != 255 { return 15; }
+    if (ff(-128.5f32) as i8) != -128 { return 16; }
+    if (fd(127.9) as i8) != 127 { return 17; }
+    if (fd(-1.5) as i8) != -1 { return 18; }
+    if (fd(-0.5) as i64) != 0 { return 19; }
+    if (ff(16777216.0f32) as i32) != 16777216 { return 20; }
+    return 0;
+}

@@ -1,0 +1,4 @@
+// extern "C" is never generic.
+extern "C" { fn gen<T>(x: T) -> i32; }
+fn main() -> i32 { return 0; }
+// error: an extern "C" function cannot be generic

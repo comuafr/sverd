@@ -1,0 +1,14 @@
+// Locals die in reverse order: a value rebound to something declared after it outlives it.
+// error: 'h' is destroyed here, after 'a', which it refers to, is destroyed
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct H { v: View<i32, 1> }
+fn drop(h: &mut H) { unsafe { printf("drop %d\n", h.v[0]); } }
+fn main() -> i32 {
+    let mut a0 = Array::<i32, 1>::new(1000);
+    a0[0] = 1;
+    let mut h = H { v: a0.view() };
+    let mut a = Array::<i32, 1>::new(1000);
+    a[0] = 7;
+    h.v => a.view();
+    return 0;
+}

@@ -1,0 +1,7 @@
+// A lambda does not inherit unsafe; here it never had it.
+extern "C" { fn malloc(n: usize) -> *mut void; }
+fn main() -> i32 {
+    let f = [](n: usize) -> i32 { let p = malloc(n); return 0; };
+    return f(3);
+}
+// error: calling the extern function 'malloc' requires an 'unsafe' block

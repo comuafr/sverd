@@ -1,0 +1,5 @@
+// Division by zero in a const fn.
+// error: division by zero
+const fn f(a: i32, b: i32) -> i32 { return a / b; }
+const X: i32 = f(1, 0);
+fn main() -> i32 { return 0; }

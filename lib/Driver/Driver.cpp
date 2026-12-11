@@ -13,11 +13,13 @@
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/SystemLibraries.h"
 #include "llvm/IR/Verifier.h"
+#include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/Program.h"
 #include "llvm/Support/Regex.h"
 #include "llvm/Support/SHA256.h"
@@ -255,6 +257,18 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
   if (O.Input.empty())
     return Fail("no input file");
   O.Lower.Checks = O.Checks < 0 ? O.OptLevel == 0 : O.Checks != 0;
+  if (O.Act == Action::Link && O.Output == "-")
+    return Fail("a program cannot be written to standard output ('-o -')");
+  if (!O.March.empty() && O.March != "native") {
+    llvm::InitializeNativeTarget();
+    llvm::Triple TT(llvm::sys::getDefaultTargetTriple());
+    std::string Error;
+    const llvm::Target *T = llvm::TargetRegistry::lookupTarget(TT, Error);
+    std::unique_ptr<llvm::MCSubtargetInfo> STI(
+        T ? T->createMCSubtargetInfo(TT, "", "") : nullptr);
+    if (STI && !STI->isCPUStringValid(O.March))
+      return Fail("unknown CPU '" + O.March + "' in -march=");
+  }
   if (!O.BuildDir.empty() &&
       (!O.Interfaces.empty() || !O.EmitInterface.empty()))
     return Fail("'--build-dir' goes without '--interfaces' and "
@@ -1101,16 +1115,31 @@ class Builder {
       Options C = O;
       C.BuildDir.clear();
       C.Interfaces = O.BuildDir;
+      // Each file is written under another name, then renamed: another
+      // build in the same directory never reads half a file.
+      std::string Part =
+          ".part" + std::to_string(llvm::sys::Process::getProcessId());
       C.Input = U.Path;
-      C.Output = U.Object;
+      C.Output = U.Object + Part;
       C.Act = Action::EmitObject;
       C.Verify = false;
       if (!IsRoot)
-        C.EmitInterface = U.Interface;
-      if (compile(C, Argv0) != 0)
+        C.EmitInterface = U.Interface + Part;
+      bool Done = compile(C, Argv0) == 0;
+      if (Done && !IsRoot)
+        Done = !llvm::sys::fs::rename(C.EmitInterface, U.Interface);
+      Done = Done && !llvm::sys::fs::rename(C.Output, U.Object);
+      if (!Done) {
+        llvm::sys::fs::remove(C.Output);
+        llvm::sys::fs::remove(C.EmitInterface);
         return false;
-      std::error_code EC;
-      llvm::raw_fd_ostream(Stamp, EC) << Made();
+      }
+      {
+        std::error_code EC;
+        llvm::raw_fd_ostream OS(Stamp + Part, EC);
+        OS << Made();
+      }
+      llvm::sys::fs::rename(Stamp + Part, Stamp);
     }
     if (!IsRoot)
       U.InterfaceHash = hashOf(readFile(U.Interface));

@@ -1,0 +1,6 @@
+// A *void cannot be dereferenced.
+fn main() -> i32 {
+    unsafe { let p = 8usize as *mut void; *p = 3; }
+    return 0;
+}
+// error: cannot dereference a '*mut void'

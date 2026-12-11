@@ -1,0 +1,46 @@
+// Newton iterations returning Result with try, a convergence enum, function pointers as the integrand, and a Result chain through bisection
+enum Fail { NoConverge, ZeroDeriv, NoBracket }
+fn newton(f: fn(f64) -> f64, df: fn(f64) -> f64, x0: f64) -> Result<f64, Fail> {
+  let mut x = x0;
+  for it in 0..60 {
+    let d = df(x);
+    if d == 0.0 { return Result::Err(Fail::ZeroDeriv); }
+    let dx = f(x) / d;
+    x -= dx;
+    if abs(dx) < 1e-14 { return Result::Ok(x); }
+  }
+  return Result::Err(Fail::NoConverge);
+}
+fn bisect(f: fn(f64) -> f64, a: f64, b: f64) -> Result<f64, Fail> {
+  let mut lo = a; let mut hi = b;
+  if f(lo) * f(hi) > 0.0 { return Result::Err(Fail::NoBracket); }
+  for it in 0..100 {
+    let mid = 0.5 * (lo + hi);
+    if f(lo) * f(mid) <= 0.0 { hi = mid; } else { lo = mid; }
+  }
+  return Result::Ok(0.5 * (lo + hi));
+}
+fn sq2(x: f64) -> f64 { return x * x - 2.0; }
+fn dsq2(x: f64) -> f64 { return 2.0 * x; }
+fn flat(x: f64) -> f64 { return x * x + 1.0; }
+fn one(x: f64) -> f64 { return 1.0; }
+fn both(a: f64) -> Result<f64, Fail> {
+  let n = try newton(sq2, dsq2, a);
+  let b = try bisect(sq2, 0.0, 2.0);
+  return Result::Ok(n - b);
+}
+fn code(r: Result<f64, Fail>) -> i32 {
+  match r {
+    Result::Ok(v) => { return 0; }
+    Result::Err(e) => { match e { Fail::NoConverge => { return 1; } Fail::ZeroDeriv => { return 2; } Fail::NoBracket => { return 3; } } }
+  }
+}
+fn main() -> i32 {
+  match both(1.0) { Result::Ok(d) => { if abs(d) > 1e-12 { return 1; } } Result::Err(e) => { return 2; } }
+  if code(both(0.0)) != 2 { return 3; }
+  if code(newton(flat, one, 1.0)) != 1 { return 4; }
+  if code(bisect(flat, -1.0, 1.0)) != 3 { return 5; }
+  if code(newton(sq2, dsq2, -1.5)) != 0 { return 6; }
+  match newton(sq2, dsq2, -1.5) { Result::Ok(v) => { if abs(v + sqrt(2.0)) > 1e-12 { return 7; } } Result::Err(e) => { return 8; } }
+  return 0;
+}

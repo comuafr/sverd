@@ -1,0 +1,9 @@
+// a window of a buffer kept after the buffer is moved into another variable
+// error: after 'a', which it refers to, was moved
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(8);
+  let w = a[0..4];
+  let b = a;
+  w[0] = 1.0;
+  return 0;
+}

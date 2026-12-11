@@ -1,0 +1,13 @@
+// A [[pure]] function whose result is bound to an unused name.
+// panic: chk-ctx-pure-let-unused.sverd:6:60: panic: index -1 is out of bounds for extent 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[pure]] fn f(v: View<i32, 1>, i: isize) -> i32 { return v[i]; }
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(3);
+    let unused = f(a, id(-1));
+    unsafe { printf("after\n"); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

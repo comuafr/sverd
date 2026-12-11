@@ -1,0 +1,50 @@
+// interpreter over an enum with an owned working array: grow by returning a new array (call result moved into the variable), early returns with destructors
+// stdout: drop 1
+// stdout: ok 5 15
+// stdout: drop 2
+// stdout: drop 1
+// stdout: err 123
+// stdout: drop 1
+// stdout: err -1
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+enum Cmd { Grow(isize), Fill(f64), Sum, Stop }
+fn grow(a: View<f64, 1>, n: isize) -> Array<f64, 1> {
+  let mut nx = Array::<f64, 1>::new(a.len() + n);
+  nx[..] = 0.0;
+  nx[0..a.len()] = a;
+  return nx;
+}
+fn run(cmds: View<Cmd, 1>) -> Result<Array<f64, 1>, i32> {
+  let mut cur = Array::<f64, 1>::new(1);
+  let guard = Res { id: 1 };
+  let mut k: isize = 0;
+  while k < cmds.len() {
+    let c = cmds[k];
+    k += 1;
+    match c {
+      Cmd::Grow(n) => {
+        cur = grow(cur, n);
+      }
+      Cmd::Fill(v) => { cur[..] = v; }
+      Cmd::Sum => {
+        let mut s = 0.0;
+        for i in 0..cur.len() { s += cur[i]; }
+        if s > 100.0 { let t = Res { id: 2 }; return Result::Err(s as i32); }
+        cur[0] = s;
+      }
+      Cmd::Stop => { return Result::Ok(cur); }
+    }
+  }
+  return Result::Err(-1);
+}
+fn main() -> i32 {
+  let mut c = Array::<Cmd, 1>::new(6);
+  c[0] = Cmd::Fill(2.0); c[1] = Cmd::Grow(4); c[2] = Cmd::Fill(3.0); c[3] = Cmd::Sum; c[4] = Cmd::Stop; c[5] = Cmd::Sum;
+  match run(c) { Result::Ok(a) => { unsafe { printf("ok %d %g\n", a.len() as i32, a[0]); } } Result::Err(e) => { unsafe { printf("err %d\n", e); } } }
+  c[1] = Cmd::Grow(40); 
+  match run(c) { Result::Ok(a) => { unsafe { printf("ok %d %g\n", a.len() as i32, a[0]); } } Result::Err(e) => { unsafe { printf("err %d\n", e); } } }
+  match run(c[0..3]) { Result::Ok(a) => { unsafe { printf("ok\n"); } } Result::Err(e) => { unsafe { printf("err %d\n", e); } } }
+  return 0;
+}

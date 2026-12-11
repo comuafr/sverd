@@ -1,0 +1,4 @@
+// An extern function used as a value needs unsafe.
+extern "C" { fn abs(x: i32) -> i32; }
+fn main() -> i32 { let f: fn(i32) -> i32 = abs; return f(-3); }
+// error: as a value requires an 'unsafe' block

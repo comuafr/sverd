@@ -1,0 +1,9 @@
+// MIN / -1 on i8 overflows.
+// panic: chk-ovf-div-min-i8.sverd:6:33: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i8(x: i8) -> i8 { return x; }
+fn main() -> i32 {
+    let c = id_i8(-127i8 - 1i8) / id_i8(-1);
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

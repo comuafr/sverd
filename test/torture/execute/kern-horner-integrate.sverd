@@ -1,0 +1,38 @@
+// Horner evaluation (loop, generic over closure) and composite rules; exact for polynomials of low degree with dyadic nodes
+[[noinline]] fn horner(c: View<f64, 1>, x: f64) -> f64 {
+  let mut r = 0.0;
+  for i in 0..c.len() { r = r * x + c[c.len() - 1 - i]; }
+  return r;
+}
+fn simpson(f: fn(f64) -> f64, a: f64, b: f64, n: isize) -> f64 {
+  let h = (b - a) / (n as f64);
+  let mut s = f(a) + f(b);
+  for i in 1..n { s += (i % 2 == 0 ? 2.0 : 4.0) * f(a + (i as f64) * h); }
+  return s * h / 3.0;
+}
+fn trapz(y: View<f64, 1>, h: f64) -> f64 {
+  let n = y.len();
+  return h * (0.5 * y[0] + 0.5 * y[n - 1] + sum_mid(y[1..n - 1]));
+}
+fn sum_mid(y: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in 0..y.len() { s += y[i]; } return s; }
+fn cube(x: f64) -> f64 { return x * x * x - 2.0 * x + 1.0; }
+fn main() -> i32 {
+  let mut c = Array::<f64, 1>::new(4);
+  c[0] = 1.0; c[1] = -2.0; c[2] = 0.0; c[3] = 1.0;
+  if horner(c, 2.0) != cube(2.0) || horner(c, -0.5) != cube(-0.5) { return 1; }
+  if horner(c[0..0], 3.0) != 0.0 { return 2; }
+  if horner(c[0..1], 3.0) != 1.0 { return 3; }
+  // simpson is exact for cubics: integral over [0,2] of x^3-2x+1 = 4 - 4 + 2 = 2
+  let s = simpson(cube, 0.0, 2.0, 8);
+  if abs(s - 2.0) > 1e-13 { return 4; }
+  let mut y = Array::<f64, 1>::new(17);
+  for i in 0..17 { y[i] = cube(i as f64 / 8.0); }
+  let t = trapz(y, 0.125);
+  if abs(t - 2.0) > 0.02 { return 5; }
+  let k = 3.0;
+  let sc = [k](x: f64) -> f64 { return k * x; };
+  let mut acc = 0.0;
+  for i in 0..10 { acc += sc(i as f64); }
+  if acc != 135.0 { return 6; }
+  return 0;
+}

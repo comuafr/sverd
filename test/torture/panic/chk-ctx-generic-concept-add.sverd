@@ -1,0 +1,13 @@
+// Overflow of the operator of a concept inside a generic function.
+// panic: chk-ctx-generic-concept-add.sverd:7:48: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+concept Add<T> requires Copy<T> { fn operator+(a: T, b: T) -> T; }
+fn twice<T>(a: T) -> T where T: Add { return a + a; }
+fn main() -> i32 {
+    let x = twice(id(2000000000) as i32);
+    unsafe { printf("%d\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

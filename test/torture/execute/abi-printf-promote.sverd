@@ -1,0 +1,35 @@
+// Variadic calls need explicit widening; the casts must sign- or zero-extend correctly.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn a8(x: i8) -> i8 { return x; }
+[[noinline]] fn a16(x: i16) -> i16 { return x; }
+[[noinline]] fn b8(x: u8) -> u8 { return x; }
+[[noinline]] fn b16(x: u16) -> u16 { return x; }
+[[noinline]] fn bl(x: bool) -> bool { return x; }
+[[noinline]] fn fl(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    unsafe {
+        printf("%d %d\n", a8(-128) as i32, a8(127) as i32);
+        printf("%d %d\n", a16(-32768) as i32, a16(32767) as i32);
+        printf("%d %d\n", b8(255) as i32, b8(128) as i32);
+        printf("%d %d\n", b16(65535) as i32, b16(32768) as i32);
+        printf("%d %d\n", bl(true) as i32, bl(false) as i32);
+        printf("%g %g %.3f\n", fl(0.5) as f64, fl(-1.25) as f64, fl(3.14159) as f64);
+        printf("%u %u\n", a8(-1) as u32, b8(200) as u32);
+        printf("%ld %lu\n", -5000000000i64, 18446744073709551615u64);
+        printf("%d|%5d|%-5d|%05d\n", 1, 2, 3, 4);
+        printf("%c%c%c\n", 72, 105, 33);
+        printf("%s %s\n", "a\tb", "x\\y");
+    }
+    return 0;
+}
+// stdout: -128 127
+// stdout: -32768 32767
+// stdout: 255 128
+// stdout: 65535 32768
+// stdout: 1 0
+// stdout: 0.5 -1.25 3.142
+// stdout: 4294967295 200
+// stdout: -5000000000 18446744073709551615
+// stdout: 1|    2|3    |00004
+// stdout: Hi!
+// stdout: a	b x\y

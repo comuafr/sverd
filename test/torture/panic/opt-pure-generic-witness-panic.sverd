@@ -1,0 +1,10 @@
+// A pure generic whose witness panics: the unused result still panics (the instance gets no willreturn/readnone)
+// panic: boom
+concept Foo<T> { fn foo(x: T) -> T; }
+impl Foo<i64> for i64 { [[pure]] fn foo(x: i64) -> i64 { if x > 100 { panic("boom"); } return x + 1; } }
+[[pure]] [[noinline]] fn use_foo<T>(x: T) -> T where T: Foo { return foo(x); }
+[[noinline]] fn big() -> i64 { return 500; }
+fn main() -> i32 {
+    use_foo(big());
+    return 0;
+}

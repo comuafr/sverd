@@ -1,0 +1,12 @@
+// A [[pure]] function that calls panic, result unused.
+// panic: chk-ctx-pure-panic.sverd:6:48: panic: pure panic
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[pure]] fn f(x: isize) -> isize { if x == 0 { panic("pure panic"); } return x; }
+fn main() -> i32 {
+    let unused = f(id(0));
+    unsafe { printf("after\n"); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

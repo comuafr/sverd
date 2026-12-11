@@ -1,0 +1,11 @@
+// A negative run-time extent given to from_raw panics (a constant one is refused at compile time).
+extern "C" { fn malloc(n: usize) -> *mut void; }
+[[noinline]] fn neg() -> isize { return -3; }
+fn main() -> i32 {
+    unsafe {
+        let p = malloc(16) as *mut i32;
+        let v = View::<mut i32, 1>::from_raw(p, neg());
+        return v.len() as i32;
+    }
+}
+// panic: negative

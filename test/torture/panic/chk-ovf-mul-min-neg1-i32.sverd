@@ -1,0 +1,9 @@
+// MIN * -1 on i32 overflows.
+// panic: chk-ovf-mul-min-neg1-i32.sverd:6:43: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i32(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    let c = id_i32(-2147483647i32 - 1i32) * id_i32(-1);
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

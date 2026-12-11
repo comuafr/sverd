@@ -1,0 +1,35 @@
+// references into enum payloads and struct fields of mixed alignment are passed to functions that get align/dereferenceable
+enum E { A(u8, i64), B(i16, i16, f64), C(f64), D(u8, u8, u8, i32, i64, u8, f64) }
+struct W { tag: u8, e: E, z: u8 }
+[[noinline]] fn rd(x: &i64) -> i64 { return *x + 1; }
+[[noinline]] fn rf(x: &f64) -> f64 { return *x * 2.0; }
+[[noinline]] fn wr(x: &mut i64, k: i64) { *x = k; }
+[[noinline]] fn sum(e: &E) -> f64 {
+    match e {
+        E::A(t, x) => { return *t as f64 + rd(x) as f64; }
+        E::B(a, b, f) => { return *a as f64 + *b as f64 + rf(f); }
+        E::C(f) => { return rf(f); }
+        E::D(a, b, c, i, l, d, f) => { return *a as f64 + *b as f64 + *c as f64 + *i as f64 + rd(l) as f64 + *d as f64 + rf(f); }
+    }
+}
+[[noinline]] fn poke(e: &mut E, k: i64) {
+    match e { E::A(_, x) => { wr(x, k); } E::D(_, _, _, _, l, _, _) => { wr(l, k); } _ => {} }
+}
+fn main() -> i32 {
+    let mut a = [E::A(1, 10), E::B(2, 3, 4.5), E::C(0.25), E::D(1, 2, 3, 4, 50, 6, 7.5)];
+    if sum(&a[0]) != 12.0 { return 1; }
+    if sum(&a[1]) != 14.0 { return 2; }
+    if sum(&a[2]) != 0.5 { return 3; }
+    if sum(&a[3]) != 1.0 + 2.0 + 3.0 + 4.0 + 51.0 + 6.0 + 15.0 { return 4; }
+    for i in 0..4 { poke(&mut a[i], 100 + i as i64); }
+    if sum(&a[0]) != 1.0 + 101.0 { return 5; }
+    if sum(&a[3]) != 1.0 + 2.0 + 3.0 + 4.0 + 104.0 + 6.0 + 15.0 { return 6; }
+    let mut w = W { tag: 1, e: E::A(9, 5), z: 2 };
+    poke(&mut w.e, 77);
+    if sum(&w.e) != 9.0 + 78.0 { return 7; }
+    let mut h = Array::<W, 1>::new(3);
+    for i in 0..3 { h[i] = W { tag: i as u8, e: E::D(1, 1, 1, 1, i as i64, 1, 1.0), z: 0 }; }
+    for i in 0..3 { poke(&mut h[i].e, 1000 + i as i64); }
+    for i in 0..3 { if sum(&h[i].e) != 4.0 + (1001 + i) as f64 + 1.0 + 2.0 { return 8 + i as i32; } }
+    return 0;
+}

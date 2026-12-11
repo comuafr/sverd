@@ -1,0 +1,10 @@
+// Compound assignment += overflows on i8.
+// panic: chk-ovf-compound-i8.sverd:7:5: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i8(x: i8) -> i8 { return x; }
+fn main() -> i32 {
+    let mut a = id_i8(127i8);
+    a += id_i8(1);
+    unsafe { printf("%d\n", a as i32); }
+    return 0;
+}

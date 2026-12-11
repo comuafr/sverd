@@ -1,0 +1,10 @@
+// A view obtained from a closure that captured a local by reference is stored in the caller's memory.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn keep(o: &mut View<i32, 1>) {
+    let a = mk(3);
+    let l = [&a]() -> View<i32, 1> { return a.view(); };
+    *o => l();
+}
+fn main() -> i32 { return 0; }
+// error: cannot store a view of the local variable 'a' in memory that outlives it

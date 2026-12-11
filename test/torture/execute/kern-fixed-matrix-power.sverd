@@ -1,0 +1,50 @@
+// fixed-size matrices with value parameters: product with inner size shared, transpose, matrix power by squaring (Fibonacci mod 2^64), trace
+struct Mat<M: isize, N: isize> { d: [M * N]u64 }
+fn zero<M: isize, N: isize>() -> Mat<M, N> { return Mat { d: [0; M * N] }; }
+fn ident<N: isize>() -> Mat<N, N> {
+  let mut r = zero::<N, N>();
+  for i in 0..N { r.d[i + i * N] = 1; }
+  return r;
+}
+fn mul<M: isize, K: isize, N: isize>(a: &Mat<M, K>, b: &Mat<K, N>) -> Mat<M, N> {
+  let mut c = zero::<M, N>();
+  for j in 0..N, k in 0..K, i in 0..M { c.d[i + j * M] += a.d[i + k * M] * b.d[k + j * K]; }
+  return c;
+}
+fn tr<M: isize, N: isize>(a: &Mat<M, N>) -> Mat<N, M> {
+  let mut c = zero::<N, M>();
+  for j in 0..N, i in 0..M { c.d[j + i * N] = a.d[i + j * M]; }
+  return c;
+}
+fn pow<N: isize>(a: &Mat<N, N>, e: u64) -> Mat<N, N> {
+  let mut r = ident::<N>();
+  let mut b = *a;
+  let mut k = e;
+  while k > 0 {
+    if k & 1 == 1 { r = mul(&r, &b); }
+    b = mul(&b, &b);
+    k = k >> 1;
+  }
+  return r;
+}
+fn trace<N: isize>(a: &Mat<N, N>) -> u64 { let mut s: u64 = 0; for i in 0..N { s += a.d[i + i * N]; } return s; }
+fn main() -> i32 {
+  let mut f = zero::<2, 2>();
+  f.d[0] = 1; f.d[1] = 1; f.d[2] = 1; f.d[3] = 0;
+  let p = pow(&f, 90);
+  if p.d[1] != 2880067194370816120 { return 1; }   // fib(90)
+  let p0 = pow(&f, 0);
+  if trace(&p0) != 2 { return 2; }
+  // wrap-around: fib(100) mod 2^64
+  let q = pow(&f, 100);
+  if q.d[1] != 3736710778780434371 { return 3; }
+  let mut a = zero::<2, 3>();
+  for i in 0..6 { a.d[i] = i as u64 + 1; }
+  let at = tr(&a);
+  let g = mul(&a, &at);
+  let a2 = tr(&at);
+  let h = mul(&a2, &at);
+  if g.d[0] != 35 || g.d[3] != 56 || g.d[1] != 44 || g.d[2] != 44 { return 4; }
+  if trace(&h) != 91 { return 5; }
+  return 0;
+}

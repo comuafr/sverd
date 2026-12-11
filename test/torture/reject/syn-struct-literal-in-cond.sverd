@@ -1,0 +1,8 @@
+// A struct literal at the top level of an `if` condition is not allowed (plan 4): `{ a: 1 }` is read as the block.
+// error: expected
+struct P { a: i64 }
+fn main() -> i32 {
+    let x: i64 = 1;
+    if x == P { a: 1 }.a { return 1; }
+    return 0;
+}

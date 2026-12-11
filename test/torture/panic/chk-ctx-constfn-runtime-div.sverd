@@ -1,0 +1,13 @@
+// A const fn dividing by zero when called at run time.
+// panic: chk-ctx-constfn-runtime-div.sverd:6:54: panic: division by zero
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+const fn quo(a: isize, b: isize) -> isize { return a / b; }
+const OK: isize = quo(8, 2);
+fn main() -> i32 {
+    let y = quo(id(1), id(0)) + OK;
+    unsafe { printf("%ld\n", y); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

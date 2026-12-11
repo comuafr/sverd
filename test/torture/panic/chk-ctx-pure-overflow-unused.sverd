@@ -1,0 +1,12 @@
+// A [[pure]] function with an overflow, result unused.
+// panic: chk-ctx-pure-overflow-unused.sverd:6:41: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[pure]] fn f(x: i32) -> i32 { return x + 1; }
+fn main() -> i32 {
+    let unused = f(id(2147483647) as i32);
+    unsafe { printf("after\n"); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

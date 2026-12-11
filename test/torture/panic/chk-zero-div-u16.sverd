@@ -1,0 +1,9 @@
+// Integer div by zero on u16.
+// panic: chk-zero-div-u16.sverd:6:23: panic: division by zero
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_u16(x: u16) -> u16 { return x; }
+fn main() -> i32 {
+    let c = id_u16(7) / id_u16(0);
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

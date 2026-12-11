@@ -1,0 +1,8 @@
+// A 'bool' passed to a variadic C function is refused (no implicit promotion).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let x: bool = true;
+    unsafe { printf("%d\n", x); }
+    return 0;
+}
+// error: cannot pass 'bool' to a variadic function

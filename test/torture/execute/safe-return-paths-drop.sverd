@@ -1,0 +1,33 @@
+// Early return and fallthrough in a callee that owns two parameters: each destroyed once, reverse order.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn malloc(n: usize) -> *mut void; fn free(p: *mut void); }
+struct Box { id: i32, p: *mut i32 }
+fn drop(b: &mut Box) { unsafe { printf("~%d\n", b.id); free(b.p as *mut void); } }
+fn newb(id: i32) -> Box { unsafe { let p = malloc(4) as *mut i32; *p = id * 10; return Box { id: id, p: p }; } }
+fn val(b: &Box) -> i32 { unsafe { return *b.p; } }
+fn eat(b: Box) -> i32 { return val(&b); }
+fn pick(b: Box, c: Box, w: i32) -> Box {
+    if w == 0 { return b; }
+    if w == 1 { return c; }
+    std::drop(b);
+    let d = newb(9);
+    return d;
+}
+fn main() -> i32 {
+    let x = pick(newb(1), newb(2), 0);
+    unsafe { printf("-\n"); }
+    let y = pick(newb(3), newb(4), 1);
+    unsafe { printf("-\n"); }
+    let z = pick(newb(5), newb(6), 2);
+    unsafe { printf("-\n"); }
+    return 0;
+}
+// stdout: ~2
+// stdout: -
+// stdout: ~3
+// stdout: -
+// stdout: ~5
+// stdout: ~6
+// stdout: -
+// stdout: ~9
+// stdout: ~4
+// stdout: ~1

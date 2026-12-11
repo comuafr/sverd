@@ -1,0 +1,35 @@
+// parallel for over rows whose body runs a sequential loop carrying a dependence (prefix sums, recurrences, shifted reads): only the outer loop is parallel
+[[noinline]] fn prefix(a: View<mut i64, 2>) {
+    parallel for i in 0..a.extent(0) {
+        for k in 1..a.extent(1) { a[i, k] += a[i, k - 1]; }
+    }
+}
+[[noinline]] fn recur(a: View<mut i64, 2>) {
+    parallel for j in 0..a.extent(1) {
+        for i in 2..a.extent(0) { a[i, j] = a[i - 1, j] + 2 * a[i - 2, j] + 1; }
+    }
+}
+[[noinline]] fn back(a: View<mut i64, 2>) {
+    parallel for i in 0..a.extent(0) {
+        for k in 0..a.extent(1) - 1 { a[i, k] = a[i, k] * 2 + a[i, k + 1]; }
+    }
+}
+fn main() -> i32 {
+    let m = 13; let n = 37;
+    let mut a = Array::<i64, 2>::new(m, n);
+    let mut b = Array::<i64, 2>::new(m, n);
+    for j in 0..n, i in 0..m { a[i, j] = ((i * 7 + j * 3) % 5) as i64 + 1; b[i, j] = a[i, j]; }
+    prefix(a.view_mut());
+    for i in 0..m { for k in 1..n { b[i, k] += b[i, k - 1]; } }
+    for j in 0..n, i in 0..m { if a[i, j] != b[i, j] { return 1; } }
+    let mut c = Array::<i64, 2>::new(m, 20);
+    let mut d = Array::<i64, 2>::new(m, 20);
+    for j in 0..20, i in 0..m { c[i, j] = ((i + j) % 3) as i64; d[i, j] = c[i, j]; }
+    recur(c.view_mut());
+    for j in 0..20 { for i in 2..m { d[i, j] = d[i - 1, j] + 2 * d[i - 2, j] + 1; } }
+    for j in 0..20, i in 0..m { if c[i, j] != d[i, j] { return 2; } }
+    back(a.view_mut());
+    for i in 0..m { for k in 0..n - 1 { b[i, k] = b[i, k] * 2 + b[i, k + 1]; } }
+    for j in 0..n, i in 0..m { if a[i, j] != b[i, j] { return 3; } }
+    return 0;
+}

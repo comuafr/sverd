@@ -1,0 +1,13 @@
+// Bounds check inside a lambda that captures an array by reference.
+// panic: chk-ctx-lambda-index.sverd:8:46: panic: index 3 is out of bounds for extent 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(3);
+    let f = [&a](i: isize) -> i32 { return a[i]; };
+    let x = f(id(3));
+    unsafe { printf("%d\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

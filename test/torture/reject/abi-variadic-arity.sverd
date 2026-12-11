@@ -1,0 +1,4 @@
+// A variadic call still needs its fixed parameters.
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+fn main() -> i32 { unsafe { printf(); } return 0; }
+// error: function 'printf' expects

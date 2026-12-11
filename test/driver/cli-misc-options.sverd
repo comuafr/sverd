@@ -1,0 +1,27 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/prog.sverd
+// RUN: cp %s %t.d/prog.sverd
+// RUN: %sverdc -fno-prelude %t.d/prog.sverd -o %t.d/x0 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x0 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -fno-assert %t.d/prog.sverd -o %t.d/x1 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x1 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -fcheck-alias %t.d/prog.sverd -o %t.d/x2 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x2 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -fno-noalias %t.d/prog.sverd -o %t.d/x3 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x3 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -ffp-contract=off %t.d/prog.sverd -o %t.d/x4 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x4 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -ffp-contract=on %t.d/prog.sverd -o %t.d/x5 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x5 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -fveclib=none %t.d/prog.sverd -o %t.d/x6 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x6 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -fveclib=libmvec %t.d/prog.sverd -o %t.d/x7 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x7 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -Wtemporary %t.d/prog.sverd -o %t.d/x8 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x8 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -Warray-copy %t.d/prog.sverd -o %t.d/x9 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x9 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -fno-prelude -fno-assert -fcheck-alias -fno-noalias -ffp-contract=off -Wtemporary -Warray-copy -g -O3 -march=native %t.d/prog.sverd -o %t.d/x10 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x10 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc -v %t.d/prog.sverd -o %t.d/x11 > %t.out 2> %t.err && test ! -s %t.out && test ! -s %t.err && %t.d/x11 | %FileCheck %s --check-prefix=OUT
+
+// The remaining options are accepted alone and together, and the program is the
+// same; -v without --build-dir says nothing.
+
+// OUT: 42
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn add(a: i32, b: i32) -> i32 { return a + b; }
+pub fn main() -> i32 {
+    unsafe { printf("%d\n", add(40, 2)); }
+    return 0;
+}

@@ -1,0 +1,25 @@
+// Pointer offsets by negative isize through usize wrap-around (unsigned arithmetic wraps, D11), walking an array backwards.
+fn at(base: *i32, i: isize) -> *i32 { unsafe { return (base as usize + (i * 4) as usize) as *i32; } }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    let a: [6]i32 = [10, 20, 30, 40, 50, 60];
+    unsafe {
+        let end = at(&a as *[6]i32 as *i32, 5);
+        let mut s: i32 = 0;
+        let mut k = id(0);
+        while k > -6 {
+            s = s * 2 + *at(end, k) / 10;
+            k -= 1;
+        }
+        // 6, 5, 4, 3, 2, 1 folded as s*2+x
+        if s != ((((6 * 2 + 5) * 2 + 4) * 2 + 3) * 2 + 2) * 2 + 1 { return 1; }
+        let mid = at(&a as *[6]i32 as *i32, 3);
+        if *at(mid, -3) != 10 || *at(mid, id(-1)) != 30 || *at(mid, 2) != 60 { return 2; }
+        let d = (mid as usize) - (at(mid, -3) as usize);
+        if d != 12 { return 3; }
+        let back = (at(mid, -3) as usize) - (mid as usize);
+        if back != 0usize - 12 { return 4; }
+        if (back as isize) != -12 { return 5; }
+    }
+    return 0;
+}

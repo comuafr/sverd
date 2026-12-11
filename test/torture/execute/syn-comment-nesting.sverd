@@ -1,0 +1,27 @@
+// Block comments nest (plan 3.1); quotes and `//` inside a comment mean nothing; `/*/` does not close itself; comments between operator operands; comment markers in strings.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+// stdout: /* x */ // y "z"
+/* outer /* inner */ still outer let bad: i32 = ; */
+/* a " quote in a comment */
+/* an apostrophe ' and a // line marker /* and a nested opener */ closed */
+/*/ this is a comment that ends here: */
+// a line comment with /* an opener, which must not start a block
+// and one with "an unterminated string
+fn main() -> i32 {
+    let a: i64 = 12 /* c */ / /* d */ 4;
+    if a != 3 { return 1; }
+    let b: i64 = 5 /* /* /* deep */ */ */ - /**/ -2;
+    if b != 7 { return 2; }
+    let c: i64 = 8//line
+        / 2;
+    if c != 4 { return 3; }
+    let d: i64 = 1 /* x */ << /* y */ 3 /* z */ ;
+    if d != 8 { return 4; }
+    let e = a/**/<b;
+    if !e { return 5; }
+    /* unsafe { printf("never\n"); } */
+    unsafe { printf("/* x */ // y \"z\"\n"); }
+    let s: *u8 = "/*"; let t: *u8 = "*/";
+    return 0; /* trailing comment, nested /* at the very end */ */
+}
+/* a final block comment closed on the last line */ // and a line comment with no newline after it

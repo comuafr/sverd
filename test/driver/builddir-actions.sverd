@@ -1,0 +1,34 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/diamond/base.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: cd %t.d && %sverdc --build-dir %t.d/b -c src/main.sverd && test -f main.o && test -f b/base.o && test ! -e b/main.o
+// RUN: cd %t.d && cc main.o b/base.o %rt -lm -o byhand && ./byhand | %FileCheck %s --check-prefix=OUT
+// RUN: cd %t.d && %sverdc --build-dir %t.d/b -c src/main.sverd -o %t.d/chosen.o && test -f chosen.o
+// RUN: cd %t.d && cc chosen.o b/base.o %rt -lm -o byhand2 && ./byhand2 | %FileCheck %s --check-prefix=OUT
+// RUN: cd %t.d && %sverdc --build-dir %t.d/b -S src/main.sverd -o main.s && %FileCheck %s --check-prefix=ASM --input-file=main.s
+// RUN: cd %t.d && %sverdc --build-dir %t.d/b --emit-llvm src/main.sverd | %FileCheck %s --check-prefix=LL
+// RUN: cd %t.d && %sverdc --build-dir %t.d/b --emit-hir src/main.sverd | %FileCheck %s --check-prefix=HIR
+// RUN: cd %t.d && %sverdc --build-dir %t.d/b --emit-ast src/main.sverd | %FileCheck %s --check-prefix=AST
+// RUN: cd %t.d && %sverdc --build-dir %t.d/b --verify src/main.sverd
+// RUN: cd %t.d && %sverdc --build-dir %t.d/b src/main.sverd && ./a.out | %FileCheck %s --check-prefix=OUT
+// RUN: cd %t.d && %sverdc --build-dir %t.d/b src/main.sverd -o elsewhere && ./elsewhere | %FileCheck %s --check-prefix=OUT
+// RUN: cd %t.d && %sverdc -O0 --build-dir %t.d/b0 src/main.sverd -o x0 && ./x0 | %FileCheck %s --check-prefix=OUT
+
+// --build-dir with -c, -S, --emit-llvm, --emit-hir, --emit-ast, --verify and -o: the
+// root is the only thing the action produces (its object goes where -o says, or
+// next to the current directory), the other modules are in the build directory and
+// can be linked by hand with the runtime.
+
+// OUT: b=1
+// ASM: main:
+// LL: define {{.*}}i32 @main()
+// LL: declare {{.*}}@_Sv4base1bv()
+// HIR: module main
+// AST: (module main)
+
+import base;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("b=%d\n", b()); }
+    return 0;
+}

@@ -1,0 +1,34 @@
+// Literal forms: bases, suffixes and underscores; hex digits that look like suffixes or exponents (0x1f32, 0x1e3, 0x1E+1); float forms.
+[[noinline]] fn id(x: i64) -> i64 { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[noinline]] fn ff(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    if id(0x1f32) != 7986 { return 1; }
+    if id(0x1e3) != 483 { return 2; }
+    if id(0x1E+1) != 31 { return 3; }
+    if id(0xdeadbeef) != 3735928559 { return 4; }
+    if 0xdeadbeefu32 as i64 != 3735928559 { return 5; }
+    if id(0xAB_CD) != 43981 { return 6; }
+    if id(0b1010_1010) != 170 { return 7; }
+    if id(0B11) != 3 || id(0XfF) != 255 { return 8; }
+    if id(1_000_000) != 1000000 { return 9; }
+    if id(00012) != 12 || id(0_0) != 0 { return 10; }
+    if 0xFFu8 as i64 != 255 { return 11; }
+    if 0x1_u8 as i64 != 1 { return 12; }
+    if -128i8 as i64 != -128 { return 13; }
+    if 1_0i16 as i64 != 10 { return 14; }
+    if 0b1u8 as i64 + 0b11i8 as i64 != 4 { return 15; }
+    if fd(1e3) != 1000.0 || fd(1E3) != 1000.0 || fd(1e+3) != 1000.0 { return 16; }
+    if fd(125e-2) != 1.25 { return 17; }
+    if fd(1_0.0_5) != 10.05 { return 18; }
+    if fd(2.5e1f64) != 25.0 { return 19; }
+    if ff(2.5f32) != 2.5f32 { return 20; }
+    if ff(1e2f32) != 100.0f32 { return 21; }
+    if ff(7f32) != 7.0f32 { return 22; }
+    if fd(0.0) != 0.0 || fd(0e0) != 0.0 { return 23; }
+    if fd(1e308) * 10.0 != fd(1e308) * 10.0 && false { return 24; }
+    if fd(9e-400) != 0.0 { return 25; }
+    if fd(4.9e-324) == 0.0 { return 26; }
+    if fd(1.7976931348623157e308) < 1e308 { return 27; }
+    return 0;
+}

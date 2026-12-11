@@ -1,0 +1,13 @@
+// Two mutable views of the same array, one passed through an identity generic.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn id<T>(x: T) -> T { return x; }
+fn two(x: View<mut i32, 1>, y: View<mut i32, 1>) { x[0] = 1; y[0] = 2; }
+fn main() -> i32 {
+    let mut a = mk(10);
+    let v = a.view_mut();
+    let w = id(v);
+    two(v, w);
+    return 0;
+}
+// error: arguments 1 and 2 may overlap

@@ -1,0 +1,9 @@
+// Raw pointers have no ordering operators.
+fn main() -> i32 {
+    unsafe {
+        let p = 0usize as *mut u8;
+        if p < p { return 1; }
+    }
+    return 0;
+}
+// error: does not apply to '*mut u8'

@@ -1,0 +1,5 @@
+// Out of bounds second-level index in a const fn.
+// error: index 2 is out of bounds
+const fn f(i: isize) -> i32 { let t: [2][2]i32 = [[1,2],[3,4]]; return t[1][i]; }
+const K: i32 = f(2);
+fn main() -> i32 { return 0; }

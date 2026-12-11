@@ -1,0 +1,5 @@
+// Overflow after several iterations of a const fn loop.
+// error: overflow of 'i32' in '*'
+const fn f(n: isize) -> i32 { let mut s: i32 = 1; for i in 0..n { s = s * 10; } return s; }
+const K: i32 = f(10);
+fn main() -> i32 { return 0; }

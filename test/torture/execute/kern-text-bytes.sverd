@@ -1,0 +1,53 @@
+// string-free text processing over byte arrays: word count, case folding, run-length encode/decode round trip, palindromes
+fn load(a: View<mut u8, 1>, s: *u8, n: isize) { unsafe { let v = View::<u8, 1>::from_raw(s, n); for i in 0..n { a[i] = v[i]; } } }
+fn is_alpha(c: u8) -> bool { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122); }
+fn words(a: View<u8, 1>) -> i32 {
+  let mut w: i32 = 0; let mut inw = false;
+  for i in 0..a.len() { let al = is_alpha(a[i]); if al && !inw { w += 1; } inw = al; }
+  return w;
+}
+fn upper(a: View<mut u8, 1>) { for i in 0..a.len() { if a[i] >= 97 && a[i] <= 122 { a[i] -= 32; } } }
+fn rle(a: View<u8, 1>, out: View<mut u8, 1>) -> isize {
+  let mut o: isize = 0; let mut i: isize = 0;
+  while i < a.len() {
+    let mut j = i;
+    while j < a.len() && a[j] == a[i] && j - i < 255 { j += 1; }
+    out[o] = (j - i) as u8; out[o + 1] = a[i]; o += 2; i = j;
+  }
+  return o;
+}
+fn unrle(r: View<u8, 1>, out: View<mut u8, 1>) -> isize {
+  let mut o: isize = 0;
+  for p in 0..r.len() / 2 { for k in 0..r[2 * p] as isize { out[o] = r[2 * p + 1]; o += 1; } }
+  return o;
+}
+fn pal(a: View<u8, 1>) -> bool {
+  let mut i: isize = 0; let mut j = a.len() - 1;
+  while i < j { if a[i] != a[j] { return false; } i += 1; j -= 1; }
+  return true;
+}
+fn main() -> i32 {
+  let t = "the  quick brown fox   jumps";
+  let n: isize = 28;
+  let mut a = Array::<u8, 1>::new(n);
+  load(a, t, n);
+  if words(a) != 5 { return 1; }
+  let mut b = Array::<u8, 1>::new(n);
+  b = a;
+  upper(b);
+  if b[0] != 84 || b[3] != 32 || b[n - 1] != 83 { return 2; }
+  let r = "aaabccddddddddde";
+  let mut x = Array::<u8, 1>::new(16);
+  load(x, r, 16);
+  let mut enc = Array::<u8, 1>::new(32);
+  let m = rle(x, enc);
+  if m != 10 || enc[0] != 3 || enc[1] != 97 || enc[6] != 9 || enc[8] != 1 { return 3; }
+  let mut dec = Array::<u8, 1>::new(16);
+  if unrle(enc[0..m], dec) != 16 { return 4; }
+  for i in 0..16 { if dec[i] != x[i] { return 5; } }
+  let p = "abcdcba";
+  let mut q = Array::<u8, 1>::new(7);
+  load(q, p, 7);
+  if !pal(q) || pal(q[0..6]) || !pal(q[1..6]) || !pal(q[3..4]) || !pal(q[3..3]) { return 6; }
+  return 0;
+}

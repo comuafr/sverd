@@ -1,0 +1,42 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/assert/lib.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v -O2 --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=W0
+// RUN: %not --crash %t 2>&1 | %FileCheck %s --check-prefix=PANIC
+// RUN: %sverdc -v -O2 -fno-assert --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=W1
+// RUN: %t | %FileCheck %s --check-prefix=OK
+// RUN: %sverdc -v -O2 --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=W2
+// RUN: %not --crash %t 2>&1 | %FileCheck %s --check-prefix=PANIC
+// RUN: %sverdc -v -O0 --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=W3
+// RUN: %not --crash %t 2>&1 | %FileCheck %s --check-prefix=PANIC
+// RUN: %sverdc -v -O0 -fno-assert --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=W4
+// RUN: %t | %FileCheck %s --check-prefix=OK
+// RUN: %sverdc -v -O2 -fno-assert --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=W5
+// RUN: %t | %FileCheck %s --check-prefix=OK
+// RUN: %sverdc -v -O1 --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=W6
+// RUN: %not --crash %t 2>&1 | %FileCheck %s --check-prefix=PANIC
+
+// -fno-assert changes the code of a module and the key of its object: alternating
+// with and without it in one build directory, the program panics or not
+// accordingly.
+
+// W0: compiling: lib
+// W0-NEXT: compiling: main
+// W1: compiling: lib
+// W1-NEXT: compiling: main
+// W2: compiling: lib
+// W2-NEXT: compiling: main
+// W3: compiling: lib
+// W3-NEXT: compiling: main
+// W4: compiling: lib
+// W4-NEXT: compiling: main
+// W5: compiling: lib
+// W5-NEXT: compiling: main
+// W6: compiling: lib
+// W6-NEXT: compiling: main
+// PANIC: panic: assertion failed
+// OK: 7
+
+import lib;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 { unsafe { printf("%d\n", guard(0)); } return 0; }

@@ -1,0 +1,36 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/chain/lib.sverd %S/Inputs/chain/mid.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=FIRSTR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+// RUN: sed -i "s|x: i32 }|x: i32, y: i32 }|" %t.d/src/lib.sverd
+// RUN: %not %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t.fail 2>&1 | %FileCheck %s --check-prefix=FIELD
+// RUN: sed -i "s|P { x: 3 }|P { x: 3, y: 4 }|" %t.d/src/main.sverd
+// RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIXED
+// RUN: %t | %FileCheck %s --check-prefix=FIXEDR
+// RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
+
+// A field is added to a pub struct: the importer is refused until its literal is
+// completed, then rebuilt.
+
+// FIRST: compiling: lib
+// FIRST-NEXT: compiling: mid
+// FIRST-NEXT: compiling: main
+// FIRSTR: 1132 4 6
+// FIELD: compiling: lib
+// FIELD: main.sverd:{{.*}}: error: missing field 'y'
+// FIXED: up to date: lib
+// FIXED-NEXT: up to date: mid
+// FIXED-NEXT: compiling: main
+// FIXEDR: 1132 4 6
+
+import lib;
+import mid;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const C1: i32 = cf(3);
+pub fn main() -> i32 {
+    let p: P = P { x: 3 };
+    unsafe { printf("%d %d %d\n", m(), p.x + body(0), C1); }
+    return 0;
+}

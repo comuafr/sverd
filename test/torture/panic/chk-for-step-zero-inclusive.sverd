@@ -1,0 +1,11 @@
+// A step of zero on an inclusive range.
+// panic: chk-for-step-zero-inclusive.sverd:8:27: panic: loop step is zero
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut n = 0;
+    for i in 0..=4 step id(0) { n += 1; if n > 3 { break; } }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

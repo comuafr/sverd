@@ -1,0 +1,5 @@
+// Exporting a function with a struct by value is refused cleanly.
+struct P { x: f64, y: f64 }
+pub extern "C" fn f(p: P) -> i32 { return 1; }
+fn main() -> i32 { return 0; }
+// error: by value to C is not supported yet

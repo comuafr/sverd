@@ -1,0 +1,6 @@
+// `struct U;` has no body form in the grammar.
+// error: expected '{' after struct name
+struct U;
+fn main() -> i32 {
+    return 0;
+}

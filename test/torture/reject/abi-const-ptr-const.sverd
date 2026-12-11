@@ -1,0 +1,4 @@
+// A constant of pointer type is refused (not silently accepted).
+const MSG: *u8 = "hello";
+fn main() -> i32 { return 0; }
+// error: a constant of type '*u8' is not supported

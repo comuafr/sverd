@@ -1,0 +1,6 @@
+// A const fn that is fine at compile time panics at run time on a bad index, like any function.
+// panic: out of bounds
+const fn pick(i: isize) -> i32 { let a: [4]i32 = [5, 6, 7, 8]; return a[i]; }
+const OK: i32 = pick(3);
+[[noinline]] fn opaque(i: isize) -> isize { return i; }
+fn main() -> i32 { return OK + pick(opaque(4)); }

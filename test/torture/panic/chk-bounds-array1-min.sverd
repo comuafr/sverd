@@ -1,0 +1,12 @@
+// Rank-1 array read, index -9223372036854775807 - 1.
+// panic: chk-bounds-array1-min.sverd:8:17: panic: index -9223372036854775808 is out of bounds for extent 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(3);
+    let x = a[id(-9223372036854775807 - 1)];
+    unsafe { printf("%d\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

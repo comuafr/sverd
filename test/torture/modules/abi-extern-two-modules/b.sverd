@@ -1,0 +1,5 @@
+// Module b: redeclares the same C functions, with different parameter names, and a pub function named like one of a's.
+extern "C" { fn abs(n: i32) -> i32; fn strlen(p: *u8) -> usize; fn a_answer() -> i32; }
+pub fn magnitude(x: i32) -> i32 { unsafe { return abs(x) + 1000; } }
+pub fn length(s: *u8) -> usize { unsafe { return strlen(s) + 1000; } }
+pub fn ask() -> i32 { unsafe { return a_answer(); } }

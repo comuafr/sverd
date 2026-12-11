@@ -1,0 +1,13 @@
+// A 2-D section of 3 rows receives an array of 2 rows.
+// panic: chk-assign-mid-section-2d.sverd:10:5: panic: the arrays of an assignment have different extents
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(3, 4);
+    let b = Array::<f64, 2>::new(2, 4);
+    a[0..2, ..] = b;
+    a[0..id(3), ..] = b;
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

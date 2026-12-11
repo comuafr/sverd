@@ -1,0 +1,5 @@
+// A payload-less enum in the variadic part is refused too.
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+enum E { A, B }
+fn main() -> i32 { unsafe { printf("%d\n", E::B); } return 0; }
+// error: cannot pass 'E' to a variadic function

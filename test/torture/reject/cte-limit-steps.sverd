@@ -1,0 +1,5 @@
+// A loop well past the 20 million steps limit is refused cleanly.
+// error: more than 20000000 steps
+const fn spin(n: isize) -> isize { let mut i: isize = 0; while i < n { i += 1; } return i; }
+const S: isize = spin(7000000);
+fn main() -> i32 { return 0; }

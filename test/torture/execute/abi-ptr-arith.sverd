@@ -1,0 +1,48 @@
+// Pointer arithmetic through usize, comparison, pointers to fields, array elements, and pointers to pointers.
+struct Q { a: i8, b: i64, c: [3]i16, d: f32 }
+[[noinline]] fn off(p: *void, n: isize) -> *mut void { unsafe { return ((p as usize) + (n as usize)) as *mut void; } }
+fn main() -> i32 {
+    let mut q = Q { a: 1, b: 2, c: [10, 20, 30], d: 4.5 };
+    unsafe {
+        let pb: *mut i64 = &mut q.b as *mut i64;
+        *pb = 77;
+        if q.b != 77 { return 1; }
+        let pc1 = &mut q.c[1] as *mut i16;
+        *pc1 = -5;
+        if q.c[1] != -5 { return 2; }
+        let pc0 = &mut q.c[0] as *mut i16;
+        let pc2 = &mut q.c[2] as *mut i16;
+        if (pc2 as usize) - (pc0 as usize) != 4 { return 3; }
+        if !((pc0 as usize) < (pc1 as usize)) || pc0 == pc2 || pc0 != pc0 || pc1 == pc0 { return 4; }
+        *(off(pc0 as *void, 4) as *mut i16) = 99;
+        if q.c[2] != 99 { return 5; }
+        let pd = &mut q.d as *mut f32;
+        *pd = *pd * 2.0;
+        if q.d != 9.0 { return 6; }
+        // pointer to pointer
+        let mut target: i32 = 5;
+        let mut p1: *mut i32 = &mut target as *mut i32;
+        let pp: *mut *mut i32 = &mut p1 as *mut *mut i32;
+        **pp = 6;
+        if target != 6 { return 7; }
+        let mut other: i32 = 100;
+        *pp = &mut other as *mut i32;
+        **pp += 1;
+        if other != 101 || target != 6 { return 8; }
+        // null
+        let null = 0usize as *mut i32;
+        if null as usize != 0 || null == p1 { return 9; }
+        let ppn: *mut *mut i32 = &mut p1 as *mut *mut i32;
+        *ppn = null;
+        if p1 as usize != 0 { return 10; }
+        // pointer through a reference and back
+        let r: &mut i32 = &mut target;
+        let pr = r as *mut i32;
+        *pr = 12;
+        if target != 12 { return 11; }
+        let rr: &mut i32 = &mut *pr;
+        *rr += 1;
+        if target != 13 { return 12; }
+    }
+    return 0;
+}

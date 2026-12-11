@@ -1,0 +1,12 @@
+// Cast of -1.0 to u8 does not fit.
+// panic: chk-cast-f64-u8-neg.sverd:8:15: panic: the floating-point value does not fit in the integer type
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let x = fd(-1.0);
+    let y = x as u8;
+    unsafe { printf("%ld\n", y as i64); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

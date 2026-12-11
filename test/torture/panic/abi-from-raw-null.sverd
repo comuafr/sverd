@@ -1,0 +1,9 @@
+// View::from_raw with a null pointer and a non-zero extent panics under the debug checks.
+fn main() -> i32 {
+    unsafe {
+        let p = 0usize as *mut i32;
+        let v = View::<mut i32, 1>::from_raw(p, 3);
+        return v[0];
+    }
+}
+// panic: a view with elements is made from a null pointer

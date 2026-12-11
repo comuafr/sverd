@@ -1,0 +1,39 @@
+// parallel for bodies: local arrays, local scalars carried inside the body, nested loops, calls to pure and impure functions
+struct C { k: i64 }
+[[pure]] [[noinline]] fn f(x: i64) -> i64 { return x * 3 + 1; }
+[[noinline]] fn g(x: i64) -> i64 { return x ^ 5; }
+[[noinline]] fn rowsum(a: View<i64, 2>, i: isize) -> i64 { let mut s: i64 = 0; for j in 0..a.extent(1) { s += a[i, j]; } return s; }
+fn main() -> i32 {
+    let n = 37;
+    let mut a = Array::<i64, 1>::new(n);
+    let mut m = Array::<i64, 2>::new(n, 5);
+    let mut r = Array::<i64, 1>::new(n);
+    let c = C { k: 7 };
+    for j in 0..5, i in 0..n { m[i, j] = (i * (j + 1)) as i64; }
+    parallel for i in 0..n {
+        let mut t = Array::<i64, 1>::new(4);
+        t[0] = f(i as i64); t[1] = g(i as i64); t[2] = c.k; t[3] = t[0] + t[1];
+        let mut s: i64 = 0;
+        for k in 0..4 { s += t[k] * (k + 1) as i64; }
+        let mut w: i64 = s;
+        w += rowsum(m, i);
+        a[i] = w;
+    }
+    for i in 0..n {
+        let mut t0 = f(i as i64); let t1 = g(i as i64); let t3 = t0 + t1;
+        let mut rs: i64 = 0; for j in 0..5 { rs += (i * (j + 1)) as i64; }
+        let e = t0 * 1 + t1 * 2 + 7 * 3 + t3 * 4 + rs;
+        t0 = e;
+        if a[i] != e { return 1 + i as i32; }
+    }
+    // nested parallel loops with a reduction
+    let mut tot: i64 = 0;
+    parallel reduce(+: tot) for j in 0..5, i in 0..n { tot += m[i, j] * 2; }
+    let mut e2: i64 = 0;
+    for i in 0..n { for j in 0..5 { e2 += (i * (j + 1)) as i64 * 2; } }
+    if tot != e2 { return 100; }
+    // a loop-carried-free update of overlapping indices written once each
+    parallel for i in 0..n { r[i] = a[n - 1 - i] - a[i]; }
+    for i in 0..n { if r[i] != a[n - 1 - i] - a[i] { return 101; } }
+    return 0;
+}

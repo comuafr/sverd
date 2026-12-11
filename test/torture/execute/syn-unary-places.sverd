@@ -1,0 +1,31 @@
+// `&x.f`, `*p.f`, `*p[0]`, `&mut`, `-*p`, `*&x`, `&a[1]`: postfix binds tighter than prefix operators.
+struct In { v: i64 }
+struct S { f: i64, g: In }
+[[noinline]] fn bump(p: &mut i64) { *p += 10; }
+fn main() -> i32 {
+    let mut s = S { f: 3, g: In { v: 4 } };
+    let r = &s.f;
+    if *r != 3 { return 1; }
+    let rr = &s;
+    if rr.g.v != 4 { return 2; }
+    if -rr.f != -3 { return 3; }
+    if -*r != -3 { return 4; }
+    if *&s.f != 3 { return 5; }
+    bump(&mut s.g.v);
+    if s.g.v != 14 { return 6; }
+    bump(&mut s.f);
+    let p = &mut s;
+    p.f += 1;
+    (*p).f += 1;
+    if s.f != 15 { return 7; }
+    let a = Array::<i64, 1>::new(3);
+    let mut b = Array::<i64, 1>::new(3);
+    for i in 0..3 { b[i] = (i as i64) * 100; }
+    let v = &b;
+    if v[2] != 200 { return 8; }
+    if *&b[1] != 100 { return 9; }
+    bump(&mut b[1]);
+    if b[1] != 110 { return 10; }
+    if -b[2] != -200 { return 11; }
+    return 0;
+}

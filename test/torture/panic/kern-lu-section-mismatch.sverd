@@ -1,0 +1,13 @@
+// LU row update with sections of different lengths (an off-by-one in the trailing block) panics at the assignment
+// panic: the arrays of an assignment have different extents
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+  let n = id(5);
+  let mut a = Array::<f64, 2>::new(n, n);
+  a[.., ..] = 1.0;
+  for k in 0..n {
+    a[k + 1.., k] = a[k + 1.., k] / a[k, k];
+    for i in k + 1..n { a[i, k + 1..] = a[i, k..] - a[i, k] * a[k, k + 1..]; }
+  }
+  return 0;
+}

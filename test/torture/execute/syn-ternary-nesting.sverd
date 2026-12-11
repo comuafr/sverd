@@ -1,0 +1,44 @@
+// Conditional expression: right-associative, lower than `||`, higher than assignment; nested in all three slots.
+[[noinline]] fn iv(x: i64) -> i64 { return x; }
+[[noinline]] fn bv(x: bool) -> bool { return x; }
+fn main() -> i32 {
+    let t = bv(true); let f = bv(false);
+    let a = iv(1); let b = iv(2); let c = iv(3); let d = iv(4);
+    if (t ? a : b) != 1 { return 1; }
+    if (f ? a : t ? b : c) != 2 { return 2; }
+    if (f ? a : f ? b : c) != 3 { return 3; }
+    if (t ? f ? a : b : c) != 2 { return 4; }
+    if (t ? (f ? a : b) : c) != 2 { return 5; }
+    if ((t ? a : b) + 10) != 11 { return 6; }
+    if (f || t ? a : b) != 1 { return 7; }
+    if (f && t ? a : b) != 2 { return 8; }
+    if (a < b ? c : d) != 3 { return 9; }
+    if (a == b ? c : d) != 4 { return 10; }
+    return tail(t, f, a, b, c, d);
+}
+fn tail(t: bool, f: bool, a: i64, b: i64, c: i64, d: i64) -> i32 {
+    let mut x = iv(0);
+    x = t ? a : b;
+    if x != 1 { return 12; }
+    x = f ? a : t ? b : c;
+    if x != 2 { return 13; }
+    x += t ? c : d;
+    if x != 5 { return 14; }
+    let y = t ? a + b * c : d;
+    if y != 7 { return 15; }
+    let z = (t ? a : b) * (f ? c : d);
+    if z != 4 { return 16; }
+    let w = t ? a : b + c;
+    if w != 1 { return 17; }
+    let u = f ? a : b + c;
+    if u != 5 { return 18; }
+    let q = t ? (a < b ? c : d) : 0;
+    if q != 3 { return 19; }
+    let s = t ? a as i32 : b as i32;
+    if s != 1 { return 20; }
+    let m = -(t ? a : b);
+    if m != -1 { return 21; }
+    let n = t ? -a : -b;
+    if n != -1 { return 22; }
+    return 0;
+}

@@ -1,0 +1,6 @@
+// No nested functions (plan 3.7: use lambdas).
+// error: expected an expression
+fn main() -> i32 {
+    fn inner() -> i32 { return 1; }
+    return inner();
+}

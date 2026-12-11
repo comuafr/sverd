@@ -1,0 +1,12 @@
+// A const fn called at run time keeps its debug checks.
+// panic: chk-ctx-constfn-runtime-overflow.sverd:6:40: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+const fn dbl(x: i32) -> i32 { return x * 2; }
+fn main() -> i32 {
+    let y = dbl(id(1500000000) as i32);
+    unsafe { printf("%d\n", y); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

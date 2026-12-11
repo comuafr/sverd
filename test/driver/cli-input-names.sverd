@@ -1,0 +1,30 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: cp %s %t.d/prog.sverd
+// RUN: cp %t.d/prog.sverd %t.d/my-file.sverd && cp %t.d/prog.sverd %t.d/1x.sverd && cp %t.d/prog.sverd %t.d/a.b.sverd
+// RUN: mkdir '%t.d/sp ace' && cp %t.d/prog.sverd '%t.d/sp ace/two words.sverd'
+// RUN: %sverdc %t.d/my-file.sverd -o %t.d/x1 && %t.d/x1 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc %t.d/1x.sverd -o %t.d/x2 && %t.d/x2 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc %t.d/a.b.sverd -o %t.d/x3 && %t.d/x3 | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc '%t.d/sp ace/two words.sverd' -o '%t.d/x 4' && '%t.d/x 4' | %FileCheck %s --check-prefix=OUT
+// RUN: %sverdc --emit-ast %t.d/my-file.sverd | %FileCheck %s --check-prefix=M1
+// RUN: %sverdc --emit-ast %t.d/1x.sverd | %FileCheck %s --check-prefix=M2
+// RUN: %sverdc --emit-ast %t.d/a.b.sverd | %FileCheck %s --check-prefix=M3
+// RUN: %sverdc --emit-ast '%t.d/sp ace/two words.sverd' | %FileCheck %s --check-prefix=M4
+// RUN: %sverdc -c %t.d/my-file.sverd -o %t.d/m1.o && nm %t.d/m1.o | %FileCheck %s --check-prefix=SYM1
+
+// A file name that is not a valid identifier (dash, leading digit, dot, space in
+// the name or the path) gives a module whose name is made valid; the program
+// compiles and runs.
+
+// OUT: hello
+// M1: (module my_file)
+// M2: (module _1x)
+// M3: (module a_b)
+// M4: (module two_words)
+// SYM1: T main
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("hello\n"); }
+    return 0;
+}

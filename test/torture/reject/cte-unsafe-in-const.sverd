@@ -1,0 +1,5 @@
+// A const fn with a pointer parameter and unsafe.
+// error: an 'unsafe' block is not allowed in a const fn
+const fn f(p: *i32) -> i32 { unsafe { return *p; } }
+const X: i32 = 1;
+fn main() -> i32 { return 0; }

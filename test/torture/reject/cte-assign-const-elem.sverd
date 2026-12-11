@@ -1,0 +1,4 @@
+// Assigning to an element of a constant array.
+// error: cannot assign to 'A', a constant
+const A: [3]i32 = [1, 2, 3];
+fn main() -> i32 { A[1] = 5; return A[1]; }

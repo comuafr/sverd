@@ -1,0 +1,11 @@
+// A zero step is a panic even if the range is empty.
+// panic: chk-for-step-zero-empty.sverd:8:26: panic: loop step is zero
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut n = 0;
+    for i in 5..2 step id(0) { n += 1; }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

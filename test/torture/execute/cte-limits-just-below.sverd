@@ -1,0 +1,14 @@
+// Interpreter limits (256 nested calls, 20 million steps): evaluations just inside them succeed and match run time (3.10).
+const fn depth(n: isize) -> isize { if n == 0 { return 0; } return 1 + depth(n - 1); }
+const fn spin(n: isize) -> isize { let mut i: isize = 0; let mut s: isize = 0; while i < n { s += i & 3; i += 1; } return s; }
+const fn fibr(n: isize) -> isize { if n < 2 { return n; } return fibr(n - 1) + fibr(n - 2); }
+const D: isize = depth(255);
+const S: isize = spin(2000000);
+const F: isize = fibr(20);
+[[noinline]] fn o(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    if D != depth(o(255)) || D != 255 { return 1; }
+    if S != spin(o(2000000)) { return 2; }
+    if F != 6765 || F != fibr(o(20)) { return 3; }
+    return 0;
+}

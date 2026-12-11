@@ -51,8 +51,11 @@ Token Lexer::make(TokenKind Kind, uint32_t Begin) const {
 void Lexer::skipTrivia() {
   for (;;) {
     char C = peek();
-    if (C == ' ' || C == '\t' || C == '\n' || C == '\r') {
+    if (C == ' ' || C == '\t' || C == '\n' || C == '\r' || C == '\f' ||
+        C == '\v') {
       ++Pos;
+    } else if (Pos == 0 && Buffer.starts_with("\xEF\xBB\xBF")) {
+      Pos = 3; // a UTF-8 byte order mark
     } else if (C == '/' && peek(1) == '/') {
       while (Pos < Buffer.size() && Buffer[Pos] != '\n')
         ++Pos;

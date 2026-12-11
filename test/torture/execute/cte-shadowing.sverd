@@ -1,0 +1,26 @@
+// Shadowing in const fn: nested blocks, loop variables, and a local named like a constant (3.10: a local variable shadows the constant).
+const K: i32 = 100;
+const fn f(x: i32) -> i32 {
+    let mut r: i32 = K;
+    let K: i32 = x;
+    r += K;
+    {
+        let K: i32 = K * 2;
+        r += K * 10;
+        { let r2: i32 = K + 1; r += r2 * 1000; }
+    }
+    for K in 0..3 { r += (K as i32) * 100000; }
+    { let r: i32 = r + 1; return r + K; }
+}
+const fn g(K: i32) -> i32 { return K + 1; }
+const A: i32 = f(3);
+const B: i32 = g(5) + K;
+const C: i32 = f(-7);
+[[noinline]] fn o(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    if A != f(o(3)) { return 1; }
+    if B != 106 || B != g(o(5)) + K { return 2; }
+    if C != f(o(-7)) { return 3; }
+    if A != 100 + 3 + 60 + 7000 + 300000 + 1 + 3 { return 4; }
+    return 0;
+}

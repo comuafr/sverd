@@ -1,0 +1,11 @@
+// Compound assignment on an element out of bounds.
+// panic: chk-bounds-compound-assign.sverd:8:9: panic: index 2 is out of bounds for extent 2
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(2);
+    a[id(2)] += 1;
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

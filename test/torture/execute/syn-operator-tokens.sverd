@@ -1,0 +1,32 @@
+// Every overloadable operator spelled as `fn operator<tok>`, including `>>`, `>=`, `<<`, `!`, `~` and unary `-`; precedence is that of the built-in operators.
+struct V { x: i64 }
+fn operator+(a: V, b: V) -> V { return V { x: a.x + b.x }; }
+fn operator-(a: V, b: V) -> V { return V { x: a.x - b.x }; }
+fn operator*(a: V, b: V) -> V { return V { x: a.x * b.x }; }
+fn operator/(a: V, b: V) -> V { return V { x: a.x / b.x }; }
+fn operator%(a: V, b: V) -> V { return V { x: a.x % b.x }; }
+fn operator&(a: V, b: V) -> V { return V { x: a.x & b.x }; }
+fn operator|(a: V, b: V) -> V { return V { x: a.x | b.x }; }
+fn operator^(a: V, b: V) -> V { return V { x: a.x ^ b.x }; }
+fn operator<<(a: V, b: V) -> V { return V { x: a.x << b.x }; }
+fn operator>>(a: V, b: V) -> V { return V { x: a.x >> b.x }; }
+fn operator==(a: V, b: V) -> bool { return a.x == b.x; }
+fn operator!=(a: V, b: V) -> bool { return a.x != b.x; }
+fn operator<(a: V, b: V) -> bool { return a.x < b.x; }
+fn operator<=(a: V, b: V) -> bool { return a.x <= b.x; }
+fn operator>(a: V, b: V) -> bool { return a.x > b.x; }
+fn operator>=(a: V, b: V) -> bool { return a.x >= b.x; }
+fn operator!(a: V) -> V { return V { x: 100 - a.x }; }
+fn operator~(a: V) -> V { return V { x: ~a.x }; }
+fn operator-(a: V) -> V { return V { x: -a.x }; }
+fn main() -> i32 {
+    let a = V { x: 12 }; let b = V { x: 3 };
+    if (a + b).x != 15 || (a - b).x != 9 || (a * b).x != 36 || (a / b).x != 4 || (a % b).x != 0 { return 1; }
+    if (a & b).x != 0 || (a | b).x != 15 || (a ^ b).x != 15 || (a << b).x != 96 || (a >> b).x != 1 { return 2; }
+    if !(a == a) || !(a != b) || (a < b) || (a <= b) || !(a > b) || !(a >= b) { return 3; }
+    if (!a).x != 88 || (~a).x != -13 || (-a).x != -12 { return 4; }
+    if (a + b * b).x != 21 { return 5; }
+    if (a + b << b).x != 120 { return 6; }
+    if !(a < b == (b > a)) { return 7; }
+    return 0;
+}

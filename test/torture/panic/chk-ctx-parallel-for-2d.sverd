@@ -1,0 +1,11 @@
+// parallel for over two dimensions, the inner index reaches the extent.
+// panic: chk-ctx-parallel-for-2d.sverd:8:46: panic: index 4 is out of bounds for extent 4
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(3, 4);
+    parallel for j in 0..5, i in 0..3 { a[i, j] = 1.0; }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

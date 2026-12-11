@@ -1,0 +1,11 @@
+// An index past the extent given to from_raw is caught by the bounds check.
+extern "C" { fn malloc(n: usize) -> *mut void; }
+[[noinline]] fn four() -> isize { return 4; }
+fn main() -> i32 {
+    unsafe {
+        let p = malloc(16) as *mut i32;
+        let v = View::<mut i32, 1>::from_raw(p, 4);
+        return v[four()];
+    }
+}
+// panic: index 4 is out of bounds for extent 4

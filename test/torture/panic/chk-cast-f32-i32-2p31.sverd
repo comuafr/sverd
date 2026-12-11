@@ -1,0 +1,12 @@
+// The f32 2^31 does not fit i32 although it equals the converted bound.
+// panic: chk-cast-f32-i32-2p31.sverd:8:33: panic: the floating-point value does not fit in the integer type
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[noinline]] fn ff(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    let y = ff(2147483648.0f32) as i32;
+    unsafe { printf("%d\n", y); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

@@ -1,0 +1,5 @@
+// Negative index in a const fn read.
+// error: index -1 is out of bounds
+const fn f(i: isize) -> i32 { let a: [4]i32 = [1, 2, 3, 4]; return a[i]; }
+const X: i32 = f(-1);
+fn main() -> i32 { return 0; }

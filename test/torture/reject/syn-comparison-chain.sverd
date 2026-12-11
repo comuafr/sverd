@@ -1,0 +1,7 @@
+// A chain of comparisons is `(a < b) < c`: bool against an integer (plan 4: comparison binds left to right, no chaining).
+// error: operands of '<' have different types 'bool' and
+fn main() -> i32 {
+    let a: i64 = 1; let b: i64 = 2; let c: i64 = 3;
+    if a < b < c { return 1; }
+    return 0;
+}

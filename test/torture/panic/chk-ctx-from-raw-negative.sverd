@@ -1,0 +1,14 @@
+// View::from_raw with a negative extent.
+// panic: chk-ctx-from-raw-negative.sverd:10:51: panic: an extent of a view made from a raw pointer is negative
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+extern "C" { fn malloc(n: usize) -> *mut void; }
+fn main() -> i32 {
+    unsafe {
+        let p = malloc(64) as *mut f64;
+        let v = View::<mut f64, 1>::from_raw(p, id(-3));
+    }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

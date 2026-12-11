@@ -1,0 +1,5 @@
+// Left shift by the bit width of u8.
+// error: shift by 8 is out of range for 'u8'
+const fn f(a: u8, b: u8) -> u8 { return a << b; }
+const X: u8 = f(1, 8);
+fn main() -> i32 { return 0; }

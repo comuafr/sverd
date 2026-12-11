@@ -1,0 +1,5 @@
+// A Sverd definition with the name of an extern "C" declaration is a redefinition.
+extern "C" { fn f(x: i32) -> i32; }
+fn f(x: i32) -> i32 { return x; }
+fn main() -> i32 { return 0; }
+// error: redefinition of function 'f'

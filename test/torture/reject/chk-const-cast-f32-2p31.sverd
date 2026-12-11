@@ -1,0 +1,4 @@
+// The f32 2^31 does not fit i32.
+// error: is out of range
+const K: i32 = 2147483648.0f32 as i32;
+fn main() -> i32 { return 0; }

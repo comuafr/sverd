@@ -1,0 +1,13 @@
+// Bounds check in a returned expression after side effects.
+// panic: chk-ctx-return-index.sverd:6:91: panic: index 10 is out of bounds for extent 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[noinline]] fn f(v: View<isize, 1>) -> isize { unsafe { printf("before\n"); } return v[id(10)]; }
+fn main() -> i32 {
+    let a = Array::<isize, 1>::new(3);
+    let y = f(a);
+    unsafe { printf("%ld\n", y); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

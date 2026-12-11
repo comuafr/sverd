@@ -1,0 +1,12 @@
+// A [[pure]] function dividing by zero, result unused.
+// panic: chk-ctx-pure-div-unused.sverd:6:55: panic: division by zero
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+[[pure]] fn f(x: isize, y: isize) -> isize { return x / y; }
+fn main() -> i32 {
+    let unused = f(7, id(0));
+    unsafe { printf("after\n"); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

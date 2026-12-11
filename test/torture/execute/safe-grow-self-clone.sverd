@@ -1,0 +1,17 @@
+// a = grow(&a): the old storage is freed after the new one is built from it.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize, s: i32) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = s + i as i32; } return a; }
+fn grow(a: &Array<i32, 1>) -> Array<i32, 1> {
+    let mut b = Array::<i32, 1>::new(a.len() * 2);
+    for i in 0..a.len() { b[i] = a[i]; b[i + a.len()] = a[i] * 10; }
+    return b;
+}
+fn main() -> i32 {
+    let mut a = mk(2, 1);
+    a = grow(&a);
+    a = grow(&a);
+    unsafe { printf("%d %d %d %d\n", a.len() as i32, a[3], a[5], a[7]); }
+    if a.len() != 8 || a[3] != 20 || a[5] != 20 || a[7] != 200 { return 1; }
+    return 0;
+}
+// stdout: 8 20 20 200

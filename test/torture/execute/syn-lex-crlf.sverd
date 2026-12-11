@@ -1,0 +1,9 @@
+// CRLF line endings everywhere, also inside a block comment and after a line comment (final line without newline).
+fn main() -> i32 {
+    let x: i32 = 1; // line comment
+    /* block
+       comment */
+    let y: i32 = 2;
+    if x + y != 3 { return 1; }
+    return 0;
+} // end

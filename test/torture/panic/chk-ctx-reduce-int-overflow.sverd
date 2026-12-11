@@ -1,0 +1,12 @@
+// Overflow of an integer reduction.
+// panic: chk-ctx-reduce-int-overflow.sverd:8:37: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut s: i32 = 2147483000;
+    reduce(+: s) for i in 0..1000 { s += (i as i32); }
+    unsafe { printf("%d\n", s); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

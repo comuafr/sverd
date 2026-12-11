@@ -1,0 +1,116 @@
+// RUN: bash -c '%sverdc  %S/Inputs/cli/err_parse.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=PARSE1 --input-file=%t.err
+// RUN: bash -c '%sverdc  %S/Inputs/cli/err_sema.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=SEMA2 --input-file=%t.err
+// RUN: bash -c '%sverdc  %S/Inputs/cli/err_move.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=MOVE3 --input-file=%t.err
+// RUN: bash -c '%sverdc -c %S/Inputs/cli/err_parse.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=PARSE4 --input-file=%t.err
+// RUN: bash -c '%sverdc -c %S/Inputs/cli/err_sema.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=SEMA5 --input-file=%t.err
+// RUN: bash -c '%sverdc -c %S/Inputs/cli/err_move.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=MOVE6 --input-file=%t.err
+// RUN: bash -c '%sverdc -S %S/Inputs/cli/err_parse.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=PARSE7 --input-file=%t.err
+// RUN: bash -c '%sverdc -S %S/Inputs/cli/err_sema.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=SEMA8 --input-file=%t.err
+// RUN: bash -c '%sverdc -S %S/Inputs/cli/err_move.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=MOVE9 --input-file=%t.err
+// RUN: bash -c '%sverdc --emit-hir %S/Inputs/cli/err_parse.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=PARSE10 --input-file=%t.err
+// RUN: bash -c '%sverdc --emit-hir %S/Inputs/cli/err_sema.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=SEMA11 --input-file=%t.err
+// RUN: bash -c '%sverdc --emit-hir %S/Inputs/cli/err_move.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=MOVE12 --input-file=%t.err
+// RUN: bash -c '%sverdc --emit-llvm %S/Inputs/cli/err_parse.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=PARSE13 --input-file=%t.err
+// RUN: bash -c '%sverdc --emit-llvm %S/Inputs/cli/err_sema.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=SEMA14 --input-file=%t.err
+// RUN: bash -c '%sverdc --emit-llvm %S/Inputs/cli/err_move.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=MOVE15 --input-file=%t.err
+// RUN: bash -c '%sverdc -O0 %S/Inputs/cli/err_parse.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=PARSE16 --input-file=%t.err
+// RUN: bash -c '%sverdc -O0 %S/Inputs/cli/err_sema.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=SEMA17 --input-file=%t.err
+// RUN: bash -c '%sverdc -O0 %S/Inputs/cli/err_move.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=MOVE18 --input-file=%t.err
+// RUN: bash -c '%sverdc -O3 -fchecks %S/Inputs/cli/err_parse.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=PARSE19 --input-file=%t.err
+// RUN: bash -c '%sverdc -O3 -fchecks %S/Inputs/cli/err_sema.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=SEMA20 --input-file=%t.err
+// RUN: bash -c '%sverdc -O3 -fchecks %S/Inputs/cli/err_move.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=MOVE21 --input-file=%t.err
+// RUN: bash -c '%sverdc -g %S/Inputs/cli/err_parse.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=PARSE22 --input-file=%t.err
+// RUN: bash -c '%sverdc -g %S/Inputs/cli/err_sema.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=SEMA23 --input-file=%t.err
+// RUN: bash -c '%sverdc -g %S/Inputs/cli/err_move.sverd -o %t.bin > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=MOVE24 --input-file=%t.err
+// RUN: test ! -e %t.bin
+// RUN: bash -c '%sverdc --emit-ast %S/Inputs/cli/err_parse.sverd > %t.out 2> %t.err; test $? -eq 1'
+// RUN: test ! -s %t.out
+// RUN: %FileCheck %s --check-prefix=ASTPARSE --input-file=%t.err
+// RUN: %sverdc --emit-ast %S/Inputs/cli/err_sema.sverd | %FileCheck %s --check-prefix=ASTSEMA
+
+// Diagnostics go to stderr, never to stdout; the status is 1 whatever the action
+// (link, -c, -S, --emit-hir, --emit-llvm, with or without checks and -g); no
+// output file is created. --emit-ast stops before the analysis: a type error does
+// not stop it, a syntax error does. Three families: parse, sema, elaboration (moves).
+
+// PARSE1: err_parse.sverd:1:37: error: expected an expression, found ';'
+// SEMA2: err_sema.sverd:1:31: error: expected 'i32', found 'f64'
+// MOVE3: err_move.sverd:1:121: error: use of 'a' after it was moved
+// PARSE4: err_parse.sverd:1:37: error: expected an expression, found ';'
+// SEMA5: err_sema.sverd:1:31: error: expected 'i32', found 'f64'
+// MOVE6: err_move.sverd:1:121: error: use of 'a' after it was moved
+// PARSE7: err_parse.sverd:1:37: error: expected an expression, found ';'
+// SEMA8: err_sema.sverd:1:31: error: expected 'i32', found 'f64'
+// MOVE9: err_move.sverd:1:121: error: use of 'a' after it was moved
+// PARSE10: err_parse.sverd:1:37: error: expected an expression, found ';'
+// SEMA11: err_sema.sverd:1:31: error: expected 'i32', found 'f64'
+// MOVE12: err_move.sverd:1:121: error: use of 'a' after it was moved
+// PARSE13: err_parse.sverd:1:37: error: expected an expression, found ';'
+// SEMA14: err_sema.sverd:1:31: error: expected 'i32', found 'f64'
+// MOVE15: err_move.sverd:1:121: error: use of 'a' after it was moved
+// PARSE16: err_parse.sverd:1:37: error: expected an expression, found ';'
+// SEMA17: err_sema.sverd:1:31: error: expected 'i32', found 'f64'
+// MOVE18: err_move.sverd:1:121: error: use of 'a' after it was moved
+// PARSE19: err_parse.sverd:1:37: error: expected an expression, found ';'
+// SEMA20: err_sema.sverd:1:31: error: expected 'i32', found 'f64'
+// MOVE21: err_move.sverd:1:121: error: use of 'a' after it was moved
+// PARSE22: err_parse.sverd:1:37: error: expected an expression, found ';'
+// SEMA23: err_sema.sverd:1:31: error: expected 'i32', found 'f64'
+// MOVE24: err_move.sverd:1:121: error: use of 'a' after it was moved
+// ASTPARSE: err_parse.sverd:1:37: error: expected an expression, found ';'
+// ASTSEMA: (module err_sema)
+// ASTSEMA: (float 1.5)
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("hello\n"); }
+    return 0;
+}

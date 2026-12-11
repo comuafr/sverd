@@ -1,0 +1,9 @@
+// A constant negative extent for from_raw is refused at compile time.
+fn main() -> i32 {
+    unsafe {
+        let p = 8usize as *mut i32;
+        let v = View::<mut i32, 1>::from_raw(p, -3);
+        return 0;
+    }
+}
+// error: extent -3 is negative

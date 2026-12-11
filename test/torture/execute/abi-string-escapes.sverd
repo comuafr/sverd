@@ -1,0 +1,21 @@
+// String literal escapes: \xNN above 127, \x00 ends the C string early but stays in the data, \r, \', and %% through a literal used as a format.
+extern "C" { fn strlen(s: *u8) -> usize; fn printf(f: *u8, ...) -> i32; }
+fn at(s: *u8, i: usize) -> u8 { unsafe { return *((s as usize + i) as *u8); } }
+fn main() -> i32 {
+    unsafe {
+        let a: *u8 = "\xff\xfe\x00z";
+        printf("%d %d %d %d\n", strlen(a) as i32, at(a, 0) as i32, at(a, 1) as i32, at(a, 3) as i32);
+        let b: *u8 = "\r\n\0";
+        printf("%d %d %d\n", strlen(b) as i32, at(b,0) as i32, at(b,1) as i32);
+        let c: *u8 = "\'";
+        printf("%d\n", at(c,0) as i32);
+        let e: *u8 = "100%%";
+        printf(e);
+        printf("\n");
+    }
+    return 0;
+}
+// stdout: 2 255 254 122
+// stdout: 2 13 10
+// stdout: 39
+// stdout: 100%

@@ -1,0 +1,12 @@
+// An empty array has no valid index.
+// panic: chk-bounds-zero-extent.sverd:8:17: panic: index 0 is out of bounds for extent 0
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(0);
+    let x = a[id(0)];
+    unsafe { printf("%g\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

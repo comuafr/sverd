@@ -1,0 +1,10 @@
+// Negation of the minimum i64 overflows.
+// panic: chk-ovf-neg-i64.sverd:7:13: panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id_i64(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    let a = id_i64(-9223372036854775807i64 - 1i64);
+    let c = -a;
+    unsafe { printf("%d\n", c as i32); }
+    return 0;
+}

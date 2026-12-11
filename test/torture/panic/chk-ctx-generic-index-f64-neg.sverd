@@ -1,0 +1,13 @@
+// Bounds check inside a generic function, f64 instance, index -1.
+// panic: chk-ctx-generic-index-f64-neg.sverd:6:65: panic: index -1 is out of bounds for extent 4
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn at<T>(v: View<T, 1>, i: isize) -> T where T: Copy { return v[i]; }
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(4);
+    let x = at(a, id(-1));
+    unsafe { printf("%g\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

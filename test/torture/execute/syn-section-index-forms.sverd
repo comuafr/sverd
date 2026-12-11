@@ -1,0 +1,21 @@
+// Section index syntax: open bounds, expression bounds with operators and ternaries, mixed scalar and range indices, parenthesised bounds.
+[[noinline]] fn iv(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    let mut a = Array::<isize, 2>::new(4, 5);
+    for i in 0..4, j in 0..5 { a[i, j] = i * 10 + j; }
+    let v = a.view();
+    let n = iv(1);
+    if v[1, ..][3] != 13 { return 1; }
+    if v[.., 2][3] != 32 { return 2; }
+    if v[n..3, ..n + 2].extent(0) != 2 { return 3; }
+    if v[n..3, ..n + 2].extent(1) != 3 { return 4; }
+    if v[n..3, ..n + 2][1, 2] != 22 { return 5; }
+    if v[.., ..].extent(1) != 5 { return 6; }
+    if v[n.., n..].extent(0) != 3 { return 7; }
+    if v[(n)..(n + 1), 0..1][0, 0] != 10 { return 8; }
+    if v[n > 0 ? 1 : 2, n < 0 ? 1 : 2] != 12 { return 9; }
+    if v[-n + 2, - -n] != 11 { return 10; }
+    if v[iv(3) % 3..iv(2) + 1, ..][0, 0] != 0 { return 12; }
+    if v[n * 2 .. n * 4, 0..1].extent(0) != 2 { return 13; }
+    return 0;
+}

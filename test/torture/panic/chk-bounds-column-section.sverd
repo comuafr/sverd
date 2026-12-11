@@ -1,0 +1,13 @@
+// A section with a fixed second index: the result has the extent of the first dimension.
+// panic: chk-bounds-column-section.sverd:6:53: panic: index 3 is out of bounds for extent 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn get(v: View<f64, 1>, i: isize) -> f64 { return v[i]; }
+fn main() -> i32 {
+    let a = Array::<f64, 2>::new(3, 7);
+    let x = get(a[.., 4], id(3));
+    unsafe { printf("%g\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

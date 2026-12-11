@@ -1,0 +1,13 @@
+// A view of a section: index -1 even though the parent has an element before.
+// panic: chk-bounds-view-of-section-neg.sverd:6:53: panic: index -1 is out of bounds for extent 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn get(v: View<f64, 1>, i: isize) -> f64 { return v[i]; }
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(10);
+    let x = get(a[2..5], id(-1));
+    unsafe { printf("%g\n", x); }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

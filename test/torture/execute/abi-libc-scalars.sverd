@@ -1,0 +1,56 @@
+// libc functions with scalar arguments and results of several types.
+extern "C" {
+    fn abs(x: i32) -> i32;
+    fn labs(x: i64) -> i64;
+    fn llabs(x: i64) -> i64;
+    fn strlen(s: *u8) -> usize;
+    fn strcmp(a: *u8, b: *u8) -> i32;
+    fn memcmp(a: *void, b: *void, n: usize) -> i32;
+    fn atoi(s: *u8) -> i32;
+    fn strtol(s: *u8, end: *mut *u8, base: i32) -> i64;
+    fn strtod(s: *u8, end: *mut *u8) -> f64;
+    fn toupper(c: i32) -> i32;
+    fn sqrt(x: f64) -> f64;
+    fn fabs(x: f64) -> f64;
+    fn pow(x: f64, y: f64) -> f64;
+    fn fmod(x: f64, y: f64) -> f64;
+    fn sqrtf(x: f32) -> f32;
+    fn fabsf(x: f32) -> f32;
+    fn powf(x: f32, y: f32) -> f32;
+}
+[[noinline]] fn id32(x: i32) -> i32 { return x; }
+[[noinline]] fn id64(x: i64) -> i64 { return x; }
+[[noinline]] fn idf(x: f64) -> f64 { return x; }
+[[noinline]] fn idf32(x: f32) -> f32 { return x; }
+
+fn main() -> i32 {
+    unsafe {
+        if abs(id32(-5)) != 5 { return 1; }
+        if labs(id64(-5000000000)) != 5000000000 { return 2; }
+        if llabs(id64(-5000000000)) != 5000000000 { return 3; }
+        if strlen("hello") != 5 { return 4; }
+        if strlen("") != 0 { return 5; }
+        if strcmp("abc", "abc") != 0 { return 6; }
+        if strcmp("abc", "abd") >= 0 { return 7; }
+        if strcmp("b", "a") <= 0 { return 8; }
+        if memcmp("abcd" as *void, "abce" as *void, 3) != 0 { return 9; }
+        if memcmp("abcd" as *void, "abce" as *void, 4) >= 0 { return 10; }
+        if atoi("  -123xyz") != -123 { return 11; }
+        let mut end: *u8 = 0usize as *u8;
+        let s: *u8 = "ff zz";
+        let v = strtol(s, &mut end as *mut *u8, 16);
+        if v != 255 { return 12; }
+        if (end as usize) - (s as usize) != 2 { return 13; }
+        let d = strtod("2.5e2rest", &mut end as *mut *u8);
+        if d != 250.0 { return 14; }
+        if toupper(id32(97)) != 65 { return 15; }
+        if sqrt(idf(144.0)) != 12.0 { return 16; }
+        if fabs(idf(-0.5)) != 0.5 { return 17; }
+        if pow(idf(2.0), 10.0) != 1024.0 { return 18; }
+        if fmod(idf(7.5), 2.0) != 1.5 { return 19; }
+        if sqrtf(idf32(16.0)) != 4.0 { return 20; }
+        if fabsf(idf32(-3.0)) != 3.0 { return 21; }
+        if powf(idf32(2.0), 3.0) != 8.0 { return 22; }
+    }
+    return 0;
+}

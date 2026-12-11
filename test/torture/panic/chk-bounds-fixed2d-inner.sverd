@@ -1,0 +1,11 @@
+// Fixed [3][4]f64: inner index out of bounds (the outer one is fine).
+// panic: chk-bounds-fixed2d-inner.sverd:8:12: panic: index 4 is out of bounds for extent 4
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut g: [3][4]f64 = [[0.0; 4]; 3];
+    g[2][id(4)] = 1.0;
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

@@ -1,0 +1,10 @@
+// Per-dimension bounds checks survive optimisation: i == extent(0) with j in range has a valid linear offset but must panic
+// panic: out of bounds
+[[noinline]] fn at(a: View<f64, 2>, i: isize, j: isize) -> f64 { return a[i, j]; }
+fn main() -> i32 {
+    let a = Array::<f64, 2>::new(4, 5);
+    let mut s: f64 = 0.0;
+    for j in 0..5 { s += at(a.view(), 3, j); }
+    s += at(a.view(), 4, 0);
+    return s as i32;
+}

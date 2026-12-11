@@ -1,0 +1,11 @@
+// Rank-2 loops with swapped indices.
+// panic: chk-ctx-nested-loops-swapped.sverd:8:34: panic: index 2 is out of bounds for extent 2
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+[[noinline]] fn fd(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(2, 3);
+    for i in 0..2, j in 0..3 { a[j, i] = 1.0; }
+    unsafe { printf("unreachable\n"); }
+    return 0;
+}

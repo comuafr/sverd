@@ -1,0 +1,29 @@
+// in-place transpose of a square matrix by swapping, row/column section copies via temporary, and double transpose identity
+[[noinline]] fn transpose(a: View<mut f64, 2>) {
+  let n = a.extent(0);
+  for i in 0..n { for j in i + 1..n { let t = a[i, j]; a[i, j] = a[j, i]; a[j, i] = t; } }
+}
+[[noinline]] fn swap_row_col(a: View<mut f64, 2>, k: isize) {
+  let n = a.extent(0);
+  let mut t = Array::<f64, 1>::new(n);
+  t = a[k, ..];
+  a[k, ..] = a[.., k];
+  a[.., k] = t;
+}
+fn main() -> i32 {
+  let n: isize = 6;
+  let mut a = Array::<f64, 2>::new(n, n);
+  let mut o = Array::<f64, 2>::new(n, n);
+  for i in 0..n, j in 0..n { a[i, j] = (i * 10 + j) as f64; }
+  o = a;
+  transpose(a);
+  for i in 0..n, j in 0..n { if a[i, j] != o[j, i] { return 1; } }
+  transpose(a);
+  for i in 0..n, j in 0..n { if a[i, j] != o[i, j] { return 2; } }
+  swap_row_col(a, 2);
+  for j in 0..n { if a[2, j] != o[j, 2] { return 3; } }
+  for i in 0..n { if i != 2 && a[i, 2] != o[2, i] { return 4; } }
+  // row 2 and column 2 meet at (2,2): the row copy happens first
+  if a[2, 2] != o[2, 2] { return 5; }
+  return 0;
+}

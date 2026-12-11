@@ -1,0 +1,6 @@
+// A view of a temporary array cannot be taken, also through a section.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<i32, 1> { let mut a = Array::<i32, 1>::new(n); for i in 0..n { a[i] = 7; } return a; }
+fn mk3() -> Array<i32, 1> { return mk(3); }
+fn main() -> i32 { let v = mk3()[0..2]; return 0; }
+// error: cannot take a view of a temporary array
