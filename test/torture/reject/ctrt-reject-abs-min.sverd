@@ -1,0 +1,5 @@
+// A constant whose const fn hits a run-time panic condition is a compile-time error (3.10): abs-min.
+// error: overflow of 'i16' in 'abs'
+const fn f(a: i16) -> i16 { return abs(a); }
+const C: i16 = f(-32767 - 1);
+fn main() -> i32 { return 0; }

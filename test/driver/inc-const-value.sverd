@@ -1,0 +1,62 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/inc/m1.sverd %S/Inputs/inc/m2.sverd %S/Inputs/inc/m3.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %S/Inputs/inc/inc.sh %sverdc %t.d | %FileCheck %s --check-prefix=FIRST
+// RUN: sed -i 's|C_m3: i32 = 43|C_m3: i32 = 44|' %t.d/src/m3.sverd
+// RUN: %S/Inputs/inc/inc.sh %sverdc %t.d | %FileCheck %s --check-prefix=S1
+// RUN: sed -i 's|a + 53|a + 54|' %t.d/src/m3.sverd
+// RUN: %S/Inputs/inc/inc.sh %sverdc %t.d | %FileCheck %s --check-prefix=S2
+// RUN: sed -i 's|C_m1: i32 = 41|C_m1: i32 = 42|' %t.d/src/m1.sverd
+// RUN: %S/Inputs/inc/inc.sh %sverdc %t.d | %FileCheck %s --check-prefix=S3
+
+// The value of a constant, and of a const fn that computes another, reaches the modules that read them, directly and through a third module.
+// Each step edits the sources, builds with --build-dir in one long-lived directory and
+// in whole-program mode (Inputs/inc/inc.sh), and compares the two programs; the
+// CHECK lines say which modules the separate build compiled and what the program printed.
+
+// FIRST: compiling: m3
+// FIRST-NEXT: compiling: m1
+// FIRST-NEXT: compiling: m2
+// FIRST-NEXT: compiling: main
+// FIRST-NEXT: exit 0: ~m2_0:2 ~m2_0:3 ~m1_0:1 ~m1_0:2 end 2926
+// S1: compiling: m3
+// S1-NEXT: compiling: m1
+// S1-NEXT: compiling: m2
+// S1-NEXT: compiling: main
+// S1-NEXT: exit 0: ~m2_0:2 ~m2_0:3 ~m1_0:1 ~m1_0:2 end 2934
+// S2: compiling: m3
+// S2-NEXT: compiling: m1
+// S2-NEXT: compiling: m2
+// S2-NEXT: compiling: main
+// S2-NEXT: exit 0: ~m2_0:2 ~m2_0:3 ~m1_0:1 ~m1_0:2 end 2938
+// S3: up to date: m3
+// S3-NEXT: compiling: m1
+// S3-NEXT: up to date: m2
+// S3-NEXT: compiling: main
+// S3-NEXT: exit 0: ~m2_0:2 ~m2_0:3 ~m1_0:1 ~m1_0:2 end 2942
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+import m1;
+import m2;
+struct L_m0 { q: i32 }
+impl Sh_m1<L_m0> for L_m0 { fn area(x: &L_m0) -> i32 { return x.q; } }
+fn m_m1(e: E_m1) -> i32 { match e { E_m1::A => { return 1; } E_m1::B(v) => { return v; } } }
+impl Sh_m2<L_m0> for L_m0 { fn area(x: &L_m0) -> i32 { return x.q; } }
+fn m_m2(e: E_m2) -> i32 { match e { E_m2::A => { return 1; } E_m2::B(v) => { return v; } } }
+pub fn run_m0() -> i32 {
+    let mut r: i32 = 0;
+    let l = L_m0 { q: 1 };
+    let s1 = S_m1 { a: 2 };
+    let mm1 = mk_m1(1);
+    r += sum_m1(&s1) + tot_m1(&s1) + tot_m1(&l) + f_m1(2) + sum_m1(&mm1);
+    r += ev_m1(E_m1::B(1)) + ev_m1(E_m1::A) + m_m1(E_m1::B(2)) + inl_m1(1) + CC_m1 + C_m1 + gen_m1(3) + gen2_m1(2.5) + exp_m1(1);
+    r += run_m1();
+    let s2 = S_m2 { a: 3 };
+    let mm2 = mk_m2(2);
+    r += sum_m2(&s2) + tot_m2(&s2) + tot_m2(&l) + f_m2(2) + sum_m2(&mm2);
+    r += ev_m2(E_m2::B(1)) + ev_m2(E_m2::A) + m_m2(E_m2::B(2)) + inl_m2(1) + CC_m2 + C_m2 + gen_m2(3) + gen2_m2(2.5) + exp_m2(1);
+    r += run_m2();
+    unsafe { printf("m0 %d\n", r); }
+    return r;
+}
+pub fn main() -> i32 { let r = run_m0(); unsafe { printf("end %d\n", r); } return 0; }

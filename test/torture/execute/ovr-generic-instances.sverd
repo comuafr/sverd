@@ -1,0 +1,32 @@
+// A non-generic fn on Box<i32> or E<i32> beats the generic form, which beats a bare T; Pair<i32, i32> beats Pair<T, U>.
+enum E<T> { L(T), R }
+struct Box<T> { v: T }
+struct Pair<T, U> { a: T, b: U }
+fn show(x: Box<i32>) -> i32 { return 1; }
+fn show<T>(x: Box<T>) -> i32 { return 2; }
+fn show<T>(x: T) -> i32 { return 3; }
+fn pr(x: Pair<i32, i32>) -> i32 { return 1; }
+fn pr<T, U>(x: Pair<T, U>) -> i32 { return 3; }
+fn en(x: E<i32>) -> i32 { return 1; }
+fn en<T>(x: E<T>) -> i32 { return 2; }
+fn pick(x: &Box<i32>) -> i32 { return 4; }
+fn pick<T>(x: &T) -> i32 { return 5; }
+fn main() -> i32 {
+    let b = Box::<i32> { v: 1 };
+    let bf = Box::<f64> { v: 1.0 };
+    let pii = Pair::<i32, i32> { a: 1, b: 2 };
+    let pff = Pair::<f64, f64> { a: 1.0, b: 2.0 };
+    let pif = Pair::<i32, f64> { a: 1, b: 2.0 };
+    let e: E<i32> = E::L(1);
+    let ef: E<f64> = E::R;
+    if show(b) != 1 { return 1; }
+    if show(7) != 3 { return 3; }
+    if pr(pii) != 1 { return 4; }
+    if pr(pff) != 3 { return 5; }
+    if pr(pif) != 3 { return 6; }
+    if en(e) != 1 { return 7; }
+    if en(ef) != 2 { return 8; }
+    if pick(&b) != 4 { return 9; }
+    if pick(&bf) != 5 { return 10; }
+    return 0;
+}

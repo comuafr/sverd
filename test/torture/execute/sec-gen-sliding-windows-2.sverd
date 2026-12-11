@@ -1,0 +1,52 @@
+// Sections whose bounds depend on a loop variable: sliding, growing and shrinking windows, possibly of one array on itself (generated program, seed 800086; expected output from a Python model)
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn dump_i64_1(v: View<i64, 1, Strided>) {
+  unsafe { printf("[%lld]:", v.extent(0)); }
+  for i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i64_2(v: View<i64, 2, Strided>) {
+  unsafe { printf("[%lld %lld]:", v.extent(0), v.extent(1)); }
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0, i1]); } }
+  unsafe { printf("\n"); }
+}
+fn fill_i64_1(v: View<mut i64, 1, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0] = x as i64;
+    n += 1;
+  }
+}
+fn fill_i64_2(v: View<mut i64, 2, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1] = x as i64;
+    n += 1;
+  }
+}
+fn main() -> i32 {
+  let k0: i64 = 5i64;
+  let k1: i64 = (-2i64);
+  let mut A0 = Array::<i64, 2>::new(4, id(2));
+  fill_i64_2(A0, 0);
+  let mut A1 = Array::<i64, 1>::new(id(3));
+  fill_i64_1(A1, 1);
+  let mut A2 = Array::<i64, 1>::new(id(3));
+  fill_i64_1(A2, 2);
+  A0[2..2, 1][..][..] = A1[..][..id(0)];
+  for i in 0..1 { A0[..2, 1][..][i..i + 0] += (A2[3..][i..i + 0] + 0i64); }
+  A1[A1.extent(0) - 2..id(2)] = A2[2..A2.extent(0)];
+  for i in 0..3 { A2[0..3][..][i..3] = (A2[..][0..3 - i] + (-2i64)); }
+  A2[2..A2.extent(0)] = (A0[3.., id(1)][0] / 5);
+  A0[..id(3), 0] = (A0[.., 0..id(1)][0..id(3), 0] * A0[2, A0.extent(1) - 2]);
+  dump_i64_2(A0);
+  dump_i64_1(A1);
+  dump_i64_1(A2);
+  return 0;
+}
+// stdout: [4 2]: 10 -4 4 5 1 -3 4 0
+// stdout: [3]: -2 4 1
+// stdout: [3]: -1 -3 0

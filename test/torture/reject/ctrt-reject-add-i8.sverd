@@ -1,0 +1,5 @@
+// A constant whose const fn hits a run-time panic condition is a compile-time error (3.10): add-i8.
+// error: overflow of 'i8' in '+'
+const fn f(a: i8, b: i8) -> i8 { return a + b; }
+const C: i8 = f(100, 28);
+fn main() -> i32 { return C as i32; }

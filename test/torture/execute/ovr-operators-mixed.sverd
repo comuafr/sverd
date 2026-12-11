@@ -1,0 +1,35 @@
+// User operators: overloads on mixed operand types, on references, a literal on the left, unary minus, and [] with different index types (plan 3.7).
+struct V2 { x: f64, y: f64 }
+struct W { n: i32 }
+fn operator+(a: V2, b: V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; }
+fn operator+(a: V2, b: f64) -> V2 { return V2 { x: a.x + b, y: a.y + b }; }
+fn operator+(a: f64, b: V2) -> V2 { return V2 { x: a * 10.0 + b.x, y: b.y }; }
+fn operator+(a: &V2, b: &V2) -> f64 { return a.x + b.x + 1000.0; }
+fn operator-(a: V2) -> V2 { return V2 { x: -a.x, y: -a.y }; }
+fn operator==(a: &W, b: &W) -> bool { return a.n % 10 == b.n % 10; }
+fn operator<(a: &W, b: &W) -> bool { return a.n > b.n; }
+fn operator[](a: &V2, i: isize) -> &f64 { if i == 0 { return &a.x; } return &a.y; }
+fn operator[](a: &V2, i: i32) -> f64 { return 77.0; }
+fn operator[](a: &V2, s: bool) -> f64 { return 88.0; }
+fn main() -> i32 {
+    let u = V2 { x: 1.0, y: 2.0 };
+    let v = V2 { x: 3.0, y: 4.0 };
+    let w1 = W { n: 13 };
+    let w2 = W { n: 3 };
+    let s = u + v;
+    if s.x != 4.0 { return 1; }
+    let t = u + 0.5;
+    if t.x != 1.5 || t.y != 2.5 { return 2; }
+    let r = 2.0 + v;
+    if r.x != 23.0 { return 3; }
+    let d = &u + &v;
+    if d != 1004.0 { return 4; }
+    if (-u).y != -2.0 { return 5; }
+    if !(w1 == w2) { return 6; }
+    if !(w1 < w2) { return 7; }
+    if w2 < w1 { return 8; }
+    if u[1] != 2.0 { return 9; }
+    if u[1i32] != 77.0 { return 10; }
+    if u[true] != 88.0 { return 11; }
+    return 0;
+}

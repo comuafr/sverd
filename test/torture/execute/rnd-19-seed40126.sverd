@@ -1,0 +1,77 @@
+// Random program (generator seed 40126), checksum checked against a Python model: array-param, bool, const-k, gmix, gsel, imut, inclusive, inline, match-enum, match-int, multi-for, step-neg.
+// stdout: 8917072959620452352
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Bits<T> requires Copy<T> { fn operator^(a: T, b: T) -> T; fn operator&(a: T, b: T) -> T; fn operator|(a: T, b: T) -> T; fn operator+(a: T, b: T) -> T; }
+fn gmix<T>(a: T, b: T, c: T) -> T where T: Bits { return ((a + b) ^ (c & a)) | b; }
+fn imut<T>(x: &mut T, k: T) where T: Bits { *x = (*x + k) ^ *x; }
+fn gsel<T>(c: bool, a: T, b: T) -> T where T: Copy { if c { return a; } return b; }
+struct S0 { f0: i8 }
+enum E0 { C(u32), D(i64, u32), A, B(u32) }
+[[inline]] fn ev_E0(e: E0) -> i64 {
+  match e {
+    E0::C(q0) => { return (q0 as i64) % 1000i64; }
+    E0::D(q0, q1) => { return (q0 as i64) % 1000i64 + (q1 as i64) % 1000i64; }
+    E0::A => { return 7i64; }
+    E0::B(q0) => { return (q0 as i64) % 1000i64; }
+  }
+}
+const fn cf0(p0: [4]i8) -> u16 {
+  let mut dg: u64 = 77u64;
+  if (((((dg as u32)) * (4u32))) == (((1362640081u32) & (130u32)))) {
+  }
+  dg = ((6u64) % (((dg) & 7u64) + 1u64));
+  for i1 in 1..-8 step -2, i2 in -2..=-7 step -2 {
+    let mut z3: bool = (((!((7u32) >= (5u32))) || ((i2) != ((dg as isize)))) && ((!(((-4611686018427387903isize)) < ((-3isize)))) || ((3565393594123029111usize) > (4967574083908648484usize))));
+    match ((6u16) % (((421u16) & 7u16) + 1u16)) {
+      1u16 => {
+        dg = ((dg) * (dg));
+      }
+      3u16 => {
+        dg = ((((26693i16) as u64)) & (461u64));
+      }
+      _ => {
+        dg = dg;
+      }
+    }
+  }
+  dg = (dg ^ (p0[0] as u64)) * 1099511628211u64;
+  dg = (dg ^ (p0[1] as u64)) * 1099511628211u64;
+  dg = (dg ^ (p0[2] as u64)) * 1099511628211u64;
+  dg = (dg ^ (p0[3] as u64)) * 1099511628211u64;
+  return ((dg) as u16) ^ (((65534u16) / (((((19577u16) | (9u16))) & 7u16) + 1u16)));
+}
+const K0: u16 = cf0([127i8, 4i8, 127i8, (-73i8)]);
+fn f0(p0: i32, p1: u16, p2: i8, p3: i16) -> i64 {
+  let mut dg: u64 = 28u64;
+  for i5 in 2..7 {
+    dg = (~(((3517764270370356458u64) % (((14674374545852857589u64) & 7u64) + 1u64))));
+    let mut a6: [2]usize = [(ev_E0(E0::D(4611686018427387903i64, 2617047238u32)) as usize), (((((p0 as usize)) % ((((p0 as usize)) & 7usize) + 1usize))) - (7usize))];
+    dg -= (((ev_E0(E0::D(1i64, 8u32)) as u64)) | (((dg) | (11938740878589524321u64))));
+  }
+  dg = ((dg) << (((cf0([p2, (p3 as i8), 127i8, p2]) as u64)) & 63u64));
+  dg = (dg ^ (p0 as u64)) * 1099511628211u64;
+  dg = (dg ^ (p1 as u64)) * 1099511628211u64;
+  dg = (dg ^ (p2 as u64)) * 1099511628211u64;
+  dg = (dg ^ (p3 as u64)) * 1099511628211u64;
+  return ((dg) as i64) ^ ((-(((((((-3i64)) > 0i64 && (1i64) > 9223372036854775807i64 - ((-3i64))) || (((-3i64)) < 0i64 && (1i64) < ((-9223372036854775807i64) - 1i64) - ((-3i64)))) ? (1i64) : ((1i64) + ((-3i64))))) % 4611686018427387904i64)));
+}
+fn main() -> i32 {
+  let mut h: u64 = 14695981039346656037u64;
+  let mut r7 = cf0([gsel((((-26i8)) > (127i8)), 5i8, (-2i8)), ((((K0 as isize)) >= ((-4864841272915206760isize))) ? (h as i8) : (-51i8)), ((2i8) << (((-63i8)) & 7i8)), ((0i8) >> (((-63i8)) & 7i8))]);
+  let k8: u16 = cf0([27i8, 0i8, (-127i8), (-63i8)]);
+  let mut r9 = f0(((((h) as i32)) ^ ((((-3i32)) ^ (111i32)))), ((k8) >> ((49755u16) & 15u16)), ((((((-127i8) - 1i8)) >> ((((-127i8) - 1i8)) & 7i8))) / (((127i8) & 7i8) + 1i8)), (((((K0 as i16)) & ((-16383i16)))) << (((((-13362i16)) / ((((-2i16)) & 7i16) + 1i16))) & 15i16)));
+  let t10: u16 = r7;
+  imut(&mut r7, t10);
+  if ((!((k8) != (K0))) && (((2u32) == (9u32)) || ((1u8) >= (2u8)))) {
+  } else {
+  }
+  let v11: u8 = 74u8;
+  let mut a12: [1]usize = [((((9223372036854775807usize) | (1usize))) + (((445usize) * (121usize))))];
+  h = (h ^ (r7 as u64)) * 1099511628211u64;
+  h = (h ^ (k8 as u64)) * 1099511628211u64;
+  h = (h ^ (r9 as u64)) * 1099511628211u64;
+  h = (h ^ (v11 as u64)) * 1099511628211u64;
+  h = (h ^ (a12[0] as u64)) * 1099511628211u64;
+  unsafe { printf("%lu\n", h); }
+  return 0;
+}

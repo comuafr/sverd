@@ -1,0 +1,97 @@
+// Random integer const fn (seed 60008): constant against run time, every local compared (3.10).
+enum Col { R, G, B }
+struct Out { v16: bool, v17: u16, v28: u16, v29: i16, v34: i8, v35: bool, v36: bool }
+const fn h1(p2: bool) -> i16 {
+  let mut x3: i16 = (-6361i16);
+  for i4 in 0..3 {
+    if false { return ((254u8 <= (~3u8)) ? (-100i16) : (-10629i16)); }
+    x3 = (10i16 | ((i4 < 1isize) ? (x3 | x3) : x3));
+  }
+  return x3;
+}
+const fn h5(p6: u16, p7: u64, p8: usize) -> u64 {
+  let mut x9: u64 = p7;
+  for i10 in 0..5 {
+    if (((12853709131707054001u64 ^ p7) >= x9) || (3i64 <= (-7i64))) { return ((min(p7, x9) & 3201654728619677513u64) - x9); }
+    x9 = max(((0u64 - 10u64) >> (x9 & 63u64)), (p7 & x9));
+  }
+  return x9;
+}
+const fn h11(n: isize, acc: bool, p12: bool) -> bool {
+  if n <= 0 { return acc; }
+  return h11(n - 1, (acc != p12), p12);
+}
+const fn f(a13: u64, a14: u16, a15: bool) -> Out {
+  let mut v16: bool = a15;
+  let mut v17: u16 = a14;
+  if a15 {
+    match 7u8 {
+      0 => {
+        let mut v18: bool = (((false != (0i16 == (-19365i16))) || (true && (9223372036854775806i64 != 32759113814362628i64))) == a15);
+      }
+      _ => {
+        v17 = 38456u16;
+      }
+    }
+  } else {
+    let mut v19: bool = (max(((a13 > a13) ? (a13 as u16) : (0u16 & a14)), ((~a14) * 65535u16)) >= a14);
+    for i20 in 1..=6 {
+      for i21 in 0..1 step -1 {
+        let mut v22: bool = false;
+        let mut v23: bool = ((0u64 - (~0u64)) < 1u64);
+      }
+    }
+    let mut k24: isize = 0;
+    while k24 < 2 {
+      k24 += 1;
+      let mut g25: [3][3]bool = [[(k24 > k24), (!(v19 != a15)), (((0i16 / 2i16) - (5317i16 / 2i16)) == (-16566i16))], [true, a15, ((((-5i32) / 2i32) + ((-2027753539i32) / 2i32)) >= 1009777002i32)], [true, ((1i8 >= (-7i8)) || (0i8 == (-64i8))), (!v19)]];
+      g25[1][1] = ((((-64i8) < 62i8) ? 3991163383u32 : 2040732662u32) < 4294967294u32);
+      let mut g26 = g25;
+      g26[0] = g25[1];
+      g25[2][0] = g26[1][2];
+      let mut v27: bool = g25[2][1];
+    }
+  }
+  let mut v28: u16 = (a14 & (((-124i8) / (((-127i8) & 7i8) + 1i8)) as u16));
+  let mut v29: i16 = ((-3i32) as i16);
+  let mut e30: Col = a15 ? Col::R : Col::R;
+  match e30 {
+    Col::R => {
+      v29 = (((-2i16) / 2i16) - (((((-4943019315004222347isize) > (-2isize)) && false) ? (((v16 && (255u8 >= 1u8)) ? 5275i16 : v29) << ((v29 | 32766i16) & 15i16)) : h1(v16)) / 2i16));
+    }
+    Col::G => {
+      let mut g31: [2][3]bool = [[true, a15, a15], [((-597411435678576087i64) > 4611686018427387903i64), (1usize >= 11432238671293260553usize), (((-9223372036854775808i64) > (-4611686018427387904i64)) || v16)]];
+      g31[1][1] = ((100i32 | ((-1i32) << ((-5i32) & 31i32))) > ((v16 || true) as i32));
+      let mut g32 = g31;
+      g32[0] = g31[1];
+      g31[0][1] = g32[0][2];
+      let mut v33: bool = g31[0][2];
+    }
+    Col::B => {
+      v17 *= (((a14 & 36422u16) + (v28 | 2u16)) * (0usize as u16));
+    }
+  }
+  let mut v34: i8 = (e30 as i8) + ((-100i8) >> ((-7i8) & 7i8)) / 4i8;
+  let mut v35: bool = (false && v16);
+  v17 = ((((a14 - v17) ^ (v17 >> (v17 & 15u16))) ^ (v17 as u16)) ^ v17);
+  v16 = v35;
+  let mut v36: bool = ((0u32 as i64) == ((-(((3i64 % 3037000499i64) * (5i64 % 3037000499i64)) / 2i64)) ^ (-4550414647221433719i64)));
+  return Out { v16: v16, v17: v17, v28: v28, v29: v29, v34: v34, v35: v35, v36: v36 };
+}
+[[noinline]] fn o_bool(x: bool) -> bool { return x; }
+[[noinline]] fn o_u16(x: u16) -> u16 { return x; }
+[[noinline]] fn o_u64(x: u64) -> u64 { return x; }
+const C: Out = f(13912202681712920629u64, 63249u16, false);
+fn sf64(a: f64, b: f64) -> bool { if a != a { return b != b; } if a != b { return false; } if a == 0.0 { return 1.0 / a == 1.0 / b; } return true; }
+fn sf32(a: f32, b: f32) -> bool { return sf64(a as f64, b as f64); }
+fn main() -> i32 {
+  let r = f(o_u64(13912202681712920629u64), o_u16(63249u16), o_bool(false));
+  if C.v16 != r.v16 { return 1; }
+  if C.v17 != r.v17 { return 2; }
+  if C.v28 != r.v28 { return 3; }
+  if C.v29 != r.v29 { return 4; }
+  if C.v34 != r.v34 { return 5; }
+  if C.v35 != r.v35 { return 6; }
+  if C.v36 != r.v36 { return 7; }
+  return 0;
+}

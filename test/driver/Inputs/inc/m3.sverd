@@ -1,0 +1,30 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub const C_m3: i32 = 43;
+const fn cf_m3(a: i32) -> i32 { return a + 53; }
+pub const CC_m3: i32 = cf_m3(2) + C_m3;
+pub struct S_m3 { a: i32, b: i32 }
+fn drop(s: &mut S_m3) { unsafe { printf("~m3_0:%d ", s.a); } }
+pub enum E_m3 { A, B(i32), C }
+pub concept Sh_m3<T> { fn area(x: &T) -> i32; }
+impl Sh_m3<S_m3> for S_m3 { fn area(x: &S_m3) -> i32 { return x.a * 1 + x.b; } }
+pub fn tot_m3<T>(x: &T) -> i32 where T: Sh_m3 { return area(x) + 33; }
+pub fn mk_m3(n: i32) -> S_m3 { return S_m3 { a: n, b: 2 }; }
+pub fn sum_m3(s: &S_m3) -> i32 { return s.a + s.b; }
+pub fn ev_m3(e: E_m3) -> i32 { match e { E_m3::A => { return 1; } E_m3::B(v) => { return v + 23; } E_m3::C => { return 9; } } }
+fn priv_m3(x: i32) -> i32 { return x * 5; }
+pub fn f_m3(x: i32) -> i32 { return x + 13 + priv_m3(x); }
+[[inline]] pub fn inl_m3(x: i32) -> i32 { return x + 63; }
+pub fn gen_m3<T>(x: T) -> T where T: Copy { return x; }
+pub fn gen2_m3<T>(x: T) -> i32 where T: Copy { return 23; }
+[[export_name("svx_m3_0")]] pub extern "C" fn exp_m3(x: i32) -> i32 { return x * 6; }
+struct L_m3 { q: i32 }
+impl Sh_m3<L_m3> for L_m3 { fn area(x: &L_m3) -> i32 { return x.q; } }
+pub fn run_m3() -> i32 {
+    let mut r: i32 = 0;
+    let l = L_m3 { q: 4 };
+    let s = mk_m3(3);
+    r += sum_m3(&s) + tot_m3(&s) + tot_m3(&l) + ev_m3(E_m3::B(4)) + ev_m3(E_m3::A) + inl_m3(1) + CC_m3 + C_m3 + gen_m3(5) + gen2_m3(1.5) + exp_m3(2);
+    r += f_m3(2);
+    unsafe { printf("m3 %d\n", r); }
+    return r;
+}

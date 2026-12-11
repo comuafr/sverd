@@ -1,0 +1,68 @@
+// Random program (generator seed 40409), checksum checked against a Python model: array-param, bool, const-k, const-struct-arg, gmix, gsel, inclusive, inline, noinline, ref-rw, sneg, while.
+// stdout: 14135786503221433908
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Bits<T> requires Copy<T> { fn operator^(a: T, b: T) -> T; fn operator&(a: T, b: T) -> T; fn operator|(a: T, b: T) -> T; fn operator+(a: T, b: T) -> T; }
+fn gmix<T>(a: T, b: T, c: T) -> T where T: Bits { return ((a + b) ^ (c & a)) | b; }
+fn imut<T>(x: &mut T, k: T) where T: Bits { *x = (*x + k) ^ *x; }
+fn gsel<T>(c: bool, a: T, b: T) -> T where T: Copy { if c { return a; } return b; }
+struct S0 { f0: i64 }
+enum E0 { B(u64, i32), C(i16), D(u32, i64, i32), A }
+[[noinline]] fn ev_E0(e: E0) -> i64 {
+  match e {
+    E0::B(q0, q1) => { return (q0 as i64) ^ (q1 as i64); }
+    E0::C(q0) => { return (q0 as i64) % 1000i64; }
+    E0::D(q0, q1, q2) => { return (q0 as i64) % 1000i64 + (q1 as i64) % 1000i64 + (q2 as i64) % 1000i64; }
+    E0::A => { return 7i64; }
+  }
+}
+const fn cf0(p0: S0, p1: [1]usize) -> i32 {
+  let mut dg: u64 = 2u64;
+  for i1 in 6..=6 step 3 {
+    dg = 109u64;
+  }
+  dg = (dg ^ (p0.f0 as u64)) * 1099511628211u64;
+  dg = (dg ^ (p1[0] as u64)) * 1099511628211u64;
+  return ((dg) as i32) ^ ((((((183i32) / (((4i32) & 7i32) + 1i32))) % 1073741824i32) - (((-(((-1169039064i32)) % 1073741824i32))) % 1073741824i32)));
+}
+const K0: i32 = cf0(S0 { f0: 4611686018427387903i64 }, [7usize]);
+[[inline]] fn f0(p0: S0, p1: i64, p2: usize, p3: i64) -> [2]usize {
+  let mut dg: u64 = 84u64;
+  for i2 in 6..=8 {
+    let mut a3: [3]isize = [((((p2 as isize)) == 0isize || (((-191isize)) == ((-9223372036854775807isize) - 1isize) && ((p2 as isize)) == (-1isize))) ? ((-191isize)) : (((-191isize)) % ((p2 as isize)))), ((i2) == ((-9223372036854775807isize) - 1isize) ? (i2) : (-(i2))), ((i2) % (((((6422214026035031723isize) >> ((i2) & 63isize))) & 7isize) + 1isize))];
+    dg *= (ev_E0(E0::C(16383i16)) as u64);
+  }
+  dg = (dg ^ (p0.f0 as u64)) * 1099511628211u64;
+  dg = (dg ^ (p1 as u64)) * 1099511628211u64;
+  dg = (dg ^ (p2 as u64)) * 1099511628211u64;
+  dg = (dg ^ (p3 as u64)) * 1099511628211u64;
+  return [((4347761146396055517usize) - (p2)), 149usize];
+}
+fn main() -> i32 {
+  let mut h: u64 = 14695981039346656037u64;
+  let mut r4 = cf0(S0 { f0: (((((K0 as i64)) < 0i64 && (2848372447048429423i64) > 9223372036854775807i64 + ((K0 as i64))) || (((K0 as i64)) > 0i64 && (2848372447048429423i64) < ((-9223372036854775807i64) - 1i64) + ((K0 as i64)))) ? (2848372447048429423i64) : ((2848372447048429423i64) - ((K0 as i64)))) }, [8usize]);
+  let mut r5 = f0(S0 { f0: (-4611686018427387903i64) }, gsel::<i64>((((249usize) != (13116751544094871963usize)) || ((0u8) < (6u8))), (~((h as i64))), (((-2i64)) == ((-9223372036854775807i64) - 1i64) ? ((-2i64)) : (-((-2i64))))), ((1usize) ^ (2942111185951734014usize)), (((((((-32767i16) - 1i16)) as i64)) % 4611686018427387904i64) - (((~((-89i64)))) % 4611686018427387904i64)));
+  let mut c6: isize = 0;
+  while c6 < 5 {
+    c6 += 1;
+    let mut v7: u16 = 64041u16;
+    let mut v8: u16 = ((((K0) as u16)) * (v7));
+  }
+  for i9 in 1..1 {
+    let t10: i32 = (ev_E0(E0::B(9223372036854775808u64, K0)) as i32);
+    {
+      let r11: &mut i32 = &mut r4;
+      *r11 = (*r11 | t10);
+      let r112: &i32 = &r4;
+      let r113: i32 = *r112;
+    }
+    r4 |= (~(K0));
+    let mut v12: u16 = 96u16;
+  }
+  let mut v13: u8 = ((((8u8) >> ((3u8) & 7u8))) + (gsel::<u8>(((9223372036854775808u64) >= (h)), 255u8, 4u8)));
+  h = (h ^ (r4 as u64)) * 1099511628211u64;
+  h = (h ^ (r5[0] as u64)) * 1099511628211u64;
+  h = (h ^ (r5[1] as u64)) * 1099511628211u64;
+  h = (h ^ (v13 as u64)) * 1099511628211u64;
+  unsafe { printf("%lu\n", h); }
+  return 0;
+}

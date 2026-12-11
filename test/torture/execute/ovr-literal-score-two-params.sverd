@@ -1,0 +1,22 @@
+// Two parameters: the candidate that gives more literals their default type wins (found by generator, model in gen_scalar.py).
+fn f(a: isize, b: u8) -> i32 { return 1; }
+fn f(a: i8, b: i32) -> i32 { return 2; }
+fn f(a: i64, b: i32) -> i32 { return 3; }
+fn f(a: isize, b: isize) -> i32 { return 4; }
+fn k(a: f64, b: i8) -> i32 { return 5; }
+fn k(a: f32, b: isize) -> i32 { return 6; }
+fn k(a: f32, b: i8) -> i32 { return 7; }
+fn m(a: i32, b: f64) -> i32 { return 8; }
+fn m(a: i64, b: f32) -> i32 { return 9; }
+fn main() -> i32 {
+    if f(1, 1) != 4 { return 1; }
+    if f(1, 1u8) != 1 { return 2; }
+    if f(1i8, 1) != 2 { return 3; }
+    if f(1i64, 1i32) != 3 { return 4; }
+    if k(1.5, 1i8) != 5 { return 5; }
+    if k(1.5f32, 1) != 6 { return 6; }
+    if k(1.5f32, 1i8) != 7 { return 7; }
+    if m(1, 1.5) != 8 { return 8; }
+    if m(1i64, 1.5) != 9 { return 9; }
+    return 0;
+}

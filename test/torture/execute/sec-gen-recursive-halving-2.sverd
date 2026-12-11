@@ -1,0 +1,84 @@
+// Recursive halving over views: sums of sub-views and writes through split_at (generated program, seed 500005; expected output from a Python model)
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn dump_f64_3(v: View<f64, 3, Strided>) {
+  unsafe { printf("[%lld %lld %lld]:", v.extent(0), v.extent(1), v.extent(2)); }
+  for i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %.17g", v[i0, i1, i2]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i64_3(v: View<i64, 3, Strided>) {
+  unsafe { printf("[%lld %lld %lld]:", v.extent(0), v.extent(1), v.extent(2)); }
+  for i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0, i1, i2]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i64_4(v: View<i64, 4, Strided>) {
+  unsafe { printf("[%lld %lld %lld %lld]:", v.extent(0), v.extent(1), v.extent(2), v.extent(3)); }
+  for i3 in 0..v.extent(3), i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0, i1, i2, i3]); } }
+  unsafe { printf("\n"); }
+}
+fn fill_f64_3(v: View<mut f64, 3, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1, i2] = x as f64;
+    n += 1;
+  }
+}
+fn fill_i64_3(v: View<mut i64, 3, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1, i2] = x as i64;
+    n += 1;
+  }
+}
+fn fill_i64_4(v: View<mut i64, 4, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i3 in 0..v.extent(3), i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1, i2, i3] = x as i64;
+    n += 1;
+  }
+}
+fn rinc_f64(v: View<mut f64, 1, Strided>, d: f64) {
+  let n: isize = v.len();
+  if n == 0 { return; }
+  if n == 1 { v[0] += d; return; }
+  let s = v.split_at(n / 2);
+  rinc_f64(s.left, d + 1.0);
+  rinc_f64(s.right, d * 2.0);
+}
+fn rsum_f64(v: View<f64, 1, Strided>) -> f64 {
+  let n: isize = v.len();
+  if n == 0 { return 0.0; }
+  if n == 1 { return v[0]; }
+  let m: isize = n / 2;
+  return rsum_f64(v[..m]) + rsum_f64(v[m..]);
+}
+fn main() -> i32 {
+  let k0: i64 = 0i64;
+  let k1: i64 = 5i64;
+  let k2: f64 = -3.0;
+  let k3: f64 = -1.0;
+  let mut A0 = Array::<i64, 3>::new(3, 2, id(4));
+  fill_i64_3(A0, 0);
+  let mut A1 = Array::<f64, 3>::new(id(1), id(2), id(5));
+  fill_f64_3(A1, 1);
+  let mut A2 = Array::<i64, 4>::new(id(1), 3, 4, 1);
+  fill_i64_4(A2, 2);
+  A1[1..1, A1.extent(1) - 1.., id(4)..id(5)][.., id(1)..1, ..] /= 0.5;
+  rinc_f64(A1[.., 0, A1.extent(2) - 4..][id(0), id(1)..3][..], 0.0);
+  A0[.., 0, A0.extent(2) - 2..][.., 0..id(2)] += ((A2[0, .., id(2)..A2.extent(2), 0] / (-2)) / (-2));
+  A1[..A1.extent(0) - 1, 2.., 0..4] -= A1[id(1)..A1.extent(0), A1.extent(1).., ..4];
+  A2[..A2.extent(0) - 1, A2.extent(1).., ..id(1), ..0][.., .., .., ..][0..0, .., .., ..] = A2[A2.extent(0).., id(1)..1, 3.., 0..A2.extent(3) - 1];
+  A1[A1.extent(0).., id(1)..id(1), 0][.., 0..0][0..0, 0..0] /= 4.0;
+  { let t = rsum_f64(A1[0, 0..A1.extent(1) - 1, 1]); unsafe { printf("rsum %.17g\n", t); } }
+  dump_i64_3(A0);
+  dump_f64_3(A1);
+  dump_i64_4(A2);
+  return 0;
+}
+// stdout: rsum 1
+// stdout: [3 2 4]: -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -3 5 1 -3 4 0 -3 3 -1 -5 2
+// stdout: [1 2 5]: -2 5 1 -3 5 0 -4 3 -1 -5
+// stdout: [1 3 4 1]: 1 -3 4 0 -4 3 -1 -5 2 -2 5 1

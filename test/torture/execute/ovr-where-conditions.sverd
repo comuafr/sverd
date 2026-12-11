@@ -1,0 +1,18 @@
+// A `where N > 0` condition does not order candidates, but a candidate that wins by its concepts keeps its condition, checked at the call (plan 3.7).
+concept A<T> { fn a(x: &T) -> i32; }
+struct Q { v: i32 }
+fn a(x: &Q) -> i32 { return 1; }
+fn sz<N: isize, T>(x: &[N]T) -> i32 { return 1; }
+fn sz<N: isize, T>(x: &[N]T) -> i32 where T: A, N > 1 { return 3; }
+fn sz(x: &[3]f64) -> i32 { return 9; }
+fn two<N: isize>(x: &[N]f64) -> i32 where N > 2 { return 4; }
+fn main() -> i32 {
+    let f3 = [0.0; 3];
+    let f4 = [0.0; 4];
+    let q2 = [Q { v: 1 }, Q { v: 2 }];
+    if sz(&f3) != 9 { return 1; }
+    if sz(&f4) != 1 { return 2; }
+    if sz(&q2) != 3 { return 3; }
+    if two(&f4) != 4 { return 4; }
+    return 0;
+}

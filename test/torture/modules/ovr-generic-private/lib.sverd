@@ -1,0 +1,9 @@
+module lib;
+concept Num<T> { fn one() -> T; }
+fn pick<T>(x: &T) -> i32 { return 1; }
+fn pick<T>(x: &T) -> i32 where T: Copy { return 2; }
+fn pick(x: &i64) -> i32 { return 3; }
+pub fn visit<T>(x: &T) -> i32 where T: Copy { return pick(x) * 10; }
+pub fn visit_any<T>(x: &T) -> i32 { return pick(x) * 10 + 5; }
+pub fn pick_pub<T>(x: &T) -> i32 where T: Copy { return 99; }
+pub struct Holder { pub n: i32 }

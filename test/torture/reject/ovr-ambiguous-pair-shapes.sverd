@@ -1,0 +1,11 @@
+// Pair<T, T> and Pair<T, U> are not ordered: the shape of the signature does not break the tie (plan 3.7); the message names both candidates.
+// error: ambiguous call to 'pr' with arguments (Pair<f64, f64>)
+// error: candidate: fn(Pair<T, T>) -> i32
+// error: candidate: fn(Pair<T, U>) -> i32
+struct Pair<T, U> { a: T, b: U }
+fn pr<T>(x: Pair<T, T>) -> i32 { return 2; }
+fn pr<T, U>(x: Pair<T, U>) -> i32 { return 3; }
+fn main() -> i32 {
+    let p = Pair::<f64, f64> { a: 1.0, b: 2.0 };
+    return pr(p);
+}

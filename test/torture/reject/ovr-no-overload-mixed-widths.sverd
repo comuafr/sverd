@@ -1,0 +1,10 @@
+// No implicit numeric conversion picks a candidate: i32 with i64 matches none, and the message says "no overload", not "ambiguous".
+// error: no overload of 'max' accepts arguments (i32, i64)
+// error: candidate: fn(i32, i32) -> i32
+fn max(a: i32, b: i32) -> i32 { return a > b ? a : b; }
+fn max(a: i64, b: i64) -> i64 { return a > b ? a : b; }
+fn main() -> i32 {
+    let a: i32 = 1; let b: i64 = 2;
+    let c = max(a, b);
+    return 0;
+}

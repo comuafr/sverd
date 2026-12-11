@@ -1,0 +1,113 @@
+// Generated lifetime program (seed 5054): move-only values through moves, branches, loops, match, try, ternaries and lambdas; every c<id> has a d<id>, same trace at every option set.
+// stdout: ch110;c7110;ch110;c7110;dh110;d7110;ch120;c7120;dh110;d7110;c130;c140;d130;d140;dh120;d7120;ch170;c7170;c200;d200;c230;d230;c250;d250;c260;d260;ch270;c7270;dh170;d7170;c280;c290;d280;d290;c390;d390;a7541;c400;dh270;d7270;|f0 0 =0
+// stdout: d400;ch120;c7120;ch110;c7110;dh120;d7120;ch120;c7120;dh110;d7110;c130;c140;d130;c150;c160;d150;d160;d140;ch110;c7110;dh120;d7120;ch120;c7120;dh110;d7110;c131;c141;d131;c150;c161;d150;d161;d141;ch110;c7110;dh120;d7120;ch120;c7120;dh110;d7110;c132;c142;d132;c150;c162;d150;d162;d142;ch180;c7180;ch190;c7190;dh190;d7190;dh180;d7180;c200;d200;c230;d230;ch240;c7240;dh120;d7120;a8764;c400;dh240;d7240;|f0 1 =0
+// stdout: d400;ch130;c7130;ch110;c7110;dh130;d7130;ch120;c7120;dh110;d7110;ch190;c7190;dh190;d7190;dh120;d7120;c200;d200;c230;d230;c250;d250;c260;d260;ch270;c7270;c280;c290;d280;d290;c390;d390;a14922;c400;dh270;d7270;|f0 2 =0
+// stdout: d400;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn malloc(n: usize) -> *mut void; fn free(p: *mut void); }
+struct T { id: i32, p: *mut i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); free(t.p as *mut void); } }
+fn mk(i: i32) -> T { unsafe { printf("c%d;", i); let p = malloc(4) as *mut i32; *p = i; return T { id: i, p: p }; } }
+struct W { a: T, b: T }
+enum E { N, One(T), Two(T, T) }
+struct H { arr: Array<i32, 1>, t: T, id: i32 }
+fn drop(h: &mut H) { unsafe { printf("dh%d;", h.id); } }
+fn mkh(i: i32) -> H {
+    unsafe { printf("ch%d;", i); }
+    let mut a = Array::<i32, 1>::new(3);
+    for j in 0..3 { a[j] = i + j as i32; }
+    return H { arr: a, t: mk(i + 7000), id: i };
+}
+fn idt(t: T) -> i32 { return t.id; }
+fn idw(w: W) -> i32 { return w.a.id * 2 + w.b.id; }
+fn idh(h: H) -> i32 { return h.t.id + h.arr[2]; }
+fn two(a: T, b: T) -> i32 { return a.id - b.id; }
+fn eat<X>(x: X) { }
+fn setx<X>(r: &mut X, v: X) { *r = v; }
+fn pass<X>(x: X) -> X { return x; }
+fn so(k: i32) -> Option<i32> { if k % 4 == 1 { return Option::None; } return Option::Some(k); }
+fn sr(k: i32) -> Result<i32, T> { if k % 4 == 1 { return Result::Err(mk(900 + k)); } return Result::Ok(k); }
+fn f0(k: i32, p: H) -> T {
+    let mut acc: i32 = 0;
+    let mut q0: H = p;
+    let mut v1: i32 = -1;
+    while v1 < 2 {
+        v1 += 1;
+        let mut v2: H = mkh(110);
+        setx(&mut q0, v2);
+        let mut v3: H = mkh(120);
+        setx(&mut q0, v3);
+        if k > 1 { break; }
+        let mut v4: Option<T> = Option::Some(mk(130 + v1));
+        match &mut v4 { Option::Some(a) => { *a = mk(140 + v1); } Option::None => { acc += 5; } }
+        let mut v5 = [v4]() -> i32 { return 2; };
+        if (k) % 2 == 0 { break; }
+        acc += idw(pass(W { a: mk(150), b: mk(160 + v1) }));
+    }
+    if (k) % 4 == 0 {
+        eat(q0);
+        let mut v6: H = mkh(170);
+        q0 = v6;
+    } else {
+        let mut v7: H = ((k) % 4 == 2) ? q0 : mkh(180);
+        let mut v8: H = mkh(190);
+        v7 = pass(v7);
+        acc += v8.t.id + v8.arr[1];
+    }
+    if idt(mk(200)) % 3 == 1 && idt(pass(mk(210))) % 2 == 1 {
+        q0 = mkh(220);
+    } else {
+        let mut q0: T = mk(230);
+    }
+    if (k) % 2 == 1 {
+        q0 = mkh(240);
+    } else {
+        if idt(mk(250)) % 3 == 2 || idt(pass(mk(260))) % 2 == 0 {
+            q0 = mkh(270);
+            acc += q0.t.id + q0.arr[1];
+            eat(W { a: pass(mk(280)), b: mk(290) });
+        } else {
+            acc += idh(mkh(300));
+        }
+        if (k) % 4 == 1 {
+            acc += idt(pass(mk(310)));
+            let mut v9: E = E::Two(mk(330), mk(340));
+            match pass(v9) {
+                E::N => {
+                }
+                E::One(v10) => {
+                }
+                E::Two(v11, v12) => {
+                    eat(E::Two(mk(350), mk(360)));
+                    let mut v13: T = mk(370);
+                    let mut v14 = [v11]() -> i32 { return 7; };
+                }
+            }
+            q0 = mkh(380);
+        } else {
+            let mut v15: Option<T> = Option::None;
+        }
+        let mut v16: T = mk(390);
+    }
+    unsafe { printf("a%d;", acc); }
+    return mk(400);
+}
+fn main() -> i32 {
+    let mut acc: i32 = 0;
+    {
+        let p: H = mkh(110);
+        let q: T = f0(0, p);
+        unsafe { printf("|f0 0 =%d\n", acc); }
+    }
+    {
+        let p: H = mkh(120);
+        let q: T = f0(1, p);
+        unsafe { printf("|f0 1 =%d\n", acc); }
+    }
+    {
+        let p: H = mkh(130);
+        let q: T = f0(2, p);
+        unsafe { printf("|f0 2 =%d\n", acc); }
+    }
+    unsafe { printf("\n"); }
+    return 0;
+}

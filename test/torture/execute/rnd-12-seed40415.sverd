@@ -1,0 +1,78 @@
+// Random program (generator seed 40415), checksum checked against a Python model: array-param, bool, const-k, const-struct-arg, gmix, gsel, lambda, match-enum, match-int, noinline, option, sneg, step-neg.
+// stdout: 3749243250113135769
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Bits<T> requires Copy<T> { fn operator^(a: T, b: T) -> T; fn operator&(a: T, b: T) -> T; fn operator|(a: T, b: T) -> T; fn operator+(a: T, b: T) -> T; }
+fn gmix<T>(a: T, b: T, c: T) -> T where T: Bits { return ((a + b) ^ (c & a)) | b; }
+fn imut<T>(x: &mut T, k: T) where T: Bits { *x = (*x + k) ^ *x; }
+fn gsel<T>(c: bool, a: T, b: T) -> T where T: Copy { if c { return a; } return b; }
+struct S0 { f0: i64 }
+enum E0 { A, B(i16, i32, i8) }
+fn ev_E0(e: E0) -> i64 {
+  match e {
+    E0::A => { return 7i64; }
+    E0::B(q0, q1, q2) => { return (q0 as i64) % 1000i64 + (q1 as i64) % 1000i64 + (q2 as i64) % 1000i64; }
+  }
+}
+const fn cf0(p0: [2]i16, p1: S0) -> usize {
+  let mut dg: u64 = 85u64;
+  for i1 in 1..3 step -1 {
+    let v2: u8 = (p1.f0 as u8);
+    dg = (((((p1.f0 as u8)) as u64)) & (dg));
+  }
+  dg = ((dg) | (((304u64) & (dg))));
+  dg = (dg ^ (p0[0] as u64)) * 1099511628211u64;
+  dg = (dg ^ (p0[1] as u64)) * 1099511628211u64;
+  dg = (dg ^ (p1.f0 as u64)) * 1099511628211u64;
+  return ((dg) as usize) ^ ((((dg as usize)) * (2usize)));
+}
+const K0: usize = cf0([(-32767i16), (-187i16)], S0 { f0: (-6823623911775053511i64) });
+[[noinline]] fn mu0(p0: &mut S0, p1: u8, p2: [1]i8, p3: u64) {
+  let mut dg: u64 = 56u64;
+  let mut z3: bool = ((!(!(((p0.f0 as u16)) <= (9u16)))) && (!(((9u32) < (4294967295u32)) && ((127i8) != (105i8)))));
+  dg = (dg ^ (p0.f0 as u64)) * 1099511628211u64;
+  dg = (dg ^ (p1 as u64)) * 1099511628211u64;
+  dg = (dg ^ (p2[0] as u64)) * 1099511628211u64;
+  dg = (dg ^ (p3 as u64)) * 1099511628211u64;
+  dg = (dg ^ ((z3 ? 1u64 : 0u64))) * 1099511628211u64;
+}
+fn f0(p0: [4]u8, p1: i64) -> S0 {
+  let mut dg: u64 = 12u64;
+  match ((((117i8) << ((gsel(((2i8) >= ((-92i8))), 57i8, (-127i8))) & 7i8))) & 3i8) {
+    0i8 => {
+      dg = ((dg) % (((((dg) << ((dg) & 63u64))) & 7u64) + 1u64));
+      let mut o5: Option<i16> = Option::None;
+      if ((((K0) + (7usize))) >= (((K0) / ((((p1 as usize)) & 7usize) + 1usize)))) {
+        o5 = Option::Some(((((-(((-3i16)) % 16384i16))) % 128i16) * ((gsel::<i16>(((p1) <= ((-147i64))), (dg as i16), (dg as i16))) % 128i16)));
+      }
+    }
+    _ => {
+    }
+  }
+  dg = (dg ^ (p0[0] as u64)) * 1099511628211u64;
+  dg = (dg ^ (p0[1] as u64)) * 1099511628211u64;
+  dg = (dg ^ (p0[2] as u64)) * 1099511628211u64;
+  dg = (dg ^ (p0[3] as u64)) * 1099511628211u64;
+  dg = (dg ^ (p1 as u64)) * 1099511628211u64;
+  return S0 { f0: (((255i64) == 0i64 || (((dg as i64)) == ((-9223372036854775807i64) - 1i64) && (255i64) == (-1i64))) ? ((dg as i64)) : (((dg as i64)) / (255i64))) };
+}
+fn main() -> i32 {
+  let mut h: u64 = 14695981039346656037u64;
+  let mut r6 = cf0([gsel::<i16>(((4i32) <= (((-2147483647i32) - 1i32))), (-4i16), (-1i16)), (cf0([32341i16, 32767i16], S0 { f0: (-200i64) }) as i16)], f0([6u8, 255u8, 186u8, 255u8], ev_E0(E0::A)));
+  let k7: usize = cf0([4i16, 7184i16], S0 { f0: 330022105474636256i64 });
+  let mut r8 = f0([27u8, (((r6 as u8)) & (215u8)), 114u8, gsel(((18446744073709551614usize) <= (k7)), 255u8, 255u8)], (-9223372036854775807i64));
+  let L9 = [](x10: u16) -> u64 {
+    return 3u64;
+  };
+  let t11 = ((255u8) << ((218u8) & 7u8));
+  let t12 = [(~((-97i8)))];
+  let t13 = h;
+  mu0(&mut r8, t11, t12, t13);
+  let L14 = [r6, k7](x15: u16) -> u8 {
+    return gmix::<u8>(((81u8) % (((6u8) & 7u8) + 1u8)), ((202u8) % (((102u8) & 7u8) + 1u8)), ((8u8) ^ (1u8)));
+  };
+  h = (h ^ (r6 as u64)) * 1099511628211u64;
+  h = (h ^ (k7 as u64)) * 1099511628211u64;
+  h = (h ^ (r8.f0 as u64)) * 1099511628211u64;
+  unsafe { printf("%lu\n", h); }
+  return 0;
+}

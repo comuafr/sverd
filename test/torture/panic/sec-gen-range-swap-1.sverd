@@ -1,0 +1,55 @@
+// Generated program: a section whose bounds are swapped; the statement before the dumps panics (seed 700004)
+// panic: range 1..0 is out of bounds for extent 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn dump_i32_1(v: View<i32, 1, Strided>) {
+  unsafe { printf("[%lld]:", v.extent(0)); }
+  for i0 in 0..v.extent(0) { unsafe { printf(" %d", v[i0]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i32_2(v: View<i32, 2, Strided>) {
+  unsafe { printf("[%lld %lld]:", v.extent(0), v.extent(1)); }
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %d", v[i0, i1]); } }
+  unsafe { printf("\n"); }
+}
+fn fill_i32_1(v: View<mut i32, 1, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0] = x as i32;
+    n += 1;
+  }
+}
+fn fill_i32_2(v: View<mut i32, 2, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1] = x as i32;
+    n += 1;
+  }
+}
+fn steps_i32_up_SS(v: View<mut i32, 1, Strided>, a: isize, b: isize, s: isize, k: i32) { for i in a..b step s { v[i] += k; v[i] += 1i32; } }
+fn steps_i32_upi_SS(v: View<mut i32, 1, Strided>, a: isize, b: isize, s: isize, k: i32) { for i in a..=b step s { v[i] += k; } }
+fn steps_i32_down_SS(v: View<mut i32, 1, Strided>, a: isize, b: isize, s: isize, k: i32) { for i in a..=b step s { v[i] -= k; } }
+fn steps_i32_downx_SS(v: View<mut i32, 1, Strided>, a: isize, b: isize, s: isize, k: i32) { for i in a..b step s { v[i] = v[i] * 2i32 + k; } }
+fn main() -> i32 {
+  let k0: i32 = 7i32;
+  let k1: i32 = 7i32;
+  let mut A0 = Array::<i32, 2>::new(id(6), 2);
+  fill_i32_2(A0, 0);
+  let mut A1 = Array::<i32, 1>::new(id(5));
+  fill_i32_1(A1, 1);
+  let mut A2 = Array::<i32, 2>::new(id(3), id(2));
+  fill_i32_2(A2, 2);
+  A0[0, ..id(1)][0] = (-1i32);
+  steps_i32_up_SS(A2[..0, 0][..], id(0), id(0), id(2), 5i32);
+  A2[A2.extent(0) - 2..id(2), 0..id(2)][id(1)..1, 1][..] = abs((A0[id(1), id(1)..id(1)][..][..] / 2));
+  A2[0, A2.extent(1) - 1] += (-(3i32 - A1[4..][0]));
+  A0[id(1).., ..] *= ((A0[.., ..][0..id(5), 0..id(2)] + A0[A0.extent(0) - 5..id(6), 0..A0.extent(1)]) - min(A0[0..A0.extent(0) - 1, ..], A0[..5, ..]));
+  let bw = A2[id(1)..id(0), ..];
+  // bad: range_swap
+  dump_i32_2(A0);
+  dump_i32_1(A1);
+  dump_i32_2(A2);
+  return 0;
+}

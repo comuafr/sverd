@@ -1,0 +1,5 @@
+module mb;
+pub fn f(x: f64) -> i32 { return 32; }
+pub fn g(x: i32) -> i32 { return 41; }
+fn f(x: i32) -> i32 { return 33; }
+pub fn both() -> i32 { return f(1i32) * 1000 + f(2.5); }

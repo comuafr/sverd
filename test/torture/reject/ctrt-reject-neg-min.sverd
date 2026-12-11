@@ -1,0 +1,5 @@
+// A constant whose const fn hits a run-time panic condition is a compile-time error (3.10): neg-min.
+// error: overflow of 'i32' in '-'
+const fn f(a: i32) -> i32 { return -a; }
+const C: i32 = f(-2147483647 - 1);
+fn main() -> i32 { return 0; }

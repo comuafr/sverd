@@ -1,0 +1,16 @@
+// A pub generic keeps the overloads visible where it is written, not those of the caller: its private `pick` set decides, whatever main declares.
+import lib;
+fn pick<T>(x: &T) -> i32 { return 7; }
+fn pick(x: &i32) -> i32 { return 8; }
+fn main() -> i32 {
+    let a: i32 = 1; let b: i64 = 2; let h = Holder { n: 3 };
+    if visit(&a) != 20 { return 1; }
+    if visit(&b) != 20 { return 2; }
+    if visit(&h) != 20 { return 3; }
+    if visit_any(&a) != 15 { return 4; }
+    if visit_any(&b) != 15 { return 5; }
+    if pick(&a) != 8 { return 6; }
+    if pick(&b) != 7 { return 7; }
+    if pick_pub(&a) != 99 { return 8; }
+    return 0;
+}

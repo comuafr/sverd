@@ -1,0 +1,85 @@
+// Section statements on i16 arrays and conversions to i64 (generated program, seed 600003; expected output from a Python model)
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn conv_i64_i16_2_CC(v: View<mut i64, 2>, w: View<i16, 2>) {
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    v[i0, i1] = w[i0, i1] as i64;
+  }
+}
+fn dump_i16_2(v: View<i16, 2, Strided>) {
+  unsafe { printf("[%lld %lld]:", v.extent(0), v.extent(1)); }
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %lld", (v[i0, i1]) as i64); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i64_1(v: View<i64, 1, Strided>) {
+  unsafe { printf("[%lld]:", v.extent(0)); }
+  for i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i64_2(v: View<i64, 2, Strided>) {
+  unsafe { printf("[%lld %lld]:", v.extent(0), v.extent(1)); }
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0, i1]); } }
+  unsafe { printf("\n"); }
+}
+fn fill_i16_2(v: View<mut i16, 2, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1] = x as i16;
+    n += 1;
+  }
+}
+fn fill_i64_1(v: View<mut i64, 1, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0] = x as i64;
+    n += 1;
+  }
+}
+fn fill_i64_2(v: View<mut i64, 2, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1] = x as i64;
+    n += 1;
+  }
+}
+fn red_i16_1_add_SS(v: View<i16, 1, Strided>) -> i16 {
+  let mut s: i16 = 0i16;
+  reduce(+: s) for i0 in 0..v.extent(0) { s += v[i0]; }
+  return s;
+}
+fn main() -> i32 {
+  let k0: i16 = 2i16;
+  let k1: i16 = 3i16;
+  let k2: i64 = 5i64;
+  let k3: i64 = 0i64;
+  let mut A0 = Array::<i64, 2>::new(id(5), id(10));
+  fill_i64_2(A0, 0);
+  let mut A1 = Array::<i16, 2>::new(12, 8);
+  fill_i16_2(A1, 1);
+  let mut A2 = Array::<i64, 2>::new(id(17), 14);
+  fill_i64_2(A2, 2);
+  A1[2..A1.extent(0) - 10, 0..A1.extent(1)][.., ..] -= A1[id(11)..11, 0..8][.., ..];
+  conv_i64_i16_2_CC(A0[A0.extent(0) - 4..A0.extent(0) - 4, 5..5], A1[..id(0), A1.extent(1) - 3..5]);
+  A1[1..id(8), 7][id(3)..3] = ((k1 / 3) / 7);
+  A0[id(1)..id(1), 0..10][.., id(6)..9][.., id(3)..] = (((A0[..id(0), ..A0.extent(1) - 2][.., id(7)..id(7)] + A0[id(4)..id(4), id(9)..id(9)]) * (-(-1i64))) * ((A2[.., id(8)..11][id(13)..id(14), id(1)..id(1)][id(1)..1, 0..id(0)] + A0[5.., 0..id(2)][.., id(2)..2][0..id(0), 0..0]) / 7));
+  A1[id(6)..8, ..][0..1, 0] = (-((A1[8..A1.extent(0) - 3, ..][.., 7] * A1[A1.extent(0) - 7..id(6), ..][0, 6..7]) / 2));
+  { let t = red_i16_1_add_SS(A1[id(5)..7, id(5)..8][1, ..]); unsafe { printf("red %lld\n", (t) as i64); } }
+  A2[id(9), A2.extent(1) - 3..12][..] = (k2 / 2);
+  A2[.., 1] = (A2[.., 12] - k2);
+  let mut A3 = Array::<i64, 1>::new(id(13));
+  fill_i64_1(A3, 3);
+  A1[id(10)..A1.extent(0) - 2, ..][.., 2..id(5)][.., id(3)..id(3)] -= (-A1[A1.extent(0) - 9..id(5), id(1)..A1.extent(1)][id(1)..id(1), 4..4]);
+  dump_i64_2(A0);
+  dump_i16_2(A1);
+  dump_i64_2(A2);
+  dump_i64_1(A3);
+  return 0;
+}
+// stdout: red 4
+// stdout: [5 10]: -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3
+// stdout: [12 8]: -2 5 1 -3 4 0 4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3
+// stdout: [17 14]: 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -6 -10 -3 -7 0 -4 -8 -1 -5 -9 -2 -6 -10 -3 -7 0 -4 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1
+// stdout: [13]: 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0

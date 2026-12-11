@@ -1,0 +1,64 @@
+// Loop nests over views passed to functions: plain, reversed with a negative step, even and odd passes (generated program, seed 500001; expected output from a Python model)
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn dump_i64_1(v: View<i64, 1, Strided>) {
+  unsafe { printf("[%lld]:", v.extent(0)); }
+  for i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i64_2(v: View<i64, 2, Strided>) {
+  unsafe { printf("[%lld %lld]:", v.extent(0), v.extent(1)); }
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0, i1]); } }
+  unsafe { printf("\n"); }
+}
+fn fill_i64_1(v: View<mut i64, 1, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0] = x as i64;
+    n += 1;
+  }
+}
+fn fill_i64_2(v: View<mut i64, 2, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1] = x as i64;
+    n += 1;
+  }
+}
+[[noinline]] fn g_i64(x: i64) -> i64 { return x * 3i64 - 1i64; }
+fn upd_i64_1_0_SC(v: View<mut i64, 1, Strided>, w: View<i64, 1>) {
+  for i0 in 0..v.extent(0) {
+    let mut r = v[i0] - w[i0];
+    if w[i0] > 2i64 { r = g_i64(v[i0]); if w[i0] > 3i64 { r += 1i64; } }
+    v[i0] = r;
+  }
+}
+fn upd_i64_1_1_SS(v: View<mut i64, 1, Strided>, w: View<i64, 1, Strided>) {
+  for i0 in v.extent(0) - 1..=0 step -1 {
+    let mut r = v[i0] - w[i0];
+    if w[i0] > 2i64 { r = g_i64(v[i0]); if w[i0] > 3i64 { r += 1i64; } }
+    v[i0] = r;
+  }
+}
+fn main() -> i32 {
+  let k0: i64 = 5i64;
+  let k1: i64 = (-3i64);
+  let mut A0 = Array::<i64, 1>::new(id(1));
+  fill_i64_1(A0, 0);
+  let mut A1 = Array::<i64, 2>::new(id(2), 6);
+  fill_i64_2(A1, 1);
+  let mut A2 = Array::<i64, 2>::new(3, 2);
+  fill_i64_2(A2, 2);
+  upd_i64_1_1_SS(A0[id(1)..A0.extent(0)], A1[.., id(2)][id(2)..]);
+  upd_i64_1_0_SC(A1[A1.extent(0) - 1.., id(2)][id(1)..], A2[..A2.extent(0) - 2, 0][..0][..]);
+  upd_i64_1_0_SC(A1[1, 2..A1.extent(1) - 1], A2[.., id(0)][..][..]);
+  dump_i64_1(A0);
+  dump_i64_2(A1);
+  dump_i64_2(A2);
+  return 0;
+}
+// stdout: [1]: -5
+// stdout: [2 6]: -2 5 1 -3 4 -1 -4 6 -1 -15 2 -2
+// stdout: [3 2]: 1 -3 4 0 -4 3

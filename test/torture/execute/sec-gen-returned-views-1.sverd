@@ -1,0 +1,55 @@
+// Views returned by functions (tail, head, column) and written through (generated program, seed 500002; expected output from a Python model)
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn dump_i32_2(v: View<i32, 2, Strided>) {
+  unsafe { printf("[%lld %lld]:", v.extent(0), v.extent(1)); }
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %d", v[i0, i1]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i32_3(v: View<i32, 3, Strided>) {
+  unsafe { printf("[%lld %lld %lld]:", v.extent(0), v.extent(1), v.extent(2)); }
+  for i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %d", v[i0, i1, i2]); } }
+  unsafe { printf("\n"); }
+}
+fn fill_i32_2(v: View<mut i32, 2, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1] = x as i32;
+    n += 1;
+  }
+}
+fn fill_i32_3(v: View<mut i32, 3, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1, i2] = x as i32;
+    n += 1;
+  }
+}
+fn ret_i32_2_tail(v: View<mut i32, 2, Strided>, k: isize) -> View<mut i32, 2, Strided> { return v[k.., ..]; }
+fn main() -> i32 {
+  let k0: i32 = 7i32;
+  let k1: i32 = 3i32;
+  let mut A0 = Array::<i32, 2>::new(id(6), id(4));
+  fill_i32_2(A0, 0);
+  let mut A1 = Array::<i32, 3>::new(5, id(3), id(3));
+  fill_i32_3(A1, 1);
+  let mut A2 = Array::<i32, 3>::new(5, id(1), id(4));
+  fill_i32_3(A2, 2);
+  A0[..A0.extent(0) - 5, A0.extent(1) - 1..] /= 2;
+  A1[5.., .., ..1] = (A1[..A1.extent(0) - 4, .., 0..id(1)][..0, .., 0..1] * (A1[4..A1.extent(0) - 1, .., 0..3][.., .., ..][0..0, .., 2..] + A1[1..1, .., id(1)..2]));
+  A1[.., ..0, id(0)] *= ((7i32 * A2[2, 0, 1]) / (-3));
+  A0[A0.extent(0) - 5..id(3), ..] /= 5;
+  A1[0..5, 1.., id(2)] -= (A2[3, 0, 1] - A2[0..5, 0, A2.extent(2) - 3..id(3)]);
+  A0[5..A0.extent(0) - 1, 3][..] += min((A0[id(4)..id(5), ..][0, 4..] + (A1[3, A1.extent(1) - 1..id(2), 1] - A2[A2.extent(0) - 3..id(3), .., 0][0, 1..id(1)])), A1[A1.extent(0) - 4..id(3), .., 1..1][1, 2, ..]);
+  let w0 = ret_i32_2_tail(A1[1, id(1)..id(2), id(2)..A1.extent(2) - 1][.., ..], id(0));
+  A0[id(5), 3..3] = (w0[.., ..][0, ..] / 7);
+  dump_i32_2(A0);
+  dump_i32_3(A1);
+  dump_i32_3(A2);
+  return 0;
+}
+// stdout: [6 4]: -5 0 0 5 1 -3 4 0 0 3 -1 -5 2 0 1 1 -3 4 0 0 0 -1 -5 2
+// stdout: [5 3 3]: -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2 -2 5 2 -6 -3 0 -8 6 -2 -10 4 -4
+// stdout: [5 1 4]: 1 -3 4 0 -4 3 -1 -5 2 -2 5 1 -3 4 0 -4 3 -1 -5 2

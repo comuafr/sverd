@@ -1,0 +1,78 @@
+// Generated program: a section with a negative lower bound; the statement before the dumps panics (seed 700003)
+// panic: range -1..2 is out of bounds for extent 2
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn asg_i32_2_3_CC(v: View<mut i32, 2>, w: View<i32, 2>) { v[.., ..] = w + v * 2i32; }
+fn dump_i32_1(v: View<i32, 1, Strided>) {
+  unsafe { printf("[%lld]:", v.extent(0)); }
+  for i0 in 0..v.extent(0) { unsafe { printf(" %d", v[i0]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i32_2(v: View<i32, 2, Strided>) {
+  unsafe { printf("[%lld %lld]:", v.extent(0), v.extent(1)); }
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %d", v[i0, i1]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i32_3(v: View<i32, 3, Strided>) {
+  unsafe { printf("[%lld %lld %lld]:", v.extent(0), v.extent(1), v.extent(2)); }
+  for i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %d", v[i0, i1, i2]); } }
+  unsafe { printf("\n"); }
+}
+fn fill_i32_1(v: View<mut i32, 1, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0] = x as i32;
+    n += 1;
+  }
+}
+fn fill_i32_2(v: View<mut i32, 2, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1] = x as i32;
+    n += 1;
+  }
+}
+fn fill_i32_3(v: View<mut i32, 3, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1, i2] = x as i32;
+    n += 1;
+  }
+}
+[[noinline]] fn g_i32(x: i32) -> i32 { return x * 3i32 - 1i32; }
+fn upd_i32_2_1_CS(v: View<mut i32, 2>, w: View<i32, 2, Strided>) {
+  for i1 in v.extent(1) - 1..=0 step -1, i0 in v.extent(0) - 1..=0 step -1 {
+    let mut r = v[i0, i1] - w[i0, i1];
+    if w[i0, i1] > 2i32 { r = g_i32(v[i0, i1]); if w[i0, i1] > 3i32 { r += 1i32; } }
+    v[i0, i1] = r;
+  }
+}
+fn main() -> i32 {
+  let k0: i32 = 2i32;
+  let k1: i32 = 4i32;
+  let mut A0 = Array::<i32, 3>::new(2, 1, 4);
+  fill_i32_3(A0, 0);
+  let mut A1 = Array::<i32, 1>::new(1);
+  fill_i32_1(A1, 1);
+  let mut A2 = Array::<i32, 2>::new(1, id(1));
+  fill_i32_2(A2, 2);
+  A2[.., ..id(0)] *= (-(A2[.., A2.extent(1)..] * A0[..id(1), 0, A0.extent(2) - 2..A0.extent(2) - 2]));
+  let mut A3 = Array::<i32, 1>::new(6);
+  fill_i32_1(A3, 3);
+  let p0 = A0[..A0.extent(0) - 2, .., id(0)][.., ..][.., 1..].split_at(0);
+  let p0l = p0.left;
+  let p0r = p0.right;
+  A3[id(2)..3][0] += g_i32((A1[0] - (-1i32)));
+  asg_i32_2_3_CC(p0l[.., 0..p0l.extent(1)], A2[A2.extent(0).., ..][.., id(1)..][.., ..]);
+  upd_i32_2_1_CS(A2[id(1)..1, A2.extent(1)..], A0[id(2).., A0.extent(1)..A0.extent(1), ..][.., .., 0]);
+  let bw = A0[id(-1)..id(2), .., ..];
+  // bad: range_neg
+  dump_i32_3(A0);
+  dump_i32_1(A1);
+  dump_i32_2(A2);
+  dump_i32_1(A3);
+  return 0;
+}

@@ -1,0 +1,7 @@
+// `where T: B, T: A` is the same constraint set as `where T: B` when B requires A: a redefinition, not an overload (plan 3.7).
+// error: redefinition of function 'pick'
+concept A<T> { fn a(x: &T) -> i32; }
+concept B<T> requires A<T> { fn b(x: &T) -> i32; }
+fn pick<T>(x: &T) -> i32 where T: B { return 1; }
+fn pick<T>(x: &T) -> i32 where T: B, T: A { return 2; }
+fn main() -> i32 { return 0; }

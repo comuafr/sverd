@@ -1,0 +1,5 @@
+// A constant whose const fn hits a run-time panic condition is a compile-time error (3.10): shr-neg.
+// error: shift by -1 is out of range for 'i32'
+const fn f(a: i32, b: i32) -> i32 { return a >> b; }
+const C: i32 = f(1, -1);
+fn main() -> i32 { return 0; }

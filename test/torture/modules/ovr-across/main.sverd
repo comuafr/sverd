@@ -1,0 +1,20 @@
+// Overloads of one name spread over the main module and two imports: pub ones join the set, private ones stay private; a same-signature pub name in both imports is ambiguous unqualified but fine qualified.
+import ma;
+import mb;
+fn f(x: i64) -> i32 { return 50; }
+fn f(x: &i32) -> i32 { return 51; }
+fn main() -> i32 {
+    if f(1i32) != 11 { return 1; }
+    if f(1.5) != 32 { return 2; }
+    if f(1i64) != 50 { return 3; }
+    let n: i32 = 3;
+    if f(&n) != 51 { return 4; }
+    if ma::callf() != 12 { return 5; }
+    if ma::g(1i32) != 21 { return 6; }
+    if mb::g(1i32) != 41 { return 7; }
+    if ma::both() != 11012 { return 8; }
+    if mb::both() != 33032 { return 9; }
+    if ma::f(1i32) != 11 { return 10; }
+    if mb::f(2.5) != 32 { return 11; }
+    return 0;
+}

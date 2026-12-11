@@ -1,0 +1,57 @@
+// Temporaries destroyed on try, return from a match arm on a temporary subject, and break/continue out of loop conditions that create temporaries.
+// stdout: c901;d901;|
+// stdout: c802;c1;d1;d802;|
+// stdout: c901;d901;|
+// stdout: c802;c2;d802;d2;|
+// stdout: c3;c4;d4;d3;|
+// stdout: c3;c4;d4;d3;|
+// stdout: |
+// stdout: c10;d10;c11;d11;|
+// stdout: c20;d20;c30;d30;c21;d21;c22;d22;c32;d32;|
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { unsafe { printf("c%d;", i); } return T { id: i }; }
+struct W { a: T, b: T }
+enum E { N, One(T), Two(T, T) }
+fn idt(t: T) -> i32 { return t.id; }
+fn pass<X>(x: X) -> X { return x; }
+fn sr(k: i32) -> Result<T, T> { if k % 2 == 1 { return Result::Err(mk(900 + k)); } return Result::Ok(mk(800 + k)); }
+fn two(a: T, b: T) -> i32 { return a.id + b.id; }
+fn nl() { unsafe { printf("|\n"); } }
+fn lit(k: i32) -> Result<W, T> {
+    let q = try sr(k); let w = W { a: mk(1), b: q };
+    return Result::Ok(w);
+}
+fn arg(k: i32) -> Result<i32, T> {
+    let q = try sr(k); let x = two(mk(2), q);
+    return Result::Ok(x);
+}
+fn scrut(k: i32) -> i32 {
+    match pass(E::Two(mk(3), mk(4))) {
+        E::Two(a, _) => { if k == 1 { return a.id; } }
+        _ => {}
+    }
+    nl();
+    return 0;
+}
+fn wh() -> i32 {
+    let mut i: i32 = 0;
+    while idt(mk(10 + i)) < 13 { i += 1; if i == 2 { break; } }
+    nl();
+    for j in 0..3 { if idt(mk(20 + j as i32)) == 21 { continue; } if idt(mk(30 + j as i32)) == 32 { break; } }
+    return i;
+}
+fn main() -> i32 {
+    match lit(1) { Result::Ok(w) => {} Result::Err(e) => {} }
+    nl();
+    match lit(2) { Result::Ok(w) => {} Result::Err(e) => {} }
+    nl();
+    match arg(1) { Result::Ok(w) => {} Result::Err(e) => {} }
+    nl();
+    match arg(2) { Result::Ok(w) => {} Result::Err(e) => {} }
+    nl();
+    scrut(1); nl(); scrut(0); nl();
+    wh(); nl();
+    return 0;
+}

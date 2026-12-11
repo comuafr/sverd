@@ -1,0 +1,445 @@
+// Compile-time interpreter against a Python model: 110 binary operations on u16 at boundary values, every result defined (3.10).
+[[noinline]] fn o(x: u16) -> u16 { return x; }
+const fn k0(a: u16, b: u16) -> u16 { return (a | b); }
+const C0: u16 = k0(3u16, 0u16);
+const fn k1(a: u16, b: u16) -> u16 { return (a - b); }
+const C1: u16 = k1(256u16, 32767u16);
+const fn k2(a: u16, b: u16) -> u16 { return (a | b); }
+const C2: u16 = k2(1u16, 32768u16);
+const fn k3(a: u16, b: u16) -> u16 { return (a | b); }
+const C3: u16 = k3(65534u16, 1u16);
+const fn k4(a: u16, b: u16) -> u16 { return (a / b); }
+const C4: u16 = k4(19772u16, 32768u16);
+const fn k5(a: u16, b: u16) -> u16 { return (a | b); }
+const C5: u16 = k5(256u16, 1u16);
+const fn k6(a: u16, b: u16) -> u16 { return (a / b); }
+const C6: u16 = k6(65534u16, 32768u16);
+const fn k7(a: u16, b: u16) -> u16 { return max(a, b); }
+const C7: u16 = k7(32768u16, 65535u16);
+const fn k8(a: u16, b: u16) -> u16 { return (a ^ b); }
+const C8: u16 = k8(2u16, 0u16);
+const fn k9(a: u16, b: u16) -> u16 { return min(a, b); }
+const C9: u16 = k9(42445u16, 32768u16);
+const fn k10(a: u16, b: u16) -> u16 { return (a & b); }
+const C10: u16 = k10(65535u16, 2u16);
+const fn k11(a: u16, b: u16) -> u16 { return max(a, b); }
+const C11: u16 = k11(2u16, 0u16);
+const fn k12(a: u16, b: u16) -> u16 { return (a * b); }
+const C12: u16 = k12(65535u16, 256u16);
+const fn k13(a: u16, b: u16) -> u16 { return (a | b); }
+const C13: u16 = k13(32768u16, 2u16);
+const fn k14(a: u16, b: u16) -> u16 { return (a + b); }
+const C14: u16 = k14(65535u16, 1u16);
+const fn k15(a: u16, b: u16) -> u16 { return (a - b); }
+const C15: u16 = k15(65535u16, 2u16);
+const fn k16(a: u16, b: u16) -> u16 { return (a - b); }
+const C16: u16 = k16(32768u16, 65535u16);
+const fn k17(a: u16, b: u16) -> u16 { return (a + b); }
+const C17: u16 = k17(32767u16, 32768u16);
+const fn k18(a: u16, b: u16) -> u16 { return (a / b); }
+const C18: u16 = k18(32768u16, 256u16);
+const fn k19(a: u16, b: u16) -> u16 { return (a & b); }
+const C19: u16 = k19(3u16, 19772u16);
+const fn k20(a: u16, b: u16) -> u16 { return (a % b); }
+const C20: u16 = k20(1u16, 65534u16);
+const fn k21(a: u16, b: u16) -> u16 { return (a * b); }
+const C21: u16 = k21(2u16, 65534u16);
+const fn k22(a: u16, b: u16) -> u16 { return (a & b); }
+const C22: u16 = k22(2u16, 32768u16);
+const fn k23(a: u16, b: u16) -> u16 { return min(a, b); }
+const C23: u16 = k23(0u16, 65534u16);
+const fn k24(a: u16, b: u16) -> u16 { return (a * b); }
+const C24: u16 = k24(256u16, 32768u16);
+const fn k25(a: u16, b: u16) -> u16 { return min(a, b); }
+const C25: u16 = k25(256u16, 19772u16);
+const fn k26(a: u16, b: u16) -> u16 { return (a * b); }
+const C26: u16 = k26(32767u16, 65534u16);
+const fn k27(a: u16, b: u16) -> u16 { return (a % b); }
+const C27: u16 = k27(1u16, 1u16);
+const fn k28(a: u16, b: u16) -> u16 { return max(a, b); }
+const C28: u16 = k28(3u16, 32767u16);
+const fn k29(a: u16, b: u16) -> u16 { return (a - b); }
+const C29: u16 = k29(19772u16, 3u16);
+const fn k30(a: u16, b: u16) -> u16 { return max(a, b); }
+const C30: u16 = k30(3u16, 1u16);
+const fn k31(a: u16, b: u16) -> u16 { return (a | b); }
+const C31: u16 = k31(32767u16, 2u16);
+const fn k32(a: u16, b: u16) -> u16 { return (a * b); }
+const C32: u16 = k32(3u16, 256u16);
+const fn k33(a: u16, b: u16) -> u16 { return max(a, b); }
+const C33: u16 = k33(42445u16, 65534u16);
+const fn k34(a: u16, b: u16) -> u16 { return (a * b); }
+const C34: u16 = k34(256u16, 1u16);
+const fn k35(a: u16, b: u16) -> u16 { return (a - b); }
+const C35: u16 = k35(19772u16, 32768u16);
+const fn k36(a: u16, b: u16) -> u16 { return (a + b); }
+const C36: u16 = k36(256u16, 256u16);
+const fn k37(a: u16, b: u16) -> u16 { return (a % b); }
+const C37: u16 = k37(2u16, 256u16);
+const fn k38(a: u16, b: u16) -> u16 { return (a & b); }
+const C38: u16 = k38(65534u16, 0u16);
+const fn k39(a: u16, b: u16) -> u16 { return (a / b); }
+const C39: u16 = k39(65535u16, 3u16);
+const fn k40(a: u16, b: u16) -> u16 { return (a - b); }
+const C40: u16 = k40(0u16, 42445u16);
+const fn k41(a: u16, b: u16) -> u16 { return (a + b); }
+const C41: u16 = k41(256u16, 65535u16);
+const fn k42(a: u16, b: u16) -> u16 { return (a & b); }
+const C42: u16 = k42(42445u16, 32767u16);
+const fn k43(a: u16, b: u16) -> u16 { return (a | b); }
+const C43: u16 = k43(0u16, 256u16);
+const fn k44(a: u16, b: u16) -> u16 { return (a + b); }
+const C44: u16 = k44(42445u16, 0u16);
+const fn k45(a: u16, b: u16) -> u16 { return (a & b); }
+const C45: u16 = k45(32767u16, 1u16);
+const fn k46(a: u16, b: u16) -> u16 { return (a & b); }
+const C46: u16 = k46(256u16, 42445u16);
+const fn k47(a: u16, b: u16) -> u16 { return (a | b); }
+const C47: u16 = k47(65535u16, 19772u16);
+const fn k48(a: u16, b: u16) -> u16 { return (a & b); }
+const C48: u16 = k48(1u16, 65534u16);
+const fn k49(a: u16, b: u16) -> u16 { return (a & b); }
+const C49: u16 = k49(32768u16, 2u16);
+const fn k50(a: u16, b: u16) -> u16 { return (a / b); }
+const C50: u16 = k50(32768u16, 2u16);
+const fn k51(a: u16, b: u16) -> u16 { return (a ^ b); }
+const C51: u16 = k51(256u16, 1u16);
+const fn k52(a: u16, b: u16) -> u16 { return (a + b); }
+const C52: u16 = k52(3u16, 32767u16);
+const fn k53(a: u16, b: u16) -> u16 { return (a + b); }
+const C53: u16 = k53(256u16, 1u16);
+const fn k54(a: u16, b: u16) -> u16 { return (a & b); }
+const C54: u16 = k54(0u16, 0u16);
+const fn k55(a: u16, b: u16) -> u16 { return (a & b); }
+const C55: u16 = k55(32768u16, 3u16);
+const fn k56(a: u16, b: u16) -> u16 { return min(a, b); }
+const C56: u16 = k56(3u16, 19772u16);
+const fn k57(a: u16, b: u16) -> u16 { return (a << b); }
+const C57: u16 = k57(0u16, 3u16);
+const fn k58(a: u16, b: u16) -> u16 { return (a & b); }
+const C58: u16 = k58(256u16, 1u16);
+const fn k59(a: u16, b: u16) -> u16 { return (a * b); }
+const C59: u16 = k59(1u16, 65534u16);
+const fn k60(a: u16, b: u16) -> u16 { return (a / b); }
+const C60: u16 = k60(0u16, 65534u16);
+const fn k61(a: u16, b: u16) -> u16 { return max(a, b); }
+const C61: u16 = k61(65535u16, 2u16);
+const fn k62(a: u16, b: u16) -> u16 { return (a % b); }
+const C62: u16 = k62(32768u16, 19772u16);
+const fn k63(a: u16, b: u16) -> u16 { return (a + b); }
+const C63: u16 = k63(32767u16, 65534u16);
+const fn k64(a: u16, b: u16) -> u16 { return (a % b); }
+const C64: u16 = k64(19772u16, 65535u16);
+const fn k65(a: u16, b: u16) -> u16 { return (a % b); }
+const C65: u16 = k65(0u16, 42445u16);
+const fn k66(a: u16, b: u16) -> u16 { return (a + b); }
+const C66: u16 = k66(0u16, 65534u16);
+const fn k67(a: u16, b: u16) -> u16 { return (a * b); }
+const C67: u16 = k67(32768u16, 19772u16);
+const fn k68(a: u16, b: u16) -> u16 { return min(a, b); }
+const C68: u16 = k68(32768u16, 0u16);
+const fn k69(a: u16, b: u16) -> u16 { return (a & b); }
+const C69: u16 = k69(19772u16, 65534u16);
+const fn k70(a: u16, b: u16) -> u16 { return (a ^ b); }
+const C70: u16 = k70(1u16, 2u16);
+const fn k71(a: u16, b: u16) -> u16 { return (a - b); }
+const C71: u16 = k71(19772u16, 2u16);
+const fn k72(a: u16, b: u16) -> u16 { return (a * b); }
+const C72: u16 = k72(19772u16, 256u16);
+const fn k73(a: u16, b: u16) -> u16 { return (a ^ b); }
+const C73: u16 = k73(0u16, 65535u16);
+const fn k74(a: u16, b: u16) -> u16 { return (a % b); }
+const C74: u16 = k74(42445u16, 1u16);
+const fn k75(a: u16, b: u16) -> u16 { return (a >> b); }
+const C75: u16 = k75(1u16, 2u16);
+const fn k76(a: u16, b: u16) -> u16 { return (a | b); }
+const C76: u16 = k76(256u16, 32767u16);
+const fn k77(a: u16, b: u16) -> u16 { return (a / b); }
+const C77: u16 = k77(3u16, 2u16);
+const fn k78(a: u16, b: u16) -> u16 { return (a >> b); }
+const C78: u16 = k78(42445u16, 3u16);
+const fn k79(a: u16, b: u16) -> u16 { return (a + b); }
+const C79: u16 = k79(1u16, 2u16);
+const fn k80(a: u16, b: u16) -> u16 { return (a ^ b); }
+const C80: u16 = k80(65535u16, 2u16);
+const fn k81(a: u16, b: u16) -> u16 { return (a - b); }
+const C81: u16 = k81(256u16, 32768u16);
+const fn k82(a: u16, b: u16) -> u16 { return (a * b); }
+const C82: u16 = k82(19772u16, 32767u16);
+const fn k83(a: u16, b: u16) -> u16 { return max(a, b); }
+const C83: u16 = k83(32767u16, 42445u16);
+const fn k84(a: u16, b: u16) -> u16 { return (a | b); }
+const C84: u16 = k84(2u16, 65534u16);
+const fn k85(a: u16, b: u16) -> u16 { return (a | b); }
+const C85: u16 = k85(65534u16, 42445u16);
+const fn k86(a: u16, b: u16) -> u16 { return (a - b); }
+const C86: u16 = k86(32767u16, 65535u16);
+const fn k87(a: u16, b: u16) -> u16 { return (a << b); }
+const C87: u16 = k87(65534u16, 0u16);
+const fn k88(a: u16, b: u16) -> u16 { return (a ^ b); }
+const C88: u16 = k88(32768u16, 3u16);
+const fn k89(a: u16, b: u16) -> u16 { return (a >> b); }
+const C89: u16 = k89(65534u16, 0u16);
+const fn k90(a: u16, b: u16) -> u16 { return (a << b); }
+const C90: u16 = k90(32767u16, 2u16);
+const fn k91(a: u16, b: u16) -> u16 { return (a & b); }
+const C91: u16 = k91(0u16, 42445u16);
+const fn k92(a: u16, b: u16) -> u16 { return max(a, b); }
+const C92: u16 = k92(42445u16, 0u16);
+const fn k93(a: u16, b: u16) -> u16 { return (a ^ b); }
+const C93: u16 = k93(256u16, 2u16);
+const fn k94(a: u16, b: u16) -> u16 { return (a | b); }
+const C94: u16 = k94(65534u16, 3u16);
+const fn k95(a: u16, b: u16) -> u16 { return min(a, b); }
+const C95: u16 = k95(65535u16, 0u16);
+const fn k96(a: u16, b: u16) -> u16 { return (a | b); }
+const C96: u16 = k96(32768u16, 32768u16);
+const fn k97(a: u16, b: u16) -> u16 { return (a ^ b); }
+const C97: u16 = k97(3u16, 1u16);
+const fn k98(a: u16, b: u16) -> u16 { return (a ^ b); }
+const C98: u16 = k98(42445u16, 32768u16);
+const fn k99(a: u16, b: u16) -> u16 { return (a | b); }
+const C99: u16 = k99(0u16, 2u16);
+const fn k100(a: u16, b: u16) -> u16 { return min(a, b); }
+const C100: u16 = k100(19772u16, 0u16);
+const fn k101(a: u16, b: u16) -> u16 { return min(a, b); }
+const C101: u16 = k101(1u16, 0u16);
+const fn k102(a: u16, b: u16) -> u16 { return (a * b); }
+const C102: u16 = k102(1u16, 65535u16);
+const fn k103(a: u16, b: u16) -> u16 { return (a + b); }
+const C103: u16 = k103(2u16, 65535u16);
+const fn k104(a: u16, b: u16) -> u16 { return (a / b); }
+const C104: u16 = k104(32768u16, 1u16);
+const fn k105(a: u16, b: u16) -> u16 { return (a & b); }
+const C105: u16 = k105(32767u16, 32767u16);
+const fn k106(a: u16, b: u16) -> u16 { return (a * b); }
+const C106: u16 = k106(65535u16, 32768u16);
+const fn k107(a: u16, b: u16) -> u16 { return (a << b); }
+const C107: u16 = k107(1u16, 2u16);
+const fn k108(a: u16, b: u16) -> u16 { return min(a, b); }
+const C108: u16 = k108(32768u16, 256u16);
+const fn k109(a: u16, b: u16) -> u16 { return (a | b); }
+const C109: u16 = k109(256u16, 2u16);
+fn main() -> i32 {
+    if C0 != 3u16 { return 1; }
+    if k0(o(3u16), o(0u16)) != 3u16 { return 2; }
+    if C1 != 33025u16 { return 3; }
+    if k1(o(256u16), o(32767u16)) != 33025u16 { return 4; }
+    if C2 != 32769u16 { return 5; }
+    if k2(o(1u16), o(32768u16)) != 32769u16 { return 6; }
+    if C3 != 65535u16 { return 7; }
+    if k3(o(65534u16), o(1u16)) != 65535u16 { return 8; }
+    if C4 != 0u16 { return 9; }
+    if k4(o(19772u16), o(32768u16)) != 0u16 { return 10; }
+    if C5 != 257u16 { return 11; }
+    if k5(o(256u16), o(1u16)) != 257u16 { return 12; }
+    if C6 != 1u16 { return 13; }
+    if k6(o(65534u16), o(32768u16)) != 1u16 { return 14; }
+    if C7 != 65535u16 { return 15; }
+    if k7(o(32768u16), o(65535u16)) != 65535u16 { return 16; }
+    if C8 != 2u16 { return 17; }
+    if k8(o(2u16), o(0u16)) != 2u16 { return 18; }
+    if C9 != 32768u16 { return 19; }
+    if k9(o(42445u16), o(32768u16)) != 32768u16 { return 20; }
+    if C10 != 2u16 { return 21; }
+    if k10(o(65535u16), o(2u16)) != 2u16 { return 22; }
+    if C11 != 2u16 { return 23; }
+    if k11(o(2u16), o(0u16)) != 2u16 { return 24; }
+    if C12 != 65280u16 { return 25; }
+    if k12(o(65535u16), o(256u16)) != 65280u16 { return 26; }
+    if C13 != 32770u16 { return 27; }
+    if k13(o(32768u16), o(2u16)) != 32770u16 { return 28; }
+    if C14 != 0u16 { return 29; }
+    if k14(o(65535u16), o(1u16)) != 0u16 { return 30; }
+    if C15 != 65533u16 { return 31; }
+    if k15(o(65535u16), o(2u16)) != 65533u16 { return 32; }
+    if C16 != 32769u16 { return 33; }
+    if k16(o(32768u16), o(65535u16)) != 32769u16 { return 34; }
+    if C17 != 65535u16 { return 35; }
+    if k17(o(32767u16), o(32768u16)) != 65535u16 { return 36; }
+    if C18 != 128u16 { return 37; }
+    if k18(o(32768u16), o(256u16)) != 128u16 { return 38; }
+    if C19 != 0u16 { return 39; }
+    if k19(o(3u16), o(19772u16)) != 0u16 { return 40; }
+    if C20 != 1u16 { return 41; }
+    if k20(o(1u16), o(65534u16)) != 1u16 { return 42; }
+    if C21 != 65532u16 { return 43; }
+    if k21(o(2u16), o(65534u16)) != 65532u16 { return 44; }
+    if C22 != 0u16 { return 45; }
+    if k22(o(2u16), o(32768u16)) != 0u16 { return 46; }
+    if C23 != 0u16 { return 47; }
+    if k23(o(0u16), o(65534u16)) != 0u16 { return 48; }
+    if C24 != 0u16 { return 49; }
+    if k24(o(256u16), o(32768u16)) != 0u16 { return 50; }
+    if C25 != 256u16 { return 51; }
+    if k25(o(256u16), o(19772u16)) != 256u16 { return 52; }
+    if C26 != 2u16 { return 53; }
+    if k26(o(32767u16), o(65534u16)) != 2u16 { return 54; }
+    if C27 != 0u16 { return 55; }
+    if k27(o(1u16), o(1u16)) != 0u16 { return 56; }
+    if C28 != 32767u16 { return 57; }
+    if k28(o(3u16), o(32767u16)) != 32767u16 { return 58; }
+    if C29 != 19769u16 { return 59; }
+    if k29(o(19772u16), o(3u16)) != 19769u16 { return 60; }
+    if C30 != 3u16 { return 61; }
+    if k30(o(3u16), o(1u16)) != 3u16 { return 62; }
+    if C31 != 32767u16 { return 63; }
+    if k31(o(32767u16), o(2u16)) != 32767u16 { return 64; }
+    if C32 != 768u16 { return 65; }
+    if k32(o(3u16), o(256u16)) != 768u16 { return 66; }
+    if C33 != 65534u16 { return 67; }
+    if k33(o(42445u16), o(65534u16)) != 65534u16 { return 68; }
+    if C34 != 256u16 { return 69; }
+    if k34(o(256u16), o(1u16)) != 256u16 { return 70; }
+    if C35 != 52540u16 { return 71; }
+    if k35(o(19772u16), o(32768u16)) != 52540u16 { return 72; }
+    if C36 != 512u16 { return 73; }
+    if k36(o(256u16), o(256u16)) != 512u16 { return 74; }
+    if C37 != 2u16 { return 75; }
+    if k37(o(2u16), o(256u16)) != 2u16 { return 76; }
+    if C38 != 0u16 { return 77; }
+    if k38(o(65534u16), o(0u16)) != 0u16 { return 78; }
+    if C39 != 21845u16 { return 79; }
+    if k39(o(65535u16), o(3u16)) != 21845u16 { return 80; }
+    if C40 != 23091u16 { return 81; }
+    if k40(o(0u16), o(42445u16)) != 23091u16 { return 82; }
+    if C41 != 255u16 { return 83; }
+    if k41(o(256u16), o(65535u16)) != 255u16 { return 84; }
+    if C42 != 9677u16 { return 85; }
+    if k42(o(42445u16), o(32767u16)) != 9677u16 { return 86; }
+    if C43 != 256u16 { return 87; }
+    if k43(o(0u16), o(256u16)) != 256u16 { return 88; }
+    if C44 != 42445u16 { return 89; }
+    if k44(o(42445u16), o(0u16)) != 42445u16 { return 90; }
+    if C45 != 1u16 { return 91; }
+    if k45(o(32767u16), o(1u16)) != 1u16 { return 92; }
+    if C46 != 256u16 { return 93; }
+    if k46(o(256u16), o(42445u16)) != 256u16 { return 94; }
+    if C47 != 65535u16 { return 95; }
+    if k47(o(65535u16), o(19772u16)) != 65535u16 { return 96; }
+    if C48 != 0u16 { return 97; }
+    if k48(o(1u16), o(65534u16)) != 0u16 { return 98; }
+    if C49 != 0u16 { return 99; }
+    if k49(o(32768u16), o(2u16)) != 0u16 { return 100; }
+    if C50 != 16384u16 { return 101; }
+    if k50(o(32768u16), o(2u16)) != 16384u16 { return 102; }
+    if C51 != 257u16 { return 103; }
+    if k51(o(256u16), o(1u16)) != 257u16 { return 104; }
+    if C52 != 32770u16 { return 105; }
+    if k52(o(3u16), o(32767u16)) != 32770u16 { return 106; }
+    if C53 != 257u16 { return 107; }
+    if k53(o(256u16), o(1u16)) != 257u16 { return 108; }
+    if C54 != 0u16 { return 109; }
+    if k54(o(0u16), o(0u16)) != 0u16 { return 110; }
+    if C55 != 0u16 { return 111; }
+    if k55(o(32768u16), o(3u16)) != 0u16 { return 112; }
+    if C56 != 3u16 { return 113; }
+    if k56(o(3u16), o(19772u16)) != 3u16 { return 114; }
+    if C57 != 0u16 { return 115; }
+    if k57(o(0u16), o(3u16)) != 0u16 { return 116; }
+    if C58 != 0u16 { return 117; }
+    if k58(o(256u16), o(1u16)) != 0u16 { return 118; }
+    if C59 != 65534u16 { return 119; }
+    if k59(o(1u16), o(65534u16)) != 65534u16 { return 120; }
+    if C60 != 0u16 { return 121; }
+    if k60(o(0u16), o(65534u16)) != 0u16 { return 122; }
+    if C61 != 65535u16 { return 123; }
+    if k61(o(65535u16), o(2u16)) != 65535u16 { return 124; }
+    if C62 != 12996u16 { return 125; }
+    if k62(o(32768u16), o(19772u16)) != 12996u16 { return 126; }
+    if C63 != 32765u16 { return 127; }
+    if k63(o(32767u16), o(65534u16)) != 32765u16 { return 128; }
+    if C64 != 19772u16 { return 129; }
+    if k64(o(19772u16), o(65535u16)) != 19772u16 { return 130; }
+    if C65 != 0u16 { return 131; }
+    if k65(o(0u16), o(42445u16)) != 0u16 { return 132; }
+    if C66 != 65534u16 { return 133; }
+    if k66(o(0u16), o(65534u16)) != 65534u16 { return 134; }
+    if C67 != 0u16 { return 135; }
+    if k67(o(32768u16), o(19772u16)) != 0u16 { return 136; }
+    if C68 != 0u16 { return 137; }
+    if k68(o(32768u16), o(0u16)) != 0u16 { return 138; }
+    if C69 != 19772u16 { return 139; }
+    if k69(o(19772u16), o(65534u16)) != 19772u16 { return 140; }
+    if C70 != 3u16 { return 141; }
+    if k70(o(1u16), o(2u16)) != 3u16 { return 142; }
+    if C71 != 19770u16 { return 143; }
+    if k71(o(19772u16), o(2u16)) != 19770u16 { return 144; }
+    if C72 != 15360u16 { return 145; }
+    if k72(o(19772u16), o(256u16)) != 15360u16 { return 146; }
+    if C73 != 65535u16 { return 147; }
+    if k73(o(0u16), o(65535u16)) != 65535u16 { return 148; }
+    if C74 != 0u16 { return 149; }
+    if k74(o(42445u16), o(1u16)) != 0u16 { return 150; }
+    if C75 != 0u16 { return 151; }
+    if k75(o(1u16), o(2u16)) != 0u16 { return 152; }
+    if C76 != 32767u16 { return 153; }
+    if k76(o(256u16), o(32767u16)) != 32767u16 { return 154; }
+    if C77 != 1u16 { return 155; }
+    if k77(o(3u16), o(2u16)) != 1u16 { return 156; }
+    if C78 != 5305u16 { return 157; }
+    if k78(o(42445u16), o(3u16)) != 5305u16 { return 158; }
+    if C79 != 3u16 { return 159; }
+    if k79(o(1u16), o(2u16)) != 3u16 { return 160; }
+    if C80 != 65533u16 { return 161; }
+    if k80(o(65535u16), o(2u16)) != 65533u16 { return 162; }
+    if C81 != 33024u16 { return 163; }
+    if k81(o(256u16), o(32768u16)) != 33024u16 { return 164; }
+    if C82 != 45764u16 { return 165; }
+    if k82(o(19772u16), o(32767u16)) != 45764u16 { return 166; }
+    if C83 != 42445u16 { return 167; }
+    if k83(o(32767u16), o(42445u16)) != 42445u16 { return 168; }
+    if C84 != 65534u16 { return 169; }
+    if k84(o(2u16), o(65534u16)) != 65534u16 { return 170; }
+    if C85 != 65535u16 { return 171; }
+    if k85(o(65534u16), o(42445u16)) != 65535u16 { return 172; }
+    if C86 != 32768u16 { return 173; }
+    if k86(o(32767u16), o(65535u16)) != 32768u16 { return 174; }
+    if C87 != 65534u16 { return 175; }
+    if k87(o(65534u16), o(0u16)) != 65534u16 { return 176; }
+    if C88 != 32771u16 { return 177; }
+    if k88(o(32768u16), o(3u16)) != 32771u16 { return 178; }
+    if C89 != 65534u16 { return 179; }
+    if k89(o(65534u16), o(0u16)) != 65534u16 { return 180; }
+    if C90 != 65532u16 { return 181; }
+    if k90(o(32767u16), o(2u16)) != 65532u16 { return 182; }
+    if C91 != 0u16 { return 183; }
+    if k91(o(0u16), o(42445u16)) != 0u16 { return 184; }
+    if C92 != 42445u16 { return 185; }
+    if k92(o(42445u16), o(0u16)) != 42445u16 { return 186; }
+    if C93 != 258u16 { return 187; }
+    if k93(o(256u16), o(2u16)) != 258u16 { return 188; }
+    if C94 != 65535u16 { return 189; }
+    if k94(o(65534u16), o(3u16)) != 65535u16 { return 190; }
+    if C95 != 0u16 { return 191; }
+    if k95(o(65535u16), o(0u16)) != 0u16 { return 192; }
+    if C96 != 32768u16 { return 193; }
+    if k96(o(32768u16), o(32768u16)) != 32768u16 { return 194; }
+    if C97 != 2u16 { return 195; }
+    if k97(o(3u16), o(1u16)) != 2u16 { return 196; }
+    if C98 != 9677u16 { return 197; }
+    if k98(o(42445u16), o(32768u16)) != 9677u16 { return 198; }
+    if C99 != 2u16 { return 199; }
+    if k99(o(0u16), o(2u16)) != 2u16 { return 200; }
+    if C100 != 0u16 { return 201; }
+    if k100(o(19772u16), o(0u16)) != 0u16 { return 202; }
+    if C101 != 0u16 { return 203; }
+    if k101(o(1u16), o(0u16)) != 0u16 { return 204; }
+    if C102 != 65535u16 { return 205; }
+    if k102(o(1u16), o(65535u16)) != 65535u16 { return 206; }
+    if C103 != 1u16 { return 207; }
+    if k103(o(2u16), o(65535u16)) != 1u16 { return 208; }
+    if C104 != 32768u16 { return 209; }
+    if k104(o(32768u16), o(1u16)) != 32768u16 { return 210; }
+    if C105 != 32767u16 { return 211; }
+    if k105(o(32767u16), o(32767u16)) != 32767u16 { return 212; }
+    if C106 != 32768u16 { return 213; }
+    if k106(o(65535u16), o(32768u16)) != 32768u16 { return 214; }
+    if C107 != 4u16 { return 215; }
+    if k107(o(1u16), o(2u16)) != 4u16 { return 216; }
+    if C108 != 256u16 { return 217; }
+    if k108(o(32768u16), o(256u16)) != 256u16 { return 218; }
+    if C109 != 258u16 { return 219; }
+    if k109(o(256u16), o(2u16)) != 258u16 { return 220; }
+    return 0;
+}

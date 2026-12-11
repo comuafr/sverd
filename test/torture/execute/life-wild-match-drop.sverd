@@ -1,0 +1,25 @@
+// A by-value match with `_` drops the unbound parts on entry and moves the subject only when a name binds; reassignment through &mut and a generic setter drop the old value once.
+// stdout: d2;A;d1;after;B;afterB;d5;d6;end;
+// stdout: d7;d8;d3;d4;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+enum E { N, One(T), Two(T, T) }
+fn setx<X>(r: &mut X, v: X) { *r = v; }
+fn pass<X>(x: X) -> X { return x; }
+fn main() -> i32 {
+    let mut e = E::Two(mk(1), mk(2));
+    match e { E::Two(a, _) => { unsafe { printf("A;"); } } _ => {} }
+    unsafe { printf("after;"); }
+    let mut f = E::Two(mk(3), mk(4));
+    match f { E::One(_) => {} E::Two(_, _) => { unsafe { printf("B;"); } } E::N => {} }
+    unsafe { printf("afterB;"); }
+    let mut g = E::One(mk(5));
+    match &mut g { E::One(a) => { *a = mk(6); } _ => {} }
+    setx(&mut g, E::Two(mk(7), mk(8)));
+    g = pass(g);
+    unsafe { printf("end;"); }
+    unsafe { printf("\n"); }
+    return 0;
+}

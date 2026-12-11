@@ -1,0 +1,132 @@
+// Generated lifetime program (seed 5142): move-only values through moves, branches, loops, match, try, ternaries and lambdas; every c<id> has a d<id>, same trace at every option set.
+// stdout: c250;c260;d250;d260;c390;d390;c400;d400;c410;d410;c420;c430;d430;d420;c570;d570;c580;d580;c590;c600;d600;d590;a971;c700;|f0 0 =0
+// stdout: d700;c110;c150;c160;d110;c170;d150;d160;d170;c570;d570;c580;d580;c590;c600;d600;d590;a571;c700;|f0 1 =0
+// stdout: d700;c180;c190;c250;c260;d250;d260;c320;c330;d320;d330;d180;d190;c390;d390;c400;d400;c410;d410;c420;c430;d430;d420;c570;d570;c580;d580;c590;c600;d600;d590;a1340;c700;|f0 2 =0
+// stdout: d700;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn malloc(n: usize) -> *mut void; fn free(p: *mut void); }
+struct T { id: i32, p: *mut i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); free(t.p as *mut void); } }
+fn mk(i: i32) -> T { unsafe { printf("c%d;", i); let p = malloc(4) as *mut i32; *p = i; return T { id: i, p: p }; } }
+struct W { a: T, b: T }
+enum E { N, One(T), Two(T, T) }
+struct H { arr: Array<i32, 1>, t: T, id: i32 }
+fn drop(h: &mut H) { unsafe { printf("dh%d;", h.id); } }
+fn mkh(i: i32) -> H {
+    unsafe { printf("ch%d;", i); }
+    let mut a = Array::<i32, 1>::new(3);
+    for j in 0..3 { a[j] = i + j as i32; }
+    return H { arr: a, t: mk(i + 7000), id: i };
+}
+fn idt(t: T) -> i32 { return t.id; }
+fn idw(w: W) -> i32 { return w.a.id * 2 + w.b.id; }
+fn idh(h: H) -> i32 { return h.t.id + h.arr[2]; }
+fn two(a: T, b: T) -> i32 { return a.id - b.id; }
+fn eat<X>(x: X) { }
+fn setx<X>(r: &mut X, v: X) { *r = v; }
+fn pass<X>(x: X) -> X { return x; }
+fn so(k: i32) -> Option<i32> { if k % 4 == 1 { return Option::None; } return Option::Some(k); }
+fn sr(k: i32) -> Result<i32, T> { if k % 4 == 1 { return Result::Err(mk(900 + k)); } return Result::Ok(k); }
+fn f0(k: i32, p: E) -> T {
+    let mut acc: i32 = 0;
+    let mut q0: E = p;
+    match &q0 { E::N => { acc += 1; } E::One(a) => { acc += a.id; } E::Two(a, b) => { acc += a.id + b.id; } }
+    if (k) % 4 == 1 {
+        q0 = pass(q0);
+        q0 = E::One(mk(110));
+        let mut v1: E = E::Two(mk(150), mk(160));
+        setx(&mut q0, v1);
+        let mut v2: Result<T, T> = Result::Err(mk(170));
+        match pass(v2) {
+            Result::Ok(v3) => {
+                acc += idw(pass(W { a: v3, b: mk(180) }));
+                let mut v4: E = ((k) % 4 == 0) ? q0 : E::Two(mk(200), mk(210));
+                match &v4 { E::N => { acc += 1; } E::One(a) => { acc += a.id; } E::Two(a, b) => { acc += a.id + b.id; } }
+            }
+            Result::Err(v5) => {
+                q0 = E::N;
+                let mut v6: E = pass(q0);
+            }
+        }
+    } else {
+        eat(E::Two(mk(250), mk(260)));
+        if k > 0 {
+            if (k) % 4 == 1 {
+                let mut v7: E = ((k) % 4 == 2) ? q0 : E::Two(mk(280), mk(290));
+                unsafe { printf("a%d;", acc); }
+                return mk(300);
+            }
+            let mut v8 = [q0]() -> i32 { return 9; };
+            let mut v9: E = E::Two(mk(320), mk(330));
+        } else {
+            if (k) % 3 == 1 {
+                let mut v10: E = ((k) % 3 == 0) ? q0 : E::Two(mk(350), mk(360));
+                let mut v11: H = mkh(370);
+                let mut v12 = [v10]() -> i32 { return 6; };
+                unsafe { printf("a%d;", acc); }
+                return mk(380);
+            }
+            let mut v13: E = pass(q0);
+        }
+        if idt(mk(390)) % 3 == 2 || idt(pass(mk(400))) % 2 == 0 {
+            acc += idt(mk(410)) + two(mk(420), pass(mk(430)));
+            if (k) % 4 == 1 {
+                let mut v14: Result<T, T> = Result::Err(mk(440));
+                match pass(v14) {
+                    Result::Ok(v15) => {
+                        q0 = E::Two(mk(460), mk(470));
+                        q0 = pass(q0);
+                    }
+                    Result::Err(v16) => {
+                        let mut v17: W = W { a: mk(480), b: mk(490) };
+                        let mut v18: W = W { a: mk(500), b: mk(510) };
+                    }
+                }
+                acc += idw(pass(W { a: mk(520), b: mk(530) }));
+                eat(W { a: pass(mk(540)), b: mk(550) });
+                unsafe { printf("a%d;", acc); }
+                return mk(560);
+            }
+        } else {
+        }
+    }
+    eat(mk(570));
+    acc += idt(mk(580)) + two(mk(590), pass(mk(600)));
+    let mut v19: i32 = -1;
+    while v19 < 0 {
+        v19 += 1;
+        if k > 0 {
+            q0 = E::N;
+            continue;
+        }
+        if (k + v19) % 2 == 0 { break; }
+        let mut v20: H = mkh(640);
+    }
+    if k > 2 {
+        if (k) % 4 == 2 {
+            acc += idw(pass(W { a: mk(650), b: mk(660) }));
+        }
+        q0 = E::Two(mk(680), mk(690));
+    }
+    unsafe { printf("a%d;", acc); }
+    return mk(700);
+}
+fn main() -> i32 {
+    let mut acc: i32 = 0;
+    {
+        let p: E = E::N;
+        let q: T = f0(0, p);
+        unsafe { printf("|f0 0 =%d\n", acc); }
+    }
+    {
+        let p: E = E::N;
+        let q: T = f0(1, p);
+        unsafe { printf("|f0 1 =%d\n", acc); }
+    }
+    {
+        let p: E = E::Two(mk(180), mk(190));
+        let q: T = f0(2, p);
+        unsafe { printf("|f0 2 =%d\n", acc); }
+    }
+    unsafe { printf("\n"); }
+    return 0;
+}

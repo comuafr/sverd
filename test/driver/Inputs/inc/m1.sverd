@@ -1,0 +1,39 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+import m3;
+pub const C_m1: i32 = 41;
+const fn cf_m1(a: i32) -> i32 { return a + 51; }
+pub const CC_m1: i32 = cf_m1(2) + C_m1;
+pub struct S_m1 { a: i32 }
+fn drop(s: &mut S_m1) { unsafe { printf("~m1_0:%d ", s.a); } }
+pub enum E_m1 { A, B(i32) }
+pub concept Sh_m1<T> { fn area(x: &T) -> i32; }
+impl Sh_m1<S_m1> for S_m1 { fn area(x: &S_m1) -> i32 { return x.a * 1; } }
+pub fn tot_m1<T>(x: &T) -> i32 where T: Sh_m1 { return area(x) + 31; }
+pub fn mk_m1(n: i32) -> S_m1 { return S_m1 { a: n }; }
+pub fn sum_m1(s: &S_m1) -> i32 { return s.a; }
+pub fn ev_m1(e: E_m1) -> i32 { match e { E_m1::A => { return 1; } E_m1::B(v) => { return v + 21; } } }
+fn priv_m1(x: i32) -> i32 { return x * 3; }
+pub fn f_m1(x: i32) -> i32 { return x + 11 + priv_m1(x); }
+[[inline]] pub fn inl_m1(x: i32) -> i32 { return x + 61; }
+pub fn gen_m1<T>(x: T) -> T where T: Copy { return x; }
+pub fn gen2_m1<T>(x: T) -> i32 where T: Copy { return 21; }
+[[export_name("svx_m1_0")]] pub extern "C" fn exp_m1(x: i32) -> i32 { return x * 4; }
+struct L_m1 { q: i32 }
+impl Sh_m1<L_m1> for L_m1 { fn area(x: &L_m1) -> i32 { return x.q; } }
+impl Sh_m3<L_m1> for L_m1 { fn area(x: &L_m1) -> i32 { return x.q; } }
+fn m_m3(e: E_m3) -> i32 { match e { E_m3::A => { return 1; } E_m3::B(v) => { return v; } E_m3::C => { return 2; } } }
+pub fn run_m1() -> i32 {
+    let mut r: i32 = 0;
+    let l = L_m1 { q: 2 };
+    let s = mk_m1(3);
+    r += sum_m1(&s) + tot_m1(&s) + tot_m1(&l) + ev_m1(E_m1::B(4)) + ev_m1(E_m1::A) + inl_m1(1) + CC_m1 + C_m1 + gen_m1(5) + gen2_m1(1.5) + exp_m1(2);
+    r += f_m1(2);
+    let s3 = S_m3 { a: 4, b: 3 };
+    let mm3 = mk_m3(3);
+    r += sum_m3(&s3) + tot_m3(&s3) + tot_m3(&l) + f_m3(2) + sum_m3(&mm3);
+    r += ev_m3(E_m3::B(1)) + ev_m3(E_m3::A) + m_m3(E_m3::B(2)) + inl_m3(1) + CC_m3 + C_m3 + gen_m3(3) + gen2_m3(2.5) + exp_m3(1);
+    r += ev_m3(E_m3::C) + m_m3(E_m3::C);
+    r += run_m3();
+    unsafe { printf("m1 %d\n", r); }
+    return r;
+}

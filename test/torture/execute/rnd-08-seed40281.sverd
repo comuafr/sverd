@@ -1,0 +1,74 @@
+// Random program (generator seed 40281), checksum checked against a Python model: bool, const-k, gmix, gsel, imut, lambda, match-enum, match-int, option, sneg, struct-payload, while.
+// stdout: 16322479360186672543
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Bits<T> requires Copy<T> { fn operator^(a: T, b: T) -> T; fn operator&(a: T, b: T) -> T; fn operator|(a: T, b: T) -> T; fn operator+(a: T, b: T) -> T; }
+fn gmix<T>(a: T, b: T, c: T) -> T where T: Bits { return ((a + b) ^ (c & a)) | b; }
+fn imut<T>(x: &mut T, k: T) where T: Bits { *x = (*x + k) ^ *x; }
+fn gsel<T>(c: bool, a: T, b: T) -> T where T: Copy { if c { return a; } return b; }
+struct S0 { f0: [3]i64 }
+enum E0 { B(i32, isize), A, C(u16, u8), D(usize, S0) }
+fn ev_E0(e: E0) -> i64 {
+  match e {
+    E0::B(q0, q1) => { return (q0 as i64) % 1000i64 + (q1 as i64) % 1000i64; }
+    E0::A => { return 7i64; }
+    E0::C(q0, q1) => { return (q0 as i64) ^ (q1 as i64); }
+    E0::D(q0, q1) => { return (q0 as i64) % 1000i64 + (q1.f0[0] as i64) % 1000i64; }
+  }
+}
+const fn cf0(p0: i32, p1: u64) -> usize {
+  let mut dg: u64 = 8u64;
+  if (((dg) >= (15442602673998165336u64)) || ((48425u16) <= (94u16))) {
+    return 1usize;
+  }
+  match (((((((((-8639939187135358513isize)) > (4341945910637190780isize)) ? p0 : (dg as i32))) == 0i32 || ((63719161i32) == ((-2147483647i32) - 1i32) && (((((-8639939187135358513isize)) > (4341945910637190780isize)) ? p0 : (dg as i32))) == (-1i32))) ? (63719161i32) : ((63719161i32) / (((((-8639939187135358513isize)) > (4341945910637190780isize)) ? p0 : (dg as i32)))))) & 3i32) {
+    0i32 => {
+    }
+    1i32 => {
+    }
+    2i32 => {
+    }
+    _ => {
+    }
+  }
+  dg = (dg ^ (p0 as u64)) * 1099511628211u64;
+  dg = (dg ^ (p1 as u64)) * 1099511628211u64;
+  return ((dg) as usize) ^ (((9223372036854775808usize) as usize));
+}
+const K0: usize = cf0((-2147483647i32), 9223372036854775808u64);
+fn f0(p0: u32, p1: u8) -> [4]i8 {
+  let mut dg: u64 = 96u64;
+  let L2 = [p1](x3: i16) -> u32 {
+    let mut c4: isize = 0;
+    while c4 < 3 {
+      c4 += 1;
+    }
+    return gmix::<u32>(((2453951603u32) + (1506657632u32)), 436187389u32, ((2u32) + (4294967294u32)));
+  };
+  let mut o5: Option<u64> = Option::None;
+  if ((((131isize) == ((-9223372036854775807isize) - 1isize) ? (131isize) : (-(131isize)))) != ((-4611686018427387903isize))) {
+    o5 = Option::Some(((dg) & (((5u64) & (dg)))));
+  }
+  dg = (dg ^ (p0 as u64)) * 1099511628211u64;
+  dg = (dg ^ (p1 as u64)) * 1099511628211u64;
+  match o5 {
+    Option::Some(b6) => { dg = (dg ^ (b6 as u64)) * 1099511628211u64; }
+    Option::None => { dg = (dg ^ 5u64) * 1099511628211u64; }
+  }
+  return [(((63i8) == 0i8 || ((127i8) == ((-127i8) - 1i8) && (63i8) == (-1i8))) ? (127i8) : ((127i8) % (63i8))), gsel::<i8>(((p1) < (p1)), 5i8, 127i8), (-127i8), (((-63i8)) ^ (4i8))];
+}
+fn main() -> i32 {
+  let mut h: u64 = 14695981039346656037u64;
+  let mut r7 = cf0((((-1073741823i32)) / ((((((((441481012i32) as i64) * ((2i32) as i64) > 2147483647i64) || (((441481012i32) as i64) * ((2i32) as i64) < (-2147483648i64))) ? (441481012i32) : ((441481012i32) * (2i32)))) & 7i32) + 1i32)), h);
+  let k8: usize = cf0(((((2i32) > 0i32 && ((-1839026194i32)) > 2147483647i32 - (2i32)) || ((2i32) < 0i32 && ((-1839026194i32)) < ((-2147483647i32) - 1i32) - (2i32))) ? ((-1839026194i32)) : (((-1839026194i32)) + (2i32))), 3108783623636016631u64);
+  let mut r9 = f0((((ev_E0(E0::D((h as usize), S0 { f0: [6799596420543449025i64, (-4611686018427387903i64), 4611686018427387903i64] })) as u32)) | (((6u32) - (138u32)))), ((((251u8) << ((255u8) & 7u8))) >> ((((254u8) % (((255u8) & 7u8) + 1u8))) & 7u8)));
+  let t10: usize = 9223372036854775807usize;
+  imut(&mut r7, t10);
+  h = (h ^ (r7 as u64)) * 1099511628211u64;
+  h = (h ^ (k8 as u64)) * 1099511628211u64;
+  h = (h ^ (r9[0] as u64)) * 1099511628211u64;
+  h = (h ^ (r9[1] as u64)) * 1099511628211u64;
+  h = (h ^ (r9[2] as u64)) * 1099511628211u64;
+  h = (h ^ (r9[3] as u64)) * 1099511628211u64;
+  unsafe { printf("%lu\n", h); }
+  return 0;
+}

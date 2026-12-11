@@ -1,0 +1,5 @@
+// A constant whose const fn hits a run-time panic condition is a compile-time error (3.10): div-zero.
+// error: division by zero
+const fn f(a: u32, b: u32) -> u32 { return a / b; }
+const C: u32 = f(5, 0);
+fn main() -> i32 { return 0; }

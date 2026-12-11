@@ -1,0 +1,55 @@
+// Random integer const fn (seed 60000): constant against run time, every local compared (3.10).
+enum Col { R, G, B }
+struct Out { v13: bool, v19: usize, w22: i8, v23: bool, v24: i64 }
+struct S20 { f0: bool, f1: bool, f2: i8 }
+struct S14 { f0: u8, f1: bool }
+const fn h1(p2: bool, p3: u8, p4: isize) -> bool {
+  let mut x5: bool = (((100u32 * 100u32) * 4294967295u32) <= ((((-8879875184142144174isize) <= p4) ? 1680300932u32 : 3064161265u32) & 0u32));
+  for i6 in 0..2 {
+    if (!true) { return ((max(0u64, 18446744073709551615u64) <= 100u64) && p2); }
+    x5 = ((-10i64) == (-10i64));
+  }
+  return x5;
+}
+const fn h7(n: isize, acc: bool, p8: isize, p9: bool) -> bool {
+  if n <= 0 { return acc; }
+  return h7(n - 1, ((34u8 as i64) <= (((4611686018427387903i64 / 2i64) + ((-2i64) / 2i64)) ^ (-9223372036854775807i64))), p8, p9);
+}
+const fn h10(n: isize, acc: bool, p11: bool) -> bool {
+  if n <= 0 { return acc; }
+  return h10(n - 1, acc, p11);
+}
+const fn f(a12: u16) -> Out {
+  let mut v13: bool = false;
+  if (108u8 > 7u8) {
+    let mut s15 = S14 { f0: ((150u8 >> (97u8 & 7u8)) | (191u8 - 10u8)), f1: (!(a12 > a12)) };
+    s15.f1 = v13;
+    let mut w16: bool = s15.f1;
+    let mut v17: u16 = ((a12 ^ a12) % ((14690263624505834169u64 as u16) | 1u16));
+  }
+  let mut a18: [5]usize = [((5i8 / ((31i8 & 7i8) + 1i8)) as usize), min(6646584348082354079usize, max(3usize, 11312869555953734455usize)), (5791739886854776961usize + (~2usize)), 3203423957206695120usize, (v13 as usize)];
+  a18[(((abs(((-437547037i32) | 5i32) / 2i32)) & 1023i32) as isize % 5isize)] = (8838773215671432433usize * ((10usize | 7321390445125577964usize) + 6058227046896882561usize));
+  a18[(((((-(484478749i32 / 2i32)) & ((-1073741824i32) / (((-3i32) & 7i32) + 1i32)))) & 1023i32) as isize % 5isize)] = 0usize;
+  a18[((((5u16 as i32)) & 1023i32) as isize % 5isize)] = ((0usize << ((false ? 1usize : 10usize) & 63usize)) / (((((5u8 <= 254u8) && v13) as usize) + 7usize) | 1usize));
+  let mut v19: usize = a18[(((((-1073741824i32) / (((-1073741824i32) & 7i32) + 1i32))) & 1023i32) as isize % 5isize)];
+  let mut s21 = S20 { f0: ((1i32 | 10i32) >= min((-1i32), 100i32)), f1: ((!(v19 > v19)) || (5i8 != 10i8)), f2: 10i8 };
+  s21.f2 = ((-54i8) ^ ((1u64 != 8814463324038870059u64) ? (-7i8) : 5i8));
+  let mut w22: i8 = s21.f2;
+  w22 = (-1i8);
+  let mut v23: bool = (((-2147483647i32) | ((7i32 / 2i32) - ((7930715653352356810u64 as i32) / 2i32))) <= (-1403470501i32));
+  let mut v24: i64 = ((5i64 / 2i64) + (((1649396500218079478i64 % 3037000499i64) * (1169499332819353992i64 % 3037000499i64)) / 2i64));
+  return Out { v13: v13, v19: v19, w22: w22, v23: v23, v24: v24 };
+}
+[[noinline]] fn o_u16(x: u16) -> u16 { return x; }
+const C: Out = f(35664u16);
+fn sf64(a: f64, b: f64) -> bool { if a != a { return b != b; } if a != b { return false; } if a == 0.0 { return 1.0 / a == 1.0 / b; } return true; }
+fn sf32(a: f32, b: f32) -> bool { return sf64(a as f64, b as f64); }
+fn main() -> i32 {
+  let r = f(o_u16(35664u16));
+  if C.v13 != r.v13 { return 1; }
+  if C.v19 != r.v19 { return 2; }
+  if C.w22 != r.w22 { return 3; }
+  if C.v23 != r.v23 { return 4; }
+  if C.v24 != r.v24 { return 5; }
+  return 0;
+}

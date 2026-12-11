@@ -1,0 +1,8 @@
+// A candidate with a `where N > 0` condition loses to nobody: against an unconstrained one the call is ambiguous (plan 3.7).
+// error: ambiguous call to 'sz' with arguments (&[4]f64)
+fn sz<N: isize>(x: &[N]f64) -> i32 where N > 0 { return 1; }
+fn sz<N: isize>(x: &[N]f64) -> i32 { return 2; }
+fn main() -> i32 {
+    let z = [0.0; 4];
+    return sz(&z);
+}

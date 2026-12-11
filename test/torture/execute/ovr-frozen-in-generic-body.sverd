@@ -1,0 +1,30 @@
+// A call inside a generic body is resolved with the constraints of the generic only; every instance keeps that choice (plan 3.7, 3.9).
+concept A<T> { fn a(x: &T) -> i32; }
+concept B<T> requires A<T> { fn b(x: &T) -> i32; }
+struct Q { v: i32 }
+struct R { v: i32 }
+fn a(x: &Q) -> i32 { return 1; }
+fn b(x: &Q) -> i32 { return 1; }
+fn a(x: &R) -> i32 { return 1; }
+fn pick<T>(x: &T) -> i32 { return 10; }
+fn pick<T>(x: &T) -> i32 where T: A { return 20; }
+fn pick<T>(x: &T) -> i32 where T: B { return 30; }
+fn viaplain<T>(x: &T) -> i32 { return pick(x); }
+fn viaA<T>(x: &T) -> i32 where T: A { return pick(x); }
+fn viaB<T>(x: &T) -> i32 where T: B { return pick(x); }
+fn viaCopy<T>(x: &T) -> i32 where T: Copy { return pick(x); }
+fn nest<T>(x: &T) -> i32 where T: B { return viaA(x) + viaplain(x) + viaB(x); }
+fn main() -> i32 {
+    let q = Q { v: 1 }; let r = R { v: 1 }; let i: i32 = 3;
+    if viaplain(&q) != 10 { return 1; }
+    if viaA(&q) != 20 { return 2; }
+    if viaB(&q) != 30 { return 3; }
+    if viaplain(&r) != 10 { return 4; }
+    if viaA(&r) != 20 { return 5; }
+    if viaCopy(&q) != 10 { return 6; }
+    if nest(&q) != 60 { return 7; }
+    if pick(&i) != 10 { return 8; }
+    if pick(&q) != 30 { return 9; }
+    if pick(&r) != 20 { return 10; }
+    return 0;
+}

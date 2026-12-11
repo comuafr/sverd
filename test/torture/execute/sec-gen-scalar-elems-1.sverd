@@ -1,0 +1,55 @@
+// Scalar element assignments and compound assignments through chains of sections (generated program, seed 500001; expected output from a Python model)
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn dump_i64_1(v: View<i64, 1, Strided>) {
+  unsafe { printf("[%lld]:", v.extent(0)); }
+  for i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i64_2(v: View<i64, 2, Strided>) {
+  unsafe { printf("[%lld %lld]:", v.extent(0), v.extent(1)); }
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0, i1]); } }
+  unsafe { printf("\n"); }
+}
+fn fill_i64_1(v: View<mut i64, 1, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0] = x as i64;
+    n += 1;
+  }
+}
+fn fill_i64_2(v: View<mut i64, 2, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1] = x as i64;
+    n += 1;
+  }
+}
+fn main() -> i32 {
+  let k0: i64 = 5i64;
+  let k1: i64 = (-3i64);
+  let mut A0 = Array::<i64, 1>::new(id(1));
+  fill_i64_1(A0, 0);
+  let mut A1 = Array::<i64, 2>::new(id(2), 6);
+  fill_i64_2(A1, 1);
+  let mut A2 = Array::<i64, 2>::new(3, 2);
+  fill_i64_2(A2, 2);
+  A0[..] += (A0[..] / 7);
+  A0[1..id(1)][..] += (-(A2[2..2, 1] / (-2)));
+  A0[1..] -= (-min(A1[2..2, 4][0..0], k0));
+  A0[..][..] *= (-(A1[1, 0..id(6)][id(2)..id(3)] * A0[..]));
+  A1[id(0), A1.extent(1) - 3..6][1..id(2)] -= (k0 + (-k0));
+  A0[..][id(1)..] /= 2;
+  A1[id(1)..1, 5] = abs((A0[..][0..id(0)] - A1[0..A1.extent(0), ..][id(2).., 0][..]));
+  A0[0..0][0..id(0)][..] = (k0 - A2[0, ..][id(2)..2]);
+  A0[0] = ((5i64 * 0i64) * (A2[.., 0][id(1)] - (-1i64)));
+  dump_i64_1(A0);
+  dump_i64_2(A1);
+  dump_i64_2(A2);
+  return 0;
+}
+// stdout: [1]: 0
+// stdout: [2 6]: -2 5 1 -3 4 0 -4 3 -1 -5 2 -2
+// stdout: [3 2]: 1 -3 4 0 -4 3

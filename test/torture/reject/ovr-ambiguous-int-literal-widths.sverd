@@ -1,0 +1,7 @@
+// An unsuffixed literal is ambiguous between u8 and i64 when no candidate takes isize (plan 3.7, test/sema/overload).
+// error: ambiguous call to 'k' with arguments (isize)
+// error: candidate: fn(u8) -> i32
+// error: candidate: fn(i64) -> i32
+fn k(x: u8) -> i32 { return 1; }
+fn k(x: i64) -> i32 { return 2; }
+fn main() -> i32 { return k(7); }

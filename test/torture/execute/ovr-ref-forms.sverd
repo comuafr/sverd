@@ -1,0 +1,30 @@
+// Overloads on T, &T and &mut T: the written form selects, no implicit borrow for functions (plan 3.7).
+struct P { x: i32 }
+fn f(p: P) -> i32 { return 1; }
+fn f(p: &P) -> i32 { return 2; }
+fn f(p: &mut P) -> i32 { return 3; }
+fn g(p: &P) -> i32 { return 4; }
+fn g(p: &mut P) -> i32 { return 5; }
+fn h(x: i32) -> i32 { return 6; }
+fn h(x: &i32) -> i32 { return 7; }
+fn h(x: &mut i32) -> i32 { return 8; }
+fn h(x: *i32) -> i32 { return 9; }
+fn main() -> i32 {
+    let mut p = P { x: 1 };
+    let mut n: i32 = 5;
+    if f(P { x: 2 }) != 1 { return 1; }
+    if f(&p) != 2 { return 2; }
+    if f(&mut p) != 3 { return 3; }
+    if g(&p) != 4 { return 4; }
+    if g(&mut p) != 5 { return 5; }
+    if h(n) != 6 { return 6; }
+    if h(&n) != 7 { return 7; }
+    if h(&mut n) != 8 { return 8; }
+    if h(3) != 6 { return 9; }
+    let r = &p;
+    if g(r) != 4 { return 10; }
+    if f(r) != 2 { return 11; }
+    let q = &mut p;
+    if g(q) != 5 { return 12; }
+    return 0;
+}

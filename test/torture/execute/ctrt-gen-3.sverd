@@ -1,0 +1,110 @@
+// Random integer const fn (seed 60004): constant against run time, every local compared (3.10).
+enum Col { R, G, B }
+struct Out { v2: bool, v13: bool, v15: i32, v34: u8 }
+const fn f(a1: bool) -> Out {
+  let mut v2: bool = (100usize > 0usize);
+  for i3 in 1..0 {
+    let mut v4: bool = (((149u8 >= (7u8 + 95u8)) && (0u16 == (1u16 << (65535u16 & 15u16)))) || (v2 != true));
+    let mut a5: [1]bool = [v2];
+    a5[((((-384629182i32)) & 1023i32) as isize % 1isize)] = ((-7isize) < ((((i3 % 3037000499isize) * ((-5320424805770929611isize) % 3037000499isize)) / 2isize) - (5isize / 2isize)));
+    let mut a6 = a5;
+    a6[((((((((3621187958u32 >= 1u32) || (7938582423726890714usize < 13302981111492973764usize)) && (true != true)) ? (-5i32) : 1927208718i32) | (i3 as i32))) & 1023i32) as isize % 1isize)] = true;
+    a5[((((-480349567i32)) & 1023i32) as isize % 1isize)] = a6[((((-1i32)) & 1023i32) as isize % 1isize)];
+    let mut v7: bool = a5[(((1801051085i32) & 1023i32) as isize % 1isize)];
+    let mut k8: isize = 0;
+    while k8 < 6 {
+      k8 += 1;
+      if (v7 != v2) { continue; }
+      let mut v9: bool = v7;
+      match 0usize {
+        3 => {
+          let mut a10: [5]u64 = [((((10u16 != 10u16) || (i3 != 3isize)) ? 5u64 : 7642656923518062971u64) ^ (100u64 % (16325337832136296570u64 | 1u64))), (4339696345775830513u64 ^ 18398242141888793389u64), 12397388901357491347u64, (7u64 * 16476367085988800435u64), 18446744073709551614u64];
+          a10[((((-1073741824i32)) & 1023i32) as isize % 5isize)] = (0u64 - ((~17033206820564261777u64) & 1u64));
+          a10[(((2147483647i32) & 1023i32) as isize % 5isize)] = (3748575218937724617u64 * 100u64);
+          a10[(((((-2147483648i32) % (((-2147483647i32) & 7i32) + 1i32))) & 1023i32) as isize % 5isize)] = 6104272996850936155u64;
+          let mut a11 = a10;
+          a11[(((2i32) & 1023i32) as isize % 5isize)] = 7u64;
+          a10[((((0i32 ^ ((-1228084446i32) % ((2103398640i32 & 7i32) + 1i32)))) & 1023i32) as isize % 5isize)] = a11[(((((-9223372036854775807i64) as i32)) & 1023i32) as isize % 5isize)];
+          let mut v12: u64 = a10[(((((-268311228i32) | 1813870279i32)) & 1023i32) as isize % 5isize)];
+        }
+        _ => {
+          v9 = (v9 || v7);
+        }
+      }
+    }
+  }
+  let mut v13: bool = (5usize < 2714398174755949515usize);
+  let mut a14: [5]i32 = [0i32, max((-(1i32 / 2i32)), (-85342286i32)), ((7400652322434824129i64 > (-9223372036854775807i64)) ? ((-7i32) | (-947820230i32)) : ((-71288223i32) >> (10i32 & 31i32))), (6656969119344041933usize as i32), (-1i32)];
+  a14[((((4779938879228213224usize as i32)) & 1023i32) as isize % 5isize)] = ((10i32 % 46341i32) * ((-1461070794i32) % 46341i32));
+  let mut v15: i32 = a14[(((((((3i32 / 2i32) - ((-5i32) / 2i32)) / 2i32) + ((-3i32) / 2i32))) & 1023i32) as isize % 5isize)];
+  if false {
+    let mut k16: isize = 0;
+    while k16 < 3 {
+      k16 += 1;
+      match 18446744073709551615usize {
+        0 => {
+          let mut g17: [1][2]bool = [[((5i64 << (1i64 & 63i64)) >= 7i64), false]];
+          g17[0][1] = (a1 == false);
+          let mut g18 = g17;
+          g18[0] = g17[0];
+          g17[0][1] = g18[0][1];
+          let mut v19: bool = g17[0][0];
+        }
+        _ => {
+          let mut a20: [1]i64 = [((0i64 as u64) as i64)];
+          a20[(((((v15 / 2i32) + (v15 / 2i32))) & 1023i32) as isize % 1isize)] = (((-(100i64 / 2i64)) & (-7i64)) << ((100i64 >> (((9223372036854775806i64 % 3037000499i64) * (4227641794771770284i64 % 3037000499i64)) & 63i64)) & 63i64));
+          let mut a21 = a20;
+          a21[((((max(v15, (-527758566i32)) << ((v15 ^ v15) & 31i32))) & 1023i32) as isize % 1isize)] = (10i64 << (max((-1896220201311830501i64), (10i64 << (1i64 & 63i64))) & 63i64));
+          a20[(((v15) & 1023i32) as isize % 1isize)] = a21[(((v15) & 1023i32) as isize % 1isize)];
+          let mut v22: i64 = a20[(((v15) & 1023i32) as isize % 1isize)];
+        }
+      }
+    }
+  } else {
+    let mut v23: bool = ((((-((-8122328836594212803isize) / 2isize)) >= (-3isize)) || false) == v13);
+    let mut e24: Col = (v23 != v13) ? Col::R : Col::B;
+    match e24 {
+      Col::R => {
+        let mut a25: [3]i64 = [100i64, (-9223372036854775807i64), (-(1i64 / 2i64))];
+        a25[((((v15 % ((((v15 / 2i32) - (v15 / 2i32)) & 7i32) + 1i32))) & 1023i32) as isize % 3isize)] = 52890754511110216i64;
+        a25[((((-(7i32 / 2i32))) & 1023i32) as isize % 3isize)] = 6483150331799158088i64;
+        let mut v26: i64 = a25[(((v15) & 1023i32) as isize % 3isize)];
+      }
+      Col::G => {
+        let mut a27: [4]u64 = [1u64, 1u64, 12109534617226413385u64, ((((137u8 > 0u8) || (((v15 >= v15) || (6633954120676874944usize >= 7817389680376795122usize)) || (41679u16 < 9541u16))) || (11281285926268696744usize >= 100usize)) ? 7u64 : 17677953343357560451u64)];
+        a27[((((v15 / ((v15 & 7i32) + 1i32))) & 1023i32) as isize % 4isize)] = (min((5u64 | 10895389173503404558u64), (0u8 as u64)) | ((10u64 << (13020013414932828582u64 & 63u64)) + 3u64));
+        a27[(((max(v15, ((v15 / 2i32) + (v15 / 2i32)))) & 1023i32) as isize % 4isize)] = 15771653430971365684u64;
+        a27[((((-294026428i32)) & 1023i32) as isize % 4isize)] = 12193803788180037746u64;
+        let mut a28 = a27;
+        a28[(((v15) & 1023i32) as isize % 4isize)] = 5u64;
+        a27[(((v15) & 1023i32) as isize % 4isize)] = a28[(((((v15 >> (v15 & 31i32)) % ((v15 & 7i32) + 1i32))) & 1023i32) as isize % 4isize)];
+        let mut v29: u64 = a27[(((max(v15, (((-2i32) % 46341i32) * (v15 % 46341i32)))) & 1023i32) as isize % 4isize)];
+      }
+      Col::B => {
+        let mut a30: [5]u8 = [141u8, (3u8 - (127u8 >> (0u8 & 7u8))), 37u8, (((-1365i16) > (-29479i16)) ? 5u8 : (0u8 >> (5u8 & 7u8))), 1u8];
+        a30[(((v15) & 1023i32) as isize % 5isize)] = 109u8;
+        let mut v31: u8 = a30[(((0i32) & 1023i32) as isize % 5isize)];
+      }
+    }
+    let mut v32: u32 = (e24 as u32) + 1870642022u32 / 4u32 + ((e24 == Col::G) as u32);
+  }
+  let mut a33: [4]u8 = [127u8, (max(0u8, 166u8) % (177u8 | 1u8)), ((false && false) as u8), 154u8];
+  a33[(((5i32) & 1023i32) as isize % 4isize)] = max(((0u8 - 255u8) * (203u8 % (130u8 | 1u8))), 100u8);
+  let mut v34: u8 = a33[(((((abs(v15 / 2i32) / 2i32) - (v15 / 2i32))) & 1023i32) as isize % 4isize)];
+  v2 = true;
+  v13 = (true || ((0u64 - 18446744073709551615u64) != 7236468625675591156u64));
+  v2 = true;
+  return Out { v2: v2, v13: v13, v15: v15, v34: v34 };
+}
+[[noinline]] fn o_bool(x: bool) -> bool { return x; }
+const C: Out = f(false);
+fn sf64(a: f64, b: f64) -> bool { if a != a { return b != b; } if a != b { return false; } if a == 0.0 { return 1.0 / a == 1.0 / b; } return true; }
+fn sf32(a: f32, b: f32) -> bool { return sf64(a as f64, b as f64); }
+fn main() -> i32 {
+  let r = f(o_bool(false));
+  if C.v2 != r.v2 { return 1; }
+  if C.v13 != r.v13 { return 2; }
+  if C.v15 != r.v15 { return 3; }
+  if C.v34 != r.v34 { return 4; }
+  return 0;
+}

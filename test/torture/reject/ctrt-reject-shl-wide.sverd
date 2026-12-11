@@ -1,0 +1,5 @@
+// A constant whose const fn hits a run-time panic condition is a compile-time error (3.10): shl-wide.
+// error: shift by 8 is out of range for 'u8'
+const fn f(a: u8, b: u8) -> u8 { return a << b; }
+const C: u8 = f(1, 8);
+fn main() -> i32 { return 0; }

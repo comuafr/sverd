@@ -1,0 +1,60 @@
+// Loops with positive and negative steps, inclusive and exclusive, over strided views (generated program, seed 500001; expected output from a Python model)
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn dump_i64_1(v: View<i64, 1, Strided>) {
+  unsafe { printf("[%lld]:", v.extent(0)); }
+  for i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i64_2(v: View<i64, 2, Strided>) {
+  unsafe { printf("[%lld %lld]:", v.extent(0), v.extent(1)); }
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0, i1]); } }
+  unsafe { printf("\n"); }
+}
+fn fill_i64_1(v: View<mut i64, 1, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0] = x as i64;
+    n += 1;
+  }
+}
+fn fill_i64_2(v: View<mut i64, 2, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1] = x as i64;
+    n += 1;
+  }
+}
+fn ret_i64_1_head(v: View<mut i64, 1, Strided>, k: isize) -> View<mut i64, 1, Strided> { return v[..k]; }
+fn ret_i64_1_tail(v: View<mut i64, 1, Strided>, k: isize) -> View<mut i64, 1, Strided> { return v[k..]; }
+fn ret_i64_2_head(v: View<mut i64, 2, Strided>, k: isize) -> View<mut i64, 2, Strided> { return v[..k, ..]; }
+fn steps_i64_up_CS(v: View<mut i64, 1>, a: isize, b: isize, s: isize, k: i64) { for i in a..b step s { v[i] += k; v[i] += 1i64; } }
+fn steps_i64_upi_CS(v: View<mut i64, 1>, a: isize, b: isize, s: isize, k: i64) { for i in a..=b step s { v[i] += k; } }
+fn steps_i64_down_CS(v: View<mut i64, 1>, a: isize, b: isize, s: isize, k: i64) { for i in a..=b step s { v[i] -= k; } }
+fn steps_i64_downx_CS(v: View<mut i64, 1>, a: isize, b: isize, s: isize, k: i64) { for i in a..b step s { v[i] = v[i] * 2i64 + k; } }
+fn main() -> i32 {
+  let k0: i64 = 5i64;
+  let k1: i64 = (-3i64);
+  let mut A0 = Array::<i64, 1>::new(id(1));
+  fill_i64_1(A0, 0);
+  let mut A1 = Array::<i64, 2>::new(id(2), 6);
+  fill_i64_2(A1, 1);
+  let mut A2 = Array::<i64, 2>::new(3, 2);
+  fill_i64_2(A2, 2);
+  steps_i64_down_CS(A0[..], id(0), id(0), id(-1), 5i64);
+  let w0 = ret_i64_1_head(A1[1, id(2)..4], 2);
+  let w1 = ret_i64_2_head(A1, 0);
+  let w2 = ret_i64_1_head(A2[2..2, 1][..], 0);
+  let w3 = ret_i64_1_tail(A2[..A2.extent(0) - 2, 0][..0][..], id(0));
+  let w4 = w1[.., ..w1.extent(1) - 1][0..id(0), id(2)..id(3)];
+  let w5 = ret_i64_2_head(A1, 0);
+  dump_i64_1(A0);
+  dump_i64_2(A1);
+  dump_i64_2(A2);
+  return 0;
+}
+// stdout: [1]: -10
+// stdout: [2 6]: -2 5 1 -3 4 0 -4 3 -1 -5 2 -2
+// stdout: [3 2]: 1 -3 4 0 -4 3

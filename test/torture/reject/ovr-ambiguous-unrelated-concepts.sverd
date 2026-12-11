@@ -1,0 +1,14 @@
+// Two concepts that neither implies the other: a type with both is ambiguous, and the notes name the candidates (plan 3.7).
+// error: ambiguous call to 'pick' with arguments (&Q)
+// error: candidate: fn(&T) -> i32
+concept A<T> { fn a(x: &T) -> i32; }
+concept C<T> { fn c(x: &T) -> i32; }
+struct Q { v: i32 }
+fn a(x: &Q) -> i32 { return 1; }
+fn c(x: &Q) -> i32 { return 1; }
+fn pick<T>(x: &T) -> i32 where T: A { return 1; }
+fn pick<T>(x: &T) -> i32 where T: C { return 2; }
+fn main() -> i32 {
+    let q = Q { v: 1 };
+    return pick(&q);
+}

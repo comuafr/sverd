@@ -1,0 +1,106 @@
+// Generated lifetime program (seed 5204): move-only values through moves, branches, loops, match, try, ternaries and lambdas; every c<id> has a d<id>, same trace at every option set.
+// stdout: c110;ch290;c7290;dh290;d7290;a7582;c300;d110;|f0 0 =0
+// stdout: d300;c120;c190;c240;d240;d190;ch290;c7290;dh290;d7290;a7582;c300;d120;|f0 1 =0
+// stdout: d300;c130;ch290;c7290;dh290;d7290;a7582;c300;d130;|f0 2 =0
+// stdout: d300;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn malloc(n: usize) -> *mut void; fn free(p: *mut void); }
+struct T { id: i32, p: *mut i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); free(t.p as *mut void); } }
+fn mk(i: i32) -> T { unsafe { printf("c%d;", i); let p = malloc(4) as *mut i32; *p = i; return T { id: i, p: p }; } }
+struct W { a: T, b: T }
+enum E { N, One(T), Two(T, T) }
+struct H { arr: Array<i32, 1>, t: T, id: i32 }
+fn drop(h: &mut H) { unsafe { printf("dh%d;", h.id); } }
+fn mkh(i: i32) -> H {
+    unsafe { printf("ch%d;", i); }
+    let mut a = Array::<i32, 1>::new(3);
+    for j in 0..3 { a[j] = i + j as i32; }
+    return H { arr: a, t: mk(i + 7000), id: i };
+}
+fn idt(t: T) -> i32 { return t.id; }
+fn idw(w: W) -> i32 { return w.a.id * 2 + w.b.id; }
+fn idh(h: H) -> i32 { return h.t.id + h.arr[2]; }
+fn two(a: T, b: T) -> i32 { return a.id - b.id; }
+fn eat<X>(x: X) { }
+fn setx<X>(r: &mut X, v: X) { *r = v; }
+fn pass<X>(x: X) -> X { return x; }
+fn so(k: i32) -> Option<i32> { if k % 4 == 1 { return Option::None; } return Option::Some(k); }
+fn sr(k: i32) -> Result<i32, T> { if k % 4 == 1 { return Result::Err(mk(900 + k)); } return Result::Ok(k); }
+fn f0(k: i32, p: Result<T, T>) -> T {
+    let mut acc: i32 = 0;
+    let mut q0: Result<T, T> = p;
+    let mut v1: E = E::N;
+    match pass(v1) {
+        E::N => {
+            let mut v2: Option<T> = Option::None;
+            match pass(v2) {
+                Option::Some(v3) => {
+                    let mut v4: Result<T, T> = Result::Err(v3);
+                    match &q0 { Result::Ok(a) => { acc += a.id; } Result::Err(b) => { acc += b.id + 1; } }
+                }
+                Option::None => {
+                }
+            }
+        }
+        E::One(v5) => {
+            let mut q0: Result<T, T> = Result::Ok(mk(140));
+        }
+        E::Two(v6, v7) => {
+            let mut v8: W = W { a: mk(150), b: mk(160) };
+            match q0 {
+                Result::Ok(_) => {
+                    eat(((k) % 4 == 2) ? v8 : W { a: mk(170), b: mk(180) });
+                }
+                Result::Err(_) => {
+                    let mut v10: W = pass(v8);
+                }
+            }
+        }
+    }
+    if (k) % 2 == 0 {
+        q0 = pass(q0);
+        q0 = pass(q0);
+    } else {
+        let mut q0: Result<T, T> = Result::Err(mk(190));
+        if (k) % 4 == 3 {
+            match &mut q0 { Result::Ok(a) => { *a = mk(200); } Result::Err(a) => { acc += a.id; *a = mk(210); } }
+            eat(((k) % 3 == 2) ? q0 : Result::Err(mk(220)));
+            unsafe { printf("a%d;", acc); }
+            return mk(230);
+        }
+        if (k) % 3 == 1 {
+            q0 = pass(q0);
+            let mut v12: Option<T> = Option::Some(mk(240));
+        } else {
+            eat(E::Two(mk(250), mk(260)));
+            q0 = pass(q0);
+            let mut v13: Result<T, T> = Result::Err(mk(270));
+            setx(&mut q0, v13);
+            q0 = Result::Ok(mk(280));
+        }
+    }
+    acc += idh(mkh(290));
+    let mut v14: Result<T, T> = pass(q0);
+    unsafe { printf("a%d;", acc); }
+    return mk(300);
+}
+fn main() -> i32 {
+    let mut acc: i32 = 0;
+    {
+        let p: Result<T, T> = Result::Ok(mk(110));
+        let q: T = f0(0, p);
+        unsafe { printf("|f0 0 =%d\n", acc); }
+    }
+    {
+        let p: Result<T, T> = Result::Err(mk(120));
+        let q: T = f0(1, p);
+        unsafe { printf("|f0 1 =%d\n", acc); }
+    }
+    {
+        let p: Result<T, T> = Result::Err(mk(130));
+        let q: T = f0(2, p);
+        unsafe { printf("|f0 2 =%d\n", acc); }
+    }
+    unsafe { printf("\n"); }
+    return 0;
+}

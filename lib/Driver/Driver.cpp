@@ -242,6 +242,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.Prelude = false;
     } else if (A == "-fcheck-alias") {
       O.Lower.CheckAlias = true;
+    } else if (A == "-fcheck-alias=strict") {
+      return Fail("'-fcheck-alias=strict' is not supported yet");
     } else if (A == "-fassert" || A == "-fno-assert") {
       O.Lower.Asserts = A == "-fassert";
     } else if (A == "--verify") {

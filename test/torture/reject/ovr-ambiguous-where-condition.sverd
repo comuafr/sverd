@@ -1,0 +1,9 @@
+// Two viable candidates that differ only by a boolean predicate are ambiguous: predicates are opaque (plan 3.7).
+// error: ambiguous call to 'lone' with arguments (&[3]f64)
+// error: candidate: fn(&[N]f64) -> i32
+fn lone<N: isize>(x: &[N]f64) -> i32 where N > 2 { return 4; }
+fn lone<N: isize>(x: &[N]f64) -> i32 where N > 2, N < 10 { return 5; }
+fn main() -> i32 {
+    let f3 = [0.0; 3];
+    return lone(&f3);
+}

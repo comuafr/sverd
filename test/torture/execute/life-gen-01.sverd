@@ -1,0 +1,98 @@
+// Generated lifetime program (seed 5317): move-only values through moves, branches, loops, match, try, ternaries and lambdas; every c<id> has a d<id>, same trace at every option set.
+// stdout: c110;c110;c120;d120;d110;c160;c170;d160;c190;d170;c200;c210;d210;c220;c230;d230;d220;d200;ch240;c7240;a480;dh240;d7240;d190;d110;|f0 0 =1
+// stdout: c120;c110;c120;d120;c140;d140;d110;c160;c170;d160;c171;d170;c191;d171;c201;c210;d210;c220;c230;d230;d220;d201;ch240;c7240;a601;dh240;d7240;d191;d120;|f0 1 =2
+// stdout: c130;c110;c120;d120;c140;d140;c150;d130;d110;c111;c121;d121;c141;d141;c151;d150;d111;c112;c122;d122;c142;d142;c152;d151;d112;c160;c170;d160;c190;d170;c200;c210;d210;c220;c230;d230;d220;d200;ch240;c7240;a1134;dh240;d7240;d190;d152;|f0 2 =3
+// stdout: 
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn malloc(n: usize) -> *mut void; fn free(p: *mut void); }
+struct T { id: i32, p: *mut i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); free(t.p as *mut void); } }
+fn mk(i: i32) -> T { unsafe { printf("c%d;", i); let p = malloc(4) as *mut i32; *p = i; return T { id: i, p: p }; } }
+struct W { a: T, b: T }
+enum E { N, One(T), Two(T, T) }
+struct H { arr: Array<i32, 1>, t: T, id: i32 }
+fn drop(h: &mut H) { unsafe { printf("dh%d;", h.id); } }
+fn mkh(i: i32) -> H {
+    unsafe { printf("ch%d;", i); }
+    let mut a = Array::<i32, 1>::new(3);
+    for j in 0..3 { a[j] = i + j as i32; }
+    return H { arr: a, t: mk(i + 7000), id: i };
+}
+fn idt(t: T) -> i32 { return t.id; }
+fn idw(w: W) -> i32 { return w.a.id * 2 + w.b.id; }
+fn idh(h: H) -> i32 { return h.t.id + h.arr[2]; }
+fn two(a: T, b: T) -> i32 { return a.id - b.id; }
+fn eat<X>(x: X) { }
+fn setx<X>(r: &mut X, v: X) { *r = v; }
+fn pass<X>(x: X) -> X { return x; }
+fn so(k: i32) -> Option<i32> { if k % 4 == 1 { return Option::None; } return Option::Some(k); }
+fn sr(k: i32) -> Result<i32, T> { if k % 4 == 1 { return Result::Err(mk(900 + k)); } return Result::Ok(k); }
+fn f0(k: i32, p: T) -> Option<i32> {
+    let mut acc: i32 = 0;
+    let mut q0: T = p;
+    for i in 0..3 {
+        let mut v1: Option<T> = Option::Some(mk(110 + i as i32));
+        acc += q0.id;
+        match v1 {
+            Option::Some(_) => {
+                let mut v2: T = mk(120 + i as i32);
+            }
+            Option::None => {
+                if (k + i as i32) % 4 == 1 {
+                    q0 = mk(130);
+                    let v3: i32 = try so(k + i as i32 + 2);
+                    acc += v3;
+                    continue;
+                }
+            }
+        }
+        if (k) % 3 == 0 { break; }
+        match &v1 { Option::Some(a) => { acc += a.id; } Option::None => { acc += 2; } }
+        let mut v4: Option<T> = Option::Some(mk(140 + i as i32));
+        match pass(v4) {
+            Option::Some(v5) => {
+            }
+            Option::None => {
+                eat(((k + i as i32) % 2 == 1) ? v1 : Option::None);
+            }
+        }
+        if (k + i as i32) % 4 == 1 { break; }
+        let mut v7: T = mk(150 + i as i32);
+        setx(&mut q0, v7);
+        if (k) % 4 == 1 { break; }
+    }
+    let mut v8 = [q0]() -> i32 { return 4; };
+    let mut v9: Result<T, T> = Result::Ok(mk(160));
+    for i in 0..4 {
+        v9 = Result::Err(mk(170 + i as i32));
+        if (k + i as i32) % 2 == 0 {
+            match &mut v9 { Result::Ok(a) => { *a = mk(180 + i as i32); } Result::Err(a) => { acc += a.id; *a = mk(190 + i as i32); } }
+            let mut v10: Result<T, T> = Result::Err(mk(200 + i as i32));
+            acc += idt(mk(210)) + two(mk(220), pass(mk(230)));
+            break;
+        }
+    }
+    let mut v11: Result<T, T> = pass(v9);
+    let mut v12: H = mkh(240);
+    unsafe { printf("a%d;", acc); }
+    return Option::None;
+}
+fn main() -> i32 {
+    let mut acc: i32 = 0;
+    {
+        let p: T = mk(110);
+        match f0(0, p) { Option::Some(x) => { acc += x; } Option::None => { acc += 1; } }
+        unsafe { printf("|f0 0 =%d\n", acc); }
+    }
+    {
+        let p: T = mk(120);
+        match f0(1, p) { Option::Some(x) => { acc += x; } Option::None => { acc += 1; } }
+        unsafe { printf("|f0 1 =%d\n", acc); }
+    }
+    {
+        let p: T = mk(130);
+        match f0(2, p) { Option::Some(x) => { acc += x; } Option::None => { acc += 1; } }
+        unsafe { printf("|f0 2 =%d\n", acc); }
+    }
+    unsafe { printf("\n"); }
+    return 0;
+}

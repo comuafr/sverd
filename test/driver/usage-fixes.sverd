@@ -9,3 +9,5 @@
 // CPU-NOT: LLVM ERROR
 // DASH: sverdc: error: a program cannot be written to standard output ('-o -')
 fn main() -> i32 { return 0; }
+// RUN: not %sverdc -fcheck-alias=strict %s -o %t 2>&1 | %FileCheck %s --check-prefix=STRICT
+// STRICT: sverdc: error: '-fcheck-alias=strict' is not supported yet

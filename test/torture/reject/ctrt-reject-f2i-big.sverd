@@ -1,0 +1,5 @@
+// A constant whose const fn hits a run-time panic condition is a compile-time error (3.10): f2i-big.
+// error: to 'i64' is out of range
+const fn f(a: f64) -> i64 { return a as i64; }
+const C: i64 = f(9223372036854775808.0);
+fn main() -> i32 { return 0; }

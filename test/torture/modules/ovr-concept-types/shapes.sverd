@@ -1,0 +1,12 @@
+module shapes;
+pub concept Area<T> { fn area(x: &T) -> f64; }
+pub concept Perim<T> requires Area<T> { fn perim(x: &T) -> f64; }
+pub struct Sq { pub s: f64 }
+pub struct Tri { pub s: f64 }
+pub struct Dot { pub s: f64 }
+pub fn area(x: &Sq) -> f64 { return x.s * x.s; }
+pub fn perim(x: &Sq) -> f64 { return 4.0 * x.s; }
+pub fn area(x: &Tri) -> f64 { return x.s; }
+pub fn describe<T>(x: &T) -> i32 { return 1; }
+pub fn describe<T>(x: &T) -> i32 where T: Area { return 2; }
+pub fn describe<T>(x: &T) -> i32 where T: Perim { return 3; }

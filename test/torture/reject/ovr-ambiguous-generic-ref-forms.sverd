@@ -1,0 +1,8 @@
+// Generic overloads on &T and &mut T do not order each other: a `&mut` argument also reaches &T by coercion (plan 3.7: the signature shape does not break ties).
+// error: ambiguous call to 'f' with arguments (&mut i32)
+fn f<T>(x: &T) -> i32 { return 1; }
+fn f<T>(x: &mut T) -> i32 { return 2; }
+fn main() -> i32 {
+    let mut n: i32 = 1;
+    return f(&mut n);
+}

@@ -1,0 +1,6 @@
+module ma;
+pub fn f(x: i32) -> i32 { return 11; }
+fn f(x: f64) -> i32 { return 12; }
+pub fn g(x: i32) -> i32 { return 21; }
+pub fn callf() -> i32 { return f(1.5); }
+pub fn both() -> i32 { return f(1i32) * 1000 + f(2.5); }

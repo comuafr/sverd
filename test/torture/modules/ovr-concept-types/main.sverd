@@ -1,0 +1,15 @@
+// Concept-based overloads declared in one module, the types in another and the call in a third: most-constrained choice does not depend on the caller; a local overload for a local type is exact.
+import shapes;
+struct Own { s: f64 }
+fn area(x: &Own) -> f64 { return 1.0; }
+fn describe(x: &Own) -> i32 { return 4; }
+fn main() -> i32 {
+    let q = Sq { s: 2.0 }; let t = Tri { s: 3.0 }; let d = Dot { s: 1.0 }; let o = Own { s: 1.0 };
+    if describe(&q) != 3 { return 1; }
+    if describe(&t) != 2 { return 2; }
+    if describe(&d) != 1 { return 3; }
+    if describe(&o) != 4 { return 4; }
+    if area(&q) != 4.0 { return 5; }
+    if area(&o) != 1.0 { return 6; }
+    return 0;
+}

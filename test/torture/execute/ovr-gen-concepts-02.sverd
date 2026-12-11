@@ -1,0 +1,31 @@
+// Generated (ovr generator, seed 11): most-constrained choice among 4 candidates on concepts A, B (requires A), C and Copy, against a model of plan 3.7; types without a unique winner are left out.
+concept A<T> { fn a(x: &T) -> i32; }
+concept B<T> requires A<T> { fn b(x: &T) -> i32; }
+concept C<T> { fn c(x: &T) -> i32; }
+struct Q { v: i32 } struct R { v: i32 } struct S { v: i32 } struct U { v: i32 } struct V { v: i32 }
+struct M { v: Array<f64, 1> } struct N { v: Array<f64, 1> }
+fn a(x: &Q) -> i32 { return 1; } fn b(x: &Q) -> i32 { return 1; } fn c(x: &Q) -> i32 { return 1; }
+fn a(x: &R) -> i32 { return 1; }
+fn c(x: &S) -> i32 { return 1; }
+fn a(x: &U) -> i32 { return 1; } fn c(x: &U) -> i32 { return 1; }
+fn b(x: &V) -> i32 { return 1; }
+fn a(x: &M) -> i32 { return 1; } fn b(x: &M) -> i32 { return 1; }
+fn pick<T>(x: &T) -> i32 where T: Copy, T: C, T: A { return 1; }
+fn pick<T>(x: &T) -> i32 where T: Copy { return 2; }
+fn pick<T>(x: &T) -> i32 where T: A { return 3; }
+fn pick<T>(x: &T) -> i32 { return 4; }
+fn main() -> i32 {
+    let vQ = Q { v: 1 };
+    let vS = S { v: 1 };
+    let vU = U { v: 1 };
+    let vV = V { v: 1 };
+    let vM = M { v: Array::<f64, 1>::new(2) };
+    let vN = N { v: Array::<f64, 1>::new(2) };
+    if pick(&vQ) != 1 { return 1; }
+    if pick(&vS) != 2 { return 2; }
+    if pick(&vU) != 1 { return 3; }
+    if pick(&vV) != 2 { return 4; }
+    if pick(&vM) != 3 { return 5; }
+    if pick(&vN) != 4 { return 6; }
+    return 0;
+}

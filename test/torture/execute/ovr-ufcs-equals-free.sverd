@@ -1,0 +1,31 @@
+// x.f(y) selects exactly as f(x, y), including functions of an impl block and overloads on the receiver form (plan 3.7).
+struct P { x: i32 }
+impl P {
+    fn twice(p: &P) -> i32 { return 2 * p.x; }
+    pub fn add(p: &P, k: i32) -> i32 { return p.x + k; }
+}
+fn len(p: &P) -> i32 { return 3; }
+fn len(p: &mut P) -> i32 { return 4; }
+fn len(p: P) -> i32 { return 5; }
+fn add(p: &P, k: i64) -> i32 { return 100 + p.x; }
+fn sum(v: View<f64, 1>) -> i32 { return 1; }
+fn sum(v: View<f64, 2>) -> i32 { return 2; }
+fn sum(v: &[3]f64) -> i32 { return 3; }
+fn main() -> i32 {
+    let mut p = P { x: 7 };
+    if (&p).len() != 3 { return 1; }
+    if (&mut p).len() != 4 { return 2; }
+    if (P { x: 1 }).len() != 5 { return 3; }
+    if len(&p) != (&p).len() { return 4; }
+    if (&p).twice() != 14 { return 5; }
+    if (&p).add(1i32) != 8 { return 6; }
+    if (&p).add(1i64) != 107 { return 7; }
+    let a = Array::<f64, 1>::new(2);
+    let b = Array::<f64, 2>::new(2, 2);
+    let z = [0.0; 3];
+    if a.sum() != 1 { return 8; }
+    if b.sum() != 2 { return 9; }
+    if (&z).sum() != 3 { return 10; }
+    if a.view().sum() != 1 { return 11; }
+    return 0;
+}

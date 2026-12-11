@@ -1,0 +1,94 @@
+// Generated program: split_at past the extent; the statement before the dumps panics (seed 700024)
+// panic: range 0..21 is out of bounds for extent 18
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn dump_i64_1(v: View<i64, 1, Strided>) {
+  unsafe { printf("[%lld]:", v.extent(0)); }
+  for i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i64_2(v: View<i64, 2, Strided>) {
+  unsafe { printf("[%lld %lld]:", v.extent(0), v.extent(1)); }
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0, i1]); } }
+  unsafe { printf("\n"); }
+}
+fn dump_i64_3(v: View<i64, 3, Strided>) {
+  unsafe { printf("[%lld %lld %lld]:", v.extent(0), v.extent(1), v.extent(2)); }
+  for i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) { unsafe { printf(" %lld", v[i0, i1, i2]); } }
+  unsafe { printf("\n"); }
+}
+fn fill_i64_1(v: View<mut i64, 1, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0] = x as i64;
+    n += 1;
+  }
+}
+fn fill_i64_2(v: View<mut i64, 2, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1] = x as i64;
+    n += 1;
+  }
+}
+fn fill_i64_3(v: View<mut i64, 3, Strided>, k: isize) {
+  let mut n: isize = 0;
+  for i2 in 0..v.extent(2), i1 in 0..v.extent(1), i0 in 0..v.extent(0) {
+    let x: isize = ((n * 7 + k * 3) % 11) - 5;
+    v[i0, i1, i2] = x as i64;
+    n += 1;
+  }
+}
+[[noinline]] fn g_i64(x: i64) -> i64 { return x * 3i64 - 1i64; }
+fn ret_i64_2_tail(v: View<mut i64, 2, Strided>, k: isize) -> View<mut i64, 2, Strided> { return v[k.., ..]; }
+fn upd_i64_1_0_SS(v: View<mut i64, 1, Strided>, w: View<i64, 1, Strided>) {
+  for i0 in 0..v.extent(0) {
+    let mut r = v[i0] - w[i0];
+    if w[i0] > 2i64 { r = g_i64(v[i0]); if w[i0] > 3i64 { r += 1i64; } }
+    v[i0] = r;
+  }
+}
+fn upd_i64_2_2_SS(v: View<mut i64, 2, Strided>, w: View<i64, 2, Strided>) {
+  for i1 in 0..v.extent(1), i0 in 0..v.extent(0) step 2 {
+    let mut r = v[i0, i1] - w[i0, i1];
+    if w[i0, i1] > 2i64 { r = g_i64(v[i0, i1]); if w[i0, i1] > 3i64 { r += 1i64; } }
+    v[i0, i1] = r;
+  }
+  for i1 in 0..v.extent(1), i0 in 1..v.extent(0) step 2 {
+    let mut r = v[i0, i1] - w[i0, i1];
+    if w[i0, i1] > 2i64 { r = g_i64(v[i0, i1]); if w[i0, i1] > 3i64 { r += 1i64; } }
+    v[i0, i1] = r;
+  }
+}
+fn main() -> i32 {
+  let k0: i64 = 5i64;
+  let k1: i64 = 5i64;
+  let mut A0 = Array::<i64, 3>::new(8, 2, id(1));
+  fill_i64_3(A0, 0);
+  let mut A1 = Array::<i64, 2>::new(id(18), id(18));
+  fill_i64_2(A1, 1);
+  let mut A2 = Array::<i64, 3>::new(2, id(7), id(4));
+  fill_i64_3(A2, 2);
+  A2[.., 1, id(3)..3] *= (k1 * (max(A0[A0.extent(0) - 7..A0.extent(0) - 5, .., 0][.., 2..], A0[1, 0..2, 1..]) - (A0[1, .., 0..id(0)] * A0[1..5, 2.., ..][2.., .., 0])));
+  let w0 = ret_i64_2_tail(A1[id(17)..id(18), A1.extent(1) - 5..id(16)], 0);
+  upd_i64_1_0_SS(A2[id(0), id(1)..A2.extent(1) - 2, 2], A1[0, 11..15]);
+  let mut F0: [4][1]i64 = [[(-2)], [4], [(-3)], [(-2)]];
+  upd_i64_2_2_SS(A2[0, id(2)..A2.extent(1) - 1, A2.extent(2) - 2..2][0..4, ..], A1[.., id(1)..A1.extent(1) - 13][id(5)..9, 3..id(3)]);
+  let mut A3 = Array::<i64, 1>::new(16);
+  fill_i64_1(A3, 3);
+  let bs = A1.split_at(id(21));
+  // bad: split
+  dump_i64_3(A0);
+  dump_i64_2(A1);
+  dump_i64_3(A2);
+  dump_i64_1(A3);
+  unsafe { printf("F0:"); }
+  unsafe { printf(" %lld", F0[0][0]); }
+  unsafe { printf(" %lld", F0[1][0]); }
+  unsafe { printf(" %lld", F0[2][0]); }
+  unsafe { printf(" %lld", F0[3][0]); }
+  unsafe { printf("\n"); }
+  return 0;
+}
