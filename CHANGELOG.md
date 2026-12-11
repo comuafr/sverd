@@ -501,3 +501,24 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **`T::nom()` ou `nom(...)`** : une exigence dont un paramètre est de type `T::Real` s'appelle `from(r)`, pas `T::from(r)`. La règle existante (« aucun paramètre ne mentionne `T` ») compte `T::Real` comme une mention de `T`.
 - **Un type associé ne contient ni référence ni vue** : même règle provisoire que pour le type lui-même (§13, point 17).
 - Les limites du tour 25 restent : fonctions d'un `impl` de concept invisibles hors du concept (`tag(&q)` hors générique ne trouve pas le `tag` de l'`impl`), pas d'`impl` générique, règle de l'orphelin sans objet avant les modules.
+
+### Tour 27
+
+**Demandé** : « oui, pousse et passe à l'étape 5 » (surcharge par contraintes, dernière étape de M3).
+
+**Fait** :
+- Commit `33aa396` (tour 26) poussé sur `origin/main`.
+- **Surcharge par contraintes** (§3.7, D8) : deux génériques de mêmes paramètres et de contraintes différentes sont deux surcharges. À l'appel, parmi ceux dont les contraintes tiennent, le plus contraint gagne : celui dont les contraintes impliquent celles de chaque autre. Sinon l'appel est ambigu.
+- **« Implique »** se calcule sur les appartenances à un concept (fermeture par `requires`), sur `Copy` et sur `F: fn(...)`, pour les types liés par l'appel (`Sema::constraintFacts`). Une fonction non générique passe toujours avant.
+- **Conditions sur les valeurs opaques** : deux candidats qui ne diffèrent que par `where N > 2` et `where N % 2 == 0` sont ambigus quand les deux tiennent (seconde moitié du critère 6).
+- **Choix figé à la définition** (critère 5) : dans `fn via<T>(x: &T) where T: A { return pick(x); }`, c'est la surcharge `where T: A` qui est appelée, même pour une instance dont le type satisfait un concept plus fort. Rien à changer dans la monomorphisation : elle ne résout aucun appel.
+- **Redéfinition** : seulement à contraintes égales, à la fermeture près (`where T: B, T: A` et `where T: B`).
+- Tests : `test/sema/overload-constraints.sverd`, `test/exec/overload-constraints.sverd`. 98 tests passent, aussi avec le compilateur sous ASan ; fuzzing sous ASan sur les surcharges, les concepts et les génériques : 9600 exécutions, aucun crash.
+- Documentation : précisions de §3.7, `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **M3 n'est pas terminé au sens du plan** : la première moitié du critère 6 (« un `impl` orphelin est refusé ») ne peut pas être démontrée avant les modules (M5). Les critères 1 à 5 et l'autre moitié du 6 passent.
+- **Interprétations prises seul** (écrites en §3.7, « Précisions ») : `Copy` compte comme un concept dans l'ordre ; un candidat qui porte une condition sur les valeurs ne perd contre aucun autre, et ne gagne que par ses autres contraintes ; la forme de la signature ne départage pas (`f<T>(x: T)` contre `f<T>(x: View<T, 1>)` reste ambigu).
+- **Régression assumée** : deux génériques identiques jusqu'à leur condition (`where N > 0` écrit deux fois) ne sont plus une « redefinition » à la déclaration ; chaque appel est ambigu. Comparer deux conditions demande qu'elles soient déjà vérifiées, ce qui n'est pas le cas à la déclaration.
+- **Notes d'ambiguïté** : elles montrent la signature (« candidate: fn(&T) -> i32 ») et pointent la déclaration, mais ne répètent pas la clause `where` qui distingue les candidats.
+- **Hors du tour** : opérateurs génériques (toujours « not supported yet », donc pas de surcharge d'opérateur par contraintes), fonction générique surchargée prise comme valeur.

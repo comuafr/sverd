@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 
 namespace sverd {
 
@@ -142,6 +143,11 @@ class Sema {
   bool deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F, Type *QualTy,
               llvm::ArrayRef<Type *> Explicit, Type *Hint, bool Diagnose,
               std::vector<Type *> &Out);
+  /// What the constraints of a generic say of the types of a call, for
+  /// the choice of the most constrained overload (plan §3.7).
+  using Facts = std::set<std::pair<const Type *, const void *>>;
+  Facts constraintFacts(const FunctionDecl *F,
+                        const std::vector<Type *> &Bound);
   Type *resolveCall(CallExpr *E, llvm::StringRef Name,
                     llvm::ArrayRef<FunctionDecl *> Candidates, Type *QualTy,
                     const std::vector<TypeRepr *> &TypeArgs, Type *Hint);

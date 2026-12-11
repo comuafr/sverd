@@ -279,6 +279,12 @@ fn name<T, N: isize>(a: T, b: &mut [N]T) -> T where T: Numeric, N > 0 { ... }
   2. Sinon, les candidats génériques dont les contraintes sont satisfaites.
   3. S'il y en a plusieurs, le plus contraint gagne (ses contraintes *impliquent* celles de l'autre). Sinon, appel ambigu : erreur.
 - **« Plus contraint »** ne se calcule que sur les appartenances à un concept (fermeture par `requires` comprise) et les contraintes d'appelabilité. Les prédicats booléens constants sont opaques : deux candidats qui ne diffèrent que par eux sont ambigus.
+- **Précisions** (mises en œuvre en M3) :
+  - Deux génériques de mêmes paramètres sont deux surcharges dès que leurs contraintes diffèrent ; avec les mêmes contraintes (`where T: B, T: A` et `where T: B` quand `B` requiert `A`), c'est une redéfinition.
+  - « Implique » se calcule sur les types de l'appel : chaque candidat dit de chaque type lié qu'il satisfait tel concept (et ceux qu'il requiert), qu'il est `Copy`, qu'il s'appelle avec telle signature. Le candidat qui dit tout ce que disent les autres, et davantage, gagne. `Copy` compte comme un concept (D28).
+  - Une condition sur les valeurs (`where N > 2`) ne rend pas un candidat plus contraint, et rien ne l'implique : un candidat qui en porte une ne perd contre aucun autre. Deux candidats viables dont l'un en porte une sont donc ambigus, sauf si celui qui la porte gagne par ses autres contraintes.
+  - La forme de la signature ne départage pas : `f<T>(x: T)` et `f<T>(x: View<T, 1>)` sur une vue sont ambigus.
+  - Le choix se fait là où l'appel est écrit. Dans un corps générique, seules comptent les contraintes du générique : `where T: A` n'atteint jamais la surcharge `where T: B`, même pour une instance dont le type satisfait `B` (§3.9, pas de spécialisation implicite).
 - **Opérateurs surchargeables** : `fn operator+(a: T, b: T) -> T`, de même pour `- * / % & | ^ << >> == != < <= > >= ! ~ []`. `a += b` utilise `operator+=` si présent, sinon se réécrit `a = a + b` (types Copy uniquement).
 - `operator[]` peut retourner une référence dérivée de son premier paramètre : `fn operator[](p: &Poly, i: isize) -> &f64`.
 - **UFCS** : `x.f(y)` est strictement équivalent à `f(x, y)`. La recherche inclut toutes les fonctions visibles dont le premier paramètre est compatible avec le type de `x` (y compris celles déclarées dans un bloc `impl`).

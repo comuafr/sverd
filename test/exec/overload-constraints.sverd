@@ -1,0 +1,55 @@
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// Overloading by constraints (plan §3.7): among the generic functions
+// whose constraints hold, the most constrained one is called. The choice
+// is made where the call is written: in the body of a generic, with what
+// its own constraints say, and never again in an instance (plan §3.9).
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept A<T> { fn a(x: &T) -> i32; }
+concept B<T> requires A<T> { fn b(x: &T) -> i32; }
+concept C<T> { fn c(x: &T) -> i32; }
+struct Q { v: i32 }
+fn a(x: &Q) -> i32 { return 1; }
+fn b(x: &Q) -> i32 { return 2; }
+fn c(x: &Q) -> i32 { return 3; }
+struct R { v: i32 }
+fn a(x: &R) -> i32 { return 1; }
+
+fn pick<T>(x: &T) -> i32 { return 0; }
+fn pick<T>(x: &T) -> i32 where T: A { return 1; }
+fn pick<T>(x: &T) -> i32 where T: B { return 2; }
+fn pick(x: &i64) -> i32 { return 9; }
+
+fn via_none<T>(x: &T) -> i32 { return pick(x); }
+fn via_a<T>(x: &T) -> i32 where T: A { return pick(x); }
+fn via_b<T>(x: &T) -> i32 where T: B { return pick(x); }
+
+fn cp<T>(x: T) -> i32 { return 0; }
+fn cp<T>(x: T) -> i32 where T: Copy { return 1; }
+fn call<F>(f: F) -> i32 { return 0; }
+fn call<F>(f: F) -> i32 where F: fn(i32) -> i32 { return f(1); }
+
+fn main() -> i32 {
+  let q = Q { v: 0 };
+  let r = R { v: 0 };
+  let n = 5;
+  let k = 7i64;
+  let arr = Array::<f64, 1>::new(1);
+  unsafe {
+    // `Q` satisfies `B`, which requires `A`; `R` only `A`; `isize` none;
+    // a function that is not generic comes first.
+    // CHECK: 2 1 0 9
+    printf("%d %d %d %d\n", pick(&q), pick(&r), pick(&n), pick(&k));
+    // In a generic, what is known of `T` chooses: `Q` satisfies `B`, but
+    // `via_a` only knows `A`.
+    // CHECK-NEXT: 0 1 2
+    printf("%d %d %d\n", via_none(&q), via_a(&q), via_b(&q));
+    // `Copy` and `fn(...)` constrain as a concept does.
+    // CHECK-NEXT: 1 0 41 0
+    printf("%d %d %d %d\n", cp(1), cp(arr),
+           call([](x: i32) -> i32 { return x + 40; }), call(3));
+  }
+  return 0;
+}

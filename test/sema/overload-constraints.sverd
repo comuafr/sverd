@@ -1,0 +1,45 @@
+// RUN: %sverdc --verify %s
+
+// Overloading by constraints (plan §3.7): two generic functions with the
+// same parameters and different constraints are two overloads; a call
+// that none of them wins is ambiguous.
+
+concept A<T> { fn a(x: &T) -> i32; }
+concept C<T> { fn c(x: &T) -> i32; }
+struct Q { v: i32 }
+fn a(x: &Q) -> i32 { return 1; }
+fn c(x: &Q) -> i32 { return 3; }
+fn amb<T>(x: &T) -> i32 where T: A { return 1; } // expected-note 2 {{candidate: fn(&T) -> i32}}
+fn amb<T>(x: &T) -> i32 where T: C { return 2; } // expected-note 2 {{candidate: fn(&T) -> i32}}
+fn pred<N: isize>(x: &[N]f64) -> i32 where N > 2 { return 1; } // expected-note {{candidate: fn(&[N]f64) -> i32}}
+fn pred<N: isize>(x: &[N]f64) -> i32 where N % 2 == 0 { return 2; } // expected-note {{candidate: fn(&[N]f64) -> i32}}
+fn mix<T, N: isize>(x: &[N]T) -> i32 where T: Copy { return 1; } // expected-note {{candidate: fn(&[N]T) -> i32}}
+fn mix<T, N: isize>(x: &[N]T) -> i32 where N > 2 { return 2; } // expected-note {{candidate: fn(&[N]T) -> i32}}
+fn dup<T>(x: T) where T: A { } // expected-note {{previous declaration is here}}
+fn dup<U>(y: U) where U: A { } // expected-error {{redefinition of function 'dup'}}
+fn dup2<T>(x: T) where T: Copy { } // expected-note {{previous declaration is here}}
+fn dup2<U>(y: U) where U: Copy { } // expected-error {{redefinition of function 'dup2'}}
+concept B<T> requires A<T> { fn b(x: &T) -> i32; }
+fn sub<T>(x: &T) -> i32 where T: A { return 1; }
+fn sub<T>(x: &T) -> i32 where T: B, T: A { return 2; } // expected-note {{previous declaration is here}}
+fn sub<T>(x: &T) -> i32 where T: B { return 3; } // expected-error {{redefinition of function 'sub'}}
+
+fn calls() {
+  let q = Q { v: 0 };
+  let a4: [4]f64 = [0.0, 0.0, 0.0, 0.0];
+  let a3: [3]f64 = [0.0, 0.0, 0.0];
+  // Neither concept requires the other.
+  let x = amb(&q); // expected-error {{ambiguous call to 'amb' with arguments (&Q)}}
+  // Conditions on values are opaque: both hold, none wins.
+  let y = pred(&a4); // expected-error {{ambiguous call to 'pred' with arguments (&[4]f64)}}
+  // Only one holds.
+  let z = pred(&a3);
+  // A condition makes no function more constrained than another.
+  let w = mix(&a4); // expected-error {{ambiguous call to 'mix' with arguments (&[4]f64)}}
+  // With the condition false, the other is alone.
+  let a2: [2]f64 = [0.0, 0.0];
+  let v = mix(&a2);
+}
+// In a generic, with what its constraints say.
+fn inside<T>(x: &T) -> i32 where T: A, T: C { return amb(x); } // expected-error {{ambiguous call to 'amb' with arguments (&T)}}
+fn only_a<T>(x: &T) -> i32 where T: A { return amb(x); }

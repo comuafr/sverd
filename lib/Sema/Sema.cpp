@@ -747,6 +747,17 @@ void Sema::declareFunctions(TranslationUnit &TU) {
         Identical = llvm::ArrayRef<Type *>(Theirs) == F->Ty->getParams() &&
                     (!F->ImplTy || !Other->ImplTy ||
                      Ctx.substitute(Other->ImplTy, Map) == F->ImplTy);
+        // Two functions with different constraints are two overloads
+        // (plan §3.7); a condition is opaque, a call tells them apart or
+        // is ambiguous.
+        auto HasCond = [](const WherePredicate &W) {
+          return W.Cond != nullptr;
+        };
+        if (Identical && (llvm::any_of(F->Where, HasCond) ||
+                          llvm::any_of(Other->Where, HasCond)))
+          Identical = false;
+        if (Identical)
+          Identical = constraintFacts(F, Mine) == constraintFacts(Other, Mine);
       }
       if (BothC && F->Ty == Other->Ty && !F->Body && !Other->Body)
         continue; // repeated identical declaration
@@ -3413,6 +3424,33 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
   return true;
 }
 
+/// For the call of \p F with the type arguments \p Bound, what its
+/// constraints say: this type satisfies this concept (those it requires
+/// included), is `Copy`, is called with this signature. The conditions on
+/// values are opaque and are not here.
+Sema::Facts Sema::constraintFacts(const FunctionDecl *F,
+                                  const std::vector<Type *> &Bound) {
+  static const char CopyTag = 0;
+  Facts Result;
+  TypeMap Map = ASTContext::makeTypeMap(F->Generics, Bound);
+  for (size_t I = 0; I != F->Generics.size() && I != Bound.size(); ++I) {
+    const TypeParamType *P = F->Generics[I].Ty;
+    if (!P || !Bound[I])
+      continue;
+    std::vector<ConceptDecl *> All;
+    bool Copy = P->isCopy();
+    for (const ConstraintEnv::Bound &B : Env.concepts(P))
+      conceptClosure(B.Concept, All, Copy);
+    for (ConceptDecl *C : All)
+      Result.insert({Bound[I], C});
+    if (Copy)
+      Result.insert({Bound[I], &CopyTag});
+    if (FunctionType *Sig = Env.callable(P))
+      Result.insert({Bound[I], Ctx.substitute(Sig, Map)});
+  }
+  return Result;
+}
+
 /// Chooses among \p Candidates the function that \p E calls and checks the
 /// arguments (plan §3.7): a function that is not generic first, else the
 /// generic ones whose type arguments can be found and whose constraints
@@ -3490,13 +3528,41 @@ Type *Sema::resolveCall(CallExpr *E, llvm::StringRef Name,
       if (AnyError)
         return CheckArgsOnly();
       std::vector<FunctionDecl *> Viable;
+      std::vector<std::vector<Type *>> Bounds;
       for (FunctionDecl *F : Generic) {
         std::vector<Type *> B;
         if (deduce(E, Name, F, QualTy, Explicit, Hint, /*Diagnose=*/false, B)) {
           Viable.push_back(F);
-          Bound = std::move(B);
+          Bounds.push_back(std::move(B));
         }
       }
+      // Among several, the most constrained: its constraints imply those
+      // of each other one (plan §3.7). A condition on values is opaque:
+      // nothing implies it, and it makes no function more constrained.
+      if (Viable.size() > 1) {
+        std::vector<Facts> Said;
+        for (size_t I = 0; I != Viable.size(); ++I)
+          Said.push_back(constraintFacts(Viable[I], Bounds[I]));
+        auto HasCond = [](const FunctionDecl *F) {
+          return llvm::any_of(F->Where, [](const WherePredicate &W) {
+            return W.Cond != nullptr;
+          });
+        };
+        for (size_t I = 0; I != Viable.size(); ++I) {
+          bool Wins = true;
+          for (size_t J = 0; J != Viable.size() && Wins; ++J)
+            Wins = I == J || (Said[I] != Said[J] && !HasCond(Viable[J]) &&
+                              std::includes(Said[I].begin(), Said[I].end(),
+                                            Said[J].begin(), Said[J].end()));
+          if (Wins) {
+            Viable = {Viable[I]};
+            Bounds = {Bounds[I]};
+            break;
+          }
+        }
+      }
+      if (Viable.size() == 1)
+        Bound = Bounds[0];
       if (Viable.size() != 1) {
         CheckArgsOnly();
         std::string Types;
