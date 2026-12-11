@@ -135,6 +135,39 @@ Performance de (S) rapportée à celle de (4) : 1 est la parité, moins de 1 est
 
 - **M4, critère 1** : performance de (S) = **100 %** de (4) en moyenne géométrique (cible : 90 %).
 
+## Sverd contre Fortran
+
+Temps du Fortran rapporté à celui de (S) : plus de 1, Sverd est plus rapide. (3f) et (3g) suivent IEEE comme Sverd ; (3f+) et (3g+) sont en fast-math global.
+
+| kernel | 3f | 3g | 3f+ | 3g+ |
+|---|---:|---:|---:|---:|
+| daxpy, en cache | 1.01 | 1.31 | 1.00 | 1.33 |
+| daxpy, hors cache | 1.02 | 1.05 | 1.04 | 1.04 |
+| dot, en cache | 11.72 | 7.82 | 0.98 | 3.28 |
+| dot, hors cache | 1.14 | 1.07 | 1.00 | 1.02 |
+| norm, en cache | 12.73 | 8.78 | 1.02 | 3.71 |
+| norm, hors cache | 1.60 | 1.31 | 0.98 | 1.00 |
+| expsum, en cache | 4.04 | 1.16 | 0.99 | 1.05 |
+| expsum, hors cache | 3.69 | 1.14 | 1.00 | 1.08 |
+| prefix, en cache | 1.00 | 1.00 | 1.00 | 0.99 |
+| prefix, hors cache | 0.98 | 1.00 | 0.99 | 0.99 |
+| stencil, en cache | 1.01 | 0.93 | 1.01 | 0.95 |
+| stencil, hors cache | 0.96 | 1.01 | 0.97 | 0.98 |
+| dgemm, en cache | 1.01 | 0.95 | 1.04 | 0.95 |
+| dgemm, hors cache | 0.99 | 0.92 | 1.03 | 0.87 |
+| spmv, en cache | 0.93 | 1.35 | 1.03 | 1.17 |
+| spmv, hors cache | 0.96 | 1.05 | 0.95 | 0.92 |
+| nbody, en cache | 0.97 | 1.00 | 1.00 | 1.01 |
+| nbody, hors cache | 0.97 | 1.00 | 1.00 | 1.00 |
+| integrate, en cache | 1.48 | 1.47 | 0.96 | 1.47 |
+| integrate, hors cache | 1.52 | 1.52 | 0.99 | 1.52 |
+| transpose, en cache | 0.84 | 1.60 | 0.84 | 1.99 |
+| transpose, hors cache | 1.03 | 1.01 | 1.07 | 0.96 |
+| **moyenne géométrique** | **1.49** | **1.35** | **0.99** | **1.21** |
+
+- Contre le meilleur Fortran de chaque cas (IEEE, (3f) et (3g)) : **1.26** en moyenne géométrique. Cas les moins favorables à Sverd : transpose small (0.84), dgemm large (0.92), stencil small (0.93).
+- Contre le meilleur Fortran de chaque cas (tous, fast-math compris) : **0.96** en moyenne géométrique. Cas les moins favorables à Sverd : transpose small (0.84), dgemm large (0.87), spmv large (0.92).
+
 ## Contrôle des résultats
 
 Toutes les variantes rendent la même somme de contrôle (tolérance relative 1e-9).

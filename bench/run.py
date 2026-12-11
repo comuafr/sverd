@@ -393,6 +393,44 @@ def report(rows, kernels, variants, bad, rounds):
                    f"**{geomean(ratios) * 100:.0f} %** de (4) en moyenne "
                    "géométrique (cible : 90 %).", ""]
 
+    fortran = [v for v in ["3f", "3g", "3f+", "3g+"] if v in variants]
+    if "S" in variants and fortran:
+        md += ["## Sverd contre Fortran", "",
+               "Temps du Fortran rapporté à celui de (S) : plus de 1, Sverd est "
+               "plus rapide. (3f) et (3g) suivent IEEE comme Sverd ; (3f+) et "
+               "(3g+) sont en fast-math global.", ""]
+        lines, ratios = [], {v: [] for v in fortran}
+        for k in kernels:
+            for size, title in [("small", "en cache"), ("large", "hors cache")]:
+                mine = t(k, size, "S")
+                cells = []
+                for v in fortran:
+                    other = t(k, size, v)
+                    cells.append(f"{other / mine:.2f}" if mine and other else "–")
+                    if mine and other:
+                        ratios[v].append(other / mine)
+                lines.append([f"{k}, {title}"] + cells)
+        lines.append(["**moyenne géométrique**"] +
+                     [f"**{geomean(ratios[v]):.2f}**" for v in fortran])
+        md += [table(["kernel"] + fortran, lines), ""]
+        for label, rivals in [("IEEE, (3f) et (3g)", ["3f", "3g"]),
+                              ("tous, fast-math compris", fortran)]:
+            best = []
+            for k in kernels:
+                for size in SIZES:
+                    mine = t(k, size, "S")
+                    others = [t(k, size, v) for v in rivals
+                              if v in fortran and t(k, size, v)]
+                    if mine and others:
+                        best.append((min(others) / mine, k, size))
+            if best:
+                best.sort()
+                w = ", ".join(f"{k} {s} ({r:.2f})" for r, k, s in best[:3])
+                md += [f"- Contre le meilleur Fortran de chaque cas ({label}) : "
+                       f"**{geomean([b[0] for b in best]):.2f}** en moyenne "
+                       f"géométrique. Cas les moins favorables à Sverd : {w}."]
+        md.append("")
+
     md += ["## Contrôle des résultats", ""]
     md += (["Les sommes de contrôle diffèrent pour :", ""] + [f"- {b}" for b in bad]
            if bad else ["Toutes les variantes rendent la même somme de contrôle "
@@ -407,9 +445,25 @@ def main():
     ap.add_argument("--variants", default=",".join(VARIANT_IDS))
     ap.add_argument("--rounds", type=int, default=2)
     ap.add_argument("--build-only", action="store_true")
+    ap.add_argument("--report-only", action="store_true",
+                    help="write RESULTS.md again from results/results.csv")
     args = ap.parse_args()
     kernels = [k for k in KERNELS if k in args.kernels.split(",")]
     variants = [v for v in VARIANT_IDS if v in args.variants.split(",")]
+
+    if args.report_only:
+        with open(RESULTS / "results.csv", newline="") as f:
+            rows = {(r["kernel"], r["size"], r["variant"]):
+                    {"n": int(r["n"]), "ns": float(r["ns_per_unit"]),
+                     "checksum": float(r["checksum"]),
+                     "text_bytes": int(r["text_bytes"]),
+                     "vector_bits": int(r["vector_bits"])}
+                    for r in csv.DictReader(f)}
+        kernels = [k for k in KERNELS if any(key[0] == k for key in rows)]
+        variants = [v for v in VARIANT_IDS if any(key[2] == v for key in rows)]
+        report(rows, kernels, variants, check(rows), args.rounds)
+        print("wrote", ROOT / "RESULTS.md")
+        return
 
     built = build(kernels, variants)
     if args.build_only:

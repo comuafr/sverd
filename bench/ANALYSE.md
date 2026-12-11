@@ -79,3 +79,28 @@ La variante S est compilée avec `-fveclib=libmvec`. La mesure passe de 87 % à 
 - `expsum` passe de 0,21 à 0,97 en cache et 0,99 hors cache : la boucle appelle le `exp` vectoriel de la libmvec (`_ZGVdN4v_exp`).
 - Les onze kernels sont entre 0,96 et 1,02 dans les deux tailles. Les écarts de quelques pour cent changent de kernel d'une exécution à l'autre : c'est le bruit de la machine, pas une différence de code.
 - Ce résultat est obtenu sans `parallel for` ni `[[pure]]`, que `SVERD_GAPS` remplace encore. Ils sont dus pour d'autres critères, pas pour celui-ci.
+
+## Sverd contre Fortran (2026-12-11)
+
+Lecture de la section « Sverd contre Fortran » de [RESULTS.md](RESULTS.md) : le code de `sverdc` (variante S, `-O3 -march=native -fveclib=libmvec`) contre les quatre variantes Fortran, sur les mêmes mesures que ci-dessus.
+
+| Fortran | Règles flottantes | Fortran / Sverd, moyenne géométrique |
+|---------|-------------------|--------------------------------------|
+| (3f) flang `-O3` | IEEE, comme Sverd | 1,49 |
+| (3g) gfortran `-O3` | IEEE, comme Sverd | 1,35 |
+| (3f+) flang `-O3 -ffast-math -fveclib=libmvec` | fast-math global | 0,99 |
+| (3g+) gfortran `-Ofast` | fast-math global | 1,21 |
+| le meilleur de (3f) et (3g) par cas | IEEE | 1,26 |
+| le meilleur des quatre par cas | mélangé | 0,96 |
+
+Au-dessus de 1, Sverd est plus rapide.
+
+- **À règles flottantes égales, Sverd est devant** : 26 % de mieux que le meilleur des deux Fortran IEEE. L'écart vient des réductions (`dot` ×7,8 et `norm` ×8,8 en cache, `integrate` ×1,5, `expsum` ×1,2 à ×4) : `reduce` les vectorise sans rien changer au reste du programme, ce qu'un Fortran IEEE ne peut pas faire. Hors de ces quatre kernels, les trois compilateurs sont à quelques pour cent les uns des autres.
+- **Face à flang en fast-math, c'est la parité** (0,99) : (3f+) et (S) sortent du même LLVM avec les mêmes permissions sur les boucles qui comptent. Sverd obtient ce résultat en gardant IEEE partout ailleurs.
+- **gfortran `-Ofast` reste derrière** (1,21), parce qu'il ne vectorise pas aussi bien `dot` et `norm` en cache (×3,3 et ×3,7) ni la closure d'`integrate`.
+- **Où Fortran est devant** :
+  - `transpose` en cache, flang : 0,84. Le Fortran écrit `b = transpose(a)`, que flang compile en une boucle deux fois plus courte (262 octets contre 582) ; Sverd et l'IR oracle déroulent la boucle interne. Hors cache l'écart disparaît (1,03).
+  - `dgemm`, gfortran : 0,92 à 0,95 (0,87 en `-Ofast` hors cache). gfortran génère un autre code pour le nid (1031 octets contre 412).
+  - `stencil` en cache, gfortran : 0,93 ; `spmv`, flang : 0,93 à 0,96, flang laissant la boucle scalaire là où LLVM vectorise un accès indirect sans gain.
+- Ces quatre cas sont des différences de génération de code du nid ou de la boucle, pas de sémantique : l'IR oracle (variante 4) y fait le même temps que Sverd. Ils relèvent de ce que mesure le critère C (plafond des nids), pas de M4.
+- Limite : les fichiers Fortran sont écrits comme un programmeur Fortran les écrirait (`transpose`, `dot_product`, sections de tableaux), pas comme une traduction ligne à ligne du Sverd.

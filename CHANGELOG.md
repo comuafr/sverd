@@ -709,3 +709,19 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Les deux tests supposent une machine x86-64 avec glibc, comme `test/codegen/reduce.sverd` ; la suite n'a pas de mécanisme pour les sauter ailleurs.
 - Une première mesure complète (99 %) a été écrasée par une exécution partielle de vérification sur `transpose` ; la mesure committée est une seconde exécution complète.
 - Pas de fuzzing dans ce tour : le changement ne touche que les options du pilote.
+
+### Tour 37
+
+**Demandé** : « oui, pousse puis repasse temporairement au benchmark (pense à comparer sverd et fortran) ».
+
+**Fait** :
+- Commit de `-fveclib` poussé sur `origin/main`.
+- **Section « Sverd contre Fortran » dans `bench/RESULTS.md`** : pour chaque kernel et chaque taille, le temps de chacune des quatre variantes Fortran rapporté à celui du code de `sverdc`, les moyennes géométriques, et la comparaison au meilleur Fortran de chaque cas.
+- **`bench/run.py --report-only`** : réécrit `RESULTS.md` à partir de `results/results.csv`, sans remesurer.
+- **Lecture dans `bench/ANALYSE.md`** : à règles flottantes égales (IEEE), Sverd est 1,26 fois plus rapide que le meilleur de flang et gfortran, grâce à `reduce` ; face à flang en fast-math global, c'est la parité (0,99) ; gfortran `-Ofast` est derrière (1,21). Fortran est devant sur `transpose` en cache (flang, 0,84), `dgemm` (gfortran, 0,87 à 0,95), `stencil` en cache (gfortran, 0,93) et `spmv` (flang, 0,93 à 0,96).
+
+**Écarts** :
+- **« le benchmark » compris comme `bench/`**, la suite de M-1, qui a des variantes Fortran. RAJAPerf n'en a pas ; je ne l'ai pas touché.
+- **Pas de nouvelle mesure** : la comparaison est calculée sur les temps du tour 36.
+- Les cas où Fortran est devant sont constatés et décrits (taille du code, forme de la boucle), pas corrigés ni expliqués jusqu'à l'assembleur.
+- Aucun changement au compilateur dans ce tour.
