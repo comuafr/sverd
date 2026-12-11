@@ -365,7 +365,7 @@ public:
       break;
     case hir::Stmt::SK_For: {
       const auto *F = cast<hir::ForStmt>(S);
-      OS << "for ";
+      OS << (F->Parallel ? "parallel for " : "for ");
       local(F->Var);
       OS << " in ";
       expr(F->Lo);

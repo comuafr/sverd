@@ -1,0 +1,81 @@
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O3 -march=x86-64-v3 %s | %FileCheck %s --check-prefix=VEC
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s --check-prefix=HIR
+// RUN: %sverdc --emit-ast %s | %FileCheck %s --check-prefix=AST
+
+// `parallel for` (plan §3.13, §7): what the body does to memory is in an
+// access group, and each loop of the nest says that its iterations do not
+// depend on one another. The vectoriser then skips its dependence analysis.
+
+// Two iterations could update the same element: only the word of the
+// programmer makes this loop vectorisable.
+// AST: (parallel for
+// HIR: parallel for i in 0isize..
+// CHECK-LABEL: define {{.*}}7scatter
+// CHECK: load double, {{.*}}!llvm.access.group ![[G:[0-9]+]]
+// CHECK: store double {{.*}}!llvm.access.group ![[G]]
+// CHECK: br label %for.head, !llvm.loop ![[L:[0-9]+]]
+// VEC-LABEL: define {{.*}}7scatter
+// VEC: <4 x double>
+[[noinline]] fn scatter(idx: View<isize, 1>, x: View<f64, 1>, y: View<mut f64, 1>) {
+    parallel for i in 0..x.len() {
+        y[idx[i]] += 2.0 * x[i];
+    }
+}
+
+// The same loop without `parallel` stays scalar.
+// HIR: {{^ *}}for i in 0isize..
+// CHECK-LABEL: define {{.*}}5plain
+// CHECK-NOT: llvm.access.group
+// VEC-LABEL: define {{.*}}5plain
+// VEC-NOT: <4 x double>
+[[noinline]] fn plain(idx: View<isize, 1>, x: View<f64, 1>, y: View<mut f64, 1>) {
+    for i in 0..x.len() {
+        y[idx[i]] += 2.0 * x[i];
+    }
+}
+
+// A nest: one group for each loop, the inner accesses in both.
+// HIR: parallel for j in
+// HIR: parallel for i in
+// CHECK-LABEL: define {{.*}}4nest
+// VEC-LABEL: define {{.*}}4nest
+// CHECK: br label %for.head, !llvm.loop ![[LO:[0-9]+]]
+// CHECK: store double {{.*}}!llvm.access.group ![[BOTH:[0-9]+]]
+// CHECK: br label %for.head{{[0-9]+}}, !llvm.loop ![[LI:[0-9]+]]
+[[noinline]] fn nest(a: View<mut f64, 2>, b: View<f64, 2>) {
+    parallel for j in 0..a.extent(1), i in 0..a.extent(0) {
+        a[i, j] = b[i, j] * b[i, j];
+    }
+}
+
+// With `reduce`.
+// AST: (parallel for reduce(+: s)
+// VEC-LABEL: define {{.*}}5total
+// VEC: <4 x double>
+[[noinline]] fn total(x: View<f64, 1>) -> f64 {
+    let mut s: f64 = 0.0;
+    parallel reduce(+: s) for i in 0..x.len() {
+        s += x[i];
+    }
+    return s;
+}
+
+pub fn run(idx: View<isize, 1>, x: View<f64, 1>, y: View<mut f64, 1>, a: View<mut f64, 2>, b: View<f64, 2>) -> f64 {
+    scatter(idx, x, y);
+    plain(idx, x, y);
+    nest(a, b);
+    return total(x);
+}
+
+pub fn main() -> i32 { return 0; }
+
+// CHECK-DAG: ![[G]] = distinct !{}
+// CHECK-DAG: ![[L]] = distinct !{![[L]], ![[MP:[0-9]+]], ![[PA:[0-9]+]]}
+// CHECK-DAG: ![[MP]] = !{!"llvm.loop.mustprogress"}
+// CHECK-DAG: ![[PA]] = !{!"llvm.loop.parallel_accesses", ![[G]]}
+// CHECK-DAG: ![[BOTH]] = !{![[GI:[0-9]+]], ![[GO:[0-9]+]]}
+// CHECK-DAG: ![[LO]] = distinct !{![[LO]], ![[MP]], ![[PAO:[0-9]+]]}
+// CHECK-DAG: ![[PAO]] = !{!"llvm.loop.parallel_accesses", ![[GO]]}
+// CHECK-DAG: ![[LI]] = distinct !{![[LI]], ![[MP]], ![[PAI:[0-9]+]]}
+// CHECK-DAG: ![[PAI]] = !{!"llvm.loop.parallel_accesses", ![[GI]]}

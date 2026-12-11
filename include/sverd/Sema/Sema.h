@@ -170,6 +170,16 @@ class Sema {
   /// their names that are their updates.
   std::map<const VarDecl *, ReduceOp> ReduceVars;
   std::set<const Expr *> ReduceUses;
+  /// A `parallel for` around: the variables declared in its body, those
+  /// of its `reduce`, and the depth of its loop (plan §3.13).
+  struct ParallelFrame {
+    std::set<const VarDecl *> Locals, Reductions;
+    unsigned Depth;
+  };
+  std::vector<ParallelFrame> ParallelFrames;
+  /// In a `parallel for`, a variable declared outside the loop is only
+  /// read: reports a write to the place \p E, or a `&mut` borrow of it.
+  void checkParallelWrite(const Expr *E, bool IsAssignment);
   bool checkReduceUpdate(AssignExpr *A);
   void checkReduceCall(AssignExpr *A);
   /// The element type and the rank of the arrays of the right-hand side

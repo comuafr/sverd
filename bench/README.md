@@ -84,4 +84,4 @@ Les sommes de contrôle de toutes les variantes sont comparées (tolérance rela
 
 ### Variante S
 
-Le fichier `.sverd` de chaque kernel est compilé par `sverdc` tel qu'il est. Ce qu'il ne sait pas encore compiler est remplacé avant, par la table `SVERD_GAPS` de `run.py` : `parallel for` devient `for`, `p.offset(n)` devient un calcul d'adresse. Le concept `Numeric`, qui viendra de `core`, est ajouté en tête (`SVERD_CORE`). Chaque ligne retirée de cette table est une étape de M4. La source adaptée, l'IR optimisé et la liste des substitutions faites sont dans `build/vS/` (`.sverd`, `.opt.ll`, `.remarks`).
+Le fichier `.sverd` de chaque kernel est compilé par `sverdc` tel qu'il est. Ce qu'il ne sait pas encore compiler est remplacé avant, par la table `SVERD_GAPS` de `run.py` : il n'y reste que `p.offset(n)`, qui devient un calcul d'adresse. Le concept `Numeric`, qui viendra de `core`, est ajouté en tête (`SVERD_CORE`). Chaque ligne retirée de cette table est une étape de M4. La source adaptée, l'IR optimisé et la liste des substitutions faites sont dans `build/vS/` (`.sverd`, `.opt.ll`, `.remarks`).

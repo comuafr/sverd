@@ -78,7 +78,7 @@ La variante S est compilée avec `-fveclib=libmvec`. La mesure passe de 87 % à 
 
 - `expsum` passe de 0,21 à 0,97 en cache et 0,99 hors cache : la boucle appelle le `exp` vectoriel de la libmvec (`_ZGVdN4v_exp`).
 - Les onze kernels sont entre 0,96 et 1,02 dans les deux tailles. Les écarts de quelques pour cent changent de kernel d'une exécution à l'autre : c'est le bruit de la machine, pas une différence de code.
-- Ce résultat est obtenu sans `parallel for`, que `SVERD_GAPS` remplace encore. `[[pure]]`, compilé depuis, ne change pas la mesure (100 %).
+- `[[pure]]` et `parallel for`, compilés depuis tels que les kernels les écrivent, ne changent pas la mesure (100 %) : sur cette suite, le contrat d'aliasing suffit déjà au vectoriseur.
 
 ## Sverd contre Fortran (2026-12-11)
 
@@ -104,3 +104,12 @@ Au-dessus de 1, Sverd est plus rapide.
   - `stencil` en cache, gfortran : 0,93 ; `spmv`, flang : 0,93 à 0,96, flang laissant la boucle scalaire là où LLVM vectorise un accès indirect sans gain.
 - Ces quatre cas sont des différences de génération de code du nid ou de la boucle, pas de sémantique : l'IR oracle (variante 4) y fait le même temps que Sverd. Ils relèvent de ce que mesure le critère C (plafond des nids), pas de M4.
 - Limite : les fichiers Fortran sont écrits comme un programmeur Fortran les écrirait (`transpose`, `dot_product`, sections de tableaux), pas comme une traduction ligne à ligne du Sverd.
+
+## Seconde machine : AMD Zen 3 (AVX2)
+
+Suite rejouée sur un Ryzen 5 PRO 5675U (résultats sur la branche `bench-avx512`, mal nommée : la machine s'arrête à AVX2).
+
+- Le code de `sverdc` y fait aussi **100 %** de l'IR oracle, chaque kernel entre 0,99 et 1,01.
+- Contre le meilleur Fortran IEEE : 1,33 ; fast-math compris : 0,94. Le critère A de M-1 y est de 95 % (IEEE) et 94 % (fast-math compris, sous le seuil de 95 %).
+- gfortran y gagne sur `dgemm` (0,77 en cache, 0,83 hors cache). Cause établie par mesure : il applique *unroll-and-jam* à la boucle `k` (deux `k` par passe, une écriture de `c` pour deux multiplications-additions). Avec `-fno-loop-unroll-and-jam`, il retombe au temps de clang. LLVM a une passe équivalente, désactivée par défaut.
+- gfortran y gagne aussi sur `daxpy` en cache (0,76). L'entrelacement par 4 de LLVM n'en est pas la cause (le retirer n'y change rien) ; l'écart, du même ordre que le bruit de la mesure faite, n'a pas été expliqué et disparaît hors cache.

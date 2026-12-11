@@ -15,8 +15,8 @@ fn g(s: S) {
 }
 
 fn h() {
-    parallel for i in 0..4 { }
-// CHECK: errors.sverd:[[@LINE-1]]:5: error: 'parallel' is not supported yet
+    parallel x = 1;
+// CHECK: errors.sverd:[[@LINE-1]]:14: error: expected 'for' or 'reduce' after 'parallel'
 }
 
 fn k(x: Matrix<f64, 2.5>) { }

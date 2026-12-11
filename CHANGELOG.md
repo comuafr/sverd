@@ -769,3 +769,25 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Calcul prudent** : une fonction pure qui alloue un `Array` local ne reçoit aucun attribut ; une lecture faite par une fonction appelée compte comme `memory(read)`, pas `argmem`.
 - **Pas d'analyse par SCC** comme l'écrit la roadmap : un point fixe sur le graphe d'appels, et la récursion cherchée par accessibilité. Même résultat.
 - `[[align]]`, `[[fastmath]]` et `[[kernel]]` restent « not supported yet ».
+
+### Tour 40
+
+**Demandé** : « ok laisse daxpy, passe à parallel for (et relance le changelog et l'historique) ». Avant cela, hors historique : comment envoyer les résultats d'une machine AVX-512, puis « diagnostique l'écart avec gfortran sur daxpy et dgemm ».
+
+**Fait** :
+- **`parallel for`** (D20, §3.13) : accepté, seul ou avec `reduce`, sur une boucle ou un nid multi-indice.
+- **Localité vérifiée** par `Sema` : dans le corps, écrire une variable déclarée hors de la boucle, l'emprunter en `&mut` ou la capturer par `&mut` est une erreur, sauf les variables du `reduce` de la boucle. Les éléments d'un `Array` ou d'une `View`, les sections et les variables du corps restent libres. `break`, `return` et `try` sont refusés ; `continue` est permis.
+- **Métadonnées** (§7) : `llvm.access.group` sur les lectures, écritures et appels du corps, `llvm.loop.parallel_accesses` sur chaque boucle du nid. `test/codegen/parallel.sverd` : `y[idx[i]] += 2.0 * x[i]` vectorise avec `parallel`, reste scalaire sans.
+- **Banc d'essai** : `parallel for` sort de `SVERD_GAPS`, où il ne reste que `p.offset(n)`. Suite rejouée : 100 % de l'IR oracle, 1.25 contre le meilleur Fortran IEEE (inchangé au bruit près).
+- **Seconde machine** : résultats d'un AMD Zen 3 reçus sur la branche `bench-avx512` et résumés dans `bench/ANALYSE.md`, avec le diagnostic de l'écart sur `dgemm` (unroll-and-jam de gfortran, confirmé par une mesure sur cette machine).
+- Tests : `test/sema/parallel.sverd`, `test/codegen/parallel.sverd`, `test/exec/parallel.sverd` ; `test/parse/errors.sverd` et `reduce-errors.sverd` ajustés. 147 tests passent, aussi sous ASan ; fuzzing sous ASan : 2400 exécutions, aucun crash.
+- Documentation : `docs/PLAN.md` (§3.13), `README.md` (M4 terminé), `CLAUDE.md`, `bench/README.md`, `bench/ANALYSE.md`.
+
+**Écarts** :
+- **La machine annoncée AVX-512 ne l'est pas** (Zen 3, AVX2) : aucune mesure AVX-512 n'existe encore. La branche `bench-avx512` n'est pas fusionnée et porte un nom trompeur.
+- **`daxpy` sur Zen 3 non expliqué**, laissé à la demande de l'auteur. L'hypothèse de l'entrelacement a été réfutée par la mesure.
+- **Écriture par référence refusée** : `*p = x` et `acc.n = i` avec `p` ou `acc` déclarés hors de la boucle sont des erreurs, alors que le plan ne parle que de variables. Choix pris seul, par prudence : c'est la même donnée à chaque itération.
+- **Les appels ne sont pas contrôlés** : le corps peut appeler une fonction non pure. Fortran exige des procédures pures dans un `DO CONCURRENT` ; le plan ne le demande pas.
+- **Aucun gain mesuré sur le banc** : le contrat d'aliasing suffisait déjà au vectoriseur sur ces kernels. Le gain n'existe que sur les accès indirects, montrés par le test.
+- **Pas de threads** : c'est M7, comme le plan le prévoit.
+- L'unroll-and-jam, qui expliquerait le retard sur `dgemm`, n'est dans aucun jalon : à trancher par l'auteur.

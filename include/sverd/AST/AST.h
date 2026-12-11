@@ -638,6 +638,8 @@ public:
   bool HasReduce = false;
   ReduceOp Op = ReduceOp::Add;
   std::vector<Reduction> Reductions;
+  /// `parallel for`: the iterations are independent (plan §3.13).
+  bool IsParallel = false;
   struct Iter {
     VarDecl *Var;
     Expr *Lo, *Hi;

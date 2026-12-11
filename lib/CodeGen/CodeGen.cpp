@@ -1893,6 +1893,40 @@ class CodeGenFunction {
     Loops.pop_back();
     B.CreateBr(LatchBB);
 
+    // `parallel for` (plan §3.13): what the body does to memory is in an
+    // access group, of which the loop says that no iteration depends on
+    // another. The body is the first block and those made since.
+    llvm::MDNode *Group = nullptr;
+    if (S->Parallel) {
+      Group = llvm::MDNode::getDistinct(CGM.C, {});
+      auto Mark = [&](llvm::BasicBlock &BB) {
+        for (llvm::Instruction &In : BB) {
+          if (!isa<llvm::LoadInst>(In) && !isa<llvm::StoreInst>(In) &&
+              !isa<llvm::CallBase>(In))
+            continue;
+          // In a loop of the nest already: one group for each.
+          llvm::MDNode *Old =
+              In.getMetadata(llvm::LLVMContext::MD_access_group);
+          if (!Old) {
+            In.setMetadata(llvm::LLVMContext::MD_access_group, Group);
+            continue;
+          }
+          std::vector<llvm::Metadata *> Groups;
+          if (Old->getNumOperands() == 0)
+            Groups.push_back(Old);
+          else
+            for (const llvm::MDOperand &Op : Old->operands())
+              Groups.push_back(Op);
+          Groups.push_back(Group);
+          In.setMetadata(llvm::LLVMContext::MD_access_group,
+                         llvm::MDNode::get(CGM.C, Groups));
+        }
+      };
+      Mark(*BodyBB);
+      for (auto It = std::next(ExitBB->getIterator()); It != Fn->end(); ++It)
+        Mark(*It);
+    }
+
     B.SetInsertPoint(LatchBB);
     llvm::Value *Next = B.CreateAdd(K, One, "for.k.next", true, true);
     K->addIncoming(Next, LatchBB);
@@ -1900,8 +1934,12 @@ class CodeGenFunction {
     // A `for` loop is finite by construction: only it carries mustprogress.
     llvm::Metadata *MustProgress = llvm::MDNode::get(
         CGM.C, llvm::MDString::get(CGM.C, "llvm.loop.mustprogress"));
-    llvm::MDNode *LoopID =
-        llvm::MDNode::getDistinct(CGM.C, {nullptr, MustProgress});
+    std::vector<llvm::Metadata *> LoopMD = {nullptr, MustProgress};
+    if (Group)
+      LoopMD.push_back(llvm::MDNode::get(
+          CGM.C,
+          {llvm::MDString::get(CGM.C, "llvm.loop.parallel_accesses"), Group}));
+    llvm::MDNode *LoopID = llvm::MDNode::getDistinct(CGM.C, LoopMD);
     LoopID->replaceOperandWith(0, LoopID);
     Back->setMetadata(llvm::LLVMContext::MD_loop, LoopID);
 

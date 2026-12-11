@@ -468,7 +468,7 @@ public:
       break;
     }
     case Stmt::SK_For:
-      OS << "for";
+      OS << (cast<ForStmt>(S)->IsParallel ? "parallel for" : "for");
       if (cast<ForStmt>(S)->HasReduce) {
         OS << " reduce(" << getSpelling(cast<ForStmt>(S)->Op) << ':';
         for (const ForStmt::Reduction &R : cast<ForStmt>(S)->Reductions)

@@ -1053,6 +1053,7 @@ class Lowering {
     auto *For =
         Ctx.make<hir::ForStmt>(Var, Lo, Hi, Step, It.Inclusive, Body, F->Loc);
     For->CheckStep = Opts.Checks && !isa<hir::IntLitExpr>(Step);
+    For->Parallel = F->IsParallel;
     return For;
   }
 

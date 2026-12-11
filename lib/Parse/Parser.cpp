@@ -1064,11 +1064,18 @@ Stmt *Parser::parseStmt() {
   }
   case TK::KwMatch:
     return parseMatch();
-  case TK::KwParallel:
-    unsupported("'parallel'");
+  case TK::KwParallel: {
     consume();
-    skipToStmtEnd();
-    return nullptr;
+    if (!at(TK::KwFor) && !at(TK::KwReduce)) {
+      Diags.error(tok().Loc, "expected 'for' or 'reduce' after 'parallel'");
+      skipToStmtEnd();
+      return nullptr;
+    }
+    Stmt *S = at(TK::KwFor) ? parseFor() : parseReduce();
+    if (auto *F = llvm::dyn_cast_or_null<ForStmt>(S))
+      F->IsParallel = true;
+    return S;
+  }
   case TK::KwReduce:
     return parseReduce();
   case TK::Semi:

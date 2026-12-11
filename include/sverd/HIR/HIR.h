@@ -632,6 +632,8 @@ public:
   bool Inclusive;
   /// Panic if the step is zero (debug check).
   bool CheckStep = false;
+  /// A loop of a `parallel for`: its iterations are independent.
+  bool Parallel = false;
   BlockStmt *Body;
   ForStmt(Local *Var, Expr *Lo, Expr *Hi, Expr *Step, bool Inclusive,
           BlockStmt *Body, SourceLoc Loc)

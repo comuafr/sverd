@@ -372,6 +372,7 @@ class Cloner {
                                        expr(F->Hi), expr(F->Step), F->Inclusive,
                                        block(F->Body), Loc);
       N->CheckStep = F->CheckStep;
+      N->Parallel = F->Parallel;
       return N;
     }
     case hir::Stmt::SK_Break:

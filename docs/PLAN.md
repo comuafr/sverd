@@ -477,6 +477,12 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
   - **Localité** : dans le corps, une variable déclarée hors de la boucle est en lecture seule, sauf les variables de `reduce`. Les écritures passent par des éléments de tableaux ou de vues, ou par des variables déclarées dans le corps. Vérifié statiquement.
   - `continue` est permis ; `break`, `return` et `try` sont interdits (comme `EXIT` dans un `DO CONCURRENT`).
   - Lowering v1 : métadonnées `llvm.loop.parallel_accesses` et `llvm.access.group` sur chaque boucle du nid, pour que le vectorizer saute l'analyse de dépendances.
+  - **Précisions** (mises en œuvre) :
+    - **Ce qui compte pour une écriture** hors du corps : une affectation dont la place part d'une variable déclarée hors de la boucle (`k = i`, `s.n = i`, `t[0] = 1.0` sur un tableau `[N]T`, `*p = x`, `v = w` entre deux vues), un emprunt `&mut` d'une telle variable, sa capture `[&mut k]` par une lambda. Un élément d'un `Array` ou d'une `View` (`y[i] = ...`), une section (`a[.., i] = ...`) et une affectation de tableaux sont permis.
+    - **Boucles imbriquées** : une variable du corps d'un `parallel for` est hors d'un `parallel for` écrit dans ce corps. Un `reduce` intérieur ne peut pas porter sur une variable déclarée hors du `parallel for` qui l'entoure.
+    - `break` reste permis dans une boucle ordinaire écrite dans le corps.
+    - **Ce que le compilateur ne vérifie pas** : que deux itérations n'écrivent pas le même élément (`y[idx[i]] += x[i]`), ni que les fonctions appelées sont sans effet. C'est l'affirmation du programmeur, comme pour `DO CONCURRENT`.
+    - **Métadonnées** : un groupe d'accès par boucle du nid ; les lectures, écritures et appels du corps portent ceux de toutes les boucles `parallel` qui les entourent.
 - **`reduce(op: v1, v2) for ...`** (`op` ∈ `+ * min max & | ^ && ||`) : réduction avec réassociation autorisée sur ces seules variables. Se combine avec `parallel`.
   - **Précisions** (mises en œuvre) :
     - Une variable de réduction est une variable `mut` déclarée hors de la boucle. Son type convient à l'opération : numérique pour `min` et `max`, entier pour `&`, `|` et `^`, `bool` pour `&&` et `||` ; pour `+` et `*`, tout type qui a l'opérateur, paramètre de type compris (`reduce(+: s)` avec `s: T` et `where T: Numeric`).
@@ -484,7 +490,6 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
     - Sur un nid multi-indice, la réduction porte sur tout le nid. Une boucle intérieure peut avoir ses propres variables, pas celles d'une boucle qui l'entoure.
     - Seule l'opération de la mise à jour est réassociable (`reassoc nsz`) ; les opérations de `e` restent strictes. Sur un entier ou un `bool`, `reduce` ne change rien au code. Sur un type dont l'opérateur est une fonction du programme, il ne change rien non plus.
     - `min` et `max` flottants : `llvm.minnum` et `llvm.maxnum` avec `nsz` (un NaN est ignoré, le signe d'un zéro n'est pas dit), ce qui correspond au texte de §3.11. L'autre choix (`nnan`, plus court, mais un NaN devient un comportement indéfini) reste OUVERT (§13, point 7).
-    - **Pas encore là** (« not supported yet ») : `parallel`.
 - **Threads** : OpenMP uniquement, via `OpenMPIRBuilder` (M7). Pas de runtime à tâches natif.
 - Pas de modèle de mémoire concurrent ni d'atomiques en v1 (intrinsics en v2).
 

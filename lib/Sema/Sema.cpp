@@ -857,7 +857,46 @@ void Sema::declareFunctions(TranslationUnit &TU) {
   }
 }
 
+void Sema::checkParallelWrite(const Expr *E, bool IsAssignment) {
+  if (ParallelFrames.empty())
+    return;
+  // The elements of an array or of a view are what the loop writes.
+  const VarDecl *V = nullptr;
+  for (E = ignoreParens(E); !V; E = ignoreParens(E)) {
+    if (auto *I = dyn_cast<IndexExpr>(E)) {
+      if (I->OpTarget || !I->Base->Ty || isa<DescriptorType>(I->Base->Ty))
+        return;
+      E = I->Base;
+    } else if (auto *F = dyn_cast<FieldExpr>(E)) {
+      E = F->Base;
+    } else if (auto *D = dyn_cast<DerefExpr>(E)) {
+      E = D->Sub;
+    } else if (auto *N = dyn_cast<NameExpr>(E)) {
+      if (!N->Var)
+        return;
+      V = N->Var;
+    } else {
+      return;
+    }
+  }
+  for (auto It = ParallelFrames.rbegin(); It != ParallelFrames.rend(); ++It) {
+    if (It->Locals.count(V))
+      return;
+    if (It->Reductions.count(V))
+      continue;
+    Diags.error(E->Loc,
+                Twine(IsAssignment ? "cannot write to '" : "cannot borrow '") +
+                    V->Name + (IsAssignment ? "'" : "' as '&mut'") +
+                    " in a 'parallel for': it is declared outside "
+                    "the loop, whose iterations may run in any "
+                    "order");
+    return;
+  }
+}
+
 void Sema::declareVar(VarDecl *V) {
+  if (!ParallelFrames.empty())
+    ParallelFrames.back().Locals.insert(V);
   auto [It, Inserted] = Scopes.back().emplace(V->Name, V);
   if (!Inserted) {
     Diags.error(V->Loc, "redeclaration of '" + V->Name + "' in the same scope");
@@ -1018,13 +1057,16 @@ struct Sema::FreshContext {
   FunctionDecl *CurFn;
   unsigned LoopDepth, UnsafeDepth, ConstExprDepth;
   bool ConstTypeReported, SawErrorType;
+  std::vector<ParallelFrame> ParallelFrames;
 
   explicit FreshContext(Sema &S)
       : S(S), Scopes(std::move(S.Scopes)), Hidden(std::move(S.Hidden)),
         TypeScope(std::move(S.TypeScope)), CurFn(S.CurFn),
         LoopDepth(S.LoopDepth), UnsafeDepth(S.UnsafeDepth),
         ConstExprDepth(S.ConstExprDepth),
-        ConstTypeReported(S.ConstTypeReported), SawErrorType(S.SawErrorType) {
+        ConstTypeReported(S.ConstTypeReported), SawErrorType(S.SawErrorType),
+        ParallelFrames(std::move(S.ParallelFrames)) {
+    S.ParallelFrames.clear();
     S.Scopes.clear();
     S.Hidden.clear();
     S.TypeScope.clear();
@@ -1042,6 +1084,7 @@ struct Sema::FreshContext {
     S.ConstExprDepth = ConstExprDepth;
     S.ConstTypeReported = ConstTypeReported;
     S.SawErrorType = SawErrorType;
+    S.ParallelFrames = std::move(ParallelFrames);
   }
 };
 
@@ -1493,6 +1536,8 @@ bool Sema::tryOrder(Expr *E) {
 
 /// `try e` (plan §3.12).
 Type *Sema::checkTry(TryExpr *T) {
+  if (!ParallelFrames.empty())
+    Diags.error(T->Loc, "'try' is not allowed in a 'parallel for'");
   Type *Ty = check(T->Sub, nullptr);
   if (Ty->isError())
     return Ctx.getError();
@@ -1591,6 +1636,8 @@ void Sema::checkStmt(Stmt *S) {
   case Stmt::SK_Return: {
     auto *R = cast<ReturnStmt>(S);
     Type *Ret = CurFn->Ty->getResult();
+    if (!ParallelFrames.empty())
+      Diags.error(R->Loc, "'return' is not allowed in a 'parallel for'");
     TryScope Tries(*this);
     if (!R->Value) {
       if (!Ret->isVoid() && !Ret->isError())
@@ -1612,6 +1659,9 @@ void Sema::checkStmt(Stmt *S) {
       Diags.error(S->Loc, Twine("'") +
                               (isa<BreakStmt>(S) ? "break" : "continue") +
                               "' outside of a loop");
+    else if (isa<BreakStmt>(S) && !ParallelFrames.empty() &&
+             ParallelFrames.back().Depth == LoopDepth)
+      Diags.error(S->Loc, "'break' is not allowed in a 'parallel for'");
     return;
   case Stmt::SK_If: {
     auto *I = cast<IfStmt>(S);
@@ -1971,7 +2021,17 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
       }
     }
     ++LoopDepth;
+    if (F->IsParallel) {
+      ParallelFrame Frame;
+      Frame.Depth = LoopDepth;
+      for (const ForStmt::Reduction &R : F->Reductions)
+        if (R.Var)
+          Frame.Reductions.insert(R.Var);
+      ParallelFrames.push_back(std::move(Frame));
+    }
     checkBlock(F->Body);
+    if (F->IsParallel)
+      ParallelFrames.pop_back();
     --LoopDepth;
     ReduceVars = std::move(Saved);
     return;
@@ -2129,6 +2189,11 @@ Type *Sema::checkLambda(LambdaExpr *L) {
     } else if (V->Ty->isReference()) {
       Diags.error(C.Loc, "'" + C.Name +
                              "' is a reference already; capture it by copy");
+    } else if (C.Kind == LambdaExpr::ByMutRef && !ParallelFrames.empty() &&
+               !ParallelFrames.back().Locals.count(V)) {
+      Diags.error(C.Loc, "cannot capture '" + C.Name +
+                             "' by '&mut' in a 'parallel for': it is "
+                             "declared outside the loop");
     } else if (C.Kind == LambdaExpr::ByMutRef && !V->Mutable) {
       Diags.error(C.Loc, "cannot capture '" + C.Name +
                              "' by '&mut': it is not declared 'mut'");
@@ -2165,6 +2230,8 @@ Type *Sema::checkLambda(LambdaExpr *L) {
   FunctionDecl *SavedFn = CurFn;
   F->IsPure = SavedFn && SavedFn->IsPure;
   unsigned SavedLoops = LoopDepth, SavedUnsafe = UnsafeDepth;
+  std::vector<ParallelFrame> SavedFrames = std::move(ParallelFrames);
+  ParallelFrames.clear();
   Hidden.push_back(std::move(Scopes));
   Scopes.clear();
   Scopes.push_back(std::move(Scope));
@@ -2180,6 +2247,7 @@ Type *Sema::checkLambda(LambdaExpr *L) {
   CurFn = SavedFn;
   LoopDepth = SavedLoops;
   UnsafeDepth = SavedUnsafe;
+  ParallelFrames = std::move(SavedFrames);
   D->ClosureId = Unit->Lambdas.size();
   Unit->Lambdas.push_back(F);
   return D->Ty;
@@ -2718,9 +2786,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     Type *T = check(A->Sub, HintRef ? HintRef->getPointee() : nullptr);
     if (T->isError())
       return T;
-    if (A->Mut)
-      requireMutablePlace(A->Sub, /*IsAssignment=*/false);
-    else if (classifyPlace(A->Sub) == PlaceKind::NotPlace)
+    if (A->Mut) {
+      if (requireMutablePlace(A->Sub, /*IsAssignment=*/false))
+        checkParallelWrite(A->Sub, /*IsAssignment=*/false);
+    } else if (classifyPlace(A->Sub) == PlaceKind::NotPlace)
       Diags.error(E->Loc, "cannot take the address of a temporary value");
     return Ctx.getReference(T, A->Mut);
   }
@@ -3040,6 +3109,8 @@ Type *Sema::checkAssign(AssignExpr *A) {
     return checkArrayAssign(A, LT, IsSection);
   bool Writable =
       LT->isError() || requireMutablePlace(A->LHS, /*IsAssignment=*/true);
+  if (Writable && !LT->isError())
+    checkParallelWrite(A->LHS, /*IsAssignment=*/true);
   if (!A->HasOp) {
     expectType(A->RHS, LT);
     return Ctx.getVoid();
