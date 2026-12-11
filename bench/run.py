@@ -92,6 +92,49 @@ def build_ir(src, obj, log):
          str(bc), "-o", str(obj)])
 
 
+SVERDC = Path(os.environ.get("SVERDC", ROOT.parent / "build" / "sverdc"))
+
+# What the kernels take from a `core` library that is not written yet.
+SVERD_CORE = """\
+concept Zero<T> { fn zero() -> T; }
+concept Numeric<T> requires Copy<T>, Zero<T> {
+    fn operator+(a: T, b: T) -> T;
+    fn operator*(a: T, b: T) -> T;
+}
+impl Zero<f64> for f64 { fn zero() -> f64 { return 0.0; } }
+"""
+
+# What `sverdc` does not compile yet, and what stands for it meanwhile
+# (plan §9, M4). Each line removed from this table is a step of M4.
+SVERD_GAPS = [
+    (r"^\[\[pure\]\]\n", ""),
+    (r"\bparallel for\b", "for"),
+    (r"\breduce\([^)]*\) for\b", "for"),
+    (r"\*(\w+)\.offset\((\w+)\)",
+     r"*((\1 as usize + (\2 as usize) * 4usize) as *i32)"),
+]
+
+
+def build_sverdc(src, obj, log):
+    """The kernel as `sverdc` compiles it today."""
+    text = src.read_text()
+    used = []
+    for pattern, repl in SVERD_GAPS:
+        text, n = re.subn(pattern, repl, text, flags=re.M)
+        if n:
+            used.append(f"{n} x {pattern}")
+    if "Numeric" in text:
+        text = SVERD_CORE + text
+        used.append("core: Numeric")
+    adapted = obj.with_suffix(".sverd")
+    adapted.write_text(text)
+    log.write_text("\n".join(used) + "\n")
+    flags = ["-O3", "-march=native"]
+    run([str(SVERDC), *flags, "-c", str(adapted), "-o", str(obj)])
+    r = run([str(SVERDC), *flags, "--emit-llvm", str(adapted), "-o", "-"])
+    obj.with_suffix(".opt.ll").write_text(r.stdout)
+
+
 # id, description, source file name, builder
 VARIANTS = [
     ("1", "C++ idiomatique, `-O3 -march=native`", "idiomatic.cpp",
@@ -109,6 +152,9 @@ VARIANTS = [
      build_gfortran(["-Ofast", "-march=native"])),
     ("4", "LLVM IR annoté à la main (cible de `sverdc`), `opt -O3` puis `llc`",
      "sverd.ll", build_ir),
+    ("S", "Sverd compilé par `sverdc -O3 -march=native`, sans ce qu'il ne "
+     "sait pas encore faire (`parallel for`, `reduce`, `[[pure]]`, `-fveclib`)",
+     None, build_sverdc),
     ("5p", "plafond : source de (2) avec Polly", "expert.cpp",
      build_clang(EXPERT + ["-mllvm", "-polly"])),
     ("5h", "plafond : tuilage à la main", "tiled.cpp", build_clang(EXPERT)),
@@ -137,7 +183,7 @@ def build(kernels, variants):
         for k in kernels:
             if vid in ONLY and k not in ONLY[vid]:
                 continue
-            src = ROOT / "kernels" / k / srcname
+            src = ROOT / "kernels" / k / (srcname or k + ".sverd")
             if not src.exists():
                 continue
             obj = d / (k + ".o")
@@ -147,7 +193,8 @@ def build(kernels, variants):
                 sys.exit(f"build failed: {vid} {k}\n{e.stderr}")
             objs[k] = obj
         exe = d / "bench"
-        run([CLANGXX, str(driver), *map(str, objs.values()), "-lm", "-o",
+        rt = [str(SVERDC.parent / "libsverd_rt.a")] if vid == "S" else []
+        run([CLANGXX, str(driver), *map(str, objs.values()), *rt, "-lm", "-o",
              str(exe)])
         built[vid] = (exe, objs)
         print(f"built variant {vid}: {len(objs)} kernels", flush=True)
@@ -327,6 +374,25 @@ def report(rows, kernels, variants, bad, rounds):
                 md += [f"- **C, plafond** {k} {title} : (4) / ({v}) = "
                        f"**{mine / best:.2f}** (au-delà de 2, l'étude MLIR est avancée)."]
     md += ["- **D, positionnement** : non mesuré (variantes 6 et 7 absentes).", ""]
+
+    if "S" in variants and "4" in variants:
+        md += ["## Code généré par `sverdc` contre l'IR oracle (plan §9, M4)", "",
+               "Performance de (S) rapportée à celle de (4) : 1 est la parité, "
+               "moins de 1 est plus lent.", ""]
+        lines, ratios = [], []
+        for k in kernels:
+            cells = []
+            for size in SIZES:
+                a, b = t(k, size, "4"), t(k, size, "S")
+                cells.append(f"{a / b:.2f}" if a and b else "–")
+                if a and b:
+                    ratios.append(a / b)
+            lines.append([k] + cells)
+        md += [table(["kernel", "en cache", "hors cache"], lines), ""]
+        if ratios:
+            md += [f"- **M4, critère 1** : performance de (S) = "
+                   f"**{geomean(ratios) * 100:.0f} %** de (4) en moyenne "
+                   "géométrique (cible : 90 %).", ""]
 
     md += ["## Contrôle des résultats", ""]
     md += (["Les sommes de contrôle diffèrent pour :", ""] + [f"- {b}" for b in bad]

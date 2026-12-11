@@ -46,3 +46,20 @@ Aucun de ces écarts ne remet en cause le lowering de §7.
 - Pas d'AVX-512 ni d'AArch64.
 - La variante 4 est écrite à la main en forme SSA : elle suppose que l'IR réel de `sverdc`, après `mem2reg`, lui ressemblera. C'est ce que M4 vérifiera en rejouant cette suite.
 - Critère D non mesuré.
+
+## Point de départ de M4 : `sverdc` contre l'IR oracle (2026-12-11)
+
+La variante S compile les fichiers `.sverd` avec `sverdc` tel qu'il est à la fin de M3b, sans `parallel for`, `reduce`, `[[pure]]` ni `-fveclib` (voir le README). Le critère 1 de M4 demande 90 % de la variante 4 en moyenne géométrique ; la mesure donne **66 %**.
+
+| Groupe | Kernels | (S) / (4) |
+|--------|---------|-----------|
+| À parité | `daxpy`, `prefix`, `stencil`, `dgemm`, `spmv`, `nbody`, `transpose` | 0,95 à 1,08 |
+| Réduction non vectorisée | `dot`, `norm` | 0,08 à 0,09 en cache, 0,61 à 0,85 hors cache |
+| Réduction et maths vectorielles | `expsum` | 0,25 à 0,28 |
+| Réduction à travers une closure | `integrate` | 0,65 à 0,68 |
+
+- **Tout l'écart vient de `reduce`.** Les quatre kernels en retard sont exactement ceux du critère B de M-1 : sans permission de réassocier la somme, LLVM ne la vectorise pas, et (S) fait le temps de (1). `expsum` demande en plus `-fveclib` pour l'`exp` vectoriel.
+- **Le reste est déjà à parité**, sans `parallel for` : `noalias`, les vues scalarisées et la forme des boucles suffisent sur ces kernels, comme M-1 le laissait prévoir. L'hypothèse de la variante 4 (l'IR réel ressemble à l'IR écrit à la main) tient pour eux.
+- **`integrate`** fait déjà mieux que (1) (la closure est inlinée) ; il lui manque la vectorisation de la somme.
+- Si les quatre kernels à réduction rejoignaient la parité, la moyenne dépasserait 90 %. `reduce` puis `-fveclib` sont donc les deux morceaux de M4 qui décident du critère 1 ; `parallel for` et `[[pure]]` ne se voient pas sur cette suite.
+- Les sommes de contrôle de (S) sont celles de (1) au bit près sur ces quatre kernels : la somme est faite dans l'ordre du source.

@@ -651,3 +651,20 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Migration de `core` vers `Result`** (dans la liste de M3b, §9) : non faite, il n'y a pas encore de bibliothèque `core` écrite en Sverd à migrer. Les critères d'acceptation ne la demandent pas.
 - L'exemple §5.7 est repris avec un `solve` écrit pour le test (le plan ne le définit pas), renommé `solve_system`.
 - Les écarts du tour 32 (fonctions libres du prélude, pas de `o.is_some()`) restent tels quels.
+
+### Tour 34
+
+**Demandé** : « oui, pousse », « c'est quoi la suite ? », puis « ok, commence par l'étape 1 » (rejouer `bench/` avec `sverdc` tel qu'il est, avant d'écrire M4).
+
+**Fait** :
+- Commit de `try` poussé sur `origin/main`.
+- **Variante S dans `bench/run.py`** : chaque `.sverd` de `bench/kernels/` est compilé par `sverdc -O3 -march=native`. Ce que le compilateur ne sait pas encore faire est remplacé par une table explicite (`SVERD_GAPS` : `parallel for`, `reduce`, `[[pure]]`, `p.offset(n)`), et le concept `Numeric` est fourni en tête (`SVERD_CORE`). Les 11 kernels compilent et rendent les mêmes sommes de contrôle que les autres variantes.
+- **Mesure complète** (toutes les variantes, deux passes) : `bench/RESULTS.md` et `results/results.csv` régénérés, avec une section « Code généré par `sverdc` contre l'IR oracle ».
+- **Résultat** : (S) = **66 %** de (4) en moyenne géométrique, pour une cible de 90 %. Sept kernels sont à parité (0,95 à 1,08). Les quatre autres sont ceux à réduction : `dot` et `norm` (0,08 à 0,09 en cache), `expsum` (0,25), `integrate` (0,68).
+- Documentation : `bench/ANALYSE.md` (section « Point de départ de M4 »), `bench/README.md` (variante S), `README.md` (ligne M4).
+
+**Écarts** :
+- Les sources `.sverd` des kernels ne sont pas compilées telles quelles : quatre substitutions et un concept ajouté. C'est ce qui manque à `sverdc`, pas une réécriture des kernels.
+- `p.offset(n)` sur un pointeur brut est utilisé par `spmv.sverd` et n'existe pas dans le compilateur ; il n'est dans aucun jalon explicite. À placer.
+- Aucun changement au compilateur ni à ses tests dans ce tour.
+- La mesure est faite sur la même machine virtualisée que M-1 ; les rapports entre variantes sont stables, les temps absolus ne le sont pas.
