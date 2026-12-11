@@ -1,0 +1,52 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// The subject of a match is evaluated once, whatever place it is, and a
+// `match &mut e` writes into `e`: the value replaced is destroyed.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+enum Slot { Free, Held(Res), Tag(i32) }
+enum Shape { Circle(f64), Sq(f64) }
+struct Box { s: Slot, sh: Shape }
+fn pick(i: isize) -> isize { unsafe { printf("pick\n"); } return i; }
+fn main() -> i32 {
+  let slots = [Slot::Tag(7), Slot::Held(Res { id: 1 }), Slot::Free];
+  let shapes = [Shape::Circle(1.0), Shape::Sq(2.0)];
+  let bx = Box { s: Slot::Tag(4), sh: Shape::Sq(3.0) };
+  for i in 0..3 {
+    match slots[pick(i)] {
+      Slot::Tag(n) => { unsafe { printf("tag %d\n", n); } }
+      Slot::Held(_) => { unsafe { printf("held\n"); } }
+      Slot::Free => { unsafe { printf("free\n"); } }
+    }
+  }
+  match shapes[pick(1)] { Shape::Circle(r) => {} Shape::Sq(a) => { unsafe { printf("sq %g\n", a); } } }
+  match bx.s { Slot::Tag(n) => { unsafe { printf("box %d\n", n); } } _ => {} }
+  match bx.sh { Shape::Sq(a) => { unsafe { printf("box sq %g\n", a); } } _ => {} }
+  let mut m = Slot::Held(Res { id: 2 });
+  match &mut m {
+    Slot::Held(r) => { r.id = 20; *r = Res { id: 21 }; unsafe { printf("replaced\n"); } }
+    _ => {}
+  }
+  match &mut m { Slot::Held(r) => { unsafe { printf("now %d\n", r.id); } } _ => {} }
+  return 0;
+}
+
+// CHECK: pick
+// CHECK-NEXT: tag 7
+// CHECK-NEXT: pick
+// CHECK-NEXT: held
+// CHECK-NEXT: pick
+// CHECK-NEXT: free
+// CHECK-NEXT: pick
+// CHECK-NEXT: sq 2
+// CHECK-NEXT: box 4
+// CHECK-NEXT: box sq 3
+// CHECK-NEXT: drop 20
+// CHECK-NEXT: replaced
+// CHECK-NEXT: now 21
+// CHECK-NEXT: drop 21
+// CHECK-NEXT: drop 1
+// CHECK-NOT: drop

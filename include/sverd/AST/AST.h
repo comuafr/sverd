@@ -470,6 +470,7 @@ public:
     SK_If,
     SK_While,
     SK_For,
+    SK_Match,
   };
 
 private:
@@ -541,6 +542,51 @@ public:
   WhileStmt(SourceLoc Loc, Expr *Cond, BlockStmt *Body)
       : Stmt(SK_While, Loc), Cond(Cond), Body(Body) {}
   static bool classof(const Stmt *S) { return S->getKind() == SK_While; }
+};
+
+/// `match e { Shape::Circle(r) => { ... } _ => { ... } }` (plan §3.12).
+/// The first arm whose pattern fits runs; Sema checks that one always does.
+class MatchStmt : public Stmt {
+public:
+  /// A name a pattern gives to a value the variant carries, or `_`.
+  struct Binding {
+    SourceLoc Loc;
+    llvm::StringRef Name;
+    /// Set by Sema; null for `_`.
+    VarDecl *Var = nullptr;
+  };
+  struct Arm {
+    enum Kind { Wildcard, Literal, Variant } K = Wildcard;
+    SourceLoc Loc;
+    /// Literal: an integer, possibly negated, or a bool.
+    Expr *Lit = nullptr;
+    /// Variant: `Qualifier::Name(bindings)`.
+    llvm::StringRef Qualifier, Name;
+    SourceLoc NameLoc;
+    bool HasParens = false;
+    std::vector<Binding> Bindings;
+    BlockStmt *Body = nullptr;
+    /// Set by Sema for a Variant.
+    unsigned Index = 0;
+  };
+  /// How the names of the patterns get what the variant carries: `match e`
+  /// takes the values, `match &e` and `match &mut e` refer to them.
+  enum ModeKind { ByValue, ByRef, ByMutRef };
+
+  Expr *Subject;
+  std::vector<Arm> Arms;
+  /// Set by Sema.
+  ModeKind Mode = ByValue;
+  /// Set by Sema: a name takes a move-only value, so the match takes the
+  /// whole subject.
+  bool Consumes = false;
+  /// Set by Sema: the subject designates memory, and is matched in place.
+  bool SubjectIsPlace = false;
+  /// Set by Sema: the type matched on, behind the reference if any.
+  Type *MatchedTy = nullptr;
+  MatchStmt(SourceLoc Loc, Expr *Subject)
+      : Stmt(SK_Match, Loc), Subject(Subject) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Match; }
 };
 
 /// `for i in a..b step s, j in ... { }`; the first iterator is the outermost.

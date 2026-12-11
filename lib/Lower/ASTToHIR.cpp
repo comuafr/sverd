@@ -851,8 +851,133 @@ class Lowering {
     }
     case Stmt::SK_For:
       return lowerFor(cast<ForStmt>(S), 0);
+    case Stmt::SK_Match:
+      return lowerMatch(cast<MatchStmt>(S));
     }
     llvm_unreachable("unknown statement");
+  }
+
+  /// Whether \p E names a variable or a field reached from one: reading it
+  /// again has no effect and gives the same place.
+  static bool isPath(const Expr *E) {
+    while (true) {
+      if (const auto *P = dyn_cast<ParenExpr>(E))
+        E = P->Sub;
+      else if (const auto *F = dyn_cast<FieldExpr>(E))
+        E = F->Base;
+      else
+        return isa<NameExpr>(E);
+    }
+  }
+
+  /// `match` becomes a chain of tests on a temporary (plan §3.12): the
+  /// value itself, or a reference to the subject when it is matched in
+  /// place. Sema checked that an arm always fits, so the last one needs no
+  /// test.
+  hir::Stmt *lowerMatch(const MatchStmt *M) {
+    using Arm = MatchStmt::Arm;
+    SourceLoc Loc = M->Loc;
+    Type *U = M->MatchedTy;
+    bool Sum = U->isSum();
+    bool ByRef = M->Mode != MatchStmt::ByValue;
+    // An enum with payloads that is not consumed is read where it is: a
+    // variable or a field of one directly, so that what its values refer
+    // to stays known; any other place through a reference, to evaluate it
+    // once. A Copy enum can as well be copied.
+    bool Direct = Sum && !M->Consumes && !ByRef && M->SubjectIsPlace &&
+                  isPath(M->Subject);
+    bool InPlace = Sum && !M->Consumes && !Direct &&
+                   (ByRef || (M->SubjectIsPlace && U->isMoveOnly()));
+    hir::Local *Tmp = nullptr;
+    hir::Expr *Init = nullptr;
+    if (Direct) {
+    } else if (InPlace) {
+      Type *RefTy = ByRef ? M->Subject->Ty : Ctx.getReference(U, false);
+      Init = ByRef ? lowerValue(M->Subject)
+                   : Ctx.make<hir::AddrOfExpr>(lowerPlace(M->Subject), false,
+                                               RefTy, Loc);
+      Tmp = makeTemp("match", RefTy);
+    } else {
+      Init = lowerValue(M->Subject);
+      if (ByRef)
+        Init = Ctx.make<hir::CopyExpr>(Ctx.make<hir::DerefExpr>(Init, U, Loc),
+                                       Loc);
+      Tmp = makeTemp("match", U);
+    }
+    auto Subject = [&]() -> hir::Expr * {
+      if (Direct)
+        return lowerPlace(M->Subject);
+      hir::Expr *L = Ctx.make<hir::LocalExpr>(Tmp, Loc);
+      if (!InPlace)
+        return L;
+      return Ctx.make<hir::DerefExpr>(Ctx.make<hir::CopyExpr>(L, Loc), U, Loc);
+    };
+    auto Test = [&](const Arm &A) -> hir::Expr * {
+      hir::Expr *L, *R;
+      if (Sum) {
+        L = Ctx.make<hir::EnumTagExpr>(Subject(), Ctx.getU8(), A.Loc);
+        R = Ctx.make<hir::IntLitExpr>(A.Index, Ctx.getU8(), A.Loc);
+      } else {
+        L = Ctx.make<hir::CopyExpr>(Subject(), A.Loc);
+        R = A.K == Arm::Variant
+                ? static_cast<hir::Expr *>(
+                      Ctx.make<hir::EnumLitExpr>(A.Index, U, A.Loc))
+                : coerce(lowerValue(A.Lit), U);
+      }
+      return Ctx.make<hir::BinaryExpr>(BinaryOp::Eq, L, R, Ctx.getBool(),
+                                       A.Loc);
+    };
+    auto Body = [&](const Arm &A) -> hir::BlockStmt * {
+      std::vector<hir::Stmt *> Stmts;
+      bool Named = llvm::any_of(
+          A.Bindings, [](const MatchStmt::Binding &B) { return B.Var; });
+      if (Named && M->Consumes) {
+        std::vector<hir::Local *> Binds;
+        for (const MatchStmt::Binding &B : A.Bindings)
+          Binds.push_back(B.Var ? makeLocal(B.Var) : nullptr);
+        Stmts.push_back(Ctx.make<hir::EnumUnpackStmt>(Tmp, A.Index,
+                                                      std::move(Binds), A.Loc));
+      } else if (Named) {
+        const EnumDecl::Variant &V =
+            cast<EnumType>(U)->getDecl()->Variants[A.Index];
+        for (size_t I = 0; I != A.Bindings.size(); ++I) {
+          const VarDecl *Var = A.Bindings[I].Var;
+          if (!Var)
+            continue;
+          hir::Expr *P = Ctx.make<hir::EnumPayloadExpr>(Subject(), A.Index, I,
+                                                        V.Payload[I], Var->Loc);
+          hir::Expr *Value =
+              Var->Ty == V.Payload[I]
+                  ? static_cast<hir::Expr *>(
+                        Ctx.make<hir::CopyExpr>(P, Var->Loc))
+                  : Ctx.make<hir::AddrOfExpr>(P, M->Mode == MatchStmt::ByMutRef,
+                                              Var->Ty, Var->Loc);
+          Stmts.push_back(
+              Ctx.make<hir::LetStmt>(makeLocal(Var), Value, Var->Loc));
+        }
+      }
+      if (Stmts.empty())
+        return lowerBlock(A.Body);
+      Stmts.push_back(lowerBlock(A.Body));
+      return Ctx.make<hir::BlockStmt>(std::move(Stmts), A.Loc);
+    };
+    hir::BlockStmt *Chain = nullptr;
+    for (size_t I = M->Arms.size(); I-- != 0;) {
+      const Arm &A = M->Arms[I];
+      hir::BlockStmt *B = Body(A);
+      if (!Chain) {
+        Chain = B;
+        continue;
+      }
+      hir::Stmt *If = Ctx.make<hir::IfStmt>(Test(A), B, Chain, A.Loc);
+      Chain = Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{If}, A.Loc);
+    }
+    std::vector<hir::Stmt *> Stmts;
+    if (Tmp)
+      Stmts.push_back(Ctx.make<hir::LetStmt>(Tmp, Init, Loc));
+    if (Chain)
+      Stmts.push_back(Chain);
+    return Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc);
   }
 
 public:

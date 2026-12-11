@@ -1,0 +1,39 @@
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O2 %s | %FileCheck %s --check-prefix=OPT
+
+// `match` reads the tag, then the values of the variant in place (plan
+// §7). On an enum without payload or an integer it is a chain of
+// comparisons, which LLVM turns into a switch or a table.
+
+enum Shape { Circle(f64), Rect(f64, f64), Empty }
+enum Status { Ok, Singular, NotConverged, Unknown }
+
+// CHECK-LABEL: define {{.*}}4area
+// CHECK: [[TAG:%.*]] = load i8, ptr [[S:%.*]], align 1
+// CHECK: icmp eq i8 [[TAG]], 0
+// CHECK: [[AREA:%.*]] = getelementptr inbounds nuw %enum.Shape, ptr {{.*}}, i32 0, i32 1
+// CHECK: getelementptr inbounds nuw { double }, ptr [[AREA]], i32 0, i32 0
+// CHECK: icmp eq i8 {{.*}}, 1
+// CHECK: getelementptr inbounds nuw { double, double }, ptr {{.*}}, i32 0, i32 1
+pub fn area(s: &Shape) -> f64 {
+  match s {
+    Shape::Circle(r) => { return 3.0 * *r * *r; }
+    Shape::Rect(w, h) => { return *w * *h; }
+    Shape::Empty => { return 0.0; }
+  }
+}
+
+// OPT: @switch.table.{{.*}}4code{{.*}} = private unnamed_addr constant [3 x i8] c"\0A\19\07"
+// OPT-LABEL: define {{.*}}4area
+// OPT: switch i8 %tag
+// OPT-LABEL: define {{.*}}4code
+// OPT-NOT: icmp eq
+// OPT: ret i32
+pub fn code(s: Status) -> i32 {
+  match s {
+    Status::Ok => { return 10; }
+    Status::Singular => { return 25; }
+    Status::NotConverged => { return 7; }
+    Status::Unknown => { return -3; }
+  }
+}

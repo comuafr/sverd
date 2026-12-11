@@ -158,6 +158,11 @@ class Cloner {
     case hir::Expr::EK_Deref:
       return Ctx.make<hir::DerefExpr>(expr(cast<hir::DerefExpr>(E)->Ref),
                                       ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_EnumPayload: {
+      const auto *P = cast<hir::EnumPayloadExpr>(E);
+      return Ctx.make<hir::EnumPayloadExpr>(expr(P->Base), P->Variant, P->Index,
+                                            ty(E->Ty, Loc), Loc);
+    }
     case hir::Expr::EK_Materialize:
       return Ctx.make<hir::MaterializeExpr>(
           expr(cast<hir::MaterializeExpr>(E)->Value), Loc);
@@ -258,6 +263,9 @@ class Cloner {
     case hir::Expr::EK_EnumLit:
       return Ctx.make<hir::EnumLitExpr>(cast<hir::EnumLitExpr>(E)->Variant,
                                         ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_EnumTag:
+      return Ctx.make<hir::EnumTagExpr>(expr(cast<hir::EnumTagExpr>(E)->Place),
+                                        E->Ty, Loc);
     case hir::Expr::EK_EnumMake:
       return Ctx.make<hir::EnumMakeExpr>(
           cast<hir::EnumMakeExpr>(E)->Variant,
@@ -372,6 +380,14 @@ class Cloner {
     case hir::Stmt::SK_Return:
       return Ctx.make<hir::ReturnStmt>(opt(cast<hir::ReturnStmt>(S)->Value),
                                        Loc);
+    case hir::Stmt::SK_EnumUnpack: {
+      const auto *U = cast<hir::EnumUnpackStmt>(S);
+      std::vector<hir::Local *> Binds;
+      for (hir::Local *L : U->Binds)
+        Binds.push_back(L ? Locals.at(L) : nullptr);
+      return Ctx.make<hir::EnumUnpackStmt>(Locals.at(U->Src), U->Variant,
+                                           std::move(Binds), Loc);
+    }
     case hir::Stmt::SK_Drop: {
       const auto *D = cast<hir::DropStmt>(S);
       return Ctx.make<hir::DropStmt>(Locals.at(D->L), D->IfLive, Loc);

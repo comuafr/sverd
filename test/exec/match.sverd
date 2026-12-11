@@ -1,0 +1,150 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=HIR
+
+// `match` on enums with and without payloads, integers and bools (plan
+// §3.12). By value the names are the values, and a move-only one takes
+// the subject: what the pattern leaves out is destroyed on entry. By
+// reference they refer into the subject, which stays whole.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+enum Shape { Circle(f64), Rect(f64, f64), Empty }
+enum Slot { Free, Held(Res), Pair(Res, Res), Buf(Array<f64, 1>, i32) }
+enum Status { Ok, Singular, NotConverged }
+
+fn area(s: Shape) -> f64 {
+  match s {
+    Shape::Circle(r) => { return 3.0 * r * r; }
+    Shape::Rect(w, h) => { return w * h; }
+    Shape::Empty => { return 0.0; }
+  }
+}
+fn area_ref(s: &Shape) -> f64 {
+  match s {
+    Shape::Circle(r) => { return 3.0 * *r * *r; }
+    Shape::Rect(w, _) => { return *w; }
+    _ => { return -1.0; }
+  }
+}
+fn grow(s: &mut Shape) {
+  match s {
+    Shape::Circle(r) => { *r = *r * 2.0; }
+    Shape::Rect(w, h) => { *w = *w + 1.0; *h = *h + 1.0; }
+    Shape::Empty => {}
+  }
+}
+fn id_of(s: &Slot) -> i32 {
+  match s {
+    Slot::Free => { return 0; }
+    Slot::Held(r) => { return r.id; }
+    Slot::Pair(a, b) => { return a.id + b.id; }
+    Slot::Buf(a, n) => { return a.len() as i32 + *n; }
+  }
+}
+fn take(s: Slot) -> Res {
+  match s {
+    Slot::Held(r) => { return r; }
+    Slot::Pair(a, _) => { unsafe { printf("pair\n"); } return a; }
+    _ => { return Res { id: -1 }; }
+  }
+}
+fn name(s: Status) -> *u8 {
+  match s {
+    Status::Ok => { return "ok"; }
+    Status::Singular => { return "singular"; }
+    Status::NotConverged => { return "not converged"; }
+  }
+}
+fn digit(n: i32) -> *u8 {
+  match n {
+    0 => { return "zero"; }
+    1 => { return "one"; }
+    -1 => { return "minus one"; }
+    _ => { return "many"; }
+  }
+}
+fn yes(b: bool) -> i32 {
+  match b { true => { return 1; } false => { return 0; } }
+}
+fn main() -> i32 {
+  let mut c = Shape::Circle(1.0);
+  grow(&mut c);
+  let mut r = Shape::Rect(2.0, 3.0);
+  grow(&mut r);
+  let e = Shape::Empty;
+  unsafe {
+    printf("%g %g %g\n", area(c), area(r), area(Shape::Empty));
+    printf("%g %g %g\n", area_ref(&c), area_ref(&r), area_ref(&e));
+    printf("%s %s %s\n", name(Status::Ok), name(Status::Singular), name(Status::NotConverged));
+    printf("%s %s %s %s\n", digit(0), digit(1), digit(-1), digit(7));
+    printf("%d %d\n", yes(true), yes(false));
+  }
+  let buf = Slot::Buf(Array::<f64, 1>::new(5), 2);
+  let free = Slot::Free;
+  let held = Slot::Held(Res { id: 9 });
+  let pair = Slot::Pair(Res { id: 3 }, Res { id: 4 });
+  unsafe { printf("%d %d %d %d\n", id_of(&free), id_of(&held), id_of(&pair), id_of(&buf)); }
+  let a = take(pair);
+  unsafe { printf("took %d\n", a.id); }
+  let b = take(Slot::Held(Res { id: 5 }));
+  let d = take(buf);
+  unsafe { printf("took %d %d\n", b.id, d.id); }
+  // In place, without taking: the slot is still there afterwards.
+  let s = Slot::Held(Res { id: 6 });
+  match s {
+    Slot::Free => { unsafe { printf("free\n"); } }
+    _ => { unsafe { printf("not free\n"); } }
+  }
+  match s {
+    Slot::Buf(_, n) => { unsafe { printf("n=%d\n", n); } }
+    _ => { unsafe { printf("id %d\n", id_of(&s)); } }
+  }
+  let mut i = 0;
+  while true {
+    match i {
+      3 => { break; }
+      _ => { i = i + 1; }
+    }
+  }
+  unsafe { printf("i=%d end\n", i as i32); }
+  return 0;
+}
+
+// CHECK: 12 12 0
+// CHECK-NEXT: 12 3 -1
+// CHECK-NEXT: ok singular not converged
+// CHECK-NEXT: zero one minus one many
+// CHECK-NEXT: 1 0
+// CHECK-NEXT: 0 9 7 7
+// CHECK-NEXT: drop 4
+// CHECK-NEXT: pair
+// CHECK-NEXT: took 3
+// CHECK-NEXT: took 5 -1
+// CHECK-NEXT: not free
+// CHECK-NEXT: id 6
+// CHECK-NEXT: i=3 end
+// CHECK-NEXT: drop 6
+// CHECK-NEXT: drop -1
+// CHECK-NEXT: drop 5
+// CHECK-NEXT: drop 3
+// CHECK-NEXT: drop 9
+// CHECK-NOT: drop
+
+// By value on a Copy enum: the names are copies.
+// HIR-LABEL: fn _Sv{{.*}}4area{{.*}}(s: Shape) -> f64 {
+// HIR: if (tag(s) == 0u8) {
+// HIR-NEXT: let r{{.*}}: f64 = copy (s as Shape::Circle).0;
+// By reference: the names refer into the subject.
+// HIR-LABEL: fn _Sv{{.*}}4grow{{.*}}(s: &mut Shape) -> void {
+// HIR: let match{{.*}}: &mut Shape = copy s;
+// HIR: let r{{.*}}: &mut f64 = &mut ((*copy match{{.*}}) as Shape::Circle).0;
+// A move-only value named: the subject is taken apart.
+// HIR-LABEL: fn _Sv{{.*}}4take{{.*}}(s: Slot) -> Res {
+// HIR: let match{{.*}}: Slot = move s;
+// HIR: let Slot::Held(r{{.*}}) = unpack match{{.*}};
+// HIR: let Slot::Pair(a{{.*}}, _) = unpack match{{.*}};
+// Without payload, a comparison.
+// HIR-LABEL: fn _Sv{{.*}}4name
+// HIR: if (copy match{{.*}} == Status::Ok) {

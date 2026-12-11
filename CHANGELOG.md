@@ -585,3 +585,28 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Enums génériques** (`Option<T>`), **niche de `Option<&T>`**, **`try`** et le **prélude** : morceaux 2 à 4, pas commencés. Les critères d'acceptation de M3b ne sont pas encore vérifiables.
 - **Une charge peut être une référence** (`Ref(&f64)`), alors qu'un champ de struct ne le peut pas (§3.4, garde-fou 4). C'est ce que demande `Option<&T>` ; je l'ai écrit dans le plan au point 4, à confirmer.
 - **Variante et fonction d'`impl` de même nom** : `Shape::Circle(...)` désigne la variante, sans erreur à la déclaration de la fonction.
+
+### Tour 31
+
+**Demandé** : « oui, pousse et passe au morceau 2 » (`match` : motifs, liaison, exhaustivité).
+
+**Fait** :
+- Commit du morceau 1 poussé sur `origin/main`.
+- **`match`** (décisions 5 à 8 de D32) :
+  - Syntaxe : `match e { Shape::Circle(r) => { ... } Shape::Rect(w, _) => { ... } _ => { ... } }`, instruction dont chaque bras est un bloc.
+  - Motifs : variante avec un nom ou `_` par charge, littéral entier (éventuellement négatif) ou booléen, `_`.
+  - Sujets : enum à charge, enum sans charge, entier, `bool`, et une référence sur l'un d'eux.
+  - Exhaustivité : l'erreur nomme les variantes sans bras ; `_` obligatoire sur un entier ; un bras répété ou placé après `_` est une erreur.
+  - Liaison : `match e` lie les valeurs (copie, ou déplacement qui prend le sujet entier) ; `match &e` et `match &mut e` lient des références dans le sujet, que les garde-fous de §3.4 suivent (retour d'une référence sur une locale, usage après affectation du sujet).
+  - Un `match` dont tous les bras retournent compte comme un retour sur tous les chemins ; `break` et `continue` y traversent vers la boucle englobante ; un `match` sur un entier, un `bool` ou un enum sans charge s'évalue dans une `const fn`.
+- Mise en œuvre : pas de nœud `match` dans le HIR. Le lowering produit une chaîne de `if` sur l'étiquette (`EnumTagExpr`), les charges sont des places (`EnumPayloadExpr`), et `EnumUnpackStmt` démonte un sujet consommé.
+- Tests : `test/parse/match.sverd`, `match-errors.sverd`, `test/sema/match.sverd`, `match-moves.sverd`, `test/exec/match.sverd`, `match-places.sverd`, `test/codegen/match.sverd`. 115 tests passent, aussi avec le compilateur sous ASan ; fuzzing sous ASan sur `match` et les enums : 4750 exécutions, aucun crash.
+- Documentation : `docs/PLAN.md` (§3.12 « Précisions sur `match` », grammaire), `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **Quand un match par valeur consomme son sujet**, ce que le motif laisse de côté par `_` est détruit à l'entrée du bras, pas à sa sortie. C'est mon choix ; la proposition ne fixait pas l'ordre.
+- **Un sujet consommé doit être une variable ou un temporaire** : `match bx.s { Slot::Held(x) => ... }` est refusé (« cannot move a value of type 'Slot' out of a field »), comme tout déplacement hors d'un champ aujourd'hui. `match &bx.s` ou `match &mut bx.s` passent.
+- **Sujet move-only lu en place à travers un indice** (`match slots[i] { ... }` sans rien consommer) : le lowering passe par une référence temporaire, ce qui rend les garde-fous plus prudents que nécessaire si un bras retourne une référence portée par la charge. Non rencontré hors de ce cas.
+- **Virgule après un bras** : tolérée, ajoutée à la grammaire.
+- **Pas de plage ni de constante nommée dans un motif** (`1..5`, `MAX`) : hors de la proposition, non fait.
+- Les critères d'acceptation de M3b ne sont pas encore tous vérifiables : « un `match` non exhaustif est refusé » passe ; l'exemple §5.7 et `try` attendent les morceaux 3 et 4.

@@ -1,0 +1,31 @@
+// RUN: %not %sverdc --emit-ast %s 2>&1 | %FileCheck %s
+
+// A pattern that cannot be read ends its match; what follows is parsed.
+
+fn f(n: i32) {
+  match n { x => {} }
+// CHECK: match-errors.sverd:[[@LINE-1]]:13: error: a pattern names the enum of its variant: 'Shape::Circle(r)'
+}
+fn g(n: i32) {
+  match n { 0 -> {} }
+// CHECK: match-errors.sverd:[[@LINE-1]]:15: error: expected '=>' after the pattern
+}
+fn h(n: i32) {
+  match n { 0 => return; }
+// CHECK: match-errors.sverd:[[@LINE-1]]:18: error: the arm of a match is a block: '=> { ... }'
+}
+fn i(n: i32) {
+  match n { - true => {} }
+// CHECK: match-errors.sverd:[[@LINE-1]]:15: error: expected an integer after '-' in a pattern
+}
+fn j(n: i32) {
+  match n { E::A(1) => {} }
+// CHECK: match-errors.sverd:[[@LINE-1]]:18: error: expected 'identifier' as the name of a value of the variant, or '_'
+}
+fn k(n: i32) {
+  match n { 1.5 => {} }
+// CHECK: match-errors.sverd:[[@LINE-1]]:13: error: expected a pattern: a variant, a literal or '_'
+}
+fn after() -> i32 { return 0 }
+// CHECK: match-errors.sverd:[[@LINE-1]]:30: error: expected ';' after return
+// CHECK-NOT: error

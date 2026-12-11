@@ -1,0 +1,32 @@
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+// `match` (plan §3.12, §4): an arm is a pattern, `=>` and a block.
+
+enum Shape { Circle(f64), Rect(f64, f64), Empty }
+fn f(s: &Shape, n: i32) -> i32 {
+  match s {
+    Shape::Circle(r) => { return 1; }
+    Shape::Rect(_, h) => { return 2; }
+    Shape::Empty => { return 3; }
+  }
+  match n { 0 => {} -1 => {} _ => { return 4; } }
+}
+
+// CHECK:      (match
+// CHECK-NEXT:   (name s)
+// CHECK-NEXT:   (arm Shape::Circle(r)
+// CHECK-NEXT:     (block
+// CHECK-NEXT:       (return
+// CHECK-NEXT:         (int 1))))
+// CHECK-NEXT:   (arm Shape::Rect(_, h)
+// CHECK:        (arm Shape::Empty
+// CHECK:      (match
+// CHECK-NEXT:   (name n)
+// CHECK-NEXT:   (arm literal
+// CHECK-NEXT:     (int 0)
+// CHECK-NEXT:     (block))
+// CHECK-NEXT:   (arm literal
+// CHECK-NEXT:     (unary -
+// CHECK-NEXT:       (int 1))
+// CHECK-NEXT:     (block))
+// CHECK-NEXT:   (arm _

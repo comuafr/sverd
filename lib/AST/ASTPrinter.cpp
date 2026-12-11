@@ -412,6 +412,33 @@ public:
       expr(cast<WhileStmt>(S)->Cond);
       stmt(cast<WhileStmt>(S)->Body);
       break;
+    case Stmt::SK_Match: {
+      const auto *M = cast<MatchStmt>(S);
+      OS << "match";
+      expr(M->Subject);
+      for (const MatchStmt::Arm &A : M->Arms) {
+        line() << "(arm ";
+        if (A.K == MatchStmt::Arm::Wildcard) {
+          OS << '_';
+        } else if (A.K == MatchStmt::Arm::Literal) {
+          OS << "literal";
+        } else {
+          OS << A.Qualifier << "::" << A.Name;
+          for (size_t I = 0; I != A.Bindings.size(); ++I)
+            OS << (I ? ", " : "(") << A.Bindings[I].Name;
+          if (A.HasParens)
+            OS << (A.Bindings.empty() ? "()" : ")");
+        }
+        {
+          Nest Inner(*this);
+          if (A.Lit)
+            expr(A.Lit);
+          stmt(A.Body);
+        }
+        OS << ')';
+      }
+      break;
+    }
     case Stmt::SK_For:
       OS << "for";
       for (const ForStmt::Iter &It : cast<ForStmt>(S)->Iters) {

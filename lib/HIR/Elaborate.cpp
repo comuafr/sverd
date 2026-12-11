@@ -133,7 +133,7 @@ State merge(const State &A, const State &B) {
 /// One step of the path from a variable to the memory an argument
 /// designates.
 struct Step {
-  enum Kind { Field, Index, Elem, Load } K;
+  enum Kind { Field, Payload, Index, Elem, Load } K;
   Expr *E;
 };
 
@@ -195,6 +195,10 @@ bool samePlace(Expr *A, Expr *B) {
   if (auto *F = dyn_cast<FieldExpr>(A))
     return F->Field == cast<FieldExpr>(B)->Field &&
            samePlace(F->Base, cast<FieldExpr>(B)->Base);
+  if (auto *P = dyn_cast<EnumPayloadExpr>(A))
+    return P->Variant == cast<EnumPayloadExpr>(B)->Variant &&
+           P->Index == cast<EnumPayloadExpr>(B)->Index &&
+           samePlace(P->Base, cast<EnumPayloadExpr>(B)->Base);
   if (auto *D = dyn_cast<DerefExpr>(A))
     return sameExpr(D->Ref, cast<DerefExpr>(B)->Ref);
   return false;
@@ -218,6 +222,10 @@ bool walkPlace(Expr *P, Access &A) {
     case Expr::EK_Field:
       A.Steps.push_back({Step::Field, P});
       P = cast<FieldExpr>(P)->Base;
+      continue;
+    case Expr::EK_EnumPayload:
+      A.Steps.push_back({Step::Payload, P});
+      P = cast<EnumPayloadExpr>(P)->Base;
       continue;
     case Expr::EK_Index:
       A.Steps.push_back({Step::Index, P});
@@ -291,6 +299,11 @@ bool sameStep(const Step &A, const Step &B) {
   switch (A.K) {
   case Step::Field:
     return cast<FieldExpr>(A.E)->Field == cast<FieldExpr>(B.E)->Field;
+  case Step::Payload:
+    return cast<EnumPayloadExpr>(A.E)->Variant ==
+               cast<EnumPayloadExpr>(B.E)->Variant &&
+           cast<EnumPayloadExpr>(A.E)->Index ==
+               cast<EnumPayloadExpr>(B.E)->Index;
   case Step::Index:
     return sameExpr(cast<IndexExpr>(A.E)->Index, cast<IndexExpr>(B.E)->Index);
   case Step::Elem: {
@@ -316,6 +329,12 @@ bool distinctSteps(const Step &A, const Step &B) {
   switch (A.K) {
   case Step::Field:
     return cast<FieldExpr>(A.E)->Field != cast<FieldExpr>(B.E)->Field;
+  case Step::Payload:
+    // The variants share their memory: only two values of one are apart.
+    return cast<EnumPayloadExpr>(A.E)->Variant ==
+               cast<EnumPayloadExpr>(B.E)->Variant &&
+           cast<EnumPayloadExpr>(A.E)->Index !=
+               cast<EnumPayloadExpr>(B.E)->Index;
   case Step::Index:
     return constant(cast<IndexExpr>(A.E)->Index, X) &&
            constant(cast<IndexExpr>(B.E)->Index, Y) && X != Y;
@@ -472,6 +491,8 @@ class Elaborator {
       }
       if (auto *F = dyn_cast<FieldExpr>(P))
         P = F->Base;
+      else if (auto *EP = dyn_cast<EnumPayloadExpr>(P))
+        P = EP->Base;
       else if (auto *I = dyn_cast<IndexExpr>(P))
         P = I->Base;
       else if (auto *El = dyn_cast<ElementExpr>(P))
@@ -493,6 +514,8 @@ class Elaborator {
       return;
     case Expr::EK_Field:
       return placeRoots(cast<FieldExpr>(P)->Base, Out);
+    case Expr::EK_EnumPayload:
+      return placeRoots(cast<EnumPayloadExpr>(P)->Base, Out);
     case Expr::EK_Index:
       return placeRoots(cast<IndexExpr>(P)->Base, Out);
     case Expr::EK_Element:
@@ -539,6 +562,8 @@ class Elaborator {
       }
       return;
     }
+    case Expr::EK_EnumPayload:
+      return contentRoots(cast<EnumPayloadExpr>(P)->Base, Out);
     case Expr::EK_Index:
       return contentRoots(cast<IndexExpr>(P)->Base, Out);
     case Expr::EK_Element: {
@@ -785,6 +810,9 @@ class Elaborator {
     case Expr::EK_Field:
       place(cast<FieldExpr>(E)->Base);
       return;
+    case Expr::EK_EnumPayload:
+      place(cast<EnumPayloadExpr>(E)->Base);
+      return;
     case Expr::EK_Index:
       place(cast<IndexExpr>(E)->Base);
       value(cast<IndexExpr>(E)->Index);
@@ -822,9 +850,10 @@ class Elaborator {
     auto *LE = dyn_cast<LocalExpr>(E->Place);
     if (!LE) {
       place(E->Place);
-      const char *From = isa<DerefExpr>(E->Place)   ? "a reference"
-                         : isa<FieldExpr>(E->Place) ? "a field"
-                                                    : "an array element";
+      const char *From = isa<DerefExpr>(E->Place)         ? "a reference"
+                         : isa<FieldExpr>(E->Place)       ? "a field"
+                         : isa<EnumPayloadExpr>(E->Place) ? "a variant"
+                                                          : "an array element";
       error(E->Loc, llvm::Twine("cannot move a value of type '") +
                         E->Ty->str() + "' out of " + From);
       return;
@@ -858,6 +887,9 @@ class Elaborator {
       return;
     case Expr::EK_AddrOf:
       place(cast<AddrOfExpr>(E)->Place);
+      return;
+    case Expr::EK_EnumTag:
+      place(cast<EnumTagExpr>(E)->Place);
       return;
     case Expr::EK_Unary:
       value(cast<UnaryExpr>(E)->Sub);
@@ -1229,6 +1261,31 @@ class Elaborator {
       Out.push_back(St);
       S.Dead = true;
       return;
+    }
+    case Stmt::SK_EnumUnpack: {
+      // A move of the whole value, into the locals of the pattern: what
+      // they refer to is what the value referred to.
+      auto *U = cast<EnumUnpackStmt>(St);
+      use(U->Src, St->Loc);
+      RootSet Held;
+      if (auto It = S.Roots.find(U->Src); It != S.Roots.end())
+        Held = It->second;
+      if (!S.Dead) {
+        S.Vars[U->Src] = {Init::Moved, St->Loc};
+        kill(S, {U->Src, Root::Storage}, Death::Moved, St->Loc);
+      }
+      for (Local *L : U->Binds) {
+        if (!L)
+          continue;
+        Declared.back().push_back(L);
+        if (L->Ty->hasBorrow() && !S.Dead)
+          S.Roots[L] = Held;
+        if (L->Ty->isMoveOnly()) {
+          Scopes.back().push_back(L);
+          S.Vars[L] = VarState();
+        }
+      }
+      break;
     }
     case Stmt::SK_Drop:
     case Stmt::SK_AliasCheck:

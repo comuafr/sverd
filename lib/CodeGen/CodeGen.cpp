@@ -656,6 +656,17 @@ class CodeGenFunction {
   // Places
   //===--------------------------------------------------------------------===//
 
+  /// Where the enum at \p A keeps the value \p Index of its variant
+  /// \p Variant.
+  Address payloadAddress(Address A, const EnumDecl *D, unsigned Variant,
+                         unsigned Index) {
+    llvm::Value *Area =
+        B.CreateStructGEP(CGM.convertTypeForMem(D->Ty), A.Ptr, 1);
+    const Type *Ty = D->Variants[Variant].Payload[Index];
+    return {B.CreateStructGEP(CGM.variantType(D, Variant), Area, Index),
+            CGM.alignOf(Ty)};
+  }
+
   Address emitPlace(const hir::Expr *E) {
     switch (E->getKind()) {
     case hir::Expr::EK_Local:
@@ -667,6 +678,12 @@ class CodeGenFunction {
           B.CreateStructGEP(CGM.convertTypeForMem(FE->Base->Ty), Base.Ptr,
                             FE->Field->Index, FE->Field->Name);
       return {P, CGM.alignOf(E->Ty)};
+    }
+    case hir::Expr::EK_EnumPayload: {
+      const auto *P = cast<hir::EnumPayloadExpr>(E);
+      return payloadAddress(emitPlace(P->Base),
+                            cast<EnumType>(P->Base->Ty)->getDecl(), P->Variant,
+                            P->Index);
     }
     case hir::Expr::EK_Index: {
       const auto *IE = cast<hir::IndexExpr>(E);
@@ -1463,6 +1480,10 @@ class CodeGenFunction {
                                    cast<hir::FloatLitExpr>(E)->Value);
     case hir::Expr::EK_BoolLit:
       return B.getInt1(cast<hir::BoolLitExpr>(E)->Value);
+    case hir::Expr::EK_EnumTag:
+      return B.CreateAlignedLoad(
+          B.getInt8Ty(), emitPlace(cast<hir::EnumTagExpr>(E)->Place).Ptr,
+          llvm::Align(1), "tag");
     case hir::Expr::EK_StringLit:
       return B.CreateGlobalString(cast<hir::StringLitExpr>(E)->Value, "str");
     case hir::Expr::EK_Copy: {
@@ -1885,6 +1906,29 @@ class CodeGenFunction {
     case hir::Stmt::SK_AliasCheck:
       emitAliasCheck(cast<hir::AliasCheckStmt>(S));
       return;
+    case hir::Stmt::SK_EnumUnpack: {
+      const auto *U = cast<hir::EnumUnpackStmt>(S);
+      const EnumDecl *D = cast<EnumType>(U->Src->Ty)->getDecl();
+      Address Src = Locals.at(U->Src);
+      for (unsigned I = 0; I != U->Binds.size(); ++I) {
+        const Type *Ty = D->Variants[U->Variant].Payload[I];
+        Address From = payloadAddress(Src, D, U->Variant, I);
+        const hir::Local *L = U->Binds[I];
+        if (!L) {
+          emitDrop(From, Ty);
+          continue;
+        }
+        Address To = createAlloca(Ty, L->Name);
+        if (Ty->isAggregate())
+          copyAggregate(To, From, Ty);
+        else
+          storeScalar(loadScalar(From, Ty, L->Name), To, Ty);
+        Locals[L] = To;
+        setLive(L, true);
+      }
+      setLive(U->Src, false);
+      return;
+    }
     case hir::Stmt::SK_Drop:
       emitDropLocal(cast<hir::DropStmt>(S)->L, cast<hir::DropStmt>(S)->IfLive);
       return;

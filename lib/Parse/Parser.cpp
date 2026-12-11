@@ -1049,9 +1049,10 @@ Stmt *Parser::parseStmt() {
     Block->Loc = Loc;
     return Block;
   }
+  case TK::KwMatch:
+    return parseMatch();
   case TK::KwParallel:
   case TK::KwReduce:
-  case TK::KwMatch:
     unsupported(llvm::Twine("'") + getTokenSpelling(tok().Kind) + "'");
     consume();
     skipToStmtEnd();
@@ -1094,6 +1095,96 @@ Stmt *Parser::parseIf() {
   if (tryConsume(TK::KwElse))
     Else = at(TK::KwIf) ? parseIf() : parseBlock();
   return Ctx.make<IfStmt>(Loc, Cond, Then, Else);
+}
+
+/// match_stmt = "match" cond "{" { pattern "=>" block } "}" ;
+/// pattern    = "_" | literal | IDENT "::" IDENT [ "(" binding { "," binding }
+/// ")" ] ;
+Stmt *Parser::parseMatch() {
+  SourceLoc Loc = consume().Loc; // match
+  auto *M = Ctx.make<MatchStmt>(Loc, parseCond());
+  if (!expect(TK::LBrace, "to open the arms of the match")) {
+    skipToStmtEnd();
+    return nullptr;
+  }
+  while (!at(TK::RBrace) && !at(TK::Eof)) {
+    MatchStmt::Arm A;
+    A.Loc = tok().Loc;
+    bool Ok = true;
+    if (at(TK::Identifier) && tok().Text == "_") {
+      consume();
+    } else if (at(TK::IntLiteral) || at(TK::Minus) || at(TK::KwTrue) ||
+               at(TK::KwFalse)) {
+      A.K = MatchStmt::Arm::Literal;
+      bool Neg = tryConsume(TK::Minus);
+      Token T = tok();
+      if (at(TK::IntLiteral)) {
+        consume();
+        A.Lit = parseIntLiteral(T);
+        if (Neg)
+          A.Lit = Ctx.make<UnaryExpr>(A.Loc, UnaryOp::Neg, A.Lit);
+      } else if (!Neg && (at(TK::KwTrue) || at(TK::KwFalse))) {
+        consume();
+        A.Lit = Ctx.make<BoolLitExpr>(T.Loc, T.is(TK::KwTrue));
+      } else {
+        Diags.error(T.Loc, "expected an integer after '-' in a pattern");
+        Ok = false;
+      }
+    } else if (at(TK::Identifier) && peek().is(TK::ColonColon) &&
+               peek(2).is(TK::Identifier)) {
+      A.K = MatchStmt::Arm::Variant;
+      A.Qualifier = consume().Text;
+      consume();
+      A.NameLoc = tok().Loc;
+      A.Name = consume().Text;
+      if (tryConsume(TK::LParen)) {
+        A.HasParens = true;
+        while (!at(TK::RParen) && !at(TK::Eof)) {
+          Token Name = tok();
+          if (!expect(TK::Identifier, "as the name of a value of the variant, "
+                                      "or '_'")) {
+            Ok = false;
+            break;
+          }
+          A.Bindings.push_back({Name.Loc, Name.Text});
+          if (!tryConsume(TK::Comma))
+            break;
+        }
+        if (Ok && !expect(TK::RParen, "to close the pattern"))
+          Ok = false;
+      }
+    } else {
+      Diags.error(A.Loc,
+                  at(TK::Identifier)
+                      ? "a pattern names the enum of its variant: "
+                        "'Shape::Circle(r)'"
+                      : "expected a pattern: a variant, a literal or '_'");
+      Ok = false;
+    }
+    if (Ok && !expect(TK::FatArrow, "after the pattern"))
+      Ok = false;
+    if (Ok && !at(TK::LBrace)) {
+      Diags.error(tok().Loc, "the arm of a match is a block: '=> { ... }'");
+      Ok = false;
+    }
+    if (!Ok) {
+      // Leave the match: what follows cannot be told from its arms.
+      unsigned Depth = 1;
+      while (!at(TK::Eof) && Depth != 0) {
+        if (at(TK::LBrace))
+          ++Depth;
+        else if (at(TK::RBrace))
+          --Depth;
+        consume();
+      }
+      return nullptr;
+    }
+    A.Body = parseBlock();
+    tryConsume(TK::Comma);
+    M->Arms.push_back(std::move(A));
+  }
+  expect(TK::RBrace, "to close the match");
+  return M;
 }
 
 Stmt *Parser::parseFor() {

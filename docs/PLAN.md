@@ -433,7 +433,14 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
   8. **Liaison** : `match e` lie les charges par valeur (copie, ou déplacement qui consomme `e`) ; `match &e` lie des `&T`, `match &mut e` des `&mut T`.
   9. **`try`** : sur un `Result<T, E>`, la fonction retourne un `Result<U, E>` de même `E`, sans conversion d'erreur ; sur un `Option<T>`, elle retourne un `Option<U>`. Interdit dans un `parallel for` et dans une `const fn`.
   10. **`Option` et `Result`** : deux enums génériques ordinaires, écrits en Sverd dans un prélude ajouté à chaque unité. `==` n'est pas défini sur un enum à charge (on filtre, ou on écrit `operator==`). Un enum à charge ne se passe pas à une fonction `extern "C"`, sauf `Option<&T>`.
-  - **En place** : les points 1, 3 (sans la niche) et 4, et la construction du point 2 pour un enum non générique. **Pas encore là** (« not supported yet ») : enum générique, `match`, `try`, le prélude, un enum à charge dans une expression constante ou une `const fn`.
+  - **Précisions sur `match`** (mises en œuvre) :
+    - Le sujet est évalué une fois. Son type décide de la liaison : un `&T` ou un `&mut T` (une variable de ce type comme `&e`) lie des références, tout autre type lie les valeurs.
+    - **Par valeur** : si aucun nom ne prend une valeur move-only, le sujet est lu en place et reste entier (`match slot { Slot::Free => { ... } _ => { ... } }` ne consomme pas `slot`). Dès qu'un bras nomme une valeur move-only, le match prend le sujet entier, qui doit pouvoir être déplacé (une variable ou un temporaire, pas un champ ni un élément) ; dans le bras choisi, ce que le motif laisse de côté par `_` est détruit à l'entrée du bras, et dans un bras sans nom le sujet est détruit à la sortie du match.
+    - **Par référence** : une charge qui est elle-même une référence est liée telle quelle. Les noms suivent les garde-fous de §3.4 comme une référence sur un champ : on ne les retourne pas s'ils désignent une variable locale, et on ne les utilise plus après une affectation du sujet.
+    - Un nom de motif n'est pas `mut`. Un bras peut être suivi d'une virgule.
+    - Sur un entier, les motifs sont des littéraux, éventuellement négatifs, du type du sujet ; sur un enum sans charge, ses variantes. Un `match` sur un entier, un `bool` ou un enum sans charge est permis dans une `const fn`.
+    - Une fonction dont le corps finit par un `match` dont tous les bras retournent retourne sur tous les chemins.
+  - **En place** : les points 1, 3 (sans la niche), 4 à 8, et la construction du point 2 pour un enum non générique. **Pas encore là** (« not supported yet ») : enum générique, `try`, le prélude, un enum à charge dans une expression constante ou une `const fn`.
 - `panic(msg)` : affiche le message, puis `abort`. C'est un appel `noreturn cold` qui n'alourdit pas le CFG. `assert(cond)` est actif en debug et peut être désactivé en release.
 - **Propagation** : opérateur préfixe `try e` (M3b). Si `e` vaut `Err(x)` ou `None`, la fonction courante retourne cette erreur ; sinon `try e` vaut la valeur contenue.
 - Le `?` postfixe n'est pas retenu : il entrerait en conflit avec le ternaire `c ? a : b`, conservé (famille C, et expressions conditionnelles de Fortran 2023).
@@ -594,8 +601,9 @@ for_stmt      = [ "parallel" ] [ reduction ]
 iter          = IDENT "in" cond ( ".." | "..=" ) cond [ "step" cond ] ;
 reduction     = "reduce" "(" red_op ":" IDENT { "," IDENT } ")" ;
 red_op        = "+" | "*" | "min" | "max" | "&" | "|" | "^" | "&&" | "||" ;
-match_stmt    = "match" cond "{" { pattern "=>" block } "}" ;
-pattern       = "_" | literal | expr_path [ "(" binding { "," binding } ")" ] ;
+match_stmt    = "match" cond "{" { pattern "=>" block [ "," ] } "}" ;
+pattern       = "_" | [ "-" ] INT | "true" | "false"
+              | IDENT "::" IDENT [ "(" binding { "," binding } ")" ] ;
 binding       = IDENT | "_" ;
 
 (* ===== expressions ===== *)

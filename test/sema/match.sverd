@@ -1,0 +1,46 @@
+// RUN: %sverdc --verify %s
+
+// `match` (plan §3.12): the patterns are those of the type matched on,
+// every value has an arm, every arm can be reached. A match on integers
+// or bools is evaluated at compile time like an `if`.
+
+struct Res { id: i32 }
+fn drop(r: &mut Res) {}
+enum Shape { Circle(f64), Rect(f64, f64), Empty } // expected-note 3 {{declared here}}
+enum Other { A, B(i32) }
+enum Status { Ok, Singular, NotConverged } // expected-note {{declared here}}
+fn f(s: Shape, t: Status, n: i32, b: bool, x: f64, u: u8) -> i32 {
+  match s { Shape::Circle(r) => {} } // expected-error {{this match has no arm for 'Shape::Rect', 'Shape::Empty': add them, or a '_' arm}}
+  match s { Shape::Circle(r) => {} Shape::Empty => {} } // expected-error {{this match has no arm for 'Shape::Rect': add it, or a '_' arm}}
+  match s { _ => {} Shape::Empty => {} } // expected-error {{this arm is never reached: the '_' arm takes every value}} expected-note {{'_' is here}}
+  match s { Shape::Empty => {} Shape::Empty => {} _ => {} } // expected-error {{'Shape::Empty' is matched twice}} expected-note {{the first arm is here}}
+  match s { Shape::Circle => {} _ => {} } // expected-error {{variant 'Circle' of 'Shape' carries 1 value: the pattern names it, or puts '_'}}
+  match s { Shape::Circle(a, b) => {} _ => {} } // expected-error {{variant 'Circle' of 'Shape' carries 1 value: the pattern names it, or puts '_'}}
+  match s { Shape::Rect(a, a) => {} _ => {} } // expected-error {{'a' names two values of the pattern}}
+  match s { Shape::Empty() => {} _ => {} } // expected-error {{variant 'Empty' of 'Shape' carries no value: write 'Shape::Empty'}}
+  match s { Shape::Nope => {} _ => {} } // expected-error {{no variant 'Nope' in enum 'Shape'}}
+  match s { Other::A => {} _ => {} } // expected-error {{expected a variant of 'Shape', found 'Other::A'}}
+  match s { 1 => {} _ => {} } // expected-error {{expected a variant of 'Shape' as the pattern: 'Shape::Circle'}}
+  match t { Status::Ok => {} } // expected-error {{this match has no arm for 'Status::Singular', 'Status::NotConverged': add them, or a '_' arm}}
+  match t { Status::Ok(x) => {} _ => {} } // expected-error {{variant 'Ok' of 'Status' carries no value: write 'Status::Ok'}}
+  match n { 0 => {} 1 => {} } // expected-error {{a match on a value of type 'i32' needs a '_' arm: the literals cannot cover every value}}
+  match n { 0 => {} 0 => {} _ => {} } // expected-error {{'0' is matched twice}} expected-note {{the first arm is here}}
+  match n { true => {} _ => {} } // expected-error {{expected 'i32', found 'bool'}}
+  match n { Status::Ok => {} _ => {} } // expected-error {{a value of type 'i32' is matched with literals and '_', not with a variant}}
+  match u { 300 => {} -1 => {} _ => {} } // expected-error {{integer literal does not fit in 'u8'}} expected-error {{operator '-' does not apply to 'u8'}}
+  match b { true => {} } // expected-error {{this match has no arm for 'false': add it, or a '_' arm}}
+  match b { true => {} false => {} true => {} } // expected-error {{'true' is matched twice}} expected-note {{the first arm is here}}
+  match x { _ => {} } // expected-error {{cannot match on a value of type 'f64': 'match' takes an enum, an integer or a bool}}
+  match s { Shape::Circle(r) => { r = 2.0; let y: i32 = r; } _ => {} } // expected-error {{cannot assign to 'r', which is not declared 'mut'}} expected-note {{declared here}} expected-error {{expected 'i32', found 'f64'}}
+  match &s { Shape::Circle(r) => { let y: f64 = r; *r = 1.0; } _ => {} } // expected-error {{expected 'f64', found '&f64'}} expected-error {{cannot assign through a '&' reference; it needs '&mut'}}
+  match n { } // expected-error {{a match on a value of type 'i32' needs a '_' arm: the literals cannot cover every value}}
+  match s { Shape::Circle(r) => { return 1; } Shape::Rect(w, h) => { return 2; } Shape::Empty => { return 3; } }
+}
+fn g(n: i32) -> i32 { // expected-error {{function 'g' does not return a value on all paths}}
+  match n { 0 => { return 1; } _ => {} }
+}
+const fn cf(n: i32) -> i32 {
+  match n { 0 => { return 10; } 1 => { return 11; } _ => { return n; } }
+}
+const K: isize = (cf(1) + cf(5)) as isize;
+fn h() -> [16]f64 { let a: [K]f64 = [0.0; 16]; return a; }

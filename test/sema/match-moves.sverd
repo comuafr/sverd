@@ -1,0 +1,56 @@
+// RUN: %sverdc --verify %s
+
+// What the names of a pattern are (plan §3.12): with `match e`, the values
+// themselves, and `e` is taken as soon as one of them is move-only; with
+// `match &e`, references into `e`, which the guardrails of §3.4 follow.
+
+struct Res { id: i32 }
+fn drop(r: &mut Res) {}
+enum Slot { Free, Held(Res), Tag(i32) }
+enum Borrow { None, Ref(&f64), Vw(View<mut f64, 1>) }
+struct Box { s: Slot }
+fn sink(r: Res) {}
+fn moves(a: Slot, b: Slot, c: Slot, bx: Box, r: &Slot, d: Slot) {
+  match a { Slot::Held(x) => { sink(x); } _ => {} } // expected-note {{moved here}}
+  let a2 = a; // expected-error {{use of 'a' after it was moved}}
+  match b { Slot::Tag(n) => {} _ => {} }
+  let b2 = b;
+  match &c { Slot::Held(x) => { let i = x.id; } _ => {} }
+  let c2 = c;
+  match bx.s { Slot::Held(x) => {} _ => {} } // expected-error {{cannot move a value of type 'Slot' out of a field}}
+  match r { Slot::Held(x) => { let y = *x; } _ => {} } // expected-error {{cannot move a value of type 'Res' out of a reference}}
+  match d { Slot::Held(x) => { let y = x; let z = x; } _ => {} } // expected-error {{use of 'x' after it was moved}} expected-note {{moved here}}
+}
+fn escape(b: Borrow) -> &f64 {
+  let x = 1.0;
+  let local = Borrow::Ref(&x);
+  match local { Borrow::Ref(r) => { return r; } _ => {} } // expected-error {{cannot return a reference to the local variable 'x'}}
+  match b { Borrow::Ref(r) => { return r; } _ => {} }
+  return &x; // expected-error {{cannot return a reference to the local variable 'x'}}
+}
+fn escape2(s: Slot) -> &i32 {
+  match &s { Slot::Tag(n) => { return n; } _ => { panic("no"); } } // expected-error {{cannot return a reference to the parameter 's'}}
+}
+fn fine(s: &Slot) -> &i32 {
+  match s { Slot::Tag(n) => { return n; } _ => { panic("no"); } }
+}
+
+fn hole(c: bool) -> i32 {
+  let mut m = Slot::Tag(1);
+  match &mut m {
+    Slot::Tag(n) => { m = Slot::Held(Res { id: 2 }); return *n; } // expected-error {{use of 'n' after 'm', which it refers to, was assigned}} expected-note {{assigned here}}
+    _ => {}
+  }
+  match &m {
+    Slot::Tag(n) => { m = Slot::Free; return *n; } // expected-error {{use of 'n' after 'm', which it refers to, was assigned}} expected-note {{assigned here}}
+    _ => {}
+  }
+  return 0;
+}
+struct S { a: [2]i32 }
+fn same_with_struct() -> i32 {
+  let mut s = S { a: [1, 2] };
+  let r = &s.a[0];
+  s = S { a: [3, 4] };
+  return *r;
+}

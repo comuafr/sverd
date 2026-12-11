@@ -186,6 +186,16 @@ class Verifier {
         fail(E->Loc, "extent is not an isize");
       break;
     }
+    case hir::Expr::EK_EnumPayload: {
+      const auto *P = cast<hir::EnumPayloadExpr>(E);
+      place(P->Base);
+      const auto *ET = dyn_cast<EnumType>(P->Base->Ty);
+      if (!ET || P->Variant >= ET->getDecl()->Variants.size() ||
+          P->Index >= ET->getDecl()->Variants[P->Variant].Payload.size() ||
+          ET->getDecl()->Variants[P->Variant].Payload[P->Index] != E->Ty)
+        fail(E->Loc, "payload that the variant does not carry");
+      break;
+    }
     case hir::Expr::EK_Deref: {
       const auto *DE = cast<hir::DerefExpr>(E);
       value(DE->Ref);
@@ -243,6 +253,11 @@ class Verifier {
         fail(E->Loc, "enum literal of an enum with payloads");
       break;
     }
+    case hir::Expr::EK_EnumTag:
+      place(cast<hir::EnumTagExpr>(E)->Place);
+      if (!cast<hir::EnumTagExpr>(E)->Place->Ty->isSum())
+        fail(E->Loc, "tag of a value that has none");
+      break;
     case hir::Expr::EK_EnumMake: {
       const auto *M = cast<hir::EnumMakeExpr>(E);
       const auto *ET = dyn_cast<EnumType>(E->Ty);
@@ -457,6 +472,24 @@ class Verifier {
       ++LoopDepth;
       block(L->Body);
       --LoopDepth;
+      break;
+    }
+    case hir::Stmt::SK_EnumUnpack: {
+      const auto *U = cast<EnumUnpackStmt>(S);
+      const auto *ET = dyn_cast<EnumType>(U->Src->Ty);
+      if (!Declared.count(U->Src) || !ET || !ET->hasPayload() ||
+          U->Variant >= ET->getDecl()->Variants.size() ||
+          ET->getDecl()->Variants[U->Variant].Payload.size() !=
+              U->Binds.size()) {
+        fail(S->Loc, "unpacking of a wrong variant");
+        break;
+      }
+      for (size_t I = 0; I != U->Binds.size(); ++I)
+        if (Local *L = U->Binds[I]) {
+          if (L->Ty != ET->getDecl()->Variants[U->Variant].Payload[I])
+            fail(S->Loc, "unpacked local of a wrong type");
+          Declared.insert(L);
+        }
       break;
     }
     case hir::Stmt::SK_Drop: {

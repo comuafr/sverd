@@ -847,6 +847,10 @@ static bool blockHasBreak(const Stmt *S) {
         return true;
   } else if (const auto *I = dyn_cast<IfStmt>(S)) {
     return blockHasBreak(I->Then) || (I->Else && blockHasBreak(I->Else));
+  } else if (const auto *M = dyn_cast<MatchStmt>(S)) {
+    for (const MatchStmt::Arm &A : M->Arms)
+      if (blockHasBreak(A.Body))
+        return true;
   }
   // A break inside a nested loop leaves that loop, not this one.
   return false;
@@ -871,6 +875,13 @@ static bool alwaysReturns(const Stmt *S) {
   if (const auto *W = dyn_cast<WhileStmt>(S)) {
     const auto *C = dyn_cast<BoolLitExpr>(ignoreParens(W->Cond));
     return C && C->Value && !blockHasBreak(W->Body);
+  }
+  // One arm always runs: Sema checks that the patterns cover every value.
+  if (const auto *M = dyn_cast<MatchStmt>(S)) {
+    for (const MatchStmt::Arm &A : M->Arms)
+      if (!alwaysReturns(A.Body))
+        return false;
+    return !M->Arms.empty();
   }
   return false;
 }
@@ -1423,6 +1434,172 @@ void Sema::checkStmt(Stmt *S) {
   case Stmt::SK_For:
     checkFor(cast<ForStmt>(S), 0);
     return;
+  case Stmt::SK_Match:
+    checkMatch(cast<MatchStmt>(S));
+    return;
+  }
+}
+
+/// `match` (plan §3.12): the patterns are those of the type matched on,
+/// each value has an arm, and each arm can be reached.
+void Sema::checkMatch(MatchStmt *M) {
+  using Arm = MatchStmt::Arm;
+  Type *T = check(M->Subject, nullptr);
+  Type *U = T;
+  if (auto *R = dyn_cast<ReferenceType>(T)) {
+    M->Mode = R->isMut() ? MatchStmt::ByMutRef : MatchStmt::ByRef;
+    U = R->getPointee();
+  }
+  auto *ET = dyn_cast<EnumType>(U);
+  if (!ET && !U->isInteger() && !U->isBool() && !U->isError()) {
+    Diags.error(M->Subject->Loc, "cannot match on a value of type " + quote(T) +
+                                     ": 'match' takes an enum, an integer or "
+                                     "a bool");
+    U = Ctx.getError();
+  }
+  M->MatchedTy = U;
+  M->SubjectIsPlace = classifyPlace(M->Subject) != PlaceKind::NotPlace;
+  EnumDecl *D = ET ? ET->getDecl() : nullptr;
+
+  const Arm *CatchAll = nullptr;
+  std::map<uint64_t, const Arm *> Seen; // variant, integer or bool
+  for (Arm &A : M->Arms) {
+    std::vector<VarDecl *> Vars;
+    bool Ok = !U->isError();
+    if (CatchAll && Ok) {
+      Diags.error(A.Loc, "this arm is never reached: the '_' arm takes every "
+                         "value");
+      Diags.note(CatchAll->Loc, "'_' is here");
+      Ok = false;
+    }
+    std::optional<uint64_t> Key;
+    std::string Spelling;
+    switch (A.K) {
+    case Arm::Wildcard:
+      if (!CatchAll)
+        CatchAll = &A;
+      break;
+    case Arm::Literal:
+      if (!Ok) {
+        check(A.Lit, nullptr);
+      } else if (D) {
+        check(A.Lit, nullptr);
+        Diags.error(A.Loc, "expected a variant of '" + D->Name +
+                               "' as the pattern: '" + D->Name +
+                               "::" + D->Variants[0].Name + "'");
+      } else if (expectType(A.Lit, U)) {
+        if (auto *BL = dyn_cast<BoolLitExpr>(A.Lit)) {
+          Key = BL->Value;
+          Spelling = BL->Value ? "true" : "false";
+        } else if (auto V = evalConstInt(A.Lit)) {
+          Key = static_cast<uint64_t>(*V);
+          Spelling = std::to_string(*V);
+        }
+      }
+      break;
+    case Arm::Variant: {
+      if (!Ok)
+        break;
+      if (!D) {
+        Diags.error(A.Loc, "a value of type " + quote(U) +
+                               " is matched with literals and '_', not with "
+                               "a variant");
+        break;
+      }
+      if (A.Qualifier != D->Name) {
+        Diags.error(A.Loc, "expected a variant of '" + D->Name + "', found '" +
+                               A.Qualifier + "::" + A.Name + "'");
+        break;
+      }
+      int Index = D->findVariant(A.Name);
+      if (Index < 0) {
+        Diags.error(A.NameLoc,
+                    "no variant '" + A.Name + "' in enum '" + D->Name + "'");
+        break;
+      }
+      A.Index = Index;
+      Key = Index;
+      Spelling = (D->Name + "::" + A.Name).str();
+      const EnumDecl::Variant &V = D->Variants[Index];
+      size_t N = V.Payload.size();
+      if (A.Bindings.size() != N || (N == 0 && A.HasParens)) {
+        if (N == 0)
+          Diags.error(A.NameLoc, "variant '" + A.Name + "' of '" + D->Name +
+                                     "' carries no value: write '" + D->Name +
+                                     "::" + A.Name + "'");
+        else
+          Diags.error(A.NameLoc,
+                      "variant '" + A.Name + "' of '" + D->Name + "' carries " +
+                          Twine(N) + (N == 1 ? " value" : " values") +
+                          ": the pattern names " +
+                          (N == 1 ? "it" : "each of them") + ", or puts '_'");
+        Diags.note(V.Loc, "declared here");
+        Key.reset();
+        break;
+      }
+      std::set<llvm::StringRef> Names;
+      for (size_t I = 0; I != N; ++I) {
+        MatchStmt::Binding &B = A.Bindings[I];
+        if (B.Name == "_")
+          continue;
+        if (!Names.insert(B.Name).second) {
+          Diags.error(B.Loc, "'" + B.Name +
+                                 "' names two values of the "
+                                 "pattern");
+          continue;
+        }
+        Type *P = V.Payload[I];
+        // A name is the value, or refers to it in the subject; a reference
+        // the variant carries is taken as it is.
+        Type *Ty =
+            M->Mode == MatchStmt::ByValue || P->isReference() || P->isError()
+                ? P
+                : Ctx.getReference(P, M->Mode == MatchStmt::ByMutRef);
+        M->Consumes |= M->Mode == MatchStmt::ByValue && P->isMoveOnly();
+        B.Var = Ctx.make<VarDecl>(B.Loc, B.Name, nullptr, nullptr);
+        B.Var->Ty = Ty;
+        B.Var->Mutable = false;
+        Vars.push_back(B.Var);
+      }
+      break;
+    }
+    }
+    if (Key && Ok) {
+      auto [It, Inserted] = Seen.emplace(*Key, &A);
+      if (!Inserted) {
+        Diags.error(A.Loc, "'" + Spelling + "' is matched twice");
+        Diags.note(It->second->Loc, "the first arm is here");
+      }
+    }
+    Scopes.emplace_back();
+    for (VarDecl *V : Vars)
+      declareVar(V);
+    checkBlock(A.Body);
+    Scopes.pop_back();
+  }
+  if (U->isError() || CatchAll)
+    return;
+  // Each value has an arm (plan §3.12).
+  if (D) {
+    std::string Missing;
+    unsigned Count = 0;
+    for (size_t I = 0; I != D->Variants.size(); ++I)
+      if (!Seen.count(I)) {
+        Missing += (Count++ ? ", '" : "'") + D->Name.str() +
+                   "::" + D->Variants[I].Name.str() + "'";
+      }
+    if (Count)
+      Diags.error(M->Loc, "this match has no arm for " + Missing + ": add " +
+                              (Count == 1 ? "it" : "them") + ", or a '_' arm");
+  } else if (U->isBool()) {
+    if (!Seen.count(0) || !Seen.count(1))
+      Diags.error(M->Loc, Twine("this match has no arm for '") +
+                              (!Seen.count(1) ? "true" : "false") +
+                              "': add it, or a '_' arm");
+  } else {
+    Diags.error(M->Loc, "a match on a value of type " + quote(U) +
+                            " needs a '_' arm: the literals cannot cover "
+                            "every value");
   }
 }
 

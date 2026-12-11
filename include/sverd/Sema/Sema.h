@@ -217,6 +217,7 @@ class Sema {
   void checkBlock(BlockStmt *B);
   void checkStmt(Stmt *S);
   void checkFor(ForStmt *F, size_t IterIndex);
+  void checkMatch(MatchStmt *M);
 
   // Expressions. `Hint` is the type the context expects, if any; it only
   // steers the type of unsuffixed literals.

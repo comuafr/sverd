@@ -504,6 +504,8 @@ class Evaluator {
       Out = ConstValue::getInt(cast<EnumLitExpr>(E)->Variant);
       return true;
     case Expr::EK_EnumMake:
+    case Expr::EK_EnumTag:
+    case Expr::EK_EnumPayload:
       // Refused by Sema in a constant context.
       return unsupported(E);
     case Expr::EK_Unary: {
@@ -747,6 +749,9 @@ class Evaluator {
     case Stmt::SK_AliasCheck:
       // Nothing in the set of a `const fn` has a destructor or a target.
       return Next;
+    case Stmt::SK_EnumUnpack:
+      fail(S->Loc, "this statement cannot be evaluated at compile time");
+      return Fail;
     }
     llvm_unreachable("unknown statement");
   }

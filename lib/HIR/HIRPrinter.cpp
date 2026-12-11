@@ -128,6 +128,15 @@ public:
       expr(cast<hir::DerefExpr>(E)->Ref);
       OS << ')';
       break;
+    case hir::Expr::EK_EnumPayload: {
+      const auto *P = cast<hir::EnumPayloadExpr>(E);
+      const EnumDecl *D = cast<EnumType>(P->Base->Ty)->getDecl();
+      OS << '(';
+      expr(P->Base);
+      OS << " as " << D->Name << "::" << D->Variants[P->Variant].Name << ")."
+         << P->Index;
+      break;
+    }
     case hir::Expr::EK_Materialize:
       OS << "temp(";
       expr(cast<MaterializeExpr>(E)->Value);
@@ -176,6 +185,11 @@ public:
       OS << D->Name << "::" << D->Variants[cast<EnumLitExpr>(E)->Variant].Name;
       break;
     }
+    case hir::Expr::EK_EnumTag:
+      OS << "tag(";
+      expr(cast<hir::EnumTagExpr>(E)->Place);
+      OS << ')';
+      break;
     case hir::Expr::EK_EnumMake: {
       const auto *M = cast<hir::EnumMakeExpr>(E);
       const EnumDecl *D = cast<EnumType>(E->Ty)->getDecl();
@@ -359,6 +373,22 @@ public:
       expr(F->Step);
       OS << ' ';
       block(F->Body, Indent);
+      break;
+    }
+    case hir::Stmt::SK_EnumUnpack: {
+      const auto *U = cast<EnumUnpackStmt>(S);
+      const EnumDecl *D = cast<EnumType>(U->Src->Ty)->getDecl();
+      OS << "let " << D->Name << "::" << D->Variants[U->Variant].Name << '(';
+      for (size_t I = 0; I != U->Binds.size(); ++I) {
+        OS << (I ? ", " : "");
+        if (U->Binds[I])
+          local(U->Binds[I]);
+        else
+          OS << '_';
+      }
+      OS << ") = unpack ";
+      local(U->Src);
+      OS << ';';
       break;
     }
     case hir::Stmt::SK_Drop:

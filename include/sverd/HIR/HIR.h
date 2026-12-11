@@ -51,6 +51,7 @@ public:
     EK_Index,
     EK_Element,
     EK_Deref,
+    EK_EnumPayload,
     EK_Materialize,
     // Values.
     EK_IntLit,
@@ -83,6 +84,7 @@ public:
     EK_Extent,
     EK_EnumLit,
     EK_EnumMake,
+    EK_EnumTag,
     /// Only in a generic function: gone after monomorphisation.
     EK_ParamValue,
   };
@@ -149,6 +151,19 @@ public:
   DerefExpr(Expr *Ref, Type *Ty, SourceLoc Loc)
       : Expr(EK_Deref, Ty, Loc), Ref(Ref) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Deref; }
+};
+
+/// The value number `Index` that the enum place `Base` carries when it is
+/// the variant `Variant`. Only read where the tag was tested.
+class EnumPayloadExpr : public Expr {
+public:
+  Expr *Base;
+  unsigned Variant, Index;
+  EnumPayloadExpr(Expr *Base, unsigned Variant, unsigned Index, Type *Ty,
+                  SourceLoc Loc)
+      : Expr(EK_EnumPayload, Ty, Loc), Base(Base), Variant(Variant),
+        Index(Index) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_EnumPayload; }
 };
 
 /// An anonymous temporary holding `Value`, used as a place (`f().x`).
@@ -371,6 +386,15 @@ public:
   static bool classof(const Expr *E) { return E->getKind() == EK_EnumMake; }
 };
 
+/// The number of the variant the enum place `Place` holds, as a `u8`.
+class EnumTagExpr : public Expr {
+public:
+  Expr *Place;
+  EnumTagExpr(Expr *Place, Type *U8, SourceLoc Loc)
+      : Expr(EK_EnumTag, U8, Loc), Place(Place) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_EnumTag; }
+};
+
 /// The value of `Index`, after checking `0 <= Index < Extent`; a failure is
 /// a panic (plan §3.6, debug checks).
 class BoundsCheckExpr : public Expr {
@@ -516,6 +540,7 @@ public:
     SK_Return,
     SK_Drop,
     SK_AliasCheck,
+    SK_EnumUnpack,
   };
 
 private:
@@ -653,6 +678,21 @@ public:
 };
 
 //===----------------------------------------------------------------------===//
+
+/// Takes apart the enum held in `Src`, known to be the variant `Variant`:
+/// each value it carries moves to the local of `Binds` at its rank, or is
+/// destroyed where that is null. `Src` holds nothing afterwards.
+class EnumUnpackStmt : public Stmt {
+public:
+  Local *Src;
+  unsigned Variant;
+  std::vector<Local *> Binds;
+  EnumUnpackStmt(Local *Src, unsigned Variant, std::vector<Local *> Binds,
+                 SourceLoc Loc)
+      : Stmt(SK_EnumUnpack, Loc), Src(Src), Variant(Variant),
+        Binds(std::move(Binds)) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_EnumUnpack; }
+};
 
 enum class Linkage { Internal, External };
 
