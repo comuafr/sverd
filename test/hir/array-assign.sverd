@@ -1,0 +1,58 @@
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-hir -fchecks %s | %FileCheck %s --check-prefix=CHECKED
+
+// An array assignment is a nest of loops in the HIR (plan §3.6, D19): one
+// loop for the whole right-hand side, in order, in reverse order when the
+// source is behind the destination, or through a temporary array.
+
+pub fn fused(c: View<mut f64, 1>, a: View<f64, 1>, b: View<f64, 1>) {
+  c = a + 2.0 * b;
+}
+
+pub fn in_place(a: View<mut f64, 2>, b: View<f64, 2>) {
+  a = a + b;
+}
+
+pub fn shift_up(x: View<mut f64, 1>, n: isize) {
+  x[1..n] = x[0..n-1];
+}
+
+pub fn through(x: View<mut f64, 1>, n: isize) {
+  x[1..n-1] = x[0..n-2] + x[2..n];
+}
+
+// CHECK-LABEL: 5fused
+// CHECK: let dst: View<mut f64, 1> = copy c;
+// CHECK-NEXT: let [[A:src#[0-9]+]]: View<f64, 1> = copy a;
+// CHECK-NEXT: let [[B:src#[0-9]+]]: View<f64, 1> = copy b;
+// CHECK-NEXT: for i in 0isize..extent(copy dst, 0isize) step 1isize {
+// CHECK-NEXT: (copy dst)[copy i] = (copy (copy [[A]])[copy i] + (2f64 * copy (copy [[B]])[copy i]));
+// CHECK-NEXT: }
+// CHECK-NOT: for
+
+// Two loops, the first index innermost, and no temporary.
+// CHECK-LABEL: 8in_place
+// CHECK-NOT: Array<
+// CHECK: for [[J:i#[0-9]+]] in 0isize..extent(copy dst, 1isize) step 1isize {
+// CHECK-NEXT: for [[I:i#[0-9]+]] in 0isize..extent(copy dst, 0isize) step 1isize {
+// CHECK-NEXT: (copy dst)[copy [[I]], copy [[J]]] = (copy (copy src#{{[0-9]+}})[copy [[I]], copy [[J]]] + copy (copy src#{{[0-9]+}})[copy [[I]], copy [[J]]]);
+// CHECK-NOT: Array<
+
+// The source is one element behind: the last element first.
+// CHECK-LABEL: 8shift_up
+// CHECK-NOT: Array<
+// CHECK: for i in (extent(copy dst, 0isize) - 1isize)..=0isize step -1isize {
+// CHECK-NEXT: (copy dst)[copy i] = copy (copy src)[copy i];
+// CHECK-NOT: Array<
+
+// One source behind, one ahead: the right-hand side whole, then the copy.
+// CHECK-LABEL: 7through
+// CHECK: let mut tmp: Array<f64, 1> = Array<f64, 1>::new(extent(copy dst, 0isize));
+// CHECK: tmp[copy [[K:i#[0-9]+]]] = (copy (copy src#{{[0-9]+}})[copy [[K]]] + copy (copy src#{{[0-9]+}})[copy [[K]]]);
+// CHECK: (copy dst)[copy [[L:i#[0-9]+]]] = copy tmp[copy [[L]]];
+// CHECK: drop tmp;
+
+// With the debug checks, the extents of each operand are compared first.
+// CHECKED-LABEL: 5fused
+// CHECKED: if (extent(copy src#{{[0-9]+}}, 0isize) != extent(copy dst, 0isize)) {
+// CHECKED-NEXT: panic("the arrays of an assignment have different extents");

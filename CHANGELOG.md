@@ -725,3 +725,24 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Pas de nouvelle mesure** : la comparaison est calculée sur les temps du tour 36.
 - Les cas où Fortran est devant sont constatés et décrits (taille du code, forme de la boucle), pas corrigés ni expliqués jusqu'à l'assembleur.
 - Aucun changement au compilateur dans ce tour.
+
+### Tour 38
+
+**Demandé** : « oui, pousse et passe à l'affectation de tableaux ».
+
+**Fait** :
+- Commit de la comparaison avec Fortran poussé sur `origin/main`.
+- **Affectation de tableaux** (D19) : `x[1..n] = x[0..n-1]`, `a[.., k] = 2.0 * a[.., k]`, `c = a + 2.0 * b`, `x[..] = 0.0`, `x += y`. Le membre droit est fusionné en une seule boucle (un nid pour un rang supérieur, premier indice à l'intérieur), avec `+ - * /`, le moins unaire et les fonctions de `math` élément par élément.
+- **Chevauchement** : sans temporaire quand les variables sont distinctes (paramètres ou `Array`), quand les sections sont les mêmes (`a = a + b`), ou décalées d'une constante le long d'une dimension (parcours dans l'ordre ou à rebours). Temporaire dans les autres cas, signalé par `-Wtemporary`.
+- **Critère 2 de M4** : `x[1..n] = x[0..n-1]` donne le résultat de Fortran, et `a = a + b` ne crée aucun temporaire (`test/hir/array-assign.sverd`, `test/codegen/array-assign.sverd`, où la boucle vectorise). Les quatre cas à chevauchement de `test/exec/array-assign.sverd` donnent les valeurs de gfortran, comparées à la main.
+- **Debug** : les extents des deux membres sont comparés avant la boucle (`panic` s'ils diffèrent).
+- Tests : `test/exec/array-assign.sverd`, `array-assign-checks.sverd`, `test/sema/array-assign.sverd`, `test/hir/array-assign.sverd`, `test/codegen/array-assign.sverd` ; `test/sema/arrays.sverd` ajusté (l'affectation à une section n'est plus refusée). 139 tests passent, aussi sous ASan ; fuzzing sous ASan : 2100 exécutions, aucun crash.
+- Documentation : `docs/PLAN.md` (§3.6), `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **`v = w` reste une affectation de valeur.** Entre deux vues, elle change ce que `v` désigne ; entre deux `Array`, elle déplace. Seuls une section à gauche, une opération sur des tableaux à droite ou une affectation composée portent sur les éléments. Ainsi `c = a + b` copie des éléments et `c = a` non. Le plan ne tranchait pas ; choix pris seul, pour ne pas changer le sens d'un programme qui compile aujourd'hui. Fortran, lui, copie dans les deux cas.
+- **Le plan place la fusion dans l'élaboration du HIR**, avec des nœuds `elementwise`. Elle est faite dans le lowering, à partir de l'AST, et le HIR ne voit que des boucles ; l'analyse de chevauchement est dans `Sema`, sur la syntaxe des sections, pour pouvoir avertir.
+- **Analyse de chevauchement prudente** : une vue gardée dans une variable locale, un champ de struct ou des bornes non comparables passent par un temporaire, même quand il n'y a pas de chevauchement.
+- **Pas d'expression de tableaux hors affectation** : `let r = a + b` et `f(a + b)` sont refusés, comme les éléments non numériques ou génériques, les comparaisons élément par élément et les fonctions utilisateur (point 8 de §13, ouvert).
+- **Tests différentiels contre gfortran et flang** (§10) : faits à la main sur quatre cas, pas automatisés dans la suite.
+- Le banc d'essai n'a pas été remesuré : aucun kernel n'utilise l'affectation de tableaux.

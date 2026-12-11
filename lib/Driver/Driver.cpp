@@ -39,6 +39,7 @@ struct Options {
   std::string March;
   bool Verify = false;
   bool Prelude = true;
+  bool WarnTemporary = false;
   /// `-fveclib=`: where the vector variants of `exp`, `log`, `sin`... are
   /// (plan §6.2).
   llvm::VectorLibrary VecLib = llvm::VectorLibrary::NoLibrary;
@@ -118,6 +119,7 @@ const char *const Usage =
     "                      Darwin_libsystem_m\n"
     "  -fchecks, -fno-checks  debug checks: array bounds, integer overflow,\n"
     "                      division by zero (default: on at -O0 only)\n"
+    "  -Wtemporary         warn when an array assignment needs a temporary\n"
     "  -fno-prelude        do not declare 'Option', 'Result' and their\n"
     "                      functions\n"
     "  -fcheck-alias       check at run time, on entry to each function,\n"
@@ -190,6 +192,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.CG.NoAlias = false;
     } else if (A == "-fchecks" || A == "-fno-checks") {
       O.Checks = A == "-fchecks";
+    } else if (A == "-Wtemporary") {
+      O.WarnTemporary = true;
     } else if (A == "-fno-prelude") {
       O.Prelude = false;
     } else if (A == "-fcheck-alias") {
@@ -496,8 +500,11 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
   }
 
   // Sema needs a syntactically valid tree.
-  if (!Diags.hasErrors())
-    Sema(Ctx, Diags).check(TU);
+  if (!Diags.hasErrors()) {
+    Sema S(Ctx, Diags);
+    S.WarnTemporary = O.WarnTemporary;
+    S.check(TU);
+  }
   // Moves are checked on the HIR, where the destructions are inserted too.
   hir::Module HIR;
   if (!Diags.hasErrors()) {

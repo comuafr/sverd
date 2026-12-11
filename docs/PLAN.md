@@ -275,6 +275,17 @@ Règles :
 - **Passage en argument** (D21) : un `Array<T, R>` passé à un paramètre `View<T, R>` ou `View<mut T, R>` est converti implicitement, sans `&`, comme un tableau passé à un argument muet en Fortran. La forme mutable exige une place mutable. L'argument n'est pas déplacé.
 - **Opérations élément par élément** : `c = a + 2.0 * b` sur des vues ou tableaux de mêmes extents compile en **une seule boucle fusionnée**. Les extents sont vérifiés en debug. Les intrinsics mathématiques s'appliquent élément par élément (`c = sqrt(a) + b`). L'extension aux fonctions utilisateur `[[pure]]` (à la `ELEMENTAL`) est OUVERTE.
 - **Affectation de tableaux** (D19) : le membre droit est évalué entièrement avant toute écriture dans le membre gauche. Le compilateur n'introduit aucun temporaire quand il exclut un chevauchement nuisible : racines distinctes (le contrat d'aliasing s'applique entre paramètres), ou même vue avec la même correspondance d'indices (`a = a + b`). Sinon (`x[1..n] = x[0..n-1]`), il choisit un sens de parcours sûr ou un temporaire. `-Wtemporary` signale chaque temporaire.
+  - **Précisions** (mises en œuvre) :
+    - **Quand une affectation porte sur les éléments** : le membre gauche est une section (`x[1..n]`, `a[.., k]`, `x[..]`), ou bien c'est un tableau ou une vue et le membre droit est une opération sur des tableaux (`c = a + 2.0 * b`), ou encore l'affectation est composée (`x += y`, `a[.., k] *= 2.0`). Sinon l'affectation reste celle d'une valeur : `v = w` entre deux vues change ce que `v` désigne, `p = q` entre deux `Array` déplace `q`. Pour copier les éléments, on écrit `x[..] = y`.
+    - **Membre droit** : des tableaux ou des vues du rang et du type d'élément du membre gauche, des scalaires, les opérateurs `+ - * /`, le moins unaire et les fonctions de `math`, appliqués élément par élément. Un scalaire seul remplit le membre gauche (`x[..] = 0.0`). Les opérandes sont évalués une fois, avant la boucle.
+    - **Éléments** : types numériques seulement pour l'instant.
+    - **Ordre de parcours** : le compilateur compare le membre gauche à chaque tableau du membre droit.
+      - Deux variables différentes ne se chevauchent pas si chacune est un paramètre (contrat de §3.4) ou un `Array` : parcours dans l'ordre.
+      - La même variable, avec les mêmes sections : parcours dans l'ordre (`a = a + b`, `x[1..n] *= 2.0`).
+      - La même variable, avec des sections décalées d'une constante le long d'une dimension (`x[1..n] = x[0..n-1]`) : parcours dans l'ordre si la source est devant, à rebours le long de cette dimension si elle est derrière.
+      - Tout le reste passe par un tableau temporaire : décalages de sens opposés (`x[1..n-1] = x[0..n-2] + x[2..n]`), bornes que le compilateur ne sait pas comparer (`x[i..n] = x[j..n]`), une ligne et une colonne, une vue gardée dans une variable locale, un champ. `-Wtemporary` signale ces cas.
+    - **Extents** : en debug, ceux de chaque tableau du membre droit sont comparés à ceux du membre gauche avant la boucle ; une différence est un `panic`.
+    - **Pas encore là** : une expression de tableaux ailleurs que dans une affectation (`let r = a + b`, argument d'un appel), les éléments non numériques ou d'un type paramètre, les comparaisons et les opérateurs sur les bits élément par élément, l'affectation dans une `const fn`.
 - Les intrinsics mathématiques (`sqrt`, `fma`, `exp`, `sin`, etc.) s'associent aux intrinsics LLVM (`llvm.sqrt.*`, `llvm.fma.*`, ...).
 
 ### 3.7 Fonctions, surcharge, opérateurs, UFCS

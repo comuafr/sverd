@@ -141,6 +141,9 @@ private:
 public:
   SourceLoc Loc;
   /// Set by Sema.
+  /// Set by Sema: an array or a view whose elements are the operands of
+  /// an element-wise assignment; its type stays the one of the array.
+  bool Elementwise = false;
   Type *Ty = nullptr;
 
   Expr(Kind K, SourceLoc Loc) : K(K), Loc(Loc) {}
@@ -266,6 +269,13 @@ public:
   /// Set by Sema: the update of a variable of the `reduce` of a loop around;
   /// its operation may be reassociated (plan §3.11).
   bool Reduce = false;
+  /// Set by Sema: an assignment of the elements of an array or of a view,
+  /// one by one (plan §3.6, D19), and how the elements are visited so that
+  /// the right-hand side is read before it is written: in order, in
+  /// reverse order along the dimension `ArrayDim`, or through a temporary.
+  enum ArrayKind { AK_None, AK_Forward, AK_Backward, AK_Temporary };
+  ArrayKind Array = AK_None;
+  unsigned ArrayDim = 0;
   AssignExpr(SourceLoc Loc, Expr *LHS, Expr *RHS)
       : Expr(EK_Assign, Loc), HasOp(false), Op(BinaryOp::Add), LHS(LHS),
         RHS(RHS) {}

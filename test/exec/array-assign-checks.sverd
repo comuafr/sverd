@@ -1,0 +1,16 @@
+// RUN: %sverdc -O0 %s -o %t && %not --crash %t 2>&1 | %FileCheck %s
+// RUN: %sverdc -O2 -fchecks %s -o %t.opt && %not --crash %t.opt 2>&1 | %FileCheck %s
+
+// With the debug checks, an array assignment whose sides have different
+// extents is a panic (plan §3.6).
+
+fn copy_to(x: View<mut f64, 1>, y: View<f64, 1>) { x[..] = y + 1.0; }
+
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(4);
+  let b = Array::<f64, 1>::new(3);
+  copy_to(a, b);
+  return 0;
+}
+
+// CHECK: array-assign-checks.sverd:7:{{[0-9]+}}: panic: the arrays of an assignment have different extents

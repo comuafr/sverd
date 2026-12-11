@@ -2181,7 +2181,61 @@ Type *Sema::checkLambda(LambdaExpr *L) {
   return D->Ty;
 }
 
+/// Whether \p E applies to the elements of arrays when it is in the
+/// right-hand side of an array assignment: `+ - * /`, `-x`, the functions
+/// of `math` (plan §3.6).
+bool Sema::isElementwiseOp(const Expr *E) {
+  switch (E->getKind()) {
+  case Expr::EK_Paren:
+    return true;
+  case Expr::EK_Unary:
+    return cast<UnaryExpr>(E)->Op == UnaryOp::Neg;
+  case Expr::EK_Binary: {
+    BinaryOp Op = cast<BinaryExpr>(E)->Op;
+    return Op == BinaryOp::Add || Op == BinaryOp::Sub || Op == BinaryOp::Mul ||
+           Op == BinaryOp::Div;
+  }
+  case Expr::EK_Call: {
+    auto *N = dyn_cast<NameExpr>(cast<CallExpr>(E)->Callee);
+    if (!N || !N->TypeArgs.empty() || lookupVar(N->Name) ||
+        Functions.count(N->Name) ||
+        !slotsNamed(N->Name, nullptr, false).empty())
+      return false;
+    for (MathFn Fn = MathFn::Sqrt;; Fn = MathFn(unsigned(Fn) + 1)) {
+      if (N->Name == getMathFnName(Fn))
+        return true;
+      if (Fn == MathFn::Max)
+        return false;
+    }
+  }
+  default:
+    return false;
+  }
+}
+
 Type *Sema::check(Expr *E, Type *Hint) {
+  if (Elementwise.Elem && !isElementwiseOp(E)) {
+    // An operand: checked as anywhere else, then an array of the right
+    // shape stands for its elements.
+    auto Saved = Elementwise;
+    Elementwise.Elem = nullptr;
+    Type *T = check(E, Hint);
+    Elementwise = Saved;
+    auto *D = dyn_cast<DescriptorType>(stripReferences(T));
+    if (!D)
+      return T;
+    if (D->getElement() != Elementwise.Elem ||
+        D->getRank() != Elementwise.Rank) {
+      Diags.error(E->Loc, "expected an array or a view of rank " +
+                              Twine(Elementwise.Rank) + " of " +
+                              quote(Elementwise.Elem) +
+                              ", as the left-hand side, found " + quote(T));
+      return Ctx.getError();
+    }
+    E->Elementwise = true;
+    Elementwise.Any = true;
+    return Elementwise.Elem;
+  }
   E->Ty = checkImpl(E, Hint);
   SawErrorType |= E->Ty->isError();
   if (inConst() && !ConstTypeReported && !E->Ty->isError() &&
@@ -2731,16 +2785,255 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
   return Ctx.getError();
 }
 
-Type *Sema::checkAssign(AssignExpr *A) {
-  Type *LT = check(A->LHS, nullptr);
-  if (auto *I = dyn_cast<IndexExpr>(ignoreParens(A->LHS));
-      I && I->isSubview() && !LT->isError()) {
-    // Whole-array assignment and element-wise operations come in M4.
-    Diags.error(A->Loc, "assigning to a sub-view is not supported yet; "
-                        "write the loop over its elements");
+namespace {
+/// A whole variable, or a section of one: `x`, `x[1..n]`, `a[.., k]`.
+struct Section {
+  const VarDecl *Var = nullptr;
+  const IndexExpr *Index = nullptr;
+};
+} // namespace
+
+static bool getSection(const Expr *E, Section &S) {
+  E = ignoreParens(E);
+  if (const auto *I = dyn_cast<IndexExpr>(E); I && I->isSubview()) {
+    S.Index = I;
+    E = ignoreParens(I->Base);
+  }
+  const auto *N = dyn_cast<NameExpr>(E);
+  S.Var = N ? N->Var : nullptr;
+  return S.Var;
+}
+
+/// Whether two expressions without calls are written the same, and so
+/// have the same value within a statement.
+static bool sameExpr(const Expr *A, const Expr *B) {
+  if (!A || !B)
+    return A == B;
+  A = ignoreParens(A);
+  B = ignoreParens(B);
+  if (A->getKind() != B->getKind())
+    return false;
+  switch (A->getKind()) {
+  case Expr::EK_IntLit:
+    return cast<IntLitExpr>(A)->Value == cast<IntLitExpr>(B)->Value;
+  case Expr::EK_Name: {
+    const auto *NA = cast<NameExpr>(A), *NB = cast<NameExpr>(B);
+    return (NA->Var && NA->Var == NB->Var) ||
+           (NA->Const && NA->Const == NB->Const);
+  }
+  case Expr::EK_Unary:
+    return cast<UnaryExpr>(A)->Op == cast<UnaryExpr>(B)->Op &&
+           sameExpr(cast<UnaryExpr>(A)->Sub, cast<UnaryExpr>(B)->Sub);
+  case Expr::EK_Binary: {
+    const auto *BA = cast<BinaryExpr>(A), *BB = cast<BinaryExpr>(B);
+    return BA->Op == BB->Op && !BA->OpTarget && !BB->OpTarget &&
+           sameExpr(BA->LHS, BB->LHS) && sameExpr(BA->RHS, BB->RHS);
+  }
+  case Expr::EK_Field:
+    return cast<FieldExpr>(A)->Name == cast<FieldExpr>(B)->Name &&
+           sameExpr(cast<FieldExpr>(A)->Base, cast<FieldExpr>(B)->Base);
+  default:
+    return false;
+  }
+}
+
+/// \p E as `Base + C`; a missing bound is 0.
+static void splitOffset(const Expr *E, const Expr *&Base, int64_t &C) {
+  Base = nullptr;
+  C = 0;
+  if (!E)
+    return;
+  E = ignoreParens(E);
+  if (const auto *L = dyn_cast<IntLitExpr>(E)) {
+    C = int64_t(L->Value);
+    return;
+  }
+  Base = E;
+  const auto *B = dyn_cast<BinaryExpr>(E);
+  if (!B || B->OpTarget || (B->Op != BinaryOp::Add && B->Op != BinaryOp::Sub))
+    return;
+  if (const auto *R = dyn_cast<IntLitExpr>(ignoreParens(B->RHS))) {
+    Base = B->LHS;
+    C = B->Op == BinaryOp::Add ? int64_t(R->Value) : -int64_t(R->Value);
+  } else if (const auto *L = dyn_cast<IntLitExpr>(ignoreParens(B->LHS));
+             L && B->Op == BinaryOp::Add) {
+    Base = B->RHS;
+    C = int64_t(L->Value);
+  }
+}
+
+/// Chooses how the elements are visited so that no element of the
+/// right-hand side is written before it is read (plan §3.6, D19).
+void Sema::planArrayAssign(AssignExpr *A) {
+  A->Array = AssignExpr::AK_Forward;
+  std::vector<const Expr *> Leaves;
+  std::function<void(const Expr *)> Collect = [&](const Expr *E) {
+    if (E->Elementwise) {
+      Leaves.push_back(E);
+      return;
+    }
+    switch (E->getKind()) {
+    case Expr::EK_Paren:
+      return Collect(cast<ParenExpr>(E)->Sub);
+    case Expr::EK_Unary:
+      return Collect(cast<UnaryExpr>(E)->Sub);
+    case Expr::EK_Binary:
+      Collect(cast<BinaryExpr>(E)->LHS);
+      return Collect(cast<BinaryExpr>(E)->RHS);
+    case Expr::EK_Call:
+      if (cast<CallExpr>(E)->Builtin == BuiltinFn::Math)
+        for (const Expr *Arg : cast<CallExpr>(E)->Args)
+          Collect(Arg);
+      return;
+    default:
+      return;
+    }
+  };
+  Collect(A->RHS);
+  Section Dst;
+  bool DstKnown = getSection(A->LHS, Dst);
+  // A parameter overlaps no other parameter (plan §3.4), and an array owns
+  // its elements. A view kept in a local variable may be of anything.
+  auto Apart = [](const VarDecl *V) {
+    return V->IsParam || isa<HeapArrayType>(V->Ty);
+  };
+  const Expr *Why = nullptr;
+  int Sign = 0;
+  for (const Expr *L : Leaves) {
+    Section Src;
+    // An array a call has just made is in no variable.
+    if (isa<CallExpr>(ignoreParens(L)) && isa<HeapArrayType>(L->Ty))
+      continue;
+    if (!DstKnown || !getSection(L, Src)) {
+      Why = L;
+      break;
+    }
+    if (Src.Var != Dst.Var) {
+      if (Apart(Src.Var) && Apart(Dst.Var))
+        continue;
+      Why = L;
+      break;
+    }
+    // The same variable: compare the two sections, dimension by dimension.
+    unsigned Rank =
+        cast<DescriptorType>(stripReferences(Dst.Var->Ty))->getRank();
+    unsigned ViewDim = 0;
+    for (unsigned D = 0; D != Rank && !Why; ++D) {
+      const Expr *DI = Dst.Index ? Dst.Index->Indices[D] : nullptr;
+      const Expr *SI = Src.Index ? Src.Index->Indices[D] : nullptr;
+      bool DRange = !DI || isa<RangeExpr>(DI);
+      bool SRange = !SI || isa<RangeExpr>(SI);
+      if (DRange != SRange) {
+        Why = L;
+        break;
+      }
+      // Two scalar indices: the same element of the dimension, or two
+      // that have nothing in common. The other dimensions tell.
+      if (!DRange)
+        continue;
+      const Expr *DB, *SB;
+      int64_t DC, SC;
+      splitOffset(DI ? cast<RangeExpr>(DI)->Lo : nullptr, DB, DC);
+      splitOffset(SI ? cast<RangeExpr>(SI)->Lo : nullptr, SB, SC);
+      if (!sameExpr(DB, SB)) {
+        Why = L;
+      } else if (DC != SC) {
+        int S = DC > SC ? 1 : -1;
+        // One direction serves one dimension, and one sign.
+        if (Sign && (Sign != S || A->ArrayDim != ViewDim))
+          Why = L;
+        Sign = S;
+        A->ArrayDim = ViewDim;
+      }
+      ++ViewDim;
+    }
+    if (Why)
+      break;
+  }
+  if (Why) {
+    A->Array = AssignExpr::AK_Temporary;
+    if (WarnTemporary)
+      Diags.warning(Why->Loc, "this array assignment goes through a "
+                              "temporary: this operand may overlap the "
+                              "left-hand side");
+  } else if (Sign > 0) {
+    A->Array = AssignExpr::AK_Backward;
+  }
+}
+
+/// `x[1..n] = x[0..n-1]`, `c = a + 2.0 * b`, `a[.., k] *= 2.0`: the
+/// elements of the left-hand side take, one by one, the values the
+/// right-hand side had before the assignment (plan §3.6, D19).
+Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
+  auto *LD = cast<DescriptorType>(LT);
+  Type *Elem = LD->getElement();
+  if (inConst()) {
+    Diags.error(A->Loc, Twine("an array assignment is not supported in ") +
+                            constContext());
     check(A->RHS, nullptr);
     return Ctx.getVoid();
   }
+  if (!Elem->isNumeric()) {
+    if (!Elem->isError())
+      Diags.error(A->Loc, "an array assignment of elements of type " +
+                              quote(Elem) +
+                              " is not supported yet; write the loop over "
+                              "the elements");
+    check(A->RHS, nullptr);
+    return Ctx.getVoid();
+  }
+  if (auto *V = dyn_cast<ViewType>(LT)) {
+    if (!V->isMut())
+      Diags.error(A->LHS->Loc, "cannot assign to the elements of a " +
+                                   quote(LT) + "; it needs a 'View<mut " +
+                                   Elem->str() + ", " + Twine(V->getRank()) +
+                                   ">'");
+  } else {
+    requireMutablePlace(A->LHS, /*IsAssignment=*/true);
+  }
+  Elementwise.Elem = Elem;
+  Elementwise.Rank = LD->getRank();
+  Elementwise.Any = false;
+  Type *RT = check(A->RHS, Elem);
+  bool Any = Elementwise.Any;
+  Elementwise.Elem = nullptr;
+  if (RT->isError())
+    return Ctx.getVoid();
+  if (!IsSection && !A->HasOp && !Any) {
+    // `x = 0.0` is not written: `x[..] = 0.0` is.
+    Diags.error(A->RHS->Loc, "expected " + quote(LT) + ", found " + quote(RT) +
+                                 "; to give this value to every element, "
+                                 "write the left-hand side with '[..]'");
+    return Ctx.getVoid();
+  }
+  if (RT != Elem) {
+    Diags.error(A->RHS->Loc, "expected " + quote(Elem) +
+                                 ", the type of the elements, found " +
+                                 quote(RT));
+    return Ctx.getVoid();
+  }
+  if (A->HasOp && !isBuiltinBinary(A->Op, Elem)) {
+    Diags.error(A->Loc, Twine("operator '") + getSpelling(A->Op) +
+                            "=' does not apply to " + quote(Elem));
+    return Ctx.getVoid();
+  }
+  planArrayAssign(A);
+  return Ctx.getVoid();
+}
+
+Type *Sema::checkAssign(AssignExpr *A) {
+  Type *LT = check(A->LHS, nullptr);
+  auto *SubI = dyn_cast<IndexExpr>(ignoreParens(A->LHS));
+  bool IsSection = SubI && SubI->isSubview();
+  if (IsSection && LT->isError()) {
+    check(A->RHS, nullptr);
+    return Ctx.getVoid();
+  }
+  // The elements, one by one: a section on the left, or an operation on
+  // arrays on the right.
+  if (isa<DescriptorType>(LT) &&
+      (IsSection || A->HasOp || isElementwiseOp(ignoreParens(A->RHS))))
+    return checkArrayAssign(A, LT, IsSection);
   bool Writable =
       LT->isError() || requireMutablePlace(A->LHS, /*IsAssignment=*/true);
   if (!A->HasOp) {

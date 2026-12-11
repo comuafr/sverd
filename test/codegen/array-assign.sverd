@@ -1,0 +1,20 @@
+// RUN: %sverdc --emit-llvm -O3 -march=x86-64-v3 %s | %FileCheck %s
+
+// M4, criterion 2: `a = a + b` makes no temporary, and compiles to one
+// vectorised loop; the shift of a section onto itself needs none either.
+
+pub fn add(a: View<mut f64, 1>, b: View<f64, 1>) {
+  a = a + b;
+}
+
+pub fn shift(x: View<mut f64, 1>, n: isize) {
+  x[1..n] = x[0..n-1];
+}
+
+// CHECK-LABEL: define {{.*}}3add
+// CHECK-NOT: call {{.*}}sverd_array
+// CHECK: fadd contract <4 x double>
+// CHECK-NOT: call {{.*}}sverd_array
+// CHECK-LABEL: define {{.*}}5shift
+// CHECK-NOT: call {{.*}}sverd_array
+// CHECK: ret void

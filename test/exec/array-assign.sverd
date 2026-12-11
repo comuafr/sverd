@@ -1,0 +1,67 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 -march=native %s -o %t.opt && %t.opt | %FileCheck %s
+
+// Array assignment (plan §3.6, D19): the elements of the left-hand side
+// take the values the right-hand side had before the assignment, as in
+// Fortran, whether the two overlap or not. The values of the overlapping
+// cases are those gfortran gives.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn show(x: View<f64, 1>) {
+  for i in 0..x.len() { unsafe { printf("%g ", x[i]); } }
+  unsafe { printf("\n"); }
+}
+fn show2(a: View<f64, 2>) {
+  for i in 0..a.extent(0) {
+    for j in 0..a.extent(1) { unsafe { printf("%g ", a[i, j]); } }
+    unsafe { printf("| "); }
+  }
+  unsafe { printf("\n"); }
+}
+fn shift_and_scale(x: View<mut f64, 1>, a: View<mut f64, 2>, k: isize) {
+  let n: isize = x.len();
+  x[1..n] = x[0..n-1];
+  a[.., k] = 2.0 * a[.., k];
+}
+fn add(a: View<mut f64, 2>, b: View<f64, 2>) { a = a + b; }
+fn main() -> i32 {
+  let mut x = Array::<f64, 1>::new(6);
+  let mut y = Array::<f64, 1>::new(6);
+  let mut a = Array::<f64, 2>::new(2, 3);
+  let mut b = Array::<f64, 2>::new(2, 3);
+  for i in 0..6 { x[i] = (i + 1) as f64; y[i] = 10.0; }
+  for j in 0..3, i in 0..2 { a[i, j] = (i + 10 * j) as f64; b[i, j] = 100.0; }
+  shift_and_scale(x, a, 1);
+  show(x); show2(a);
+  add(a, b); show2(a);
+  x[0..5] = x[1..6]; show(x);
+  x[..] = 1.5; show(x);
+  y = y + 2.0 * x - sqrt(y + 6.0); show(y);
+  y[0..3] = y[3..6] + x[0..3]; show(y);
+  y[1..5] = y[0..4] + y[2..6]; show(y);
+  x[..] = y; show(x);
+  x *= 2.0; show(x);
+  x[2..4] -= y[0..2]; show(x);
+  a[0, ..] = a[1, ..]; show2(a);
+  a[.., 2] = a[.., 0] + 1.0; show2(a);
+  b[0..2, 1..3] = b[0..2, 0..2] + a[0..2, 0..2]; show2(b);
+  let v = x[1..4];
+  x[0..3] = v; show(x);
+  return 0;
+}
+
+// CHECK: 1 1 2 3 4 5
+// CHECK-NEXT: 0 20 20 | 1 22 21 |
+// CHECK-NEXT: 100 120 120 | 101 122 121 |
+// CHECK-NEXT: 1 2 3 4 5 5
+// CHECK-NEXT: 1.5 1.5 1.5 1.5 1.5 1.5
+// CHECK-NEXT: 9 9 9 9 9 9
+// CHECK-NEXT: 10.5 10.5 10.5 9 9 9
+// CHECK-NEXT: 10.5 21 19.5 19.5 18 9
+// CHECK-NEXT: 10.5 21 19.5 19.5 18 9
+// CHECK-NEXT: 21 42 39 39 36 18
+// CHECK-NEXT: 21 42 28.5 18 36 18
+// CHECK-NEXT: 101 122 121 | 101 122 121 |
+// CHECK-NEXT: 101 122 102 | 101 122 102 |
+// CHECK-NEXT: 100 201 222 | 100 201 222 |
+// CHECK-NEXT: 42 28.5 18 18 36 18

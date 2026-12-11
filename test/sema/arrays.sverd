@@ -121,7 +121,7 @@ fn subviews(a: &Array<f64, 2>, m: &mut Array<f64, 2>, ro: View<f64, 2>, s: View<
     let x = a[3..1, 0];           // expected-error {{range 3..1 ends before it starts}}
     let y = stack[1..2];          // expected-error {{a sub-view of a '[4]f64' is not supported yet; only arrays and views have sub-views}}
     let z = Array::<f64, 1>::new(4)[1..];     // expected-error {{cannot take a view of a temporary array}}
-    m[.., 0] = a[.., 1];          // expected-error {{assigning to a sub-view is not supported yet; write the loop over its elements}}
+    m[.., 0] = a[.., 1];
     let r = &a[.., 0];            // expected-error {{cannot take the address of a temporary value}}
     let c: View<f64, 2, Strided> = ro;
     let d: View<f64, 2> = s;      // expected-error {{expected 'View<f64, 2>', found 'View<f64, 2, Strided>'}}

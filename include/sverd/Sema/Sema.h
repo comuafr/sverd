@@ -172,6 +172,17 @@ class Sema {
   std::set<const Expr *> ReduceUses;
   bool checkReduceUpdate(AssignExpr *A);
   void checkReduceCall(AssignExpr *A);
+  /// The element type and the rank of the arrays of the right-hand side
+  /// of an element-wise assignment being checked: an array there counts
+  /// as one of its elements (plan §3.6).
+  struct {
+    Type *Elem = nullptr;
+    unsigned Rank = 0;
+    bool Any = false;
+  } Elementwise;
+  bool isElementwiseOp(const Expr *E);
+  Type *checkArrayAssign(AssignExpr *A, Type *LT, bool Section);
+  void planArrayAssign(AssignExpr *A);
   struct TryScope;
   Type *checkTry(TryExpr *T);
   bool tryOrder(Expr *E);
@@ -284,6 +295,8 @@ class Sema {
 
 public:
   Sema(ASTContext &Ctx, DiagnosticEngine &Diags);
+  /// `-Wtemporary`: tell each array assignment that needs a temporary.
+  bool WarnTemporary = false;
 
   /// Checks the whole unit. Returns false if errors were reported.
   bool check(TranslationUnit &TU);
