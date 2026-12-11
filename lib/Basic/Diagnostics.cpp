@@ -14,14 +14,14 @@ void DiagnosticEngine::report(DiagLevel Level, SourceLoc Loc,
                      : Level == DiagLevel::Warning ? "warning"
                                                    : "note";
   LineCol LC = SM.getLineCol(Loc);
-  OS << SM.getFilename();
+  OS << SM.getFilename(Loc);
   if (Loc.isValid())
     OS << ':' << LC.Line << ':' << LC.Col;
   OS << ": " << Name << ": " << Diags.back().Message << '\n';
   if (!Loc.isValid())
     return;
 
-  llvm::StringRef Line = SM.getLineText(LC.Line);
+  llvm::StringRef Line = SM.getLineText(Loc);
   OS << Line << '\n';
   for (unsigned I = 1; I < LC.Col; ++I)
     OS << (I <= Line.size() && Line[I - 1] == '\t' ? '\t' : ' ');

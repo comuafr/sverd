@@ -56,3 +56,6 @@ enum NoValue { A(), B }
 // CHECK: errors.sverd:[[@LINE-1]]:17: error: a variant without payload is written without parentheses: 'A'
 enum Open { A(f64 }
 // CHECK: errors.sverd:[[@LINE-1]]:19: error: expected ')' to close the payload of the variant
+
+enum Bound<T> where T: Copy { X(T) }
+// CHECK: errors.sverd:[[@LINE-1]]:15: error: a 'where' clause on an enum is not supported yet

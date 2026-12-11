@@ -69,12 +69,16 @@ public:
   /// An enum one of whose variants carries values: a tag followed by the
   /// payload of the variant, in memory like a struct.
   bool isSum() const;
+  /// `Option<&T>` or `Option<&mut T>`: a sum held in one pointer, null for
+  /// `None`, which C sees as a pointer (plan §3.12).
+  bool isOptionRef() const;
   /// Not a type but a compile-time value, where the arguments of a generic
   /// mix both: `Matrix<f64, 3, N + 1>`. Its type is `isize`.
   bool isValue() const;
   /// Structs and arrays: values that live in memory rather than in a register.
   bool isAggregate() const {
-    return K == TK_Struct || K == TK_Array || isDescriptor() || isSum();
+    return K == TK_Struct || K == TK_Array || isDescriptor() ||
+           (isSum() && !isOptionRef());
   }
   /// `Array<T, R>` and `View<T, R>`: a pointer to the elements followed by
   /// extents, and strides for a view (plan §3.6).

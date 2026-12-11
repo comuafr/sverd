@@ -87,8 +87,15 @@ void sverd::mangleType(const Type *T, std::string &Out) {
     return;
   }
   case Type::TK_Enum: {
-    llvm::StringRef Name = cast<EnumType>(T)->getDecl()->Name;
+    const EnumDecl *D = cast<EnumType>(T)->getDecl();
+    llvm::StringRef Name = D->origin()->Name;
     Out += std::to_string(Name.size()) + Name.str();
+    if (!D->TypeArgs.empty()) {
+      Out += 'I';
+      for (const Type *A : D->TypeArgs)
+        mangleType(A, Out);
+      Out += 'E';
+    }
     return;
   }
   case Type::TK_Function: {

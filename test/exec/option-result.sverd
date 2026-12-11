@@ -1,0 +1,78 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: env SVERD_FAIL=1 %not --crash %t 2>&1 | %FileCheck %s --check-prefix=PANIC
+
+// `Option<T>` and `Result<T, E>` of the prelude, with their functions
+// (plan §3.12). `unwrap` of a value that is not there is a panic.
+
+extern "C" {
+  fn printf(fmt: *u8, ...) -> i32;
+  fn getenv(name: *u8) -> *u8;
+}
+struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+enum Status { Singular, NotConverged }
+
+fn solve(k: i32) -> Result<isize, Status> {
+  if k == 0 { return Result::Err(Status::Singular); }
+  return Result::Ok(7);
+}
+fn find(v: View<f64, 1>, x: f64) -> Option<isize> {
+  for i in 0..v.len() { if v[i] == x { return Option::Some(i); } }
+  return Option::None;
+}
+fn first(v: View<f64, 1>) -> Option<&f64> {
+  if v.len() == 0 { return Option::None; }
+  return Option::Some(&v[0]);
+}
+fn first_mut(v: View<mut f64, 1>) -> Option<&mut f64> {
+  if v.len() == 0 { return Option::None; }
+  return Option::Some(&mut v[0]);
+}
+fn deref_or(o: Option<&f64>, d: f64) -> f64 {
+  match o { Option::Some(r) => { return *r; } Option::None => { return d; } }
+}
+fn make(k: i32) -> Option<Res> {
+  if k == 0 { return Option::None; }
+  return Option::Some(Res { id: k });
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(3);
+  a[0] = 1.5; a[1] = 2.5; a[2] = 3.5;
+  let empty = Array::<f64, 1>::new(0);
+  let i = find(a, 2.5);
+  let j = find(a, 9.0);
+  unsafe { printf("%d %d %d %d\n", is_some(&i) as i32, is_none(&j) as i32, unwrap(i) as i32, unwrap_or(j, -1) as i32); }
+  unsafe { printf("%g %g\n", deref_or(first(a), 0.0), deref_or(first(empty), -1.0)); }
+  let fe = first(empty);
+  match first_mut(a) { Option::Some(r) => { *r = 10.0; } Option::None => {} }
+  unsafe { printf("%g %d\n", a[0], is_none(&fe) as i32); }
+  let ok = solve(1);
+  let err = solve(0);
+  unsafe { printf("%d %d %d\n", is_ok(&ok) as i32, is_err(&err) as i32, unwrap(ok) as i32); }
+  match err { Result::Ok(_) => {} Result::Err(s) => { unsafe { printf("err %d\n", s as i32); } } }
+  let r = unwrap(make(4));
+  let n = unwrap_or(make(0), Res { id: 5 });
+  let m = unwrap_or(make(6), Res { id: 7 });
+  unsafe { printf("%d %d %d\n", r.id, n.id, m.id); }
+  let p = make(8);
+  unsafe { printf("%d\n", is_some(&p) as i32); }
+  unsafe { if getenv("SVERD_FAIL") != (0usize as *u8) { let bad = unwrap(solve(0)); } }
+  return 0;
+}
+
+// CHECK: 1 1 1 -1
+// CHECK-NEXT: 1.5 -1
+// CHECK-NEXT: 10 1
+// CHECK-NEXT: 1 1 7
+// CHECK-NEXT: err 0
+// CHECK-NEXT: drop 7
+// CHECK-NEXT: 4 5 6
+// CHECK-NEXT: 1
+// CHECK-NEXT: drop 8
+// CHECK-NEXT: drop 6
+// CHECK-NEXT: drop 5
+// CHECK-NEXT: drop 4
+// CHECK-NOT: drop
+
+// PANIC: <prelude>:{{[0-9]+}}:{{[0-9]+}}: panic: unwrap of a Result that is Err

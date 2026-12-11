@@ -96,6 +96,10 @@ public:
   Parser(Lexer &Lex, ASTContext &Ctx, DiagnosticEngine &Diags);
 
   TranslationUnit parseTranslationUnit(llvm::StringRef DefaultModuleName);
+  /// The same, after the items \p TU already has: those of the prelude.
+  void parseInto(TranslationUnit &TU);
+  /// Items only, to the end of the buffer.
+  void parseItems(TranslationUnit &TU);
 };
 
 } // namespace sverd

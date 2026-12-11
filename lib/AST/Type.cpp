@@ -68,6 +68,12 @@ bool Type::isSum() const {
   return K == TK_Enum && cast<EnumType>(this)->hasPayload();
 }
 
+bool Type::isOptionRef() const {
+  const auto *E = dyn_cast<EnumType>(this);
+  return E && E->getDecl()->GenericOf && E->getDecl()->GenericOf->IsOption &&
+         E->getDecl()->TypeArgs[0]->isReference();
+}
+
 bool Type::isMoveOnly() const {
   if (const auto *E = dyn_cast<EnumType>(this))
     return E->getDecl()->IsMoveOnly;
@@ -94,9 +100,13 @@ bool Type::isValue() const {
 bool Type::isDependent() const {
   switch (K) {
   case TK_Builtin:
-  case TK_Enum:
   case TK_Error:
   case TK_ConstInt:
+    return false;
+  case TK_Enum:
+    for (const Type *A : cast<EnumType>(this)->getDecl()->TypeArgs)
+      if (A->isDependent())
+        return true;
     return false;
   case TK_TypeParam:
   case TK_Assoc:

@@ -10,7 +10,10 @@ namespace sverd {
 class Lexer {
   DiagnosticEngine &Diags;
   llvm::StringRef Buffer;
+  /// What the offsets of the locations start at: 0 for the source file.
+  uint32_t Base = 0;
   uint32_t Pos = 0;
+  SourceLoc loc(uint32_t Offset) const { return SourceLoc(Base + Offset); }
 
   char peek(unsigned Ahead = 0) const {
     return Pos + Ahead < Buffer.size() ? Buffer[Pos + Ahead] : '\0';
@@ -23,6 +26,10 @@ class Lexer {
 public:
   Lexer(const SourceManager &SM, DiagnosticEngine &Diags)
       : Diags(Diags), Buffer(SM.getBuffer()) {}
+  /// Over the prelude of \p SM.
+  struct PreludeTag {};
+  Lexer(const SourceManager &SM, DiagnosticEngine &Diags, PreludeTag)
+      : Diags(Diags), Buffer(SM.getPrelude()), Base(SourceLoc::PreludeBase) {}
 
   Token next();
 };

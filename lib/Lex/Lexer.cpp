@@ -43,7 +43,7 @@ static bool isDigit(char C) { return C >= '0' && C <= '9'; }
 Token Lexer::make(TokenKind Kind, uint32_t Begin) const {
   Token T;
   T.Kind = Kind;
-  T.Loc = SourceLoc(Begin);
+  T.Loc = loc(Begin);
   T.Text = Buffer.slice(Begin, Pos);
   return T;
 }
@@ -62,7 +62,7 @@ void Lexer::skipTrivia() {
       unsigned Depth = 0;
       do {
         if (Pos >= Buffer.size()) {
-          Diags.error(SourceLoc(Begin), "unterminated block comment");
+          Diags.error(loc(Begin), "unterminated block comment");
           return;
         }
         if (peek() == '/' && peek(1) == '*') {
@@ -124,7 +124,7 @@ Token Lexer::lexString(uint32_t Begin) {
   for (;;) {
     char C = peek();
     if (Pos >= Buffer.size() || C == '\n') {
-      Diags.error(SourceLoc(Begin), "unterminated string literal");
+      Diags.error(loc(Begin), "unterminated string literal");
       return make(TokenKind::StringLiteral, Begin);
     }
     if (C == '\\' && Pos + 1 < Buffer.size()) {
@@ -173,7 +173,7 @@ Token Lexer::next() {
   ++Pos;
   while ((static_cast<unsigned char>(peek()) & 0xC0) == 0x80)
     ++Pos;
-  Diags.error(SourceLoc(Begin),
+  Diags.error(loc(Begin),
               "unexpected character '" + Buffer.slice(Begin, Pos) + "'");
   return make(TokenKind::Unknown, Begin);
 }

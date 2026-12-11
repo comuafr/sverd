@@ -563,8 +563,12 @@ public:
 void sverd::printAST(const TranslationUnit &TU, raw_ostream &OS) {
   OS << "(module " << TU.ModuleName << ")\n";
   Printer P(OS);
+  // What the prelude declares is the same in every unit: left out.
   for (const EnumDecl *E : TU.Enums) {
+    if (E->Loc.isPrelude())
+      continue;
     OS << '(' << (E->IsPub ? "pub " : "") << "enum " << E->Name;
+    P.generics(E->Generics);
     for (const auto &V : E->Variants) {
       OS << ' ' << V.Name;
       for (size_t I = 0; I != V.PayloadReprs.size(); ++I) {
@@ -584,7 +588,10 @@ void sverd::printAST(const TranslationUnit &TU, raw_ostream &OS) {
     P.constDecl(C);
   for (const ConceptImplDecl *I : TU.ConceptImpls)
     P.conceptImpl(I);
-  for (const FunctionDecl *F : TU.Functions)
+  for (const FunctionDecl *F : TU.Functions) {
+    if (F->Loc.isPrelude())
+      continue;
     if (!F->ConceptImpl)
       P.function(F);
+  }
 }

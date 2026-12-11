@@ -824,6 +824,26 @@ public:
   EnumType *Ty = nullptr;
   /// Set by Sema: a payload is move-only, so the enum is (plan §3.5).
   bool IsMoveOnly = false;
+  /// `enum Option<T>`: the generic itself, whose TypeArgs are then its own
+  /// parameters.
+  std::vector<GenericParam> Generics;
+  bool isGeneric() const { return !Generics.empty(); }
+  /// For an instance such as `Option<f64>`, which the ASTContext makes:
+  /// the generic and the arguments. The variants carry what those of the
+  /// generic do, after substitution.
+  EnumDecl *GenericOf = nullptr;
+  std::vector<Type *> TypeArgs;
+  const EnumDecl *origin() const { return GenericOf ? GenericOf : this; }
+  /// The types of the payloads are known. An instance made before those
+  /// of its generic are gets them then.
+  bool PayloadsResolved = false;
+  /// The instance needs instances without end.
+  bool Endless = false;
+  /// Set by Sema: the declaration uses what generics do not have yet.
+  bool Unsupported = false;
+  /// Set by Sema: the `Option` of the prelude. Its instance for a
+  /// reference is a pointer, null for `None` (plan §3.12).
+  bool IsOption = false;
 
   EnumDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
   bool hasPayload() const {

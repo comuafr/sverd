@@ -1,0 +1,16 @@
+// RUN: %sverdc --verify %s
+
+// `Option<T>` and `Result<T, E>` are declared in every unit (plan §3.12):
+// a program cannot declare them again, and uses their functions.
+
+enum Option { A } // expected-error {{redefinition of enum 'Option'}} expected-note {{'Option' is an enum of the language: 'Option<T>' and 'Result<T, E>' are declared in every unit}}
+struct Result { x: i32 } // expected-error {{'Result' is already defined as an enum}} expected-note {{'Result' is an enum of the language: 'Option<T>' and 'Result<T, E>' are declared in every unit}}
+fn f(o: Option<i32>, r: Result<i32, bool>, s: Result<bool, bool>) {
+  let a: i32 = unwrap(o);
+  let b: i32 = unwrap(r);
+  let c: i32 = unwrap(s); // expected-error {{expected 'i32', found 'bool'}}
+  let d: bool = is_some(&o) && is_none(&o) && is_ok(&r) && is_err(&r);
+  let e: f64 = unwrap_or(o, 1.5); // expected-error {{expected 'i32', found 'f64'}}
+  let g = is_some(o); // expected-error {{expected '&Option<T>', found 'Option<i32>'}}
+  let h = is_ok(&o); // expected-error {{expected '&Result<T, E>', found '&Option<i32>'}}
+}

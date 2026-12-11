@@ -1,0 +1,71 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=HIR
+
+// Generic enums (plan §3.9, §3.12): each instance has its own layout, and a
+// generic function that matches on one is instantiated with it.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+enum Opt<T> { No, Yes(T) }
+enum Res2<T, E> { Good(T), Bad(E) }
+enum Status { Singular, NotConverged }
+struct Holder { o: Opt<f64>, r: Res2<i32, Status> }
+
+fn get<T>(o: Opt<T>, d: T) -> T {
+  match o {
+    Opt::Yes(x) => { return x; }
+    Opt::No => { return d; }
+  }
+}
+fn has<T>(o: &Opt<T>) -> bool {
+  match o { Opt::Yes(_) => { return true; } Opt::No => { return false; } }
+}
+fn wrap<T>(x: T) -> Opt<T> { return Opt::Yes(x); }
+fn none<T>() -> Opt<T> { return Opt::No; }
+fn solve(k: i32) -> Res2<isize, Status> {
+  if k == 0 { return Res2::Bad(Status::Singular); }
+  return Res2::Good(7);
+}
+fn nested(o: Opt<Opt<i32>>) -> i32 {
+  match o {
+    Opt::No => { return -1; }
+    Opt::Yes(inner) => { return get(inner, -2); }
+  }
+}
+fn main() -> i32 {
+  let a = Opt::Yes(1.5);
+  let b: Opt<f64> = Opt::No;
+  let c = Opt::<i32>::No;
+  let d = Opt::<i32>::Yes(4);
+  let lit = Opt::Yes(3);
+  unsafe { printf("%g %g %d %d %d\n", get(a, 0.0), get(b, 9.0), get(c, 5), get(d, 5), get(lit, 0) as i32); }
+  unsafe { printf("%d %d\n", has(&a) as i32, has(&b) as i32); }
+  let r = wrap(Res { id: 1 });
+  let e = none::<Res>();
+  let got = get(r, Res { id: 2 });
+  let got2 = get(e, Res { id: 3 });
+  unsafe { printf("got %d %d\n", got.id, got2.id); }
+  match solve(0) { Res2::Good(n) => { unsafe { printf("good\n"); } } Res2::Bad(s) => { unsafe { printf("bad %d\n", s as i32); } } }
+  match solve(1) { Res2::Good(n) => { unsafe { printf("good %d\n", n as i32); } } Res2::Bad(_) => {} }
+  let h = Holder { o: Opt::Yes(2.5), r: Res2::Bad(Status::NotConverged) };
+  unsafe { printf("%g %d %d\n", get(h.o, 0.0), nested(Opt::Yes(Opt::Yes(8))), nested(Opt::Yes(Opt::No))); }
+  return 0;
+}
+
+// CHECK: 1.5 9 5 4 3
+// CHECK-NEXT: 1 0
+// CHECK-NEXT: drop 2
+// CHECK-NEXT: got 1 3
+// CHECK-NEXT: bad 0
+// CHECK-NEXT: good 7
+// CHECK-NEXT: 2.5 8 -2
+// CHECK-NEXT: drop 3
+// CHECK-NEXT: drop 1
+// CHECK-NOT: drop
+
+// HIR-DAG: fn _Sv{{.*}}3get{{.*}}(o: Opt<f64>, d: f64) -> f64 {
+// HIR-DAG: fn _Sv{{.*}}3get{{.*}}(o: Opt<Res>, d: Res) -> Res {
+// HIR-DAG: fn _Sv{{.*}}6nested{{.*}}(o: Opt<Opt<i32>>) -> i32 {
+// HIR-DAG: return Res2<isize, Status>::Bad(Status::Singular);

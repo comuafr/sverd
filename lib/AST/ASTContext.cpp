@@ -199,12 +199,62 @@ void ASTContext::completeInstance(StructDecl *D) {
   --InstanceDepth;
 }
 
+EnumDecl *ASTContext::getEnumInstance(EnumDecl *Generic,
+                                      std::vector<Type *> Args) {
+  assert(Generic->isGeneric() && Args.size() == Generic->Generics.size());
+  if (Args == Generic->TypeArgs)
+    return Generic;
+  EnumDecl *&D = EnumInstances[{Generic, Args}];
+  if (D)
+    return D;
+  std::string Name = Generic->Name.str();
+  for (size_t I = 0; I != Args.size(); ++I)
+    Name += (I ? ", " : "<") + Args[I]->str();
+  D = make<EnumDecl>(Generic->Loc, intern(Name + ">"));
+  D->IsPub = Generic->IsPub;
+  D->GenericOf = Generic;
+  D->TypeArgs = std::move(Args);
+  D->Ty = make<EnumType>(D, Generic->hasPayload());
+  EnumInstanceList.push_back(D);
+  EnumDecl *Result = D; // completing may add to the map
+  if (Generic->PayloadsResolved)
+    completeInstance(Result);
+  else
+    IncompleteEnums.push_back(Result);
+  return Result;
+}
+
+void ASTContext::completeInstance(EnumDecl *D) {
+  const EnumDecl *G = D->GenericOf;
+  D->PayloadsResolved = true;
+  TypeMap Map = makeTypeMap(G->Generics, D->TypeArgs);
+  if (InstanceDepth > 64)
+    D->Endless = true;
+  ++InstanceDepth;
+  for (const EnumDecl::Variant &V : G->Variants) {
+    EnumDecl::Variant N{V.Loc, V.Name, V.PayloadReprs, {}};
+    for (Type *P : V.Payload) {
+      N.Payload.push_back(D->Endless ? getError() : substitute(P, Map));
+      D->IsMoveOnly |= N.Payload.back()->isMoveOnly();
+    }
+    D->Variants.push_back(std::move(N));
+  }
+  --InstanceDepth;
+}
+
 void ASTContext::completeInstances() {
   // Completing one may make others.
-  while (!Incomplete.empty()) {
-    StructDecl *D = Incomplete.back();
-    Incomplete.pop_back();
-    if (!D->FieldsResolved && D->GenericOf->FieldsResolved)
+  while (!Incomplete.empty() || !IncompleteEnums.empty()) {
+    if (!Incomplete.empty()) {
+      StructDecl *D = Incomplete.back();
+      Incomplete.pop_back();
+      if (!D->FieldsResolved && D->GenericOf->FieldsResolved)
+        completeInstance(D);
+      continue;
+    }
+    EnumDecl *D = IncompleteEnums.back();
+    IncompleteEnums.pop_back();
+    if (!D->PayloadsResolved && D->GenericOf->PayloadsResolved)
       completeInstance(D);
   }
 }
@@ -214,10 +264,21 @@ Type *ASTContext::substitute(Type *T, const TypeMap &Map) {
     return T;
   switch (T->getKind()) {
   case Type::TK_Builtin:
-  case Type::TK_Enum:
   case Type::TK_Error:
   case Type::TK_ConstInt:
     return T;
+  case Type::TK_Enum: {
+    EnumDecl *D = llvm::cast<EnumType>(T)->getDecl();
+    if (D->TypeArgs.empty())
+      return T;
+    std::vector<Type *> Args;
+    for (Type *A : D->TypeArgs)
+      Args.push_back(substitute(A, Map));
+    if (Args == D->TypeArgs)
+      return T;
+    return getEnumInstance(D->GenericOf ? D->GenericOf : D, std::move(Args))
+        ->Ty;
+  }
   case Type::TK_TypeParam: {
     auto It = Map.find(llvm::cast<TypeParamType>(T));
     return It == Map.end() ? T : It->second;
@@ -294,12 +355,24 @@ static std::string findInvalid(const Type *T, std::set<const Type *> &Seen) {
     return "";
   switch (T->getKind()) {
   case Type::TK_Builtin:
-  case Type::TK_Enum:
   case Type::TK_Error:
   case Type::TK_TypeParam:
   case Type::TK_Assoc:
   case Type::TK_ConstInt:
     return "";
+  case Type::TK_Enum: {
+    const EnumDecl *D = llvm::cast<EnumType>(T)->getDecl();
+    if (D->Endless)
+      return "the instantiation of enum '" + D->GenericOf->Name.str() +
+             "' does not end: each instance needs another";
+    if (!D->GenericOf)
+      return "";
+    for (const EnumDecl::Variant &V : D->Variants)
+      for (const Type *P : V.Payload)
+        if (std::string Why = findInvalid(P, Seen); !Why.empty())
+          return Why;
+    return "";
+  }
   case Type::TK_ConstExpr: {
     // With numbers for operands, it would be a number if it had a value.
     const auto *X = llvm::cast<ConstExprType>(T);

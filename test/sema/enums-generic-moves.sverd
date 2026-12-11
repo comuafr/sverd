@@ -1,0 +1,22 @@
+// RUN: %sverdc --verify %s
+
+// An instance is move-only when what it carries is; in a generic, a
+// parameter is unless it is `Copy` (plan §3.5).
+
+fn copies<T>(o: Option<T>) -> T where T: Copy {
+  let keep = o;
+  match o { Option::Some(x) => { return x; } Option::None => { panic("none"); } }
+}
+fn moves<T>(o: Option<T>) -> T {
+  let keep = o; // expected-note {{moved here}}
+  match o { Option::Some(x) => { return x; } Option::None => { panic("none"); } } // expected-error {{use of 'o' after it was moved}}
+}
+fn taken<T>(o: Option<T>) -> bool {
+  match o { Option::Some(x) => {} Option::None => {} } // expected-note {{moved here}}
+  return is_some(&o); // expected-error {{use of 'o' after it was moved}}
+}
+fn kept<T>(o: Option<T>) -> bool {
+  match &o { Option::Some(x) => {} Option::None => {} }
+  match o { Option::Some(_) => {} Option::None => {} }
+  return is_some(&o);
+}

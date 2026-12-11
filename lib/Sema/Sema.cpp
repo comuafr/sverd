@@ -144,8 +144,15 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
       return Ctx.getError();
     }
     auto EnumIt = Enums.find(T->Name);
-    if (EnumIt != Enums.end())
-      return EnumIt->second->Ty;
+    if (EnumIt != Enums.end()) {
+      EnumDecl *E = EnumIt->second;
+      if (!E->isGeneric())
+        return E->Ty;
+      if (!E->Unsupported)
+        Diags.error(T->Loc, "'" + T->Name + "' needs type arguments: '" +
+                                T->Name + "<...>'");
+      return Ctx.getError();
+    }
     if (T->Name == "View" || T->Name == "Array" || T->Name == "Split")
       Diags.error(T->Loc, "'" + T->Name + "' needs type arguments: '" +
                               T->Name + "<T, R>'");
@@ -332,10 +339,23 @@ void Sema::declareEnums(TranslationUnit &TU) {
     auto [It, Inserted] = Enums.emplace(E->Name, E);
     if (!Inserted) {
       Diags.error(E->Loc, "redefinition of enum '" + E->Name + "'");
-      Diags.note(It->second->Loc, "previous definition is here");
+      if (It->second->Loc.isPrelude())
+        Diags.note(E->Loc, "'" + E->Name +
+                               "' is an enum of the language: 'Option<T>' "
+                               "and 'Result<T, E>' are declared in every unit");
+      else
+        Diags.note(It->second->Loc, "previous definition is here");
       continue;
     }
     E->Ty = Ctx.make<EnumType>(E, E->hasPayload());
+    if (E->isGeneric()) {
+      declareGenerics(E->Generics, E->Unsupported);
+      // The generic is its own instance for its own parameters.
+      for (const GenericParam &P : E->Generics)
+        E->TypeArgs.push_back(P.Ty);
+      // The `Option` of the prelude (plan §3.12).
+      E->IsOption = E->Loc.isPrelude() && E->Name == "Option";
+    }
     if (E->Variants.empty())
       Diags.error(E->Loc, "enum '" + E->Name + "' has no variant");
     std::set<llvm::StringRef> Seen;
@@ -354,7 +374,12 @@ void Sema::declareStructs(TranslationUnit &TU) {
     auto EnumIt = Enums.find(S->Name);
     if (EnumIt != Enums.end()) {
       Diags.error(S->Loc, "'" + S->Name + "' is already defined as an enum");
-      Diags.note(EnumIt->second->Loc, "previous definition is here");
+      if (EnumIt->second->Loc.isPrelude())
+        Diags.note(S->Loc, "'" + S->Name +
+                               "' is an enum of the language: 'Option<T>' "
+                               "and 'Result<T, E>' are declared in every unit");
+      else
+        Diags.note(EnumIt->second->Loc, "previous definition is here");
       continue;
     }
     auto [It, Inserted] = Structs.emplace(S->Name, S);
@@ -398,16 +423,23 @@ void Sema::declareStructs(TranslationUnit &TU) {
     TypeScope.clear();
   }
   // What the variants of the enums carry.
-  for (EnumDecl *E : TU.Enums)
+  for (EnumDecl *E : TU.Enums) {
+    enterGenerics(E->Generics);
+    bool Declared =
+        E->Ty && !E->Unsupported && (!E->isGeneric() || E->Generics[0].Ty);
     for (EnumDecl::Variant &V : E->Variants)
       for (TypeRepr *R : V.PayloadReprs) {
-        Type *T = E->Ty ? resolveType(R) : Ctx.getError();
+        Type *T = Declared ? resolveType(R) : Ctx.getError();
         if (T->isVoid()) {
           Diags.error(R->Loc, "a variant cannot carry a 'void'");
           T = Ctx.getError();
         }
         V.Payload.push_back(T);
       }
+    TypeScope.clear();
+  }
+  for (EnumDecl *E : TU.Enums)
+    E->PayloadsResolved = true;
   // The instances met on the way waited for the fields of their generic.
   for (StructDecl *S : TU.Structs)
     S->FieldsResolved = true;
@@ -604,7 +636,10 @@ void Sema::computeMoveOnly(TranslationUnit &TU) {
         }
     }
     // And an enum as soon as one of its variants carries such a value.
-    for (EnumDecl *E : TU.Enums) {
+    std::vector<EnumDecl *> AllEnums = TU.Enums;
+    AllEnums.insert(AllEnums.end(), Ctx.enumInstances().begin(),
+                    Ctx.enumInstances().end());
+    for (EnumDecl *E : AllEnums) {
       if (E->IsMoveOnly)
         continue;
       for (const EnumDecl::Variant &V : E->Variants)
@@ -1460,6 +1495,8 @@ void Sema::checkMatch(MatchStmt *M) {
   M->MatchedTy = U;
   M->SubjectIsPlace = classifyPlace(M->Subject) != PlaceKind::NotPlace;
   EnumDecl *D = ET ? ET->getDecl() : nullptr;
+  // An instance is spelled by the name of its generic: `Option::Some(x)`.
+  llvm::StringRef EName = D ? D->origin()->Name : llvm::StringRef();
 
   const Arm *CatchAll = nullptr;
   std::map<uint64_t, const Arm *> Seen; // variant, integer or bool
@@ -1484,8 +1521,8 @@ void Sema::checkMatch(MatchStmt *M) {
         check(A.Lit, nullptr);
       } else if (D) {
         check(A.Lit, nullptr);
-        Diags.error(A.Loc, "expected a variant of '" + D->Name +
-                               "' as the pattern: '" + D->Name +
+        Diags.error(A.Loc, "expected a variant of '" + EName +
+                               "' as the pattern: '" + EName +
                                "::" + D->Variants[0].Name + "'");
       } else if (expectType(A.Lit, U)) {
         if (auto *BL = dyn_cast<BoolLitExpr>(A.Lit)) {
@@ -1506,30 +1543,30 @@ void Sema::checkMatch(MatchStmt *M) {
                                "a variant");
         break;
       }
-      if (A.Qualifier != D->Name) {
-        Diags.error(A.Loc, "expected a variant of '" + D->Name + "', found '" +
+      if (A.Qualifier != EName) {
+        Diags.error(A.Loc, "expected a variant of '" + EName + "', found '" +
                                A.Qualifier + "::" + A.Name + "'");
         break;
       }
       int Index = D->findVariant(A.Name);
       if (Index < 0) {
         Diags.error(A.NameLoc,
-                    "no variant '" + A.Name + "' in enum '" + D->Name + "'");
+                    "no variant '" + A.Name + "' in enum '" + EName + "'");
         break;
       }
       A.Index = Index;
       Key = Index;
-      Spelling = (D->Name + "::" + A.Name).str();
+      Spelling = (EName + "::" + A.Name).str();
       const EnumDecl::Variant &V = D->Variants[Index];
       size_t N = V.Payload.size();
       if (A.Bindings.size() != N || (N == 0 && A.HasParens)) {
         if (N == 0)
-          Diags.error(A.NameLoc, "variant '" + A.Name + "' of '" + D->Name +
-                                     "' carries no value: write '" + D->Name +
+          Diags.error(A.NameLoc, "variant '" + A.Name + "' of '" + EName +
+                                     "' carries no value: write '" + EName +
                                      "::" + A.Name + "'");
         else
           Diags.error(A.NameLoc,
-                      "variant '" + A.Name + "' of '" + D->Name + "' carries " +
+                      "variant '" + A.Name + "' of '" + EName + "' carries " +
                           Twine(N) + (N == 1 ? " value" : " values") +
                           ": the pattern names " +
                           (N == 1 ? "it" : "each of them") + ", or puts '_'");
@@ -1585,7 +1622,7 @@ void Sema::checkMatch(MatchStmt *M) {
     unsigned Count = 0;
     for (size_t I = 0; I != D->Variants.size(); ++I)
       if (!Seen.count(I)) {
-        Missing += (Count++ ? ", '" : "'") + D->Name.str() +
+        Missing += (Count++ ? ", '" : "'") + EName.str() +
                    "::" + D->Variants[I].Name.str() + "'";
       }
     if (Count)
@@ -2185,8 +2222,6 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
                                   P->Qualifier + "'");
       return Ctx.getError();
     }
-    P->Enum = It->second;
-    P->Variant = Index;
     if (size_t N = It->second->Variants[Index].PayloadReprs.size()) {
       Diags.error(P->NameLoc, "variant '" + P->Name + "' of '" + P->Qualifier +
                                   "' carries " + Twine(N) +
@@ -2200,7 +2235,12 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
                               constContext());
       return Ctx.getError();
     }
-    return It->second->Ty;
+    EnumDecl *D = variantEnum(P, It->second, Index, Hint, nullptr);
+    if (!D)
+      return Ctx.getError();
+    P->Enum = D;
+    P->Variant = Index;
+    return D->Ty;
   }
   case Expr::EK_Paren:
     return check(cast<ParenExpr>(E)->Sub, Hint);
@@ -2973,6 +3013,16 @@ void Sema::makeSlots(TypeParamType *Owner, Type *Self, ConceptDecl *D,
         return Ctx.getFunction(std::move(Ps), Rec(F->getResult(), Rec),
                                F->isVariadic());
       }
+      if (auto *ET = dyn_cast<EnumType>(T)) {
+        EnumDecl *ED = ET->getDecl();
+        std::vector<Type *> Args;
+        for (Type *A : ED->TypeArgs)
+          Args.push_back(Rec(A, Rec));
+        return Ctx
+            .getEnumInstance(ED->GenericOf ? ED->GenericOf : ED,
+                             std::move(Args))
+            ->Ty;
+      }
       if (auto *S = dyn_cast<StructType>(T)) {
         const StructDecl *SD = S->getDecl();
         if (SD->SplitOf)
@@ -3255,13 +3305,37 @@ Type *Sema::resolveInstance(const TypeRepr *T) {
     Args.push_back(resolveGenericArg(A));
     Ok &= !Args.back()->isError();
   }
+  if (auto EIt = Enums.find(T->Name); EIt != Enums.end() &&
+                                      !TypeScope.count(T->Name) &&
+                                      EIt->second->isGeneric()) {
+    EnumDecl *G = EIt->second;
+    if (G->Unsupported)
+      return Ctx.getError();
+    if (Args.size() != G->Generics.size()) {
+      Diags.error(T->Loc, "'" + T->Name + "' takes " +
+                              Twine(G->Generics.size()) + " type argument" +
+                              (G->Generics.size() == 1 ? "" : "s") + ", " +
+                              Twine(T->Args.size()) + " given");
+      Diags.note(G->Loc, "declared here");
+      return Ctx.getError();
+    }
+    if (!Ok)
+      return Ctx.getError();
+    for (size_t I = 0; I != Args.size(); ++I)
+      if (!checkArgKind(T->Args[I]->Loc, G->Generics[I], Args[I], true))
+        return Ctx.getError();
+    EnumDecl *D = Ctx.getEnumInstance(G, std::move(Args));
+    return checkTypeValid(T->Loc, D->Ty) ? D->Ty : Ctx.getError();
+  }
   auto It = Structs.find(T->Name);
   if (It == Structs.end() || TypeScope.count(T->Name) ||
       !It->second->isGeneric()) {
     if (TypeScope.count(T->Name) || lookupNamedType(T->Name))
-      Diags.error(T->Loc, "'" + T->Name +
-                              "' is not a generic struct: it takes no type "
-                              "arguments");
+      Diags.error(T->Loc, "'" + T->Name + "' is not a generic " +
+                              (Enums.count(T->Name) && !TypeScope.count(T->Name)
+                                   ? "enum"
+                                   : "struct") +
+                              ": it takes no type arguments");
     else
       Diags.error(T->Loc, "unknown type '" + T->Name + "'");
     return Ctx.getError();
@@ -3526,6 +3600,16 @@ bool Sema::unify(Type *P, Type *A, Deduction &D) {
       return false;
     for (size_t I = 0; I != PD->TypeArgs.size(); ++I)
       if (!unify(PD->TypeArgs[I], AD->TypeArgs[I], D))
+        return false;
+    return true;
+  }
+  case Type::TK_Enum: {
+    const EnumDecl *PD = cast<EnumType>(P)->getDecl();
+    auto *AE = dyn_cast<EnumType>(A);
+    if (!AE || AE->getDecl()->origin() != PD->origin())
+      return false;
+    for (size_t I = 0; I != PD->TypeArgs.size(); ++I)
+      if (!unify(PD->TypeArgs[I], AE->getDecl()->TypeArgs[I], D))
         return false;
     return true;
   }
@@ -4079,34 +4163,110 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
   return S->Ty;
 }
 
+/// The enum whose variant the path \p P names, \p G or, when it is
+/// generic, its instance: the one the path spells (`Option::<f64>::None`),
+/// else the one expected, else the one the values \p Call gives tell. Null
+/// after an error.
+EnumDecl *Sema::variantEnum(PathExpr *P, EnumDecl *G, unsigned Index,
+                            Type *Hint, CallExpr *Call) {
+  auto CheckRest = [&] {
+    if (Call)
+      for (Expr *A : Call->Args)
+        if (!A->Ty || literalClass(A) != LitClass::None)
+          check(A, nullptr);
+    return nullptr;
+  };
+  if (P->QualRepr) {
+    // Says what is wrong when the enum takes no arguments.
+    Type *T = resolveType(P->QualRepr);
+    if (auto *ET = dyn_cast<EnumType>(T))
+      return ET->getDecl();
+    return CheckRest();
+  }
+  if (!G->isGeneric())
+    return G;
+  if (G->Unsupported)
+    return CheckRest();
+  EnumDecl *D = nullptr;
+  auto *HE = dyn_cast_or_null<EnumType>(Hint);
+  if (HE && HE->getDecl()->origin() == G) {
+    // Validated where the type was written.
+    return HE->getDecl();
+  }
+  Deduction Dd;
+  for (const GenericParam &GP : G->Generics)
+    Dd.Params.push_back(GP.Ty);
+  Dd.Bound.assign(Dd.Params.size(), nullptr);
+  const EnumDecl::Variant &V = G->Variants[Index];
+  if (Call && Call->Args.size() == V.Payload.size()) {
+    bool AnyError = false;
+    for (size_t I = 0; I != Call->Args.size(); ++I) {
+      Expr *A = Call->Args[I];
+      Type *PT = V.Payload[I];
+      if (PT->isError() || literalClass(A) != LitClass::None)
+        continue;
+      Type *T = check(A, PT->isDependent() ? nullptr : PT);
+      AnyError |= T->isError();
+      if (!T->isError())
+        unify(PT, T, Dd);
+    }
+    if (AnyError)
+      return CheckRest();
+    for (size_t I = 0; I != Call->Args.size(); ++I) {
+      auto *TP = dyn_cast<TypeParamType>(V.Payload[I]);
+      LitClass C = literalClass(Call->Args[I]);
+      if (TP && C != LitClass::None && TP->getIndex() < Dd.Bound.size() &&
+          Dd.Params[TP->getIndex()] == TP && !Dd.Bound[TP->getIndex()])
+        Dd.Bound[TP->getIndex()] =
+            C == LitClass::Int ? Ctx.getISize() : Ctx.getF64();
+    }
+  }
+  for (size_t I = 0; I != Dd.Params.size(); ++I)
+    if (!Dd.Bound[I]) {
+      Diags.error(P->Loc,
+                  Twine("cannot deduce the ") +
+                      (Dd.Params[I]->isValueParam() ? "value" : "type") +
+                      " parameter '" + Dd.Params[I]->getName() + "' of enum '" +
+                      G->Name + "'; write it, as in '" + G->Name +
+                      "::<...>::" + P->Name + "', or give the value a type");
+      return CheckRest();
+    }
+  D = Ctx.getEnumInstance(G, Dd.Bound);
+  if (!checkTypeValid(P->Loc, D->Ty))
+    return CheckRest();
+  return D;
+}
+
 /// `Shape::Rect(w, h)`: the value of a variant, made of what it carries
 /// (plan §3.12).
-Type *Sema::checkVariant(CallExpr *E, PathExpr *Path) {
-  EnumDecl *D = Enums[Path->Qualifier];
-  unsigned Index = D->findVariant(Path->Name);
-  const EnumDecl::Variant &V = D->Variants[Index];
-  Path->Enum = D;
-  Path->Variant = Index;
-  size_t N = V.PayloadReprs.size();
+Type *Sema::checkVariant(CallExpr *E, PathExpr *Path, Type *Hint) {
+  EnumDecl *G = Enums[Path->Qualifier];
+  unsigned Index = G->findVariant(Path->Name);
+  size_t N = G->Variants[Index].PayloadReprs.size();
   if (N == 0 || N != E->Args.size() || !Path->TypeArgs.empty()) {
     std::string Of =
-        ("variant '" + Path->Name + "' of '" + D->Name + "'").str();
+        ("variant '" + Path->Name + "' of '" + G->Name + "'").str();
     if (!Path->TypeArgs.empty())
       Diags.error(Path->NameLoc, Of + " takes no type arguments");
     else if (N == 0)
-      Diags.error(E->Loc, Of + " carries no value: write '" + D->Name +
+      Diags.error(E->Loc, Of + " carries no value: write '" + G->Name +
                               "::" + Path->Name + "'");
     else
       Diags.error(E->Loc, Of + " carries " + Twine(N) +
                               (N == 1 ? " value, " : " values, ") +
                               Twine(E->Args.size()) + " given");
-    Diags.note(V.Loc, "declared here");
+    Diags.note(G->Variants[Index].Loc, "declared here");
     for (Expr *A : E->Args)
       check(A, nullptr);
     return Ctx.getError();
   }
+  EnumDecl *D = variantEnum(Path, G, Index, Hint, E);
+  if (!D)
+    return Ctx.getError();
+  Path->Enum = D;
+  Path->Variant = Index;
   for (size_t I = 0; I != N; ++I)
-    expectType(E->Args[I], V.Payload[I]);
+    expectType(E->Args[I], D->Variants[Index].Payload[I]);
   if (inConst()) {
     Diags.error(E->Loc,
                 Twine("an enum with payloads is not supported yet in ") +
@@ -4681,9 +4841,10 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     }
     TypeArgs = &Path->TypeArgs;
   } else if (auto *Path = dyn_cast<PathExpr>(Callee);
-             Path && !Path->QualRepr && Enums.count(Path->Qualifier) &&
+             Path && Enums.count(Path->Qualifier) &&
+             !TypeScope.count(Path->Qualifier) &&
              Enums[Path->Qualifier]->findVariant(Path->Name) >= 0) {
-    return checkVariant(E, Path);
+    return checkVariant(E, Path, Hint);
   } else if (auto *Path = dyn_cast<PathExpr>(Callee)) {
     Type *T = Path->QualRepr ? resolveType(Path->QualRepr)
                              : lookupNamedType(Path->Qualifier);

@@ -11,12 +11,17 @@ namespace sverd {
 
 /// A position in the source buffer. M0 compiles a single file, so a byte
 /// offset is enough; a file id will be added with multi-file modules (M5).
+/// The prelude is a second buffer, told apart by its offsets.
 struct SourceLoc {
   uint32_t Offset = ~0u;
 
   SourceLoc() = default;
   explicit SourceLoc(uint32_t Offset) : Offset(Offset) {}
   bool isValid() const { return Offset != ~0u; }
+  /// In the prelude, the declarations the language adds to every unit:
+  /// its text is a second buffer, whose offsets start here.
+  static constexpr uint32_t PreludeBase = 0x80000000u;
+  bool isPrelude() const { return isValid() && Offset >= PreludeBase; }
 };
 
 struct LineCol {
@@ -28,18 +33,31 @@ class SourceManager {
   std::string Filename;
   std::string Buffer;
   std::vector<uint32_t> LineStarts;
+  std::string Prelude;
+  std::vector<uint32_t> PreludeLineStarts;
 
 public:
   SourceManager(std::string Filename, std::string Buffer);
 
+  /// The declarations the language adds to the unit (plan §3.12).
+  void setPrelude(std::string Text);
+  llvm::StringRef getPrelude() const { return Prelude; }
+
   llvm::StringRef getFilename() const { return Filename; }
+  /// The name of the buffer \p Loc is in.
+  llvm::StringRef getFilename(SourceLoc Loc) const {
+    return Loc.isPrelude() ? llvm::StringRef("<prelude>") : getFilename();
+  }
   llvm::StringRef getBuffer() const { return Buffer; }
   unsigned getNumLines() const { return LineStarts.size(); }
 
-  /// 1-based line and column of \p Loc.
+  /// 1-based line and column of \p Loc, in its buffer.
   LineCol getLineCol(SourceLoc Loc) const;
-  /// Text of the 1-based line \p Line, without its newline.
+  /// Text of the 1-based line \p Line of the source file, without its
+  /// newline.
   llvm::StringRef getLineText(unsigned Line) const;
+  /// Text of the line \p Loc is on.
+  llvm::StringRef getLineText(SourceLoc Loc) const;
 };
 
 } // namespace sverd

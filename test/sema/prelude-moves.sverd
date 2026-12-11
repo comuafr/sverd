@@ -1,0 +1,20 @@
+// RUN: %sverdc --verify %s
+
+// An `Option` or a `Result` is moved when what it carries is, and holds
+// the references it carries (plan §3.4, §3.5).
+
+struct Res { id: i32 }
+fn drop(r: &mut Res) {}
+fn concrete(a: Option<f64>, b: Option<Res>, c: Result<Res, i32>) {
+  let a2 = a;
+  let a3 = a;
+  let b2 = b; // expected-note {{moved here}}
+  let b3 = b; // expected-error {{use of 'b' after it was moved}}
+  let n = unwrap(c); // expected-note {{moved here}}
+  let again = is_ok(&c); // expected-error {{use of 'c' after it was moved}}
+}
+fn dangling() -> Option<&f64> {
+  let x = 1.0;
+  return Option::Some(&x); // expected-error {{cannot return a value that refers to the local variable 'x'}}
+}
+fn fine(x: &f64) -> Option<&f64> { return Option::Some(x); }

@@ -1,0 +1,41 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s --check-prefix=IR
+
+// `Option<&T>` is a pointer, null for `None` (plan §3.12): the pointer C
+// gives or takes where it may be null.
+
+extern "C" {
+  fn printf(fmt: *u8, ...) -> i32;
+  fn getenv(name: &u8) -> Option<&u8>;
+  fn strlen(s: Option<&u8>) -> usize;
+}
+pub extern "C" fn sverd_pick(a: Option<&f64>, b: Option<&mut f64>) -> Option<&f64> {
+  match b { Option::Some(r) => { *r = 2.0; } Option::None => {} }
+  return a;
+}
+fn main() -> i32 {
+  let name: [5]u8 = [80u8, 65u8, 84u8, 72u8, 0u8];
+  let none: [9]u8 = [78u8, 79u8, 95u8, 83u8, 85u8, 67u8, 72u8, 95u8, 0u8];
+  unsafe {
+    let p = getenv(&name[0]);
+    let q = getenv(&none[0]);
+    printf("%d %d %d\n", is_some(&p) as i32, is_some(&q) as i32, (strlen(p) > 0usize) as i32);
+  }
+  let x = 1.0;
+  let mut y = 0.0;
+  let r = sverd_pick(Option::Some(&x), Option::Some(&mut y));
+  let n = sverd_pick(Option::None, Option::None);
+  unsafe { printf("%g %d %d\n", y, is_some(&r) as i32, is_none(&n) as i32); }
+  return 0;
+}
+
+// CHECK: 1 0 1
+// CHECK-NEXT: 2 1 1
+
+// IR: declare ptr @getenv(ptr
+// IR: declare i64 @strlen(ptr
+// `None` is the null pointer, and the tag is read from the pointer.
+// IR: define ptr @sverd_pick(ptr %a, ptr %b)
+// IR: icmp ne ptr %{{.*}}, null
+// IR: call ptr @sverd_pick(ptr null, ptr null)

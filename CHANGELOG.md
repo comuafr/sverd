@@ -610,3 +610,24 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Virgule après un bras** : tolérée, ajoutée à la grammaire.
 - **Pas de plage ni de constante nommée dans un motif** (`1..5`, `MAX`) : hors de la proposition, non fait.
 - Les critères d'acceptation de M3b ne sont pas encore tous vérifiables : « un `match` non exhaustif est refusé » passe ; l'exemple §5.7 et `try` attendent les morceaux 3 et 4.
+
+### Tour 32
+
+**Demandé** : « oui, pousse et passe au morceau 3 » (enums génériques, prélude `Option` et `Result`, niche de `Option<&T>`).
+
+**Fait** :
+- Commit du morceau 2 poussé sur `origin/main`.
+- **Enums génériques** : `enum Option<T> { None, Some(T) }`, une instance par liste d'arguments, comme un struct (substitution, unification, mangling, monomorphisation). L'instance d'une variante est celle du chemin (`Option::<f64>::None`), sinon celle du type attendu, sinon celle que ses valeurs donnent. `match` s'instancie avec la fonction générique qui le contient.
+- **Prélude** : `Option<T>`, `Result<T, E>`, `is_some`, `is_none`, `unwrap`, `unwrap_or`, `is_ok`, `is_err`, écrits en Sverd et ajoutés à chaque unité ; `-fno-prelude` les retire. Les diagnostics et les `panic` qui s'y trouvent se lisent `<prelude>:ligne:colonne`. `--emit-ast` ne les imprime pas.
+- **Niche** : `Option<&T>` et `Option<&mut T>` sont un pointeur, nul pour `None`, tenu dans un registre. Ils se passent à une fonction `extern "C"` et en reviennent (`fn getenv(name: &u8) -> Option<&u8>`).
+- Refusés : redéclarer `Option` ou `Result`, `where` sur un enum (« not supported yet »), une instance sans fin (`enum Grow<T> { X(*Grow<[2]T>) }`), une variante dont l'instance ne se déduit pas.
+- Tests : `test/exec/enums-generic.sverd`, `option-result.sverd`, `option-ref.sverd`, `test/sema/enums-generic.sverd`, `enums-generic-moves.sverd`, `prelude.sverd`, `prelude-moves.sverd`, compléments dans `test/parse/items.sverd` et `errors.sverd`. 122 tests passent, aussi avec le compilateur sous ASan ; fuzzing sous ASan : 2750 exécutions, aucun crash.
+- Documentation : `docs/PLAN.md` (§3.12, table §7), `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **Les fonctions du prélude sont des fonctions libres**, pas celles d'un `impl<T> Option<T>` : un `impl` générique sur un enum n'existe pas encore. `o.is_some()` ne passe pas, parce que l'appel par méthode ne prend pas la référence tout seul sur un générique ; on écrit `is_some(&o)`.
+- **Le type de retour ne sert pas à déduire un paramètre de fonction** : `let e: Option<Res> = none();` demande `none::<Res>()`. C'est la règle des génériques depuis M3, pas une nouveauté ; elle se voit davantage avec `Option`.
+- **`Option` et `Result` sont des noms réservés** : un programme qui les déclarait ne compile plus. Aucun test du dépôt n'était dans ce cas.
+- **Informations de debug** : une fonction du prélude est rattachée au fichier de l'unité, avec ses numéros de ligne dans le prélude.
+- **Coût** : le prélude est analysé à chaque compilation (une cinquantaine de lignes). Non mesuré.
+- Il reste `try` (morceau 4) pour l'exemple §5.7 et le dernier critère d'acceptation de M3b.

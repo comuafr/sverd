@@ -55,6 +55,10 @@ class ASTContext {
   std::vector<StructDecl *> Incomplete;
   unsigned InstanceDepth = 0;
   void completeInstance(StructDecl *D);
+  std::map<std::pair<EnumDecl *, std::vector<Type *>>, EnumDecl *>
+      EnumInstances;
+  std::vector<EnumDecl *> EnumInstanceList, IncompleteEnums;
+  void completeInstance(EnumDecl *D);
 
 public:
   ASTContext();
@@ -116,6 +120,11 @@ public:
   /// Every instance made so far.
   const std::vector<StructDecl *> &structInstances() const {
     return InstanceList;
+  }
+  /// The same for a generic enum: `Option<f64>`.
+  EnumDecl *getEnumInstance(EnumDecl *Generic, std::vector<Type *> Args);
+  const std::vector<EnumDecl *> &enumInstances() const {
+    return EnumInstanceList;
   }
   /// Gives their fields to the instances made before their generic had
   /// its own.

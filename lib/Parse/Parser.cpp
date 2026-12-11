@@ -73,6 +73,16 @@ TranslationUnit
 Parser::parseTranslationUnit(llvm::StringRef DefaultModuleName) {
   TranslationUnit TU;
   TU.ModuleName = DefaultModuleName;
+  parseInto(TU);
+  return TU;
+}
+
+void Parser::parseItems(TranslationUnit &TU) {
+  while (!at(TK::Eof))
+    parseItem(TU);
+}
+
+void Parser::parseInto(TranslationUnit &TU) {
   if (tryConsume(TK::KwModule)) {
     if (at(TK::Identifier))
       TU.ModuleName = consume().Text;
@@ -84,9 +94,7 @@ Parser::parseTranslationUnit(llvm::StringRef DefaultModuleName) {
       consume();
     expect(TK::Semi, "after module declaration");
   }
-  while (!at(TK::Eof))
-    parseItem(TU);
-  return TU;
+  parseItems(TU);
 }
 
 Parser::Attributes Parser::parseAttributes() {
@@ -688,8 +696,10 @@ EnumDecl *Parser::parseEnum() {
     return nullptr;
   }
   auto *E = Ctx.make<EnumDecl>(Name.Loc, Name.Text);
-  if (at(TK::Less) || at(TK::KwWhere)) {
-    unsupported("a generic enum");
+  if (at(TK::Less))
+    E->Generics = parseGenerics();
+  if (at(TK::KwWhere)) {
+    unsupported("a 'where' clause on an enum");
     skipToItem();
     return nullptr;
   }

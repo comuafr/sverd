@@ -1,0 +1,36 @@
+// RUN: %sverdc --verify %s
+
+// Generic enums (plan §3.9, §3.12): an instance per list of arguments, as
+// for a struct. The instance a variant belongs to is the one written, else
+// the one expected, else the one its values tell.
+
+enum Pair<T> { One(T), Two(T, T) } // expected-note {{declared here}}
+enum Rec<T> { Leaf, Node(Rec<T>) } // expected-error {{enum 'Rec' contains itself}}
+enum Grow<T> { X(*Grow<[2]T>) } // expected-error {{the instantiation of enum 'Grow' does not end: each instance needs another}}
+enum Shape { Circle(f64), Empty }
+extern "C" { fn ext(o: Option<f64>) -> Result<i32, i32>; } // expected-error {{passing 'Option<f64>' by value to C is not supported yet}} expected-error {{returning 'Result<i32, i32>' by value from C is not supported yet}}
+fn f(o: Option<i32>, p: Pair<f64>, r: Result<i32, bool>) {
+  let a = Option::None; // expected-error {{cannot deduce the type parameter 'T' of enum 'Option'; write it, as in 'Option::<...>::None', or give the value a type}}
+  let b = Pair::One; // expected-error {{variant 'One' of 'Pair' carries 1 value: 'Pair::One(...)'}}
+  let c: Pair = Pair::One(1.0); // expected-error {{'Pair' needs type arguments: 'Pair<...>'}}
+  let d: Pair<f64, i32> = Pair::One(1.0); // expected-error {{'Pair' takes 1 type argument, 2 given}}
+  let e = Result::Ok(1); // expected-error {{cannot deduce the type parameter 'E' of enum 'Result'; write it, as in 'Result::<...>::Ok', or give the value a type}}
+  let g: Option<i32> = Option::Some(1.5); // expected-error {{expected 'i32', found 'f64'}}
+  let h = Option::<bool>::Some(1); // expected-error {{expected 'bool', found 'isize'}}
+  let i = Pair::Two(1.0, 2); // expected-error {{expected 'f64', found 'isize'}}
+  let j = Pair::Two(1.0, true); // expected-error {{expected 'bool', found 'f64'}}
+  let k = Shape::<f64>::Empty; // expected-error {{'Shape' is not a generic enum: it takes no type arguments}}
+  let l = Grow::<i32>::X(0usize as *Grow<[2]i32>); // expected-error 2 {{the instantiation of enum 'Grow' does not end: each instance needs another}}
+  match o { Option::Some(x) => {} } // expected-error {{this match has no arm for 'Option::None': add it, or a '_' arm}}
+  match o { Pair::One(x) => {} _ => {} } // expected-error {{expected a variant of 'Option', found 'Pair::One'}}
+  match r { Result::Ok(x) => { let y: bool = x; } Result::Err(e) => { let z: i32 = e; } } // expected-error {{expected 'bool', found 'i32'}} expected-error {{expected 'i32', found 'bool'}}
+  let m = o == o; // expected-error {{operator '==' is not defined for 'Option<i32>' and 'Option<i32>'}}
+  let n: Option<f64> = o; // expected-error {{expected 'Option<f64>', found 'Option<i32>'}}
+  let q = unwrap(p); // expected-error {{no overload of 'unwrap' accepts arguments (Pair<f64>)}}
+  let s = unwrap(r);
+  let t = is_some(o); // expected-error {{expected '&Option<T>', found 'Option<i32>'}}
+}
+fn g<T>(o: Option<T>) -> T where T: Copy {
+  let keep = o;
+  match o { Option::Some(x) => { return x; } Option::None => { panic("none"); } }
+}

@@ -54,6 +54,7 @@ public:
 
 private:
   llvm::Value *FileName = nullptr;
+  llvm::Value *PreludeName = nullptr;
   std::map<const StructDecl *, llvm::StructType *> StructTypes;
   std::map<const EnumDecl *, llvm::StructType *> SumTypes;
   std::map<const hir::Function *, FunctionInfo> Functions;
@@ -94,10 +95,11 @@ public:
   }
 
   /// The source file name, as the runtime prints it in a panic.
-  llvm::Value *getFileName(llvm::IRBuilder<> &B) {
-    if (!FileName)
-      FileName = B.CreateGlobalString(SM.getFilename(), "file");
-    return FileName;
+  llvm::Value *getFileName(llvm::IRBuilder<> &B, SourceLoc Loc) {
+    llvm::Value *&Name = Loc.isPrelude() ? PreludeName : FileName;
+    if (!Name)
+      Name = B.CreateGlobalString(SM.getFilename(Loc), "file");
+    return Name;
   }
 
   /// A function of the runtime that reports a panic: never returns, and
@@ -138,6 +140,9 @@ public:
       if (!T->isSum())
         // The representation of a C enum, for `import c` (plan §3.12).
         return llvm::Type::getInt32Ty(C);
+      // `Option<&T>`: the reference, or null for `None`.
+      if (T->isOptionRef())
+        return llvm::PointerType::getUnqual(C);
       // A tag, then room for the payload of any variant (plan §7): as
       // many integers of the strictest alignment as the largest takes.
       const EnumDecl *D = cast<EnumType>(T)->getDecl();
@@ -292,10 +297,10 @@ public:
       TBAARoot = MDB.createTBAARoot("Sverd TBAA");
       TBAAChar = MDB.createTBAAScalarTypeNode("u8", TBAARoot);
     }
-    std::string Name =
-        T->isPointer() || T->isReference() || isa<FunctionType>(T)
-            ? "any pointer"
-            : T->str();
+    std::string Name = T->isPointer() || T->isReference() ||
+                               isa<FunctionType>(T) || T->isOptionRef()
+                           ? "any pointer"
+                           : T->str();
     llvm::MDNode *&Tag = TBAATags[Name];
     if (!Tag) {
       llvm::MDNode *Node = Name == "u8"
@@ -660,6 +665,9 @@ class CodeGenFunction {
   /// \p Variant.
   Address payloadAddress(Address A, const EnumDecl *D, unsigned Variant,
                          unsigned Index) {
+    // The pointer of an `Option<&T>` is the reference itself.
+    if (D->Ty->isOptionRef())
+      return A;
     llvm::Value *Area =
         B.CreateStructGEP(CGM.convertTypeForMem(D->Ty), A.Ptr, 1);
     const Type *Ty = D->Variants[Variant].Payload[Index];
@@ -723,8 +731,8 @@ class CodeGenFunction {
     for (llvm::Value *A : Args)
       Leading.push_back(A->getType());
     LineCol LC = CGM.SM.getLineCol(Loc);
-    Args.insert(Args.end(),
-                {CGM.getFileName(B), B.getInt64(LC.Line), B.getInt64(LC.Col)});
+    Args.insert(Args.end(), {CGM.getFileName(B, Loc), B.getInt64(LC.Line),
+                             B.getInt64(LC.Col)});
     llvm::CallInst *Call =
         B.CreateCall(CGM.getRuntimePanic(Name, std::move(Leading)), Args);
     Call->setDoesNotReturn();
@@ -850,7 +858,7 @@ class CodeGenFunction {
     llvm::Value *Data = B.CreateCall(
         Alloc,
         {descField(Dest, A, 1).Ptr, B.getInt64(A->getRank()),
-         B.getInt64(CGM.sizeOf(A->getElement())), CGM.getFileName(B),
+         B.getInt64(CGM.sizeOf(A->getElement())), CGM.getFileName(B, E->Loc),
          B.getInt64(LC.Line), B.getInt64(LC.Col)},
         "data");
     storeDesc(Data, Dest, A, 0);
@@ -885,8 +893,8 @@ class CodeGenFunction {
     llvm::Value *Data = B.CreateCall(
         Clone,
         {descField(Dest, A, 1).Ptr, B.getInt64(A->getRank()),
-         B.getInt64(CGM.sizeOf(A->getElement())), SrcData, CGM.getFileName(B),
-         B.getInt64(LC.Line), B.getInt64(LC.Col)},
+         B.getInt64(CGM.sizeOf(A->getElement())), SrcData,
+         CGM.getFileName(B, E->Loc), B.getInt64(LC.Line), B.getInt64(LC.Col)},
         "data");
     storeDesc(Data, Dest, A, 0);
   }
@@ -1480,10 +1488,22 @@ class CodeGenFunction {
                                    cast<hir::FloatLitExpr>(E)->Value);
     case hir::Expr::EK_BoolLit:
       return B.getInt1(cast<hir::BoolLitExpr>(E)->Value);
-    case hir::Expr::EK_EnumTag:
-      return B.CreateAlignedLoad(
-          B.getInt8Ty(), emitPlace(cast<hir::EnumTagExpr>(E)->Place).Ptr,
-          llvm::Align(1), "tag");
+    case hir::Expr::EK_EnumTag: {
+      const hir::Expr *Place = cast<hir::EnumTagExpr>(E)->Place;
+      Address A = emitPlace(Place);
+      // `None` is the variant 0 and the null pointer, `Some` the variant 1.
+      if (Place->Ty->isOptionRef())
+        return B.CreateZExt(B.CreateIsNotNull(loadScalar(A, Place->Ty, "opt")),
+                            B.getInt8Ty(), "tag");
+      return B.CreateAlignedLoad(B.getInt8Ty(), A.Ptr, llvm::Align(1), "tag");
+    }
+    case hir::Expr::EK_EnumMake: {
+      // Only an `Option<&T>` is held in a register.
+      const auto *M = cast<hir::EnumMakeExpr>(E);
+      if (M->Args.empty())
+        return llvm::ConstantPointerNull::get(B.getPtrTy());
+      return emitScalar(M->Args[0]);
+    }
     case hir::Expr::EK_StringLit:
       return B.CreateGlobalString(cast<hir::StringLitExpr>(E)->Value, "str");
     case hir::Expr::EK_Copy: {

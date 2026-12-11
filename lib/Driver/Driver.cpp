@@ -36,11 +36,62 @@ struct Options {
   unsigned OptLevel = 2;
   std::string March;
   bool Verify = false;
+  bool Prelude = true;
   /// -1: follow the optimisation level (on at -O0).
   int Checks = -1;
   LowerOptions Lower;
   CodeGenOptions CG;
 };
+
+/// What the language declares in every unit (plan §3.12): the two enums a
+/// function that can fail returns, and the least to use them.
+const char *const PreludeSource = R"sverd(
+pub enum Option<T> { None, Some(T) }
+pub enum Result<T, E> { Ok(T), Err(E) }
+
+fn is_some<T>(o: &Option<T>) -> bool {
+    match o {
+        Option::Some(_) => { return true; }
+        Option::None => { return false; }
+    }
+}
+fn is_none<T>(o: &Option<T>) -> bool {
+    match o {
+        Option::Some(_) => { return false; }
+        Option::None => { return true; }
+    }
+}
+fn unwrap<T>(o: Option<T>) -> T {
+    match o {
+        Option::Some(x) => { return x; }
+        Option::None => { panic("unwrap of an Option that is None"); }
+    }
+}
+fn unwrap_or<T>(o: Option<T>, other: T) -> T {
+    match o {
+        Option::Some(x) => { return x; }
+        Option::None => { return other; }
+    }
+}
+fn is_ok<T, E>(r: &Result<T, E>) -> bool {
+    match r {
+        Result::Ok(_) => { return true; }
+        Result::Err(_) => { return false; }
+    }
+}
+fn is_err<T, E>(r: &Result<T, E>) -> bool {
+    match r {
+        Result::Ok(_) => { return false; }
+        Result::Err(_) => { return true; }
+    }
+}
+fn unwrap<T, E>(r: Result<T, E>) -> T {
+    match r {
+        Result::Ok(x) => { return x; }
+        Result::Err(_) => { panic("unwrap of a Result that is Err"); }
+    }
+}
+)sverd";
 
 const char *const Usage =
     "usage: sverdc [options] <file.sverd>\n"
@@ -58,6 +109,8 @@ const char *const Usage =
     "  -ffp-contract=on|off  allow fused multiply-add (default: on)\n"
     "  -fchecks, -fno-checks  debug checks: array bounds, integer overflow,\n"
     "                      division by zero (default: on at -O0 only)\n"
+    "  -fno-prelude        do not declare 'Option', 'Result' and their\n"
+    "                      functions\n"
     "  -fcheck-alias       check at run time, on entry to each function,\n"
     "                      that its reference parameters do not overlap\n"
     "  -fno-assert         remove the calls to assert\n"
@@ -112,6 +165,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.CG.NoAlias = false;
     } else if (A == "-fchecks" || A == "-fno-checks") {
       O.Checks = A == "-fchecks";
+    } else if (A == "-fno-prelude") {
+      O.Prelude = false;
     } else if (A == "-fcheck-alias") {
       O.Lower.CheckAlias = true;
     } else if (A == "-fassert" || A == "-fno-assert") {
@@ -185,7 +240,11 @@ int verifyDiagnostics(const SourceManager &SM, const DiagnosticEngine &Diags) {
 
   bool Ok = true;
   for (const Diagnostic &D : Diags.getDiagnostics()) {
-    unsigned Line = SM.getLineCol(D.Loc).Line;
+    // A diagnostic in the prelude is on no line of the file. A note there
+    // only says where a function of the language is.
+    if (D.Loc.isPrelude() && D.Level == DiagLevel::Note)
+      continue;
+    unsigned Line = D.Loc.isPrelude() ? 0 : SM.getLineCol(D.Loc).Line;
     bool Found = false;
     for (Expected &E : Expectations) {
       if (E.Matched || E.Line != Line || E.Level != D.Level ||
@@ -382,10 +441,17 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
   Diags.setQuiet(O.Verify);
 
   ASTContext Ctx;
+  std::string ModuleName = defaultModuleName(O.Input);
+  TranslationUnit TU;
+  TU.ModuleName = ModuleName;
+  if (O.Prelude) {
+    SM.setPrelude(PreludeSource);
+    Lexer PreludeLex(SM, Diags, Lexer::PreludeTag());
+    Parser(PreludeLex, Ctx, Diags).parseItems(TU);
+  }
   Lexer Lex(SM, Diags);
   Parser P(Lex, Ctx, Diags);
-  std::string ModuleName = defaultModuleName(O.Input);
-  TranslationUnit TU = P.parseTranslationUnit(ModuleName);
+  P.parseInto(TU);
 
   if (O.Act == Action::EmitAST && !O.Verify) {
     if (Diags.hasErrors())
