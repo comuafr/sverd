@@ -1,3 +1,4 @@
+// RUN: rm -rf %t.d && %sverdc -O2 -I %S/Inputs -I %S/Inputs/lib --build-dir %t.d %s -o %t.sep && %t.sep | %FileCheck %s
 // RUN: %sverdc -O0 -I %S/Inputs %s -o %t && %t | %FileCheck %s
 // RUN: %sverdc -O3 -I %S/Inputs %s -o %t.opt && %t.opt | %FileCheck %s
 

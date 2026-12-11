@@ -1,0 +1,8 @@
+import num;
+struct Node { a: i32, b: i32 }
+pub fn fa() -> f64 {
+    let n: Node = id(Node { a: 1, b: 2 });
+    let d: Dual = twice(Dual { re: 1.0, eps: 2.0 });
+    return d.re + d.eps + twice(1.5) + (n.a + n.b) as f64;
+}
+[[pure]] pub fn quad(x: f64) -> f64 { return sq(sq(x)); }

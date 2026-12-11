@@ -852,3 +852,26 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Règles prises seules**, le plan ne les fixant pas : recherche du fichier (dossier de l'importeur puis `-I`), import non transitif, import circulaire refusé, nom de module égal au nom du fichier, conflit entre un type local et un type importé du même nom traité en redéfinition.
 - **Pas encore là** : chemins imbriqués (`a::b`), nom qualifié d'un type générique, constante qualifiée dans une taille de tableau, visibilité des champs, informations de debug par fichier (tout est attribué au fichier principal).
 - `--emit-ast` ne montre que le fichier donné, sans lire ses imports.
+
+### Tour 44
+
+**Demandé** : « oui, pousse et passe au morceau 2 ».
+
+**Fait** :
+- Commit du tour 43 poussé sur `origin/main`.
+- **Compilation séparée** (`--build-dir dir`, D38) : chaque module a son objet et son interface `foo.sverdi` dans le dossier ; le compilateur compile les modules importés d'abord, puis édite les liens. Sans l'option, rien ne change : un seul objet.
+- **Interface** : le source du module, jeton par jeton, sans commentaires, sans les fonctions qu'aucun autre objet n'appelle et sans les corps, sauf ceux des génériques, des `const fn` et des fonctions `[[inline]]`. Les effets d'une fonction `[[pure]]` y sont inscrits, et l'appelant d'un autre objet en profite.
+- **Recompilation incrémentale** : un module n'est recompilé que si son source, l'interface d'un module importé, le compilateur ou les options ont changé. Modifier le corps d'une fonction ordinaire ne recompile pas les modules qui l'importent. `-v` affiche ce qui est recompilé.
+- **Cohérence des concepts entre modules** (D37) : un `impl`, un témoin structurel ou un destructeur doit être dans le module du type ou dans celui du concept. Avant, dans le mode à un seul objet, la fonction privée d'un module pouvait servir de témoin à un autre : bogue du tour 43, corrigé par cette règle.
+- **Linkage** : instances de génériques en `linkonce_odr`, sous un nom qui porte le module de chaque type ; corps venus d'une interface en `available_externally` ; fonctions privées `internal` sauf si un autre objet peut les appeler.
+- Tests : `separate`, `incremental`, `coherence` dans `test/modules/` ; les tests de modules existants tournent aussi en compilation séparée. 159 tests passent, aussi sous ASan.
+- Vérifications hors dépôt : 43 tests d'exécution recompilés comme module séparé donnent le même résultat qu'en un seul fichier, aussi sous ASan ; fuzzing sous ASan de l'écriture d'interface et du build (5400 exécutions) et de la lecture d'interfaces abîmées (1500), aucun crash.
+- Documentation : `docs/PLAN.md` (§2 D37 et D38, §3.14, M5, §13 point 21), `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **Interface textuelle, pas de HIR sérialisé** comme l'annonce le plan : l'importeur analyse de nouveau les corps des génériques. Inscrit en question ouverte (§13, point 21), avec le choix du mode par défaut.
+- **D37 et D38 prises seul**, en PROPOSITION. D37 rend illégal ce qui passait au tour 43 : un `impl` ou un témoin dans un module qui ne déclare ni le type ni le concept.
+- **Le critère « sans retraiter les dépendances inchangées » est atteint pour la compilation, pas pour l'analyse** : les jetons de chaque source sont relus pour trouver les imports et calculer la clé, et chaque compilation relit les interfaces de ce qu'elle importe.
+- **D12 s'applique moins** en compilation séparée : les fonctions privées qui pourraient être témoins d'un concept, ou qu'un corps de l'interface nomme, sont externes. Le choix se fait sur les noms, donc par excès.
+- **Limites** : une erreur ou un panic dans un générique importé cite le fichier `.sverdi` ; pas de verrou si deux compilations partagent le dossier ; modules compilés l'un après l'autre, pas en parallèle ; `-c` avec `--build-dir` ne produit que l'objet du fichier donné.
+- Critères de M5 restants : `import c` et les structs C par valeur (morceaux 3 et 4).

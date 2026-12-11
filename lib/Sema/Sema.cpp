@@ -628,7 +628,8 @@ void Sema::checkOperatorDecl(FunctionDecl *F) {
 /// `fn drop(x: &mut T)` is the destructor of the struct T (plan §3.5).
 void Sema::declareDestructor(FunctionDecl *F) {
   StructType *ST = nullptr;
-  if (F->Params.size() == 1 && !F->ImplOf && !F->IsExternC && F->Body)
+  if (F->Params.size() == 1 && !F->ImplOf && !F->IsExternC &&
+      (F->Body || F->IsImported))
     if (auto *R = dyn_cast<ReferenceType>(F->Params[0]->Ty); R && R->isMut())
       ST = dyn_cast<StructType>(R->getPointee());
   bool AnyError = false;
@@ -644,6 +645,11 @@ void Sema::declareDestructor(FunctionDecl *F) {
     Diags.error(F->Loc, "a destructor for " + quote(ST) +
                             ", an instance of a generic struct, is not "
                             "supported yet");
+    return;
+  }
+  if (MultiModule && F->Module != ST->getDecl()->Module) {
+    Diags.error(F->Loc, "the destructor of " + quote(ST) +
+                            " belongs in the module that declares the struct");
     return;
   }
   F->IsDestructor = true;
@@ -1072,6 +1078,19 @@ std::vector<FunctionDecl *> Sema::exportedFunctions(const ModuleInfo *M,
       if (F->Module == M && F->IsPub)
         Result.push_back(F);
   return Result;
+}
+
+const ModuleInfo *Sema::homeOf(const Type *T) {
+  if (const auto *S = dyn_cast<StructType>(T))
+    return S->getDecl()->origin()->Module;
+  if (const auto *E = dyn_cast<EnumType>(T))
+    return E->getDecl()->origin()->Module;
+  return nullptr;
+}
+
+bool Sema::mayWitness(const ModuleInfo *M, const Type *X,
+                      const ConceptDecl *C) const {
+  return !MultiModule || !M || M == homeOf(X) || M == C->Module;
 }
 
 void Sema::dropHidden(std::vector<FunctionDecl *> &Fns) const {
@@ -3707,6 +3726,14 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                                    "satisfies no concept");
       continue;
     }
+    if (!mayWitness(I->Module, I->ForTy, C)) {
+      Diags.error(I->Loc, "an impl of '" + C->Name + "' for " +
+                              quote(I->ForTy) +
+                              " belongs in the module of the concept or in "
+                              "that of the type: every module that uses "
+                              "both must see it");
+      continue;
+    }
     auto [Prev, Inserted] =
         ConceptImpls.emplace(std::make_pair(C, I->ForTy), I);
     if (!Inserted) {
@@ -4126,19 +4153,37 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
     if (auto It = ImplFunctions.find({X, R->Name}); It != ImplFunctions.end())
       Candidates = It->second;
     if (!isAssociated(R)) {
-      if (auto It = Functions.find(R->Name); It != Functions.end())
-        Candidates.insert(Candidates.end(), It->second.begin(),
-                          It->second.end());
+      // The functions of the module of the type and of that of the
+      // concept, whichever module asks; then those seen from here, to say
+      // why one of them does not count.
+      std::set<const ModuleInfo *> Homes = {CurModule};
+      if (MultiModule)
+        Homes = {homeOf(X), C->Module, nullptr, CurModule};
+      for (const ModuleInfo *Home : Homes) {
+        const auto &Fns = Home == CurModule || !MultiModule
+                              ? Functions
+                              : ModuleNames[Home].Functions;
+        if (auto It = Fns.find(R->Name); It != Fns.end())
+          for (FunctionDecl *F : It->second)
+            if (!llvm::is_contained(Candidates, F))
+              Candidates.push_back(F);
+      }
       if (R->IsOperator)
         if (auto It = Methods.find(R->Name); It != Methods.end())
           Candidates.insert(Candidates.end(), It->second.begin(),
                             It->second.end());
     }
-    const FunctionDecl *Fn = nullptr;
+    // A type satisfies a concept the same way in every module (plan
+    // §3.14): with the functions of its module and of that of the concept.
+    const FunctionDecl *Fn = nullptr, *Elsewhere = nullptr;
     for (const FunctionDecl *F : Candidates)
       if (!F->isGeneric() && !F->Unsupported && !F->IsExternC &&
-          !F->IsDestructor && F->Ty == Sig && !Fn)
-        Fn = F;
+          !F->IsDestructor && F->Ty == Sig) {
+        if (!mayWitness(F->Module, X, C))
+          Elsewhere = F;
+        else if (!Fn)
+          Fn = F;
+      }
     // `clone` of a type that has none of its own.
     if (!Fn && C == CloneConcept &&
         (isa<HeapArrayType>(X) || !X->isMoveOnly())) {
@@ -4147,6 +4192,12 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
       Found.push_back(W);
       continue;
     }
+    if (!Fn && Elsewhere)
+      return Fail("'" + R->Name.str() + Sig->str().substr(2) +
+                      "' is in a module that declares neither the type "
+                      "nor the concept: the function belongs in one of "
+                      "their modules",
+                  R->Loc);
     if (!Fn)
       return Fail("there is no '" + R->Name.str() + Sig->str().substr(2) + "'" +
                       (isAssociated(R) ? " in an impl of " + quote(X) : ""),

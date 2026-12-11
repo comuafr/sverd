@@ -20,6 +20,7 @@
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Program.h"
 #include "llvm/Support/Regex.h"
+#include "llvm/Support/SHA256.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/TargetParser/Host.h"
@@ -44,6 +45,16 @@ struct Options {
   /// `-I dir`: where an imported module is looked for, after the
   /// directory of the file that imports it.
   std::vector<std::string> ImportDirs;
+  /// `--build-dir dir`: one object and one interface per module, kept
+  /// there and made again only when what they depend on changed.
+  std::string BuildDir;
+  /// `--interfaces dir`: an imported module is its interface `dir/foo.sverdi`
+  /// and its code is in another object.
+  std::string Interfaces;
+  /// `--emit-interface file`: write what the modules that import this one
+  /// need to know of it.
+  std::string EmitInterface;
+  bool Verbose = false;
   /// `-fveclib=`: where the vector variants of `exp`, `log`, `sin`... are
   /// (plan §6.2).
   llvm::VectorLibrary VecLib = llvm::VectorLibrary::NoLibrary;
@@ -125,6 +136,14 @@ const char *const Usage =
     "                      division by zero (default: on at -O0 only)\n"
     "  -Wtemporary         warn when an array assignment needs a temporary\n"
     "  -I <dir>            look for imported modules in <dir> too\n"
+    "  --build-dir <dir>   compile each module to its own object, kept in\n"
+    "                      <dir> with its interface; a module is compiled\n"
+    "                      again only when its source, or the interface of\n"
+    "                      a module it imports, changed\n"
+    "  -v                  with --build-dir, say which modules are compiled\n"
+    "  --emit-interface <file>  write the interface of the module\n"
+    "  --interfaces <dir>  read imported modules from their interfaces in\n"
+    "                      <dir>: their code is in other objects\n"
     "  -Warray-copy        warn when 'a = b' copies every element of an array\n"
     "  -fno-prelude        do not declare 'Option', 'Result' and their\n"
     "                      functions\n"
@@ -208,6 +227,15 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.ImportDirs.push_back(Argv[I]);
     } else if (A.starts_with("-I")) {
       O.ImportDirs.push_back(A.substr(2).str());
+    } else if (A == "--build-dir" || A == "--interfaces" ||
+               A == "--emit-interface") {
+      if (++I == Argc)
+        return Fail("'" + A + "' needs a path");
+      (A == "--build-dir"    ? O.BuildDir
+       : A == "--interfaces" ? O.Interfaces
+                             : O.EmitInterface) = Argv[I];
+    } else if (A == "-v") {
+      O.Verbose = true;
     } else if (A == "-fno-prelude") {
       O.Prelude = false;
     } else if (A == "-fcheck-alias") {
@@ -227,6 +255,12 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
   if (O.Input.empty())
     return Fail("no input file");
   O.Lower.Checks = O.Checks < 0 ? O.OptLevel == 0 : O.Checks != 0;
+  if (!O.BuildDir.empty() &&
+      (!O.Interfaces.empty() || !O.EmitInterface.empty()))
+    return Fail("'--build-dir' goes without '--interfaces' and "
+                "'--emit-interface'");
+  if (!O.BuildDir.empty() && O.Act == Action::EmitAST)
+    O.BuildDir.clear(); // one file, no import read
   return true;
 }
 
@@ -348,6 +382,32 @@ struct UnitMark {
 
 std::string defaultModuleName(StringRef Path);
 
+/// The first of \p Dirs that has the file \p File; empty when none has.
+std::string findModuleFile(const llvm::Twine &File,
+                           const std::vector<std::string> &Dirs) {
+  for (const std::string &Dir : Dirs) {
+    llvm::SmallString<256> Path(Dir);
+    llvm::sys::path::append(Path, File);
+    if (llvm::sys::fs::exists(Path))
+      return std::string(Path);
+  }
+  return {};
+}
+
+/// Where the modules the file \p From imports are looked for.
+std::vector<std::string> moduleDirs(StringRef From, const Options &O) {
+  std::vector<std::string> Dirs = {llvm::sys::path::parent_path(From).str()};
+  Dirs.insert(Dirs.end(), O.ImportDirs.begin(), O.ImportDirs.end());
+  return Dirs;
+}
+
+std::string realPath(StringRef Path) {
+  llvm::SmallString<256> Real;
+  if (llvm::sys::fs::real_path(Path, Real))
+    return Path.str();
+  return std::string(Real);
+}
+
 /// Reads the modules \p M imports, and those they import (plan §3.14): a
 /// module `foo` is the file `foo.sverd`, next to the file that imports it
 /// or in a directory given with `-I`. Their declarations join the unit.
@@ -365,22 +425,9 @@ class ModuleLoader {
   std::vector<Loaded> Files;
 
   std::string find(StringRef Name, StringRef From) const {
-    std::vector<std::string> Dirs = {llvm::sys::path::parent_path(From).str()};
-    Dirs.insert(Dirs.end(), O.ImportDirs.begin(), O.ImportDirs.end());
-    for (const std::string &Dir : Dirs) {
-      llvm::SmallString<256> Path(Dir);
-      llvm::sys::path::append(Path, Name + ".sverd");
-      if (llvm::sys::fs::exists(Path))
-        return std::string(Path);
-    }
-    return {};
-  }
-
-  static std::string real(StringRef Path) {
-    llvm::SmallString<256> Real;
-    if (llvm::sys::fs::real_path(Path, Real))
-      return Path.str();
-    return std::string(Real);
+    if (!O.Interfaces.empty())
+      return findModuleFile(Name + ".sverdi", {O.Interfaces});
+    return findModuleFile(Name + ".sverd", moduleDirs(From, O));
   }
 
 public:
@@ -391,7 +438,7 @@ public:
   /// \p M, read from \p Path, has its imports in TU.Imports.
   void load(ModuleInfo *M, StringRef Path) {
     size_t Self = Files.size();
-    Files.push_back({real(Path), M, false});
+    Files.push_back({realPath(Path), M, false});
     M->Imports = std::move(TU.Imports);
     TU.Imports.clear();
     TU.Modules.push_back(M);
@@ -400,6 +447,12 @@ public:
         if (&J != &I && J.Module && J.Name == I.Name)
           Diags.error(I.Loc, "module '" + I.Name + "' is imported twice");
       std::string Found = find(I.Name, Path);
+      if (Found.empty() && !O.Interfaces.empty()) {
+        Diags.error(I.Loc, "cannot find the interface of the module '" +
+                               I.Name + "': no file '" + I.Name +
+                               ".sverdi' in '" + O.Interfaces + "'");
+        continue;
+      }
       if (Found.empty()) {
         Diags.error(I.Loc, "cannot find the module '" + I.Name +
                                "': no file '" + I.Name +
@@ -407,7 +460,7 @@ public:
                                "directory given with '-I'");
         continue;
       }
-      std::string Real = real(Found);
+      std::string Real = realPath(Found);
       bool Known = false;
       for (size_t K = 0; K != Files.size(); ++K) {
         if (Files[K].Path != Real)
@@ -433,9 +486,12 @@ public:
       StringRef Saved = TU.ModuleName;
       TU.ModuleName = Ctx.intern(defaultModuleName(Found));
       Lexer Lex(SM, Diags, Base);
-      Parser(Lex, Ctx, Diags).parseInto(TU);
+      Parser P(Lex, Ctx, Diags);
+      P.Interface = !O.Interfaces.empty();
+      P.parseInto(TU);
       auto *Sub = Ctx.make<ModuleInfo>();
       Sub->Name = TU.ModuleName;
+      Sub->IsInterface = P.Interface;
       TU.ModuleName = Saved;
       Mark.tag(TU, Sub);
       if (Sub->Name != I.Name)
@@ -584,8 +640,8 @@ std::string findRuntime(const char *Argv0) {
   return "";
 }
 
-int link(StringRef Object, StringRef Output, const char *Argv0,
-         llvm::VectorLibrary VecLib) {
+int link(const std::vector<std::string> &Objects, StringRef Output,
+         const char *Argv0, llvm::VectorLibrary VecLib) {
   std::string Runtime = findRuntime(Argv0);
   if (Runtime.empty()) {
     llvm::errs() << "sverdc: error: runtime library libsverd_rt.a not found "
@@ -604,7 +660,9 @@ int link(StringRef Object, StringRef Output, const char *Argv0,
     llvm::errs() << "sverdc: error: no C compiler found to link with\n";
     return 1;
   }
-  std::vector<StringRef> Args = {Linker, Object, Runtime, "-o", Output};
+  std::vector<StringRef> Args = {Linker};
+  Args.insert(Args.end(), Objects.begin(), Objects.end());
+  Args.insert(Args.end(), {Runtime, "-o", Output});
   // The other libraries are not part of the system: the user links them.
   if (VecLib == llvm::VectorLibrary::LIBMVEC)
     Args.push_back("-lmvec");
@@ -618,14 +676,140 @@ int link(StringRef Object, StringRef Output, const char *Argv0,
   return RC == 0 ? 0 : 1;
 }
 
-} // namespace
+/// The tokens of the file being compiled.
+std::vector<Token> lexMainFile(const SourceManager &SM) {
+  DiagnosticEngine Quiet(SM, llvm::nulls());
+  Quiet.setQuiet(true);
+  Lexer Lex(SM, Quiet);
+  std::vector<Token> Tokens;
+  do
+    Tokens.push_back(Lex.next());
+  while (!Tokens.back().is(TokenKind::Eof));
+  return Tokens;
+}
 
-int sverd::runDriver(int Argc, const char *const *Argv) {
-  Options O;
-  int Exit = 0;
-  if (!parseArgs(Argc, Argv, O, Exit))
-    return Exit;
+/// Before the interface of the module \p Root is written (plan §3.14):
+/// marks the functions that the code of another object may call. The
+/// interface gives the body of a generic, of a `const fn` and of an
+/// `[[inline]]` function, which other modules instantiate, evaluate and
+/// inline: so the functions these bodies name are called from there. A
+/// type satisfies a concept with functions of its module or of that of the
+/// concept, whichever module asks: so are those which could be such
+/// witnesses. Names are compared, not declarations: too many functions
+/// may be marked, never too few.
+void markExported(TranslationUnit &TU, const ModuleInfo *Root,
+                  const std::vector<Token> &Tokens) {
+  auto Identifiers = [&](SourceLoc Begin, SourceLoc End,
+                         llvm::function_ref<void(StringRef)> Each) {
+    auto It = std::lower_bound(
+        Tokens.begin(), Tokens.end(), Begin.Offset,
+        [](const Token &T, uint32_t Offset) { return T.Loc.Offset < Offset; });
+    for (; It != Tokens.end() && It->Loc.Offset < End.Offset; ++It)
+      if (It->is(TokenKind::Identifier))
+        Each(It->Text);
+  };
+  std::set<StringRef> Types, Named;
+  for (const StructDecl *S : TU.Structs)
+    if (S->Module == Root)
+      Types.insert(S->Name);
+  for (const EnumDecl *E : TU.Enums)
+    if (E->Module == Root)
+      Types.insert(E->Name);
+  for (const ConceptDecl *C : TU.Concepts)
+    if (C->Module == Root)
+      for (const FunctionDecl *R : C->Requirements)
+        Named.insert(R->Name);
+  for (const FunctionDecl *F : TU.Functions)
+    if (F->Module == Root && F->keptInInterface())
+      Identifiers(F->Begin, F->End, [&](StringRef Id) { Named.insert(Id); });
+  for (FunctionDecl *F : TU.Functions) {
+    if (F->Module != Root || !F->Body)
+      continue;
+    bool OfType = false;
+    Identifiers(F->Begin, F->BodyBegin,
+                [&](StringRef Id) { OfType |= Types.count(Id) != 0; });
+    F->Exported = F->IsPub || F->keptInInterface() || F->ImplOf ||
+                  F->ConceptImpl || F->IsOperator || F->Name == "drop" ||
+                  Named.count(F->Name) || OfType;
+  }
+}
 
+/// Writes the interface of the module \p Root: its source, token by token,
+/// without the functions no other object calls and without the bodies no
+/// other module needs. Comments and layout are not part of it, so that it
+/// changes only when what it says does.
+bool writeInterface(const TranslationUnit &TU, const ModuleInfo *Root,
+                    const std::vector<Token> &Tokens, const hir::Module &HIR,
+                    StringRef Path) {
+  struct Edit {
+    uint32_t Begin, End;
+    std::string Text;
+  };
+  std::vector<Edit> Edits;
+  for (const FunctionDecl *F : TU.Functions) {
+    if (F->Module != Root || !F->Body || F->keptInInterface())
+      continue;
+    if (!F->Exported) {
+      Edits.push_back({F->Begin.Offset, F->End.Offset, ""});
+      continue;
+    }
+    // What a pure function does, for the callers in other objects.
+    auto It = HIR.Decls.find(F);
+    if (F->IsPure && It != HIR.Decls.end() && It->second->Fx.Known) {
+      const hir::Effects &Fx = It->second->Fx;
+      std::string Code = {char('0' + Fx.Panics), char('0' + Fx.Writes),
+                          char('0' + Fx.Unknown), char('0' + int(Fx.Reads)),
+                          char('0' + Fx.Returns)};
+      Edits.push_back(
+          {F->Begin.Offset, F->Begin.Offset, "[[fx(\"" + Code + "\")]]"});
+    }
+    Edits.push_back({F->BodyBegin.Offset, F->End.Offset, ";"});
+  }
+  std::stable_sort(
+      Edits.begin(), Edits.end(),
+      [](const Edit &A, const Edit &B) { return A.Begin < B.Begin; });
+  std::string Out = "// Interface of the module '" + Root->Name.str() +
+                    "', written by sverdc. Do not edit.\n";
+  auto Emit = [&](StringRef Text) {
+    if (Text.empty())
+      return;
+    Out += Text;
+    Out += Text == ";" || Text == "{" || Text == "}" ? '\n' : ' ';
+  };
+  size_t E = 0;
+  std::vector<bool> Emitted(Edits.size());
+  for (const Token &T : Tokens) {
+    uint32_t At = T.Loc.Offset;
+    bool Inside = false;
+    while (E != Edits.size() && Edits[E].Begin <= At) {
+      if (!Emitted[E])
+        Emit(Edits[E].Text);
+      Emitted[E] = true;
+      if (At < Edits[E].End) {
+        Inside = true;
+        break;
+      }
+      ++E;
+    }
+    if (T.is(TokenKind::Eof))
+      break;
+    if (!Inside)
+      Emit(T.Text);
+  }
+  std::error_code EC;
+  llvm::raw_fd_ostream OS(Path, EC);
+  if (EC) {
+    llvm::errs() << "sverdc: error: cannot write '" << Path
+                 << "': " << EC.message() << '\n';
+    return false;
+  }
+  OS << Out;
+  return true;
+}
+
+/// Compiles one file: the whole program with the modules it imports read
+/// from their sources, or one module when they are read from interfaces.
+int compile(Options O, const char *Argv0) {
   auto Buffer = llvm::MemoryBuffer::getFile(O.Input, /*IsText=*/true);
   if (!Buffer) {
     llvm::errs() << "sverdc: error: cannot read '" << O.Input
@@ -635,6 +819,8 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
   SourceManager SM(O.Input, (*Buffer)->getBuffer().str());
   DiagnosticEngine Diags(SM, llvm::errs());
   Diags.setQuiet(O.Verify);
+  Diags.setMainFileWarningsOnly(!O.Interfaces.empty());
+  O.Lower.Separate = !O.Interfaces.empty() || !O.EmitInterface.empty();
 
   ASTContext Ctx;
   std::string ModuleName = defaultModuleName(O.Input);
@@ -664,6 +850,15 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
   // The modules imported, after `--emit-ast`, which shows one file.
   ModuleLoader(SM, Diags, Ctx, TU, O).load(Root, O.Input);
 
+  std::vector<Token> Tokens;
+  if (!O.EmitInterface.empty()) {
+    for (const FunctionDecl *F : TU.Functions)
+      if (F->Module == Root && F->Name == "main" && !F->ImplOf && !F->IsExternC)
+        Diags.error(F->Loc, "an imported module cannot define 'main'");
+    Tokens = lexMainFile(SM);
+    markExported(TU, Root, Tokens);
+  }
+
   // Sema needs a syntactically valid tree.
   if (!Diags.hasErrors()) {
     Sema S(Ctx, Diags);
@@ -687,6 +882,9 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
     llvm::errs() << "sverdc: internal error: invalid HIR; please report it\n";
     return 3;
   }
+  if (!O.EmitInterface.empty() &&
+      !writeInterface(TU, Root, Tokens, HIR, O.EmitInterface))
+    return 1;
   if (O.Act == Action::EmitHIR)
     return printTo(O.Output,
                    [&](llvm::raw_ostream &OS) { hir::print(HIR, OS); })
@@ -737,12 +935,238 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
     }
     int RC = 1;
     if (emitFile(*M, *TM, Object, llvm::CodeGenFileType::ObjectFile, O.VecLib))
-      RC = link(Object, O.Output.empty() ? "a.out" : O.Output, Argv[0],
-                O.VecLib);
+      RC = link({std::string(Object)}, O.Output.empty() ? "a.out" : O.Output,
+                Argv0, O.VecLib);
     llvm::sys::fs::remove(Object);
     return RC;
   }
   default:
     return 0;
   }
+}
+
+std::string hashOf(StringRef Text) {
+  auto Digest = llvm::SHA256::hash(llvm::arrayRefFromStringRef(Text));
+  return llvm::toHex(Digest, /*LowerCase=*/true);
+}
+
+std::string readFile(StringRef Path) {
+  auto Buffer = llvm::MemoryBuffer::getFile(Path, /*IsText=*/true);
+  return Buffer ? (*Buffer)->getBuffer().str() : std::string();
+}
+
+/// `--build-dir` (plan §3.14): compiles each module of the program to its
+/// own object, the modules it imports first, then links them. A module is
+/// compiled again when its source changed, when the interface of a module
+/// it imports did, directly or not, or when the compiler or its options
+/// did; otherwise its object and its interface are those of the last time.
+class Builder {
+  const Options &O;
+  const char *Argv0;
+  SourceManager &SM;
+  DiagnosticEngine &Diags;
+  struct Unit {
+    std::string Name, Path, Real, Object, Interface, InterfaceHash;
+    std::set<Unit *> Needs; // the modules it imports, directly or not
+    bool Done = false, Ok = false;
+  };
+  std::deque<Unit> Units;
+  std::string Common;
+
+  std::string inDir(const llvm::Twine &File) const {
+    llvm::SmallString<256> Path(O.BuildDir);
+    llvm::sys::path::append(Path, File);
+    return std::string(Path);
+  }
+
+  /// What the object of \p U was made from.
+  std::string keyOf(const Unit &U, StringRef Source) const {
+    std::string Key = Common + hashOf(Source) + '\n';
+    std::map<std::string, std::string> Sorted;
+    for (const Unit *N : U.Needs)
+      Sorted[N->Name] = N->InterfaceHash;
+    for (const auto &[Name, Hash] : Sorted)
+      Key += Name + ' ' + Hash + '\n';
+    return hashOf(Key);
+  }
+
+  /// The module in the file \p Path, whose text is in the buffer at
+  /// \p Base (none for the file given to the compiler).
+  Unit *visit(StringRef Path, std::optional<uint32_t> Base) {
+    Unit &U = Units.emplace_back();
+    U.Path = Path.str();
+    U.Real = realPath(Path);
+    U.Name = defaultModuleName(Path);
+    DiagnosticEngine Quiet(SM, llvm::nulls());
+    Quiet.setQuiet(true);
+    Lexer Lex = Base ? Lexer(SM, Quiet, *Base) : Lexer(SM, Quiet);
+    std::vector<Token> Tokens;
+    do
+      Tokens.push_back(Lex.next());
+    while (!Tokens.back().is(TokenKind::Eof));
+    if (Tokens.size() > 2 && Tokens[0].is(TokenKind::KwModule) &&
+        Tokens[1].is(TokenKind::Identifier))
+      U.Name = Tokens[1].Text.str();
+    std::set<std::string> Imported;
+    unsigned Before = Diags.getNumErrors();
+    bool Ready = true;
+    for (size_t I = 0; I + 2 < Tokens.size(); ++I) {
+      if (!Tokens[I].is(TokenKind::KwImport) ||
+          !Tokens[I + 1].is(TokenKind::Identifier) ||
+          !Tokens[I + 2].is(TokenKind::Semi))
+        continue;
+      SourceLoc Loc = Tokens[I].Loc;
+      std::string Name = Tokens[I + 1].Text.str();
+      if (!Imported.insert(Name).second) {
+        Diags.error(Loc, "module '" + Name + "' is imported twice");
+        continue;
+      }
+      std::string Found = findModuleFile(Name + ".sverd", moduleDirs(Path, O));
+      if (Found.empty()) {
+        Diags.error(Loc, "cannot find the module '" + Name + "': no file '" +
+                             Name +
+                             ".sverd' next to this one or in a directory "
+                             "given with '-I'");
+        continue;
+      }
+      std::string Real = realPath(Found);
+      Unit *Dep = nullptr;
+      for (Unit &Other : Units)
+        if (Other.Real == Real)
+          Dep = &Other;
+      if (Dep && !Dep->Done) {
+        Diags.error(Loc, "the import of '" + Name +
+                             "' is circular: that module imports this one, "
+                             "directly or not");
+        continue;
+      }
+      if (!Dep) {
+        auto Buffer = llvm::MemoryBuffer::getFile(Found, /*IsText=*/true);
+        if (!Buffer) {
+          Diags.error(Loc, "cannot read '" + Found +
+                               "': " + Buffer.getError().message());
+          continue;
+        }
+        Dep = visit(Found, SM.addFile(Found, (*Buffer)->getBuffer().str()));
+        if (Dep->Name != Name)
+          Diags.error(Loc, "the file '" + Found + "' declares the module '" +
+                               Dep->Name + "', not '" + Name + "'");
+        for (const Unit &Other : Units)
+          if (&Other != Dep && Other.Name == Dep->Name)
+            Diags.error(Loc, "two modules of the program are named '" +
+                                 Dep->Name + "'");
+      }
+      Ready &= Dep->Ok;
+      U.Needs.insert(Dep);
+      U.Needs.insert(Dep->Needs.begin(), Dep->Needs.end());
+    }
+    U.Done = true;
+    U.Object = inDir(U.Name + ".o");
+    U.Interface = inDir(U.Name + ".sverdi");
+    if (!Ready || Diags.getNumErrors() != Before || !Base)
+      return &U; // the file given is compiled last, by run
+    U.Ok = make(U, SM.getFileText(*Base), /*IsRoot=*/false);
+    return &U;
+  }
+
+  bool make(Unit &U, StringRef Source, bool IsRoot) {
+    std::string Stamp = inDir(U.Name + ".key");
+    std::string Key = keyOf(U, Source);
+    bool Fresh = readFile(Stamp) == Key && llvm::sys::fs::exists(U.Object) &&
+                 (IsRoot || llvm::sys::fs::exists(U.Interface));
+    if (O.Verbose)
+      llvm::errs() << "sverdc: " << (Fresh ? "up to date: " : "compiling: ")
+                   << U.Name << '\n';
+    if (!Fresh) {
+      llvm::sys::fs::remove(Stamp);
+      Options C = O;
+      C.BuildDir.clear();
+      C.Interfaces = O.BuildDir;
+      C.Input = U.Path;
+      C.Output = U.Object;
+      C.Act = Action::EmitObject;
+      C.Verify = false;
+      if (!IsRoot)
+        C.EmitInterface = U.Interface;
+      if (compile(C, Argv0) != 0)
+        return false;
+      std::error_code EC;
+      llvm::raw_fd_ostream(Stamp, EC) << Key;
+    }
+    if (!IsRoot)
+      U.InterfaceHash = hashOf(readFile(U.Interface));
+    return true;
+  }
+
+public:
+  Builder(const Options &O, const char *Argv0, SourceManager &SM,
+          DiagnosticEngine &Diags)
+      : O(O), Argv0(Argv0), SM(SM), Diags(Diags) {
+    // The compiler itself and what it was asked.
+    static int Anchor;
+    std::string Exe = llvm::sys::fs::getMainExecutable(Argv0, &Anchor);
+    llvm::sys::fs::file_status Status;
+    llvm::sys::fs::status(Exe, Status);
+    llvm::raw_string_ostream OS(Common);
+    OS << Exe << ' ' << Status.getSize() << ' '
+       << Status.getLastModificationTime().time_since_epoch().count() << '\n'
+       << O.OptLevel << ' ' << O.March << ' ' << int(O.VecLib) << ' '
+       << O.Prelude << O.WarnTemporary << O.WarnArrayCopy << O.Lower.Checks
+       << O.Lower.CheckAlias << O.Lower.Asserts << O.CG.FPContract
+       << O.CG.DebugInfo << O.CG.NoAlias << '\n';
+  }
+
+  int run() {
+    if (std::error_code EC = llvm::sys::fs::create_directories(O.BuildDir)) {
+      llvm::errs() << "sverdc: error: cannot create '" << O.BuildDir
+                   << "': " << EC.message() << '\n';
+      return 1;
+    }
+    Unit *Root = visit(O.Input, std::nullopt);
+    for (const Unit &U : Units)
+      if (&U != Root && U.Name == Root->Name && !Diags.hasErrors())
+        Diags.error(SourceLoc(0),
+                    "two modules of the program are named '" + U.Name + "'");
+    if (Diags.hasErrors())
+      return 1;
+    for (const Unit *U : Root->Needs)
+      if (!U->Ok)
+        return 1;
+    // Anything but a program: the file given, against the interfaces.
+    if (O.Act != Action::Link || O.Verify) {
+      Options C = O;
+      C.BuildDir.clear();
+      C.Interfaces = O.BuildDir;
+      return compile(C, Argv0);
+    }
+    if (!make(*Root, SM.getBuffer(), /*IsRoot=*/true))
+      return 1;
+    std::vector<std::string> Objects = {Root->Object};
+    for (const Unit &U : Units)
+      if (&U != Root)
+        Objects.push_back(U.Object);
+    return link(Objects, O.Output.empty() ? "a.out" : O.Output, Argv0,
+                O.VecLib);
+  }
+};
+
+} // namespace
+
+int sverd::runDriver(int Argc, const char *const *Argv) {
+  Options O;
+  int Exit = 0;
+  if (!parseArgs(Argc, Argv, O, Exit))
+    return Exit;
+  if (O.BuildDir.empty())
+    return compile(O, Argv[0]);
+
+  auto Buffer = llvm::MemoryBuffer::getFile(O.Input, /*IsText=*/true);
+  if (!Buffer) {
+    llvm::errs() << "sverdc: error: cannot read '" << O.Input
+                 << "': " << Buffer.getError().message() << '\n';
+    return 2;
+  }
+  SourceManager SM(O.Input, (*Buffer)->getBuffer().str());
+  DiagnosticEngine Diags(SM, llvm::errs());
+  return Builder(O, Argv[0], SM, Diags).run();
 }

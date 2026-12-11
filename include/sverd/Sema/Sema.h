@@ -101,6 +101,13 @@ class Sema {
   /// Removes the functions of `impl` blocks of other modules that are not
   /// `pub`.
   void dropHidden(std::vector<FunctionDecl *> &Fns) const;
+  /// The module that declares the struct or the enum \p T is; null for
+  /// any other type and for a type of the prelude.
+  static const ModuleInfo *homeOf(const Type *T);
+  /// Whether the module \p M may say how \p X satisfies \p C: it declares
+  /// one of the two, so that every module that sees both sees it too.
+  bool mayWitness(const ModuleInfo *M, const Type *X,
+                  const ConceptDecl *C) const;
   void seedImportedNames(TranslationUnit &TU);
   void mergeImportedFunctions(TranslationUnit &TU);
   /// Free functions, by name.

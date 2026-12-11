@@ -436,7 +436,10 @@ public:
       OS << "[[cold]] ";
     if (F->IsPure)
       OS << "[[pure]] ";
-    OS << (F->Link == Linkage::External ? "external " : "internal ")
+    OS << (F->Link == Linkage::External    ? "external "
+           : F->Link == Linkage::LinkOnce  ? "linkonce "
+           : F->Link == Linkage::Available ? "available "
+                                           : "internal ")
        << (F->IsExternC ? "extern \"C\" " : "") << "fn " << F->Symbol << '(';
     for (size_t I = 0; I != F->Ty->getParams().size(); ++I) {
       OS << (I ? ", " : "");

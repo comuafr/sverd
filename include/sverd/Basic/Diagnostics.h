@@ -26,6 +26,8 @@ class DiagnosticEngine {
   std::vector<Diagnostic> Diags;
   unsigned NumErrors = 0;
   bool Quiet = false;
+  bool MainFileWarnings = false;
+  bool Dropped = false;
 
 public:
   DiagnosticEngine(const SourceManager &SM, llvm::raw_ostream &OS)
@@ -44,6 +46,9 @@ public:
 
   /// When quiet, diagnostics are recorded but not printed.
   void setQuiet(bool Q) { Quiet = Q; }
+  /// Keep only the warnings of the file being compiled: those of the
+  /// modules it imports were given when they were compiled.
+  void setMainFileWarningsOnly(bool On) { MainFileWarnings = On; }
   unsigned getNumErrors() const { return NumErrors; }
   bool hasErrors() const { return NumErrors != 0; }
   const std::vector<Diagnostic> &getDiagnostics() const { return Diags; }

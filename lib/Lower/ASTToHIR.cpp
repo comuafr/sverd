@@ -12,7 +12,8 @@ using llvm::isa;
 // Mangling
 //===----------------------------------------------------------------------===//
 
-void sverd::mangleType(const Type *T, std::string &Out) {
+void sverd::mangleType(const Type *T, std::string &Out, bool Qualify,
+                       bool *Unstable) {
   switch (T->getKind()) {
   case Type::TK_Builtin: {
     // One letter per builtin, in the order of BuiltinType::BuiltinKind.
@@ -22,11 +23,11 @@ void sverd::mangleType(const Type *T, std::string &Out) {
   }
   case Type::TK_Reference:
     Out += cast<ReferenceType>(T)->isMut() ? 'M' : 'R';
-    mangleType(cast<ReferenceType>(T)->getPointee(), Out);
+    mangleType(cast<ReferenceType>(T)->getPointee(), Out, Qualify, Unstable);
     return;
   case Type::TK_Pointer:
     Out += cast<PointerType>(T)->isMut() ? 'Q' : 'P';
-    mangleType(cast<PointerType>(T)->getPointee(), Out);
+    mangleType(cast<PointerType>(T)->getPointee(), Out, Qualify, Unstable);
     return;
   case Type::TK_Array:
     // `A3_`, or in the name of a generic `A` and the size as a value.
@@ -34,8 +35,8 @@ void sverd::mangleType(const Type *T, std::string &Out) {
     if (cast<ArrayType>(T)->hasKnownSize())
       Out += std::to_string(cast<ArrayType>(T)->getSize()) + '_';
     else
-      mangleType(cast<ArrayType>(T)->getSizeValue(), Out);
-    mangleType(cast<ArrayType>(T)->getElement(), Out);
+      mangleType(cast<ArrayType>(T)->getSizeValue(), Out, Qualify, Unstable);
+    mangleType(cast<ArrayType>(T)->getElement(), Out, Qualify, Unstable);
     return;
   case Type::TK_ConstInt: {
     // A value among generic arguments: `v3_`, `vn3_` for -3.
@@ -50,9 +51,9 @@ void sverd::mangleType(const Type *T, std::string &Out) {
     static const char *const Codes[] = {"pl", "mi", "ml", "dv", "rm", "ng"};
     Out += 'x';
     Out += Codes[X->getOp()];
-    mangleType(X->getLHS(), Out);
+    mangleType(X->getLHS(), Out, Qualify, Unstable);
     if (X->getRHS())
-      mangleType(X->getRHS(), Out);
+      mangleType(X->getRHS(), Out, Qualify, Unstable);
     return;
   }
   case Type::TK_HeapArray:
@@ -62,38 +63,44 @@ void sverd::mangleType(const Type *T, std::string &Out) {
     const auto *V = dyn_cast<ViewType>(T);
     Out += !V ? 'H' : "VWXY"[V->isMut() + 2 * V->isStrided()];
     Out += std::to_string(D->getRank()) + '_';
-    mangleType(D->getElement(), Out);
+    mangleType(D->getElement(), Out, Qualify, Unstable);
     return;
   }
   case Type::TK_Struct: {
     if (const ViewType *Half = cast<StructType>(T)->getDecl()->SplitOf) {
       Out += 'S';
-      mangleType(Half, Out);
+      mangleType(Half, Out, Qualify, Unstable);
       return;
     }
     const StructDecl *D = cast<StructType>(T)->getDecl();
     if (D->ClosureOf) {
       Out += 'L' + std::to_string(D->ClosureId) + '_';
+      if (Unstable)
+        *Unstable = true;
       return;
     }
+    if (const ModuleInfo *M = D->origin()->Module; M && Qualify)
+      Out += 'Q' + std::to_string(M->Name.size()) + M->Name.str();
     llvm::StringRef Name = D->origin()->Name;
     Out += std::to_string(Name.size()) + Name.str();
     if (!D->TypeArgs.empty()) {
       Out += 'I';
       for (const Type *A : D->TypeArgs)
-        mangleType(A, Out);
+        mangleType(A, Out, Qualify, Unstable);
       Out += 'E';
     }
     return;
   }
   case Type::TK_Enum: {
     const EnumDecl *D = cast<EnumType>(T)->getDecl();
+    if (const ModuleInfo *M = D->origin()->Module; M && Qualify)
+      Out += 'Q' + std::to_string(M->Name.size()) + M->Name.str();
     llvm::StringRef Name = D->origin()->Name;
     Out += std::to_string(Name.size()) + Name.str();
     if (!D->TypeArgs.empty()) {
       Out += 'I';
       for (const Type *A : D->TypeArgs)
-        mangleType(A, Out);
+        mangleType(A, Out, Qualify, Unstable);
       Out += 'E';
     }
     return;
@@ -103,9 +110,9 @@ void sverd::mangleType(const Type *T, std::string &Out) {
     const auto *F = cast<FunctionType>(T);
     Out += 'F';
     for (const Type *P : F->getParams())
-      mangleType(P, Out);
+      mangleType(P, Out, Qualify, Unstable);
     Out += 'E';
-    mangleType(F->getResult(), Out);
+    mangleType(F->getResult(), Out, Qualify, Unstable);
     return;
   }
   case Type::TK_TypeParam:
@@ -1309,6 +1316,7 @@ public:
   hir::Module run(const TranslationUnit &TU) {
     hir::Module M;
     M.Name = TU.ModuleName;
+    M.Separate = Opts.Separate;
     M.Checks = Opts.Checks;
     // What a concept requires of a type parameter: called in generic
     // bodies, never emitted.
@@ -1354,8 +1362,25 @@ public:
         F->Symbol = FD->Name.str();
       else
         F->Symbol = mangle(FD->Module ? FD->Module->Name : TU.ModuleName, FD);
-      F->Link = FD->IsPub || IsMain || !FD->Body ? hir::Linkage::External
-                                                 : hir::Linkage::Internal;
+      F->Link = FD->IsPub || IsMain || !FD->Body || FD->Exported
+                    ? hir::Linkage::External
+                    : hir::Linkage::Internal;
+      // The body an interface gives is that of a function of another
+      // object: here to be inlined.
+      if (FD->Body && FD->Module && FD->Module->IsInterface)
+        F->Link = hir::Linkage::Available;
+      // What the compilation of its module found it to do.
+      if (FD->IsImported && FD->FxText.size() == 5) {
+        llvm::StringRef Fx = FD->FxText;
+        F->Fx.Known = true;
+        F->Fx.Panics = Fx[0] == '1';
+        F->Fx.Writes = Fx[1] == '1';
+        F->Fx.Unknown = Fx[2] == '1';
+        F->Fx.Reads = Fx[3] == '0'   ? hir::Effects::None
+                      : Fx[3] == '1' ? hir::Effects::Args
+                                     : hir::Effects::Any;
+        F->Fx.Returns = Fx[4] == '1';
+      }
       Functions[FD] = F;
       M.Decls[FD] = F;
       M.Functions.push_back(F);

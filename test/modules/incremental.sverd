@@ -1,0 +1,57 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %S/Inputs/num.sverd %S/Inputs/numuser.sverd %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %t | %FileCheck %s --check-prefix=RUN1
+// RUN: %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=SAME
+// RUN: sed -i "s/return 0.5;/return 2.0;/" %t.d/src/num.sverd
+// RUN: %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=BODY
+// RUN: %t | %FileCheck %s --check-prefix=RUN2
+// RUN: sed -i "s/return add(x, x);/return add(add(x, x), x);/" %t.d/src/num.sverd
+// RUN: %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=GENERIC
+// RUN: %t | %FileCheck %s --check-prefix=RUN3
+// RUN: sed -i "s/return sq(sq(x));/return sq(x);/" %t.d/src/numuser.sverd
+// RUN: %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=MIDDLE
+// RUN: %t | %FileCheck %s --check-prefix=RUN4
+// RUN: %sverdc -v -O1 --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+
+// Incremental recompilation (plan §3.14, M5): a module is compiled again
+// only when its source changed or when the interface of a module it
+// imports did.
+
+// FIRST: compiling: num
+// FIRST: compiling: numuser
+// FIRST: compiling: main
+// RUN1: 16 2.5 6
+
+// Nothing changed.
+// SAME: up to date: num
+// SAME: up to date: numuser
+// SAME: up to date: main
+
+// The body of a function that is not part of the interface: the modules
+// that import it are left alone, and the program has the new code.
+// BODY: compiling: num
+// BODY: up to date: numuser
+// BODY: up to date: main
+// RUN2: 16 10 6
+
+// The body of a generic is part of the interface.
+// GENERIC: compiling: num
+// GENERIC: compiling: numuser
+// GENERIC: compiling: main
+// RUN3: 16 10 9
+
+// A module in the middle: what it imports is left alone.
+// MIDDLE: up to date: num
+// MIDDLE: compiling: numuser
+// MIDDLE: up to date: main
+// RUN4: 4 10 9
+
+import num;
+import numuser;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub fn main() -> i32 {
+    unsafe { printf("%g %g %g\n", quad(2.0), half(5.0), twice(3.0)); }
+    return 0;
+}

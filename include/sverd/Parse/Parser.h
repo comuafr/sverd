@@ -19,6 +19,13 @@ class Parser {
   /// Set while parsing a `cond`: a struct literal is not allowed at its top
   /// level, since `if x { ... }` would read as the start of `x { ... }`.
   bool NoStructLit = false;
+  /// Where the item being parsed starts.
+  SourceLoc ItemBegin;
+  /// Where the token before the current one ends.
+  SourceLoc prevEnd() const {
+    const Token &T = Tokens[Pos ? Pos - 1 : 0];
+    return SourceLoc(T.Loc.Offset + T.Text.size());
+  }
 
   struct Attributes {
     InlineKind Inline = InlineKind::Default;
@@ -26,6 +33,7 @@ class Parser {
     bool Pure = false;
     bool MayAlias = false;
     llvm::StringRef ExportName;
+    llvm::StringRef Fx;
     SourceLoc Loc;
     bool Any = false;
   };
@@ -102,6 +110,9 @@ public:
   void parseInto(TranslationUnit &TU);
   /// Items only, to the end of the buffer.
   void parseItems(TranslationUnit &TU);
+  /// The buffer is the interface of a module (plan §3.14): a function may
+  /// come without its body.
+  bool Interface = false;
 };
 
 } // namespace sverd

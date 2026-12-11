@@ -135,6 +135,8 @@ Parser::Attributes Parser::parseAttributes() {
         A.MayAlias = true;
       else if (Name.Text == "export_name" && HasArg && !Arg.empty())
         A.ExportName = Arg;
+      else if (Name.Text == "fx" && HasArg && Interface)
+        A.Fx = Arg;
       else if (Name.Text == "align" || Name.Text == "fastmath" ||
                Name.Text == "kernel")
         Diags.error(Name.Loc,
@@ -150,6 +152,7 @@ Parser::Attributes Parser::parseAttributes() {
 }
 
 void Parser::parseItem(TranslationUnit &TU) {
+  ItemBegin = tok().Loc;
   Attributes Attrs = parseAttributes();
   bool IsPub = tryConsume(TK::KwPub);
 
@@ -290,6 +293,7 @@ void Parser::applyAttributes(FunctionDecl *F, const Attributes &Attrs,
   F->IsCold = Attrs.Cold;
   F->IsPure = Attrs.Pure;
   F->ExportName = Attrs.ExportName;
+  F->FxText = Attrs.Fx;
   if (Attrs.MayAlias)
     Diags.error(Attrs.Loc, "'may_alias' applies to a parameter");
 }
@@ -449,6 +453,7 @@ void Parser::parseImpl(TranslationUnit &TU) {
       OfConcept->AssocTypes.push_back({AName.Loc, AName.Text, Given});
       continue;
     }
+    ItemBegin = tok().Loc;
     Attributes Attrs = parseAttributes();
     bool IsPub = tryConsume(TK::KwPub);
     bool IsConst = at(TK::KwConst) && peek().is(TK::KwFn);
@@ -598,6 +603,7 @@ FunctionDecl *Parser::parseFunction(bool IsProto) {
   } else {
     F = Ctx.make<FunctionDecl>(Name.Loc, Name.Text);
   }
+  F->Begin = ItemBegin;
   if (at(TK::Less))
     F->Generics = parseGenerics();
   if (!expect(TK::LParen, "after function name")) {
@@ -639,7 +645,12 @@ FunctionDecl *Parser::parseFunction(bool IsProto) {
     expect(TK::Semi, "after a declaration without a body");
     F->Body = nullptr;
   } else if (at(TK::LBrace)) {
+    F->BodyBegin = tok().Loc;
     F->Body = parseBlock();
+    F->End = prevEnd();
+  } else if (Interface && tryConsume(TK::Semi)) {
+    F->Body = nullptr;
+    F->IsImported = true;
   } else {
     Diags.error(tok().Loc, "expected function body");
     skipToItem();

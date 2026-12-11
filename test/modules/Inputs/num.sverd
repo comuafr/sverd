@@ -1,0 +1,16 @@
+pub concept Addable<T> { fn add(a: T, b: T) -> T; }
+pub struct Dual { re: f64, eps: f64 }
+fn add(a: Dual, b: Dual) -> Dual { return Dual { re: a.re + b.re, eps: a.eps + b.eps }; }
+fn add(a: f64, b: f64) -> f64 { return a + b; }
+pub fn twice<T>(x: T) -> T where T: Addable, T: Copy { return add(x, x); }
+[[pure]] pub fn sq(x: f64) -> f64 { return x * x; }
+[[inline]] pub fn half(x: f64) -> f64 { return scale() * x; }
+fn scale() -> f64 { return 0.5; }
+pub fn map2<F>(f: F, x: f64) -> f64 where F: fn(f64) -> f64 { return f(f(x)); }
+pub fn with_lambda<T>(x: T) -> T where T: Addable, T: Copy { return add(x, x); }
+struct Node { v: f64 }
+pub fn id<T>(x: T) -> T { return x; }
+pub fn node_num() -> f64 { let n: Node = id(Node { v: 7.0 }); return n.v; }
+// Called by nothing another object can reach: stays internal.
+fn unused_here(x: i32) -> i32 { return x + 1; }
+pub fn uses_it() -> i32 { return unused_here(1); }

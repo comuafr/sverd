@@ -358,7 +358,8 @@ public:
         bool SverdCallee = !F->IsExternC || F->Body;
         if (const auto *R = dyn_cast<ReferenceType>(T); R && SverdCallee) {
           bool MayAlias = I < F->Params.size() && F->Params[I]->MayAlias;
-          if (Opts.NoAlias && !MayAlias)
+          // On a declaration it would say nothing to the callers.
+          if (Opts.NoAlias && !MayAlias && F->Body)
             AB.addAttribute(llvm::Attribute::NoAlias);
           if (!R->isMut())
             AB.addAttribute(llvm::Attribute::ReadOnly);
@@ -380,7 +381,8 @@ public:
         if (const auto *V = dyn_cast<ViewType>(T)) {
           llvm::AttrBuilder AB(C);
           bool MayAlias = I < F->Params.size() && F->Params[I]->MayAlias;
-          if (Opts.NoAlias && !MayAlias)
+          // On a declaration it would say nothing to the callers.
+          if (Opts.NoAlias && !MayAlias && F->Body)
             AB.addAttribute(llvm::Attribute::NoAlias);
           if (!V->isMut())
             AB.addAttribute(llvm::Attribute::ReadOnly);
@@ -402,9 +404,13 @@ public:
     }
 
     auto *FnTy = llvm::FunctionType::get(RetTy, ParamTys, FT->isVariadic());
-    auto Linkage = F->Link == hir::Linkage::External
-                       ? llvm::GlobalValue::ExternalLinkage
-                       : llvm::GlobalValue::InternalLinkage;
+    auto Linkage = llvm::GlobalValue::InternalLinkage;
+    if (F->Link == hir::Linkage::External)
+      Linkage = llvm::GlobalValue::ExternalLinkage;
+    else if (F->Link == hir::Linkage::LinkOnce)
+      Linkage = llvm::GlobalValue::LinkOnceODRLinkage;
+    else if (F->Link == hir::Linkage::Available)
+      Linkage = llvm::GlobalValue::AvailableExternallyLinkage;
     llvm::Function *Fn =
         llvm::Function::Create(FnTy, Linkage, F->Symbol, Mod.get());
     for (size_t I = 0; I != ParamAttrs.size(); ++I)
@@ -417,7 +423,7 @@ public:
           DIFile, F->Name, F->Symbol, DIFile, Line,
           DIB->createSubroutineType(DIB->getOrCreateTypeArray({})), Line,
           llvm::DINode::FlagPrototyped,
-          F->Link == hir::Linkage::External
+          F->Link != hir::Linkage::Internal
               ? llvm::DISubprogram::SPFlagDefinition
               : llvm::DISubprogram::SPFlagDefinition |
                     llvm::DISubprogram::SPFlagLocalToUnit));
@@ -438,29 +444,31 @@ public:
         Fn->addFnAttr(llvm::Attribute::NoInline);
       if (F->IsCold)
         Fn->addFnAttr(llvm::Attribute::Cold);
-      // What a pure function does to memory, from the code it really
-      // has: nothing is said as soon as a path can panic, in a debug check
-      // for instance (plan §7).
-      const hir::Effects &Fx = F->Fx;
-      if (F->IsPure && Fx.Known && !Fx.Panics && !Fx.Writes && !Fx.Unknown) {
-        // An aggregate comes by pointer, a view with its pointer.
-        bool PointerParam = false;
-        for (size_t I = Info.SRet; I != ParamTys.size(); ++I)
-          PointerParam |= ParamTys[I]->isPointerTy();
-        llvm::MemoryEffects ME = llvm::MemoryEffects::none();
-        if (Fx.Reads == hir::Effects::Any)
-          ME = llvm::MemoryEffects::readOnly();
-        else if (Fx.Reads == hir::Effects::Args || PointerParam)
-          ME = llvm::MemoryEffects::argMemOnly(llvm::ModRefInfo::Ref);
-        // The result of an aggregate is written where the caller says.
-        if (Info.SRet)
-          ME |= llvm::MemoryEffects::argMemOnly(llvm::ModRefInfo::Mod);
-        Fn->setMemoryEffects(ME);
-        Fn->addFnAttr(llvm::Attribute::NoSync);
-        Fn->addFnAttr(llvm::Attribute::NoFree);
-        if (Fx.Returns)
-          Fn->addFnAttr(llvm::Attribute::WillReturn);
-      }
+    }
+    // What a pure function does to memory, from the code it really
+    // has: nothing is said as soon as a path can panic, in a debug check
+    // for instance (plan §7). For a function of another module, from what
+    // its interface says.
+    const hir::Effects &Fx = F->Fx;
+    if (F->IsPure && !F->IsExternC && Fx.Known && !Fx.Panics && !Fx.Writes &&
+        !Fx.Unknown) {
+      // An aggregate comes by pointer, a view with its pointer.
+      bool PointerParam = false;
+      for (size_t I = Info.SRet; I != ParamTys.size(); ++I)
+        PointerParam |= ParamTys[I]->isPointerTy();
+      llvm::MemoryEffects ME = llvm::MemoryEffects::none();
+      if (Fx.Reads == hir::Effects::Any)
+        ME = llvm::MemoryEffects::readOnly();
+      else if (Fx.Reads == hir::Effects::Args || PointerParam)
+        ME = llvm::MemoryEffects::argMemOnly(llvm::ModRefInfo::Ref);
+      // The result of an aggregate is written where the caller says.
+      if (Info.SRet)
+        ME |= llvm::MemoryEffects::argMemOnly(llvm::ModRefInfo::Mod);
+      Fn->setMemoryEffects(ME);
+      Fn->addFnAttr(llvm::Attribute::NoSync);
+      Fn->addFnAttr(llvm::Attribute::NoFree);
+      if (Fx.Returns)
+        Fn->addFnAttr(llvm::Attribute::WillReturn);
     }
     Info.Fn = Fn;
     return Functions.emplace(F, std::move(Info)).first->second;

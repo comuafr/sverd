@@ -18,6 +18,8 @@ struct LowerOptions {
   bool CheckAlias = false;
   /// Keep `assert(cond)`; when false it disappears, condition included.
   bool Asserts = true;
+  /// One object per module (plan §3.14).
+  bool Separate = false;
 };
 
 hir::Module lowerToHIR(const TranslationUnit &TU, ASTContext &Ctx,
@@ -54,7 +56,11 @@ public:
 std::string mangle(llvm::StringRef Module, const FunctionDecl *F);
 /// Appends to \p Out the code of \p T in a linker name. An instance of a
 /// generic struct is its name, then `I`, its arguments and `E`.
-void mangleType(const Type *T, std::string &Out);
+/// With \p Qualify, a struct or an enum carries the name of its module, so
+/// that the name is the same in every object. \p Unstable is set when the
+/// type has no name that another object would give it too: a closure.
+void mangleType(const Type *T, std::string &Out, bool Qualify = false,
+                bool *Unstable = nullptr);
 
 /// Whether \p Op on integers of type \p T has an undefined case that the
 /// debug checks catch.

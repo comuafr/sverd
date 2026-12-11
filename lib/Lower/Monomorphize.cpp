@@ -491,15 +491,19 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
     F->Params.clear();
     F->Locals.clear();
     F->Body = nullptr;
-    F->Link = hir::Linkage::Internal;
+    // With one object per module, each object that needs the instance
+    // defines it, under a name that says which types they are.
+    bool Unstable = false;
     TypeMap Map;
     std::string Name = G->Name.str();
     F->Symbol += 'I';
     for (size_t I = 0; I != Args.size(); ++I) {
       Map[G->TypeParams[I]] = Args[I];
       Name += (I ? ", " : "<") + Args[I]->str();
-      mangleType(Args[I], F->Symbol);
+      mangleType(Args[I], F->Symbol, M.Separate, &Unstable);
     }
+    F->Link = M.Separate && !Unstable ? hir::Linkage::LinkOnce
+                                      : hir::Linkage::Internal;
     F->Symbol += 'E';
     F->Name = Ctx.intern(Name + ">");
     F->Ty = cast<FunctionType>(Ctx.substitute(G->Ty, Map));

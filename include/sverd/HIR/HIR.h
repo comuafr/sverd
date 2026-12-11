@@ -701,7 +701,12 @@ public:
   static bool classof(const Stmt *S) { return S->getKind() == SK_EnumUnpack; }
 };
 
-enum class Linkage { Internal, External };
+/// Internal: of this object only. External: defined here for every
+/// object, or declared here and defined in another. LinkOnce: an instance
+/// of a generic, that each object which needs it defines, the linker
+/// keeping one. Available: defined in the object of its module, its body
+/// here only to be inlined.
+enum class Linkage { Internal, External, LinkOnce, Available };
 
 /// What the body of a function does, read from its elaborated HIR, debug
 /// checks and destructions included, and from what it calls (plan §7).
@@ -759,6 +764,9 @@ public:
 struct Module {
   llvm::StringRef Name;
   std::vector<Function *> Functions;
+  /// One object per module (plan §3.14): what several objects define must
+  /// have the same name and the same content in each.
+  bool Separate = false;
   /// The destructor of each struct that has one.
   std::map<const StructDecl *, Function *> Destructors;
   /// The body of the lambda of each closure type.

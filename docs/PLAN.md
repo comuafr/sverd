@@ -167,6 +167,8 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D34 | Limites d'une fonction `[[pure]]` | Ni bloc `unsafe`, ni destruction d'une valeur dont le type a un `drop` (§3.16) | DÉCIDÉ |
 | D35 | Localité d'un `parallel for` | Une écriture à travers une référence ou un champ d'une variable déclarée hors de la boucle est refusée, comme sur la variable (§3.13) | DÉCIDÉ |
 | D36 | Réaffectation d'une vue | `v => w` : la vue désigne autre chose, aucun élément n'est copié ; `-Warray-copy` signale la copie de `a = b` (§3.6 ; §13, point 20) | DÉCIDÉ (Fortran) |
+| D37 | Cohérence entre modules | Un type satisfait un concept de la même façon dans tout le programme : un `impl Concept<X> for X`, comme une fonction qui sert de témoin structurel, est dans le module du concept ou dans celui du type ; le destructeur d'un struct est dans son module (§3.14 ; précise D27) | PROPOSITION |
+| D38 | Compilation séparée | `--build-dir` : un objet et une interface par module ; l'interface est le source du module sans les corps que les autres modules n'utilisent pas ; recompilation sur changement du source ou d'une interface importée (§3.14 ; §13, point 21) | PROPOSITION |
 
 ---
 
@@ -512,8 +514,12 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
   - **Noms privés** : chaque module a les siens ; deux modules peuvent avoir chacun un `helper` ou un `struct Node`. Un nom déclaré dans un module et importé d'un autre est une redéfinition pour un type, un concept ou une constante, une surcharge pour une fonction. Un nom exporté par deux modules importés ensemble est une erreur à l'import.
   - **`impl`** : une fonction d'un bloc `impl` n'est appelable d'un autre module que si elle est `pub`. Un `impl Concept<X> for X` vaut pour tout le programme.
   - **Génériques** : un générique importé s'instancie chez l'appelant, et son corps garde l'accès aux déclarations privées de son module.
-  - **Compilation** : le programme entier, modules importés compris, est analysé et compilé en un seul objet. Le symbole d'une fonction porte le nom de son module (`_Sv4geom5norm2...`). Seul le module compilé peut définir `main`.
-  - **Pas encore là** : la compilation séparée et les interfaces sérialisées (morceau 2), `import c` (morceau 3), les chemins de modules imbriqués (`a::b`), le nom qualifié d'un type générique (`geom::Pair<i32>`), une constante qualifiée dans une taille de tableau, la visibilité des champs d'un struct, les informations de debug par fichier.
+  - **Cohérence** (D37) : la façon dont un type satisfait un concept ne dépend pas du module qui instancie le générique. Un `impl Concept<X> for X` est dans le module du concept ou dans celui du type ; un témoin structurel est une fonction de l'un de ces deux modules, `pub` ou non ; le destructeur d'un struct est dans son module. Ailleurs, c'est une erreur.
+  - **Compilation, deux modes**. Sans option, le programme entier, modules importés compris, est analysé et compilé en un seul objet. Avec `--build-dir dir` (D38), chaque module a son objet `dir/foo.o` et son interface `dir/foo.sverdi`, et le compilateur édite les liens. Le symbole d'une fonction porte le nom de son module (`_Sv4geom5norm2...`). Seul le module compilé peut définir `main`.
+  - **Interface** : le source du module, jeton par jeton, sans commentaires. Elle garde les types, les concepts, les constantes, les signatures, et le corps des génériques, des `const fn` et des fonctions `[[inline]]`, que les autres modules instancient, évaluent et inlinent. Une fonction `[[pure]]` y porte ce que la compilation a trouvé de ses effets (`[[fx("...")]]`). Les fonctions qu'aucun autre objet ne peut appeler n'y sont pas.
+  - **Recompilation** : un module est recompilé quand son source a changé, quand l'interface d'un module qu'il importe, directement ou non, a changé, ou quand le compilateur ou ses options ont changé. Changer le corps d'une fonction ordinaire ne change pas l'interface : les modules qui l'importent ne sont pas recompilés. `-v` dit ce qui est recompilé.
+  - **Linkage en compilation séparée** : une instance de générique est définie par chaque objet qui en a besoin (`linkonce_odr`), sous un nom qui porte le module de chaque type ; une fonction privée reste `internal` sauf si un autre objet peut l'appeler (nommée dans un corps de l'interface, témoin possible d'un concept, fonction d'`impl`, destructeur). D12 s'applique donc moins qu'en compilation d'un seul tenant.
+  - **Pas encore là** : `import c` (morceau 3), les chemins de modules imbriqués (`a::b`), le nom qualifié d'un type générique (`geom::Pair<i32>`), une constante qualifiée dans une taille de tableau, la visibilité des champs d'un struct, les informations de debug par fichier. En compilation séparée : une erreur ou un panic dans un générique importé cite l'interface et non le source ; deux compilations en même temps dans le même dossier ne sont pas protégées ; pas de compilation des modules en parallèle.
 
 ### 3.15 FFI
 
@@ -1113,7 +1119,7 @@ Prévoir dès maintenant dans la structure : `TypeParam`, `ConstraintEnv`, `Link
 - Système de modules à plusieurs fichiers ; interfaces sérialisées (types, signatures, attributs, HIR des génériques et des inlinables) ; `import c "header.h"` via Clang en bibliothèque ; thunks pour les agrégats par valeur.
 - **Découpage** :
   1. Modules à plusieurs fichiers, compilés ensemble : `import`, visibilité `pub`, noms qualifiés (**fait**).
-  2. Compilation séparée : un objet et une interface sérialisée par module, recompilation incrémentale.
+  2. Compilation séparée : un objet et une interface par module, recompilation incrémentale, cohérence des concepts entre modules (**fait**, `--build-dir`).
   3. `import c "header.h"` par les bibliothèques Clang.
   4. Thunks pour les agrégats par valeur (D25), sur x86-64 et AArch64.
 
@@ -1220,6 +1226,7 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 18. **Contrainte d'un type associé** : **tranché le 2026-12-11 : dans le concept** (D30, §3.9), `type Real: Copy, Numeric;`, vérifiée sur chaque `impl`. Écartée : la contrainte au site d'usage (`where T::Real: Numeric`), qui se répéterait dans chaque fonction alors qu'elle fait partie du contrat du concept.
 19. **Vue sur un pointeur brut** : **tranché le 2026-12-11 : `View::<T, R>::from_raw(p, n0, ...)`** (D31, §3.6), dans `unsafe`, sans racine, avec contrôle debug du pointeur nul et des extents négatifs. La forme avec strides (`lda`) est renvoyée à M6.
 20. **Réaffectation d'une vue** : **tranché le 2026-12-11 : `v => w`** (D36, §3.6), à la manière de l'affectation de pointeur de Fortran, avec `-Warray-copy` pour signaler la copie de `a = b`. Le choix du symbole `=>` reste modifiable.
+21. **Forme de l'interface d'un module** (ouvert, M5) : le plan annonce des interfaces sérialisées avec le HIR des génériques. Le morceau 2 écrit une interface textuelle, le source du module réduit à ce que les autres modules utilisent, que l'importeur analyse de nouveau (D38). (a) garder cette forme : simple, lisible, sans format binaire à faire évoluer ; l'analyse des corps de génériques est refaite par chaque importeur. (b) sérialiser types et HIR : plus rapide sur de gros modules, mais un format à maintenir, à stabiliser en M7 (`.sverdi`). À trancher avec des mesures sur un programme de taille réelle. De même le mode par défaut : aujourd'hui un seul objet sans option, la compilation séparée avec `--build-dir`.
 
 ---
 

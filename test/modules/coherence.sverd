@@ -1,0 +1,23 @@
+// RUN: %sverdc --verify -I %S/Inputs %s
+
+// A type satisfies a concept the same way in every module (plan §3.14):
+// with what its module or that of the concept says, never with what the
+// module that instantiates a generic happens to declare.
+
+import num;
+import shapes;
+
+struct Mine { v: f64 }
+fn add(a: Mine, b: Mine) -> Mine { return Mine { v: a.v + b.v }; }
+// Neither the concept nor the type is of this module.
+fn add(a: i32, b: i32) -> i32 { return a + b; }
+impl Area<Dual> for Dual { fn area(x: &Dual) -> f64 { return x.re; } } // expected-error {{an impl of 'Area' for 'Dual' belongs in the module of the concept or in that of the type: every module that uses both must see it}}
+impl Area<Mine> for Mine { fn area(x: &Mine) -> f64 { return x.v; } }
+fn drop(r: &mut Sq) {} // expected-error {{the destructor of 'Sq' belongs in the module that declares the struct}}
+
+pub fn main() -> i32 {
+    let m: Mine = twice(Mine { v: 1.0 });
+    let i: i32 = twice(1); // expected-error {{'i32' does not satisfy 'T: Addable', which 'twice' requires}}
+    let a: f64 = total(&m);
+    return 0;
+}

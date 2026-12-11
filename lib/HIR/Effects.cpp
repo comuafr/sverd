@@ -148,7 +148,25 @@ class Analysis {
       const auto *C = cast<CallExpr>(E);
       values(C->Args);
       I->Callees.insert(C->Callee);
-      if (!C->Callee->Body) {
+      if (!C->Callee->Body && C->Callee->Fx.Known) {
+        // A function of another module: its interface says what it does.
+        const Effects &Fx = C->Callee->Fx;
+        I->Fx.Panics |= Fx.Panics;
+        I->Fx.Writes |= Fx.Writes;
+        I->Fx.Unknown |= Fx.Unknown;
+        I->Loops |= !Fx.Returns;
+        if (Fx.Reads != Effects::None)
+          I->Fx.Reads = Effects::Any;
+        I->Callees.erase(C->Callee);
+        if (!C->Callee->IsPure)
+          impure(E->Loc,
+                 "calls '" + C->Callee->Name + "', which is not '[[pure]]'");
+      } else if (!C->Callee->Body && !C->Callee->IsExternC) {
+        I->Fx.Unknown = true;
+        if (!C->Callee->IsPure)
+          impure(E->Loc,
+                 "calls '" + C->Callee->Name + "', which is not '[[pure]]'");
+      } else if (!C->Callee->Body) {
         I->Fx.Unknown = true;
         impure(E->Loc, "calls '" + C->Callee->Name +
                            "', a function of another language");

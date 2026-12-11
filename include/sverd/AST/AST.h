@@ -746,6 +746,9 @@ struct ModuleInfo {
     const ModuleInfo *Module = nullptr;
   };
   std::vector<Import> Imports;
+  /// Read from its interface, the declarations another compilation wrote
+  /// for those that import it: its functions are in another object.
+  bool IsInterface = false;
   bool imports(const ModuleInfo *M) const {
     for (const Import &I : Imports)
       if (I.Module == M)
@@ -812,6 +815,23 @@ public:
   enum BodyStateKind { Unchecked, Checking, Checked };
   BodyStateKind BodyState = Unchecked;
   bool BodyHasErrors = false;
+  /// Where the declaration starts, attributes and `pub` included, where
+  /// its body does, and where it ends: what an interface keeps of it.
+  SourceLoc Begin, BodyBegin, End;
+  /// In an interface, a declaration without its body: the function is in
+  /// the object of its module.
+  bool IsImported = false;
+  /// What the function does, as the compilation of its module found it
+  /// (`[[fx("...")]]` in an interface).
+  llvm::StringRef FxText;
+  /// Set by the driver when it writes the interface of the module: code of
+  /// another object may call the function, whether it is `pub` or not.
+  bool Exported = false;
+  /// Its body is part of the interface of its module: other modules
+  /// instantiate it, evaluate it or inline it.
+  bool keptInInterface() const {
+    return Body && (isGeneric() || IsConst || Inline == InlineKind::Always);
+  }
 
   FunctionDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
 };

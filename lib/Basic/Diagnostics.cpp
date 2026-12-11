@@ -4,6 +4,12 @@ using namespace sverd;
 
 void DiagnosticEngine::report(DiagLevel Level, SourceLoc Loc,
                               const llvm::Twine &Message) {
+  // A note goes with the diagnostic before it.
+  if (Level != DiagLevel::Note)
+    Dropped = Level == DiagLevel::Warning && MainFileWarnings &&
+              Loc.isValid() && !SM.isInMainFile(Loc);
+  if (Dropped)
+    return;
   Diags.push_back({Level, Loc, Message.str()});
   if (Level == DiagLevel::Error)
     ++NumErrors;

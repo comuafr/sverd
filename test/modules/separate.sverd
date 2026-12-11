@@ -1,0 +1,60 @@
+// RUN: rm -rf %t.d
+// RUN: %sverdc -O0 -I %S/Inputs --build-dir %t.d/o0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 -I %S/Inputs --build-dir %t.d/o3 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc -O0 -I %S/Inputs %s -o %t.whole && %t.whole | %FileCheck %s
+// RUN: %sverdc -O0 -fno-checks -I %S/Inputs --build-dir %t.d/o0 %s --emit-llvm | %FileCheck %s --check-prefix=IR
+// RUN: %sverdc -O2 -I %S/Inputs --build-dir %t.d/o2 %s --emit-llvm | %FileCheck %s --check-prefix=OPT
+// RUN: %sverdc -O0 -fno-checks --emit-llvm --emit-interface %t.sverdi %S/Inputs/num.sverd | %FileCheck %s --check-prefix=HOME
+// RUN: %FileCheck %s --check-prefix=IFACE < %t.sverdi
+
+// One object per module (plan §3.14), with `--build-dir`: the same program
+// as when its modules are compiled together.
+
+// An instance of a generic is defined by each object that needs it, under
+// a name that says the module of each type: the linker keeps one. With a
+// closure, which has no name outside its object, it stays internal.
+// IR-DAG: define linkonce_odr {{.*}}@_Sv3num2idT0_IQ8separate4NodeE(
+// IR-DAG: define linkonce_odr {{.*}}@_Sv3num5twiceT0_IQ3num4DualE(
+// IR-DAG: define internal {{.*}}@_Sv3num4map2T0_dIL0_E(
+// A function of another module is declared, its private functions too
+// when a body of the interface calls them.
+// IR-DAG: declare {{.*}}@_Sv7numuser2fav()
+// IR-DAG: declare {{.*}}@_Sv3num5scalev()
+// What its module found a pure function to do is known here.
+// OPT-DAG: declare double @_Sv7numuser4quadd(double){{.*}} #[[PURE:[0-9]+]]
+// OPT-DAG: attributes #[[PURE]] = { {{.*}}willreturn memory(none)
+
+// In the object of the module: what another object may call is external,
+// `pub` or not; the rest is internal.
+// HOME-DAG: define double @_Sv3num5scalev()
+// HOME-DAG: define {{.*}}@_Sv3num3adddd(
+// HOME-DAG: define double @_Sv3num4halfd(
+// HOME-DAG: define internal {{.*}}@_Sv3num11unused_herei(
+
+// The interface: no comment, no body but those other modules need, no
+// function they cannot reach.
+// IFACE: // Interface of the module 'num', written by sverdc. Do not edit.
+// IFACE: pub concept Addable < T > {
+// IFACE: fn add ( a : Dual , b : Dual ) -> Dual ;
+// IFACE: pub fn twice < T > ( x : T ) -> T where T : Addable , T : Copy {
+// IFACE-NEXT: return add ( x , x ) ;
+// IFACE: {{\[\[}}fx("00001")]] [ [ pure ] ] pub fn sq ( x : f64 ) -> f64 ;
+// IFACE: [ [ inline ] ] pub fn half ( x : f64 ) -> f64 {
+// IFACE: fn scale ( ) -> f64 ;
+// IFACE: struct Node {
+// IFACE-NOT: unused_here
+// IFACE: pub fn uses_it ( ) -> i32 ;
+
+import num;
+import numuser;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Node { z: f64 }
+pub fn main() -> i32 {
+    let n: Node = id(Node { z: 9.0 });
+    let d: Dual = twice(Dual { re: 10.0, eps: 20.0 });
+    let k: f64 = 3.0;
+    let w: Dual = with_lambda(d);
+    // CHECK: 12 60 5 9 16 2.5 7 40 7
+    unsafe { printf("%g %g %g %g %g %g %g %g %g\n", fa(), d.re + d.eps, twice(2.5), n.z, quad(2.0), half(5.0), map2([k](x: f64) -> f64 { return x + k; }, 1.0), w.re, node_num()); }
+    return 0;
+}
