@@ -791,3 +791,25 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Aucun gain mesuré sur le banc** : le contrat d'aliasing suffisait déjà au vectoriseur sur ces kernels. Le gain n'existe que sur les accès indirects, montrés par le test.
 - **Pas de threads** : c'est M7, comme le plan le prévoit.
 - L'unroll-and-jam, qui expliquerait le retard sur `dgemm`, n'est dans aucun jalon : à trancher par l'auteur.
+
+### Tour 41
+
+**Demandé** : « unroll : rajoute à un jalon; c = b devrait copier; unsafe et drop refusés dans un pure; ok pour les ref dans un parallel for ». Avant cela : « oui go » (pousser `parallel for`).
+
+**Fait** :
+- Commit de `parallel for` poussé sur `origin/main`.
+- **`c = b` copie les éléments** (D33) : toute affectation dont le membre gauche est un `Array` ou une `View` porte sur les éléments, avec le contrôle des extents en debug et l'analyse de chevauchement des autres formes. Un `Array` qui reçoit le résultat d'un appel (`p = make(n)`) le prend toujours par déplacement.
+- **`[[pure]]`** (D34) : `unsafe` et la destruction d'une valeur à `drop` sont des refus définitifs ; les messages ne disent plus « not supported yet ».
+- **`parallel for`** (D35) : l'écriture par référence refusée est actée dans le plan, sans changement de code.
+- **Unroll-and-jam** : ajouté à M7 dans le plan, avec la passe de LLVM comme premier essai.
+- Tests : `test/exec/array-copy.sverd`, `array-copy-checks.sverd` ; `test/sema/array-assign.sverd`, `arrays.sverd`, `parallel.sverd`, `provenance.sverd`, `pure.sverd`, `pure-unsafe.sverd` ajustés. 149 tests passent, aussi sous ASan.
+- Documentation : `docs/PLAN.md` (table §2 : D33 à D35 ; §3.6, §3.13, §3.16, M7, §13 point 20), `CLAUDE.md`.
+
+**Écarts** :
+- **Une variable de vue ne se réaffecte plus.** `v = w` changeait ce que `v` désigne ; il copie maintenant. C'est la conséquence directe de la décision, mais elle retire une possibilité que les tests des garde-fous (§3.4) utilisaient : ils passent désormais par un struct qui contient la vue. La question d'une syntaxe à la `=>` est ouverte (§13, point 20).
+- **`p = make(n)` déplace au lieu de copier** : choix pris seul. Le résultat observable est celui de Fortran (réallocation à l'affectation), sans copie inutile ; mais `p = q` exige les mêmes extents alors que `p = make(n)` ne l'exige pas.
+- **`p = q` entre deux `Array` ne réalloue pas** : des extents différents sont un `panic` en debug, là où Fortran réalloue un `allocatable`.
+- **`x = 0.0` reste refusé** (le message propose `x[..] = 0.0`), alors que Fortran l'accepte : non tranché.
+- **Éléments non numériques** : `c = b` sur un tableau de structs, qui déplaçait ou réaffectait avant, est maintenant « not supported yet » comme les autres affectations de tableaux.
+- **`v = w` entre deux vues locales passe par un temporaire** (analyse de chevauchement prudente), signalé par `-Wtemporary`.
+- Unroll-and-jam placé en M7 (transformations de nids), choix du jalon pris seul.

@@ -1,0 +1,11 @@
+// RUN: %sverdc -O0 %s -o %t && %not --crash %t 2>&1 | %FileCheck %s
+
+// `p = q` copies elements: the extents must be the same (debug check).
+
+pub fn main() -> i32 {
+    let mut p: Array<f64, 1> = Array::<f64, 1>::new(4);
+    let q: Array<f64, 1> = Array::<f64, 1>::new(5);
+    p = q;
+    // CHECK: array-copy-checks.sverd:8:{{[0-9]+}}: panic: the arrays of an assignment have different extents
+    return 0;
+}

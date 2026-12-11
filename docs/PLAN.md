@@ -163,6 +163,9 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D30 | Contrainte d'un type associé | Écrite dans le concept (`type Real: Copy, Numeric;`), vérifiée sur chaque `impl` ; pas de contrainte au site d'usage (§3.9 ; §13, point 18) | DÉCIDÉ |
 | D31 | Vue sur un pointeur brut | `View::<T, R>::from_raw(p, n0, ...)` dans `unsafe`, sans racine pour les garde-fous, contrôlée en debug (§3.6 ; §13, point 19) | DÉCIDÉ |
 | D32 | Types somme | Variantes à charges positionnelles, construction qualifiée (`Option::Some(x)`), étiquette `u8` et zone commune, `Option<&T>` en un pointeur, `match` instruction à motifs plats et exhaustivité vérifiée, `try` sans conversion d'erreur (§3.12 ; §13, point 9) | DÉCIDÉ |
+| D33 | Affectation d'un tableau ou d'une vue | Toujours sur les éléments, `c = b` compris ; un `Array` prend par déplacement le résultat d'un appel ; une vue ne se réaffecte pas (§3.6) | DÉCIDÉ (Fortran) |
+| D34 | Limites d'une fonction `[[pure]]` | Ni bloc `unsafe`, ni destruction d'une valeur dont le type a un `drop` (§3.16) | DÉCIDÉ |
+| D35 | Localité d'un `parallel for` | Une écriture à travers une référence ou un champ d'une variable déclarée hors de la boucle est refusée, comme sur la variable (§3.13) | DÉCIDÉ |
 
 ---
 
@@ -276,7 +279,9 @@ Règles :
 - **Opérations élément par élément** : `c = a + 2.0 * b` sur des vues ou tableaux de mêmes extents compile en **une seule boucle fusionnée**. Les extents sont vérifiés en debug. Les intrinsics mathématiques s'appliquent élément par élément (`c = sqrt(a) + b`). L'extension aux fonctions utilisateur `[[pure]]` (à la `ELEMENTAL`) est OUVERTE.
 - **Affectation de tableaux** (D19) : le membre droit est évalué entièrement avant toute écriture dans le membre gauche. Le compilateur n'introduit aucun temporaire quand il exclut un chevauchement nuisible : racines distinctes (le contrat d'aliasing s'applique entre paramètres), ou même vue avec la même correspondance d'indices (`a = a + b`). Sinon (`x[1..n] = x[0..n-1]`), il choisit un sens de parcours sûr ou un temporaire. `-Wtemporary` signale chaque temporaire.
   - **Précisions** (mises en œuvre) :
-    - **Quand une affectation porte sur les éléments** : le membre gauche est une section (`x[1..n]`, `a[.., k]`, `x[..]`), ou bien c'est un tableau ou une vue et le membre droit est une opération sur des tableaux (`c = a + 2.0 * b`), ou encore l'affectation est composée (`x += y`, `a[.., k] *= 2.0`). Sinon l'affectation reste celle d'une valeur : `v = w` entre deux vues change ce que `v` désigne, `p = q` entre deux `Array` déplace `q`. Pour copier les éléments, on écrit `x[..] = y`.
+    - **Une affectation dont le membre gauche est un tableau ou une vue porte toujours sur les éléments** (D33), comme en Fortran : `x[1..n] = ...`, `c = a + 2.0 * b`, `x += y`, et aussi `c = b`, qui copie les éléments de `b` dans ceux de `c` sans changer ce que `c` désigne. Les extents doivent être les mêmes (contrôle debug) ; `c` doit permettre l'écriture (`View<mut T, R>`, ou un `Array` déclaré `mut`).
+      - Seule exception : un `Array` qui reçoit le résultat d'un appel (`p = make(n)`) le prend par déplacement, avec ses extents, comme un `allocatable` de Fortran réalloué à l'affectation.
+      - Conséquence : une variable de vue ne se réaffecte pas. Ce qu'une vue désigne ne change qu'avec la valeur qui la contient (`h = Holder { v: a[..] }`). Une syntaxe de réaffectation, à la `=>` de Fortran, n'existe pas encore (§13, point 20).
     - **Membre droit** : des tableaux ou des vues du rang et du type d'élément du membre gauche, des scalaires, les opérateurs `+ - * /`, le moins unaire et les fonctions de `math`, appliqués élément par élément. Un scalaire seul remplit le membre gauche (`x[..] = 0.0`). Les opérandes sont évalués une fois, avant la boucle.
     - **Éléments** : types numériques seulement pour l'instant.
     - **Ordre de parcours** : le compilateur compare le membre gauche à chaque tableau du membre droit.
@@ -478,7 +483,7 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
   - `continue` est permis ; `break`, `return` et `try` sont interdits (comme `EXIT` dans un `DO CONCURRENT`).
   - Lowering v1 : métadonnées `llvm.loop.parallel_accesses` et `llvm.access.group` sur chaque boucle du nid, pour que le vectorizer saute l'analyse de dépendances.
   - **Précisions** (mises en œuvre) :
-    - **Ce qui compte pour une écriture** hors du corps : une affectation dont la place part d'une variable déclarée hors de la boucle (`k = i`, `s.n = i`, `t[0] = 1.0` sur un tableau `[N]T`, `*p = x`, `v = w` entre deux vues), un emprunt `&mut` d'une telle variable, sa capture `[&mut k]` par une lambda. Un élément d'un `Array` ou d'une `View` (`y[i] = ...`), une section (`a[.., i] = ...`) et une affectation de tableaux sont permis.
+    - **Ce qui compte pour une écriture** hors du corps (D35) : une affectation dont la place part d'une variable déclarée hors de la boucle (`k = i`, `s.n = i`, `t[0] = 1.0` sur un tableau `[N]T`, `*p = x`, `v = w` entre deux vues), un emprunt `&mut` d'une telle variable, sa capture `[&mut k]` par une lambda. Un élément d'un `Array` ou d'une `View` (`y[i] = ...`), une section (`a[.., i] = ...`) et une affectation de tableaux sont permis.
     - **Boucles imbriquées** : une variable du corps d'un `parallel for` est hors d'un `parallel for` écrit dans ce corps. Un `reduce` intérieur ne peut pas porter sur une variable déclarée hors du `parallel for` qui l'entoure.
     - `break` reste permis dans une boucle ordinaire écrite dans le corps.
     - **Ce que le compilateur ne vérifie pas** : que deux itérations n'écrivent pas le même élément (`y[idx[i]] += x[i]`), ni que les fonctions appelées sont sans effet. C'est l'affirmation du programmeur, comme pour `DO CONCURRENT`.
@@ -544,7 +549,7 @@ pub extern "C" fn sverd_axpy(n: usize, a: f64, x: *f64, y: *mut f64) { ... }  //
 - **Ce qui est vérifié**, sur le HIR élaboré (`lib/HIR/Effects.cpp`) :
   - aucun paramètre ne donne de quoi écrire ailleurs : ni `&mut T`, ni `View<mut T, R>`, ni `*mut T`, directement ou dans un struct ;
   - tout appel vise une fonction `[[pure]]` ; une fonction d'un autre langage ou un appel par une valeur de fonction (`q(x)` avec `q: fn(f64) -> f64`) sont refusés ;
-  - pas de bloc `unsafe` (pas encore), pas de destruction d'une valeur dont le type a un `drop` (pas encore).
+  - pas de bloc `unsafe`, pas de destruction d'une valeur dont le type a un `drop` (D34).
 - **Ce qui reste permis** : `panic`, les variables locales, un `Array` local (alloué puis rendu), les fonctions de `math`, une lambda, qui est pure avec la fonction où elle est écrite.
 - **Génériques** : la vérification porte sur chaque instance. Le témoin d'une exigence de concept (`T::zero()`) doit donc être `[[pure]]` lui aussi ; l'erreur n'est donnée qu'une fois par endroit du source.
 - **Prélude** : `is_some`, `is_none`, `is_ok` et `is_err` sont `[[pure]]`. `unwrap` et `unwrap_or` ne le sont pas, parce qu'ils peuvent détruire une valeur.
@@ -1107,6 +1112,7 @@ Prévoir dès maintenant dans la structure : `TypeParam`, `ConstraintEnv`, `Link
 
 ### M7 — Parallélisme et MLIR (ouvert)
 
+- *Unroll-and-jam* des nids parfaits (deux passes de la boucle du milieu fondues dans la boucle interne) : c'est ce qui sépare `sverdc` de gfortran sur `dgemm` (`bench/ANALYSE.md`). Premier essai par la passe de LLVM (`llvm.loop.unroll_and_jam.count`), avant MLIR.
 - Threads pour `parallel for` via `llvm::OpenMPIRBuilder`, avec seuil de coût. Étude puis introduction d'un dialecte MLIR (ou `affine`/`linalg`) alimenté depuis le HIR, pour tiling, interchange, fusion des nids de boucles N-dim.
 - Possible : interfaces `.sverdi` stabilisées, spécialisation par contraintes (explicite).
 
@@ -1198,6 +1204,7 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 17. **Concepts et emprunts** : **tranché le 2026-12-11 : un type qui contient une référence ou une vue ne satisfait aucun concept déclaré** (D29, §3.9). Les garde-fous de §3.4 restent vérifiés à la définition. Écartées : une contrainte séparée à écrire dans chaque générique (`T: Value`), et le report des erreurs de garde-fous à l'instance. Si un concept sur un type à vues devient nécessaire, la voie retenue est une marque sur le concept qui autorise les emprunts, pas une contrainte de plus sur les génériques numériques.
 18. **Contrainte d'un type associé** : **tranché le 2026-12-11 : dans le concept** (D30, §3.9), `type Real: Copy, Numeric;`, vérifiée sur chaque `impl`. Écartée : la contrainte au site d'usage (`where T::Real: Numeric`), qui se répéterait dans chaque fonction alors qu'elle fait partie du contrat du concept.
 19. **Vue sur un pointeur brut** : **tranché le 2026-12-11 : `View::<T, R>::from_raw(p, n0, ...)`** (D31, §3.6), dans `unsafe`, sans racine, avec contrôle debug du pointeur nul et des extents négatifs. La forme avec strides (`lda`) est renvoyée à M6.
+20. **Réaffectation d'une vue** : depuis D33, `v = w` copie des éléments, et rien ne change ce qu'une variable de vue désigne. Faut-il une syntaxe, à la `=>` de Fortran ? Les garde-fous de §3.4 sur le stockage d'une vue restent en place pour les structs qui en contiennent.
 
 ---
 

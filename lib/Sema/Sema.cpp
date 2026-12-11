@@ -1594,8 +1594,8 @@ void Sema::checkStmt(Stmt *S) {
     if (IsUnsafe && inConst())
       Diags.error(S->Loc, "an 'unsafe' block is not allowed in a const fn");
     else if (IsUnsafe && CurFn && CurFn->IsPure)
-      Diags.error(S->Loc, "an 'unsafe' block in a pure function is not "
-                          "supported yet");
+      Diags.error(S->Loc, "an 'unsafe' block is not allowed in a pure "
+                          "function");
     UnsafeDepth += IsUnsafe;
     checkBlock(cast<BlockStmt>(S));
     UnsafeDepth -= IsUnsafe;
@@ -3104,8 +3104,11 @@ Type *Sema::checkAssign(AssignExpr *A) {
   }
   // The elements, one by one: a section on the left, or an operation on
   // arrays on the right.
-  if (isa<DescriptorType>(LT) &&
-      (IsSection || A->HasOp || isElementwiseOp(ignoreParens(A->RHS))))
+  // An array a call has just made is moved into an `Array`, which takes
+  // its extents, as an allocatable does in Fortran.
+  bool Moves = isa<HeapArrayType>(LT) && !A->HasOp &&
+               isa<CallExpr>(ignoreParens(A->RHS));
+  if (isa<DescriptorType>(LT) && !Moves)
     return checkArrayAssign(A, LT, IsSection);
   bool Writable =
       LT->isError() || requireMutablePlace(A->LHS, /*IsAssignment=*/true);

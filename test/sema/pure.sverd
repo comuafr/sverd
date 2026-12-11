@@ -40,7 +40,7 @@ fn helper(x: f64) -> f64 { return x + 1.0; }
 [[pure]] fn d(x: View<mut f64, 1>) -> f64 { return x[0]; } // expected-error {{the pure function 'd' cannot take a 'View<mut f64, 1>': it writes only to its own variables}}
 [[pure]] fn e(b: &Box) -> f64 { return b.v[0]; } // expected-error {{the pure function 'e' cannot take a 'View<mut f64, 1>': it writes only to its own variables}}
 [[pure]] fn f(p: *mut f64) -> i32 { return 0; } // expected-error {{the pure function 'f' cannot take a '*mut f64': it writes only to its own variables}}
-[[pure]] fn g(n: i32) -> i32 { let r: Res = Res { h: n }; return r.h; } // expected-error {{the pure function 'g' destroys 'r', whose type has a 'drop': this is not supported yet}}
+[[pure]] fn g(n: i32) -> i32 { let r: Res = Res { h: n }; return r.h; } // expected-error {{the pure function 'g' destroys 'r', whose type has a 'drop'}}
 [[pure]] fn h(q: fn(f64) -> f64, x: f64) -> f64 { return q(x); } // expected-error {{the pure function 'h' calls a function through a value: what it does is not known}}
 fn apply<F>(q: F, x: f64) -> f64 where F: fn(f64) -> f64 { return q(x); }
 [[pure]] fn l(x: f64) -> f64 { return apply([](y: f64) -> f64 { return y; }, x); } // expected-error {{the pure function 'l' calls 'apply<closure fn(f64) -> f64>', which is not '[[pure]]'}}

@@ -7,7 +7,7 @@ struct P { x: f64 }
 fn elemental(v: f64) -> f64 { return v; }
 fn make() -> Array<f64, 1> { return Array::<f64, 1>::new(3); }
 const fn cf(x: View<mut f64, 1>) -> i32 { x[..] = 1.0; return 0; } // expected-error {{a parameter of type 'View<mut f64, 1>' is not supported in a const fn}} expected-error {{a value of type 'View<mut f64, 1>' is not supported in a const fn}} expected-error {{an array assignment is not supported in a const fn}}
-fn f(x: View<mut f64, 1>, y: View<f64, 1>, a: View<mut f64, 2>, k: View<mut i32, 1>, // expected-note 2 {{declared here}}
+fn f(x: View<mut f64, 1>, y: View<f64, 1>, a: View<mut f64, 2>, k: View<mut i32, 1>,
      p: View<mut P, 1>, n: isize, i: isize, j: isize) {
   // No temporary.
   x = x + y;
@@ -32,8 +32,12 @@ fn f(x: View<mut f64, 1>, y: View<f64, 1>, a: View<mut f64, 2>, k: View<mut i32,
   let v = x[0..2];
   x[1..3] = v; // expected-warning {{this array assignment goes through a temporary: this operand may overlap the left-hand side}}
   // Errors.
-  x = a[.., 0]; // expected-error {{cannot assign to 'x', a parameter}}
-  x = 0.0; // expected-error {{cannot assign to 'x', a parameter}} expected-error {{expected 'View<mut f64, 1>', found 'f64'}}
+  x = 0.0; // expected-error {{expected 'View<mut f64, 1>', found 'f64'; to give this value to every element, write the left-hand side with '[..]'}}
+  y = x; // expected-error {{cannot assign to the elements of a 'View<f64, 1>'; it needs a 'View<mut f64, 1>'}}
+  a = x; // expected-error {{expected an array or a view of rank 2 of 'f64', as the left-hand side, found 'View<mut f64, 1>'}}
+  // Plain assignment copies the elements too.
+  x = a[.., 0];
+  x = y;
   y[..] = x; // expected-error {{cannot assign to the elements of a 'View<f64, 1>'; it needs a 'View<mut f64, 1>'}}
   y = x + 1.0; // expected-error {{cannot assign to the elements of a 'View<f64, 1>'; it needs a 'View<mut f64, 1>'}}
   x[..] = a; // expected-error {{expected an array or a view of rank 1 of 'f64', as the left-hand side, found 'View<mut f64, 2>'}}

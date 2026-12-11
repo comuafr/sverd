@@ -44,7 +44,7 @@ fn bad(x: View<mut f64, 1>, w: View<mut f64, 1>, acc: &mut Acc) -> Option<f64> {
         k = i; // expected-error {{cannot write to 'k' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order}}
         fixed[0] = 1.0; // expected-error {{cannot write to 'fixed' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order}}
         acc.n = i; // expected-error {{cannot write to 'acc' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order}}
-        v = w; // expected-error {{cannot write to 'v' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order}}
+        v = w;      // the elements of a view: allowed
         let p: &mut isize = &mut k; // expected-error {{cannot borrow 'k' as '&mut' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order}}
         let f = [&mut k]() { }; // expected-error {{cannot capture 'k' by '&mut' in a 'parallel for': it is declared outside the loop}}
         let mut loc: isize = 0;

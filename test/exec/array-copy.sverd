@@ -1,0 +1,64 @@
+// RUN: %sverdc -O0 -Wtemporary %s -o %t 2>&1 | %FileCheck %s --check-prefix=WARN
+// RUN: %t | %FileCheck %s
+// RUN: %sverdc -O3 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s --check-prefix=HIR
+
+// `c = b` between arrays or views copies the elements, as in Fortran (plan
+// §3.6): it never changes what `c` designates. An array a call has just
+// made is moved instead, and the variable takes its extents.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+// Two parameters do not overlap: one loop, no temporary. Two local views
+// could: that one alone goes through a temporary.
+// WARN-NOT: warning
+// WARN: array-copy.sverd:41:9: warning: this array assignment goes through a temporary
+// WARN-NOT: warning
+// HIR-LABEL: fn {{.*}}4copy
+// HIR: for
+// HIR: (copy dst)[copy i] = copy (copy src)[copy i];
+fn copy(c: View<mut f64, 1>, b: View<f64, 1>) { c = b; }
+
+fn make(n: isize, v: f64) -> Array<f64, 1> {
+    let mut a: Array<f64, 1> = Array::<f64, 1>::new(n);
+    a[..] = v;
+    return a;
+}
+
+pub fn main() -> i32 {
+    let mut p: Array<f64, 1> = make(4, 1.0);
+    let mut q: Array<f64, 1> = make(4, 2.0);
+
+    // Between two arrays: the elements, and `q` is still usable.
+    p = q;
+    q[0] = 9.0;
+    // CHECK: 2 2 9
+    unsafe { printf("%g %g %g\n", p[0], p[3], q[0]); }
+
+    // Through views: `v` still designates `p`.
+    let v: View<mut f64, 1> = p[..];
+    let w: View<f64, 1> = q[..];
+    v = w;      // line V
+    q[1] = 7.0;
+    // CHECK: 9 2 7
+    unsafe { printf("%g %g %g\n", p[0], p[1], q[1]); }
+
+    copy(p, q);
+    // CHECK: 9 7
+    unsafe { printf("%g %g\n", p[0], p[1]); }
+
+    // A rank 2 array, and one column into a vector.
+    let mut a: Array<f64, 2> = Array::<f64, 2>::new(4, 2);
+    let mut b: Array<f64, 2> = Array::<f64, 2>::new(4, 2);
+    for j in 0..2, i in 0..4 { b[i, j] = (10 * j + i) as f64; }
+    a = b;
+    p = a[.., 1];
+    // CHECK: 3 10 13
+    unsafe { printf("%g %g %g\n", a[3, 0], p[0], p[3]); }
+
+    // The result of a call is moved: other extents are fine.
+    p = make(6, 5.0);
+    // CHECK: 6 5
+    unsafe { printf("%d %g\n", p.len() as i32, p[5]); }
+    return 0;
+}

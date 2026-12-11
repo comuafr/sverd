@@ -68,8 +68,8 @@ fn mutability(ro: View<f64, 1>, rw: View<mut f64, 1>, a: &Array<f64, 1>, m: &mut
     let v5 = rw.view();
     let v6: View<mut f64, 1> = ro;            // expected-error {{expected 'View<mut f64, 1>', found 'View<f64, 1>'}}
     let v7: View<f64, 1> = rw;
-    // A view binding that is not `mut` cannot be reassigned.
-    v7 = ro;                      // expected-error {{cannot assign to 'v7', which is not declared 'mut'}} expected-note@-2 {{declared here}}
+    // `v = w` writes the elements (plan §3.6): it needs a mutable view.
+    v7 = ro;                      // expected-error {{cannot assign to the elements of a 'View<f64, 1>'; it needs a 'View<mut f64, 1>'}}
 }
 
 // Array to View happens at a call only, and never moves the array.

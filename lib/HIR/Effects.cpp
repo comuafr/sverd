@@ -265,9 +265,7 @@ class Analysis {
     std::set<const Type *> Seen;
     if (hasDestructor(L->Ty, Seen)) {
       I->Fx.Unknown = true;
-      impure(Loc, "destroys '" + L->Name +
-                      "', whose type has a 'drop': "
-                      "this is not supported yet");
+      impure(Loc, "destroys '" + L->Name + "', whose type has a 'drop'");
     }
   }
 
