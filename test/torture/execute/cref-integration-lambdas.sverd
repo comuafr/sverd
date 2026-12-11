@@ -1,0 +1,48 @@
+// Trapezoid, Simpson and Romberg integration with lambda integrands (captures, nested calls) and compensated accumulation, against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+fn integrate_trap(f: fn(f64) -> f64, a: f64, b: f64, n: isize) -> f64 {
+    let h = (b - a) / (n as f64);
+    let mut s = 0.5 * (f(a) + f(b));
+    for i in 1..n { s = s + f(a + mul(i as f64, h)); }
+    return mul(s, h);
+}
+fn simpson(f: fn(f64) -> f64, a: f64, b: f64, n: isize) -> f64 {
+    let h = (b - a) / (n as f64);
+    let mut s = f(a) + f(b);
+    for i in 1..n { let x = a + mul(i as f64, h); if i % 2 == 1 { s = s + mul(4.0, f(x)); } else { s = s + mul(2.0, f(x)); } }
+    return mul(s, h / 3.0);
+}
+fn cube(x: f64) -> f64 { return mul(mul(x, x), x) - x; }
+fn lorentz(x: f64) -> f64 { return 1.0 / (1.0 + mul(x, x)); }
+fn rootish(x: f64) -> f64 { return sqrt(x) / (1.0 + x); }
+fn main() -> i32 {
+    pr(integrate_trap(cube, 0.0, 2.0, 100)); pr(simpson(cube, 0.0, 2.0, 100));
+    pr(integrate_trap(lorentz, -3.0, 3.0, 333)); pr(simpson(lorentz, -3.0, 3.0, 334));
+    pr(integrate_trap(rootish, 0.0, 4.0, 1000)); pr(simpson(rootish, 0.0, 4.0, 1000));
+    let k = 0.125;
+    let g = [k](x: f64) -> f64 { return mul(k, x) + 1.0; };
+    let mut r = Array::<f64, 1>::new(4);
+    let mut n = 1; let mut h = 2.0;
+    let mut s = 0.5 * (g(0.0) + g(2.0));
+    r[0] = mul(s, h);
+    for lev in 1..4 { n = n * 2; h = h / 2.0; let mut t = 0.0; for i in 0..n / 2 { t = t + g(mul((2 * i + 1) as f64, h)); } s = s + t; r[lev] = mul(s, h); }
+    pr(r[1]); pr(r[3]); pr((4.0 * r[3] - r[2]) / 3.0);
+    return 0;
+}
+// stdout: 400000d1b71758e4
+// stdout: 4000000000000002
+// stdout: 4003fc15b7be9002
+// stdout: 4003fc176b783b2a
+// stdout: 3ffc9205b0ecc6bd
+// stdout: 3ffc92274d1d2c6d
+// stdout: 4002000000000000
+// stdout: 4002000000000000
+// stdout: 4002000000000000

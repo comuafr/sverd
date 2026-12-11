@@ -1,0 +1,7 @@
+// A closure that captures cannot be returned as a function pointer.
+// error: only a lambda without captures converts to a function pointer
+fn mk() -> fn(i32) -> i32 {
+    let k: i32 = 3;
+    return [k](x: i32) -> i32 { return x + k; };
+}
+fn main() -> i32 { return 0; }

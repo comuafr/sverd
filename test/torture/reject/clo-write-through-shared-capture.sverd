@@ -1,0 +1,8 @@
+// A `&` capture is read-only.
+// error: cannot assign through a '&' reference
+fn main() -> i32 {
+    let mut k: i32 = 1;
+    let f = [&k]() { *k = 2; };
+    f();
+    return 0;
+}

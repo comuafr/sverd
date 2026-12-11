@@ -10,6 +10,37 @@ using llvm::isa;
 
 namespace {
 
+/// Whether \p T, written out, has more than \p Budget parts. A type is a
+/// DAG: `Pair<T, T>` nested forty times is forty nodes and 2^40 names.
+bool largerThan(const Type *T, unsigned &Budget) {
+  if (Budget == 0)
+    return true;
+  --Budget;
+  if (const auto *P = dyn_cast<PointerType>(T))
+    return largerThan(P->getPointee(), Budget);
+  if (const auto *R = dyn_cast<ReferenceType>(T))
+    return largerThan(R->getPointee(), Budget);
+  if (const auto *A = dyn_cast<ArrayType>(T))
+    return largerThan(A->getElement(), Budget);
+  if (const auto *D = dyn_cast<DescriptorType>(T))
+    return largerThan(D->getElement(), Budget);
+  if (const auto *S = dyn_cast<StructType>(T)) {
+    for (const Type *A : S->getDecl()->TypeArgs)
+      if (largerThan(A, Budget))
+        return true;
+  } else if (const auto *E = dyn_cast<EnumType>(T)) {
+    for (const Type *A : E->getDecl()->TypeArgs)
+      if (largerThan(A, Budget))
+        return true;
+  } else if (const auto *F = dyn_cast<FunctionType>(T)) {
+    for (const Type *P : F->getParams())
+      if (largerThan(P, Budget))
+        return true;
+    return largerThan(F->getResult(), Budget);
+  }
+  return false;
+}
+
 /// Gives the instance of a generic function for type arguments.
 using Resolver = std::function<hir::Function *(
     hir::Function *, const std::vector<Type *> &, SourceLoc)>;
@@ -500,6 +531,19 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
     F->Params.clear();
     F->Locals.clear();
     F->Body = nullptr;
+    // `fn f<T>(x: T) { f(Pair { a: x, b: x }) }` doubles its type at each
+    // level: stopped before its name is written.
+    unsigned Budget = 4096;
+    for (Type *A : Args)
+      if (largerThan(A, Budget)) {
+        if (!Endless) {
+          Diags.error(Loc, "the instantiation of '" + G->Name +
+                               "' does not end: each instance needs another");
+          Diags.note(G->Loc, "declared here");
+        }
+        Endless = true;
+        return F;
+      }
     // With one object per module, each object that needs the instance
     // defines it, under a name that says which types they are.
     bool Unstable = false;

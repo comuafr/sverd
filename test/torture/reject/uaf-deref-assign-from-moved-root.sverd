@@ -1,0 +1,10 @@
+// *r = grow(a) where r refers to a and a is moved by the call.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn grow(a: Array<f64,1>) -> Array<f64,1> { return a; }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(1);
+  let r = &mut a;
+  *r = grow(a);
+  return 0;
+}
+// error: use of 'r' after 'a', which it refers to, was moved

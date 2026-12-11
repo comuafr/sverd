@@ -1,0 +1,5 @@
+// duplicated match arm.
+// error: 'E::A' is matched twice
+enum E { A, B }
+fn f(e: E) -> i32 { match e { E::A => { return 1; } E::A => { return 2; } E::B => { return 3; } } }
+fn main() -> i32 { return f(E::A) - 1; }

@@ -1,0 +1,9 @@
+pub fn triple(x: i64) -> i64 { return x * 3; }
+pub fn from_lib(k: i64) -> fn(i64) -> i64 {
+    if k == 0 { return triple; }
+    return [](x: i64) -> i64 { return x - 1; };
+}
+pub fn apply(f: fn(i64) -> i64, n: i64) -> i64 { let mut v = n; for i in 0..4 { v = f(v); } return v; }
+pub struct Hooks { pub on_a: fn(i64) -> i64, pub on_b: fn(i64) -> i64 }
+pub fn hooks() -> Hooks { return Hooks { on_a: triple, on_b: [](x: i64) -> i64 { return x + 100; } }; }
+pub fn run_hooks(h: Hooks, x: i64) -> i64 { return (h.on_b)((h.on_a)(x)); }

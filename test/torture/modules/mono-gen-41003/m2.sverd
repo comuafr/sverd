@@ -1,0 +1,32 @@
+import lib;
+pub fn run2() {
+    let mut mv0: Cx<f64> = Cx::<f64> { re: 8.5, im: (-1.75) };
+    let mut mv1: Result<[1]i64, Buf<u8, 1>> = Result::<[1]i64, Buf<u8, 1>>::Ok([45501i64]);
+    let mut mv2: u32 = 445u32;
+    let mut mv3: Buf<u32, 3> = Buf::<u32, 3> { d: [92894u32, 87730u32, 30724u32], k: -11i8 };
+    let mut mv4 = Buf::cap(&mv3);
+    let mut mv5 = errr::<Buf<u32, 3>, Buf<u32, 3>>(mv3);
+    let mut mv6 = tg(&mv2);
+    let mut mv7 = tg(&mv5);
+    let mut mv8 = mk(mv4, mv3);
+    let mut mv9: Pair<i32, i16> = mk(mv6, mv7);
+    let mut mv10 = mk(mv0, mv0);
+    show(1000, csv(mv3));
+    let mut mv11 = quad(mv0);
+    let mut mv12 = id::<Pair<isize, Buf<u32, 3>>>(mv8);
+    let mut mv13 = apply([](x: u32) -> Option<u32> { return Option::Some(x); }, mv2);
+    show(1001, csg(&mv0));
+    show(1002, csg(&mv1));
+    show(1003, csg(&mv2));
+    show(1004, csg(&mv3));
+    show(1005, csg(&mv4));
+    show(1006, csg(&mv5));
+    show(1007, csg(&mv6));
+    show(1008, csg(&mv7));
+    show(1009, csg(&mv8));
+    show(1010, csg(&mv9));
+    show(1011, csg(&mv10));
+    show(1012, csg(&mv11));
+    show(1013, csg(&mv12));
+    show(1014, csg(&mv13));
+}

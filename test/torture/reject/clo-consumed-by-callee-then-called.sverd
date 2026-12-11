@@ -1,0 +1,11 @@
+// A move-only closure passed by value to a generic function cannot be called afterwards.
+// error: use of 'f' after it was moved
+struct T { id: i32 }
+fn drop(t: &mut T) { }
+fn eat<F>(f: F) -> i32 where F: fn() -> i32 { return f(); }
+fn main() -> i32 {
+    let a = T { id: 1 };
+    let f = [a]() -> i32 { return a.id; };
+    let r = eat(f);
+    return r + f();
+}

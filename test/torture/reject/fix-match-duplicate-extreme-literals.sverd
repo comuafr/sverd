@@ -1,0 +1,18 @@
+// error: '18446744073709551615' is matched twice
+// error: '-9223372036854775808' is matched twice
+// Duplicate literal arms are refused for every integer except the 64-bit extremes.
+fn f(x: u64) -> i32 {
+    match x {
+        18446744073709551615u64 => { return 1; }
+        18446744073709551615u64 => { return 2; }
+        _ => { return 0; }
+    }
+}
+fn g(x: i64) -> i32 {
+    match x {
+        -9223372036854775808 => { return 1; }
+        -9223372036854775808 => { return 2; }
+        _ => { return 0; }
+    }
+}
+fn main() -> i32 { return f(1u64) + g(1); }

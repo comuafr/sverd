@@ -1,0 +1,4 @@
+// two arguments of different types swapped.
+// error: expected 'i32', found 'f64'
+fn f(a: i32, b: f64) -> f64 { return b + a as f64; }
+fn main() -> i32 { if f(1.5, 2) > 0.0 { return 0; } return 1; }

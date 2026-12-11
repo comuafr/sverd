@@ -1,0 +1,16 @@
+// error: use of 'r' after 'b', which it refers to, went out of scope
+// `&mut r` wrapped in an `Option` is passed to a function that stores a view argument in it.
+// The store is not seen: the view of `b` outlives `b`.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn put(o: Option<&mut View<f64,1>>, x: View<f64,1>) {
+  match o { Option::Some(r) => { *r => x; } Option::None => {} }
+}
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut r = a.view();
+  {
+    let b = Array::<f64,1>::new(4);
+    put(Option::Some(&mut r), b.view());
+  }
+  return r[0] as i32;
+}

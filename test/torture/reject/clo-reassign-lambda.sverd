@@ -1,0 +1,7 @@
+// A variable holding a lambda cannot be assigned another lambda, even of the same signature.
+// error: each lambda has a type of its own
+fn main() -> i32 {
+    let mut f = [](x: i32) -> i32 { return x; };
+    f = [](x: i32) -> i32 { return x + 1; };
+    return f(0);
+}

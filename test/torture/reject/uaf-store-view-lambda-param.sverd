@@ -1,0 +1,14 @@
+// A captureless lambda stores its view argument through its &mut argument.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn put(out: &mut View<f64,1>, x: View<f64,1>) { *out => x; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut r = a.view();
+  let p = [](o: &mut View<f64,1>, x: View<f64,1>) { *o => x; };
+  {
+    let b = Array::<f64,1>::new(4);
+    p(&mut r, b.view());
+  }
+  return r[0] as i32;
+}
+// error: use of 'r' after 'b', which it refers to, went out of scope

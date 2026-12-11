@@ -1,0 +1,49 @@
+// Inclusive and exclusive prefix sums in f32/f64, a histogram by floor, and argmin/argmax with strict comparisons, against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn scan(a: View<f64, 1>, o: View<mut f64, 1>) { let mut s = 0.0; for i in 0..a.len() { s += a[i]; o[i] = s; } }
+[[noinline]] fn scanf(a: View<f32, 1>, o: View<mut f32, 1>) { let mut s = 0.0f32; for i in 0..a.len() { o[i] = s; s = s + a[i]; } }
+fn main() -> i32 {
+    let n = 100;
+    let mut a = Array::<f64, 1>::new(n); let mut o = Array::<f64, 1>::new(n);
+    let mut af = Array::<f32, 1>::new(n); let mut of = Array::<f32, 1>::new(n);
+    let mut hist = Array::<i64, 1>::new(10);
+    for k in 0..10 { hist[k] = 0; }
+    let mut s: i64 = 99;
+    for i in 0..n { s = lcg(s); a[i] = ((s / 64) % 100000) as f64 / 10007.0 - 4.0; af[i] = a[i] as f32; }
+    scan(a, o); scanf(af, of);
+    pr(o[n - 1]); pr(o[n / 2]); prf(of[n - 1]); prf(of[n / 3]);
+    for i in 0..n { let b = floor((a[i] + 4.0) * 1.0) as isize; let mut q = b; if q > 9 { q = 9; } hist[q] += 1; }
+    for k in 0..10 { pri(hist[k]); }
+    let mut imin = 0; let mut imax = 0;
+    for i in 1..n { if a[i] < a[imin] { imin = i; } if a[i] > a[imax] { imax = i; } }
+    pri(imin as i64); pri(imax as i64); pr(a[imin]); pr(a[imax]);
+    let mut c = 0; for i in 0..n { if af[i] >= 0.0f32 { c += 1; } } pri(c as i64);
+    return 0;
+}
+// stdout: 4065cb6667b5b5a6
+// stdout: 40578b8654e1a252
+// stdout: 432e4960
+// stdout: 422372b0
+// stdout: 12
+// stdout: 3
+// stdout: 8
+// stdout: 4
+// stdout: 11
+// stdout: 7
+// stdout: 12
+// stdout: 13
+// stdout: 19
+// stdout: 11
+// stdout: 29
+// stdout: 69
+// stdout: c00fce44b6a7f8d6
+// stdout: 4017e9e5a6838b0a
+// stdout: 73

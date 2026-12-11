@@ -1,0 +1,13 @@
+// A struct field of view type rebound to an inner-scope array; the sibling field is fine, the first read is refused.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct P { v: View<f64,1>, w: View<f64,1> }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut p = P { v: a.view(), w: a.view() };
+  {
+    let b = Array::<f64,1>::new(4);
+    p.w => b.view();
+  }
+  return p.v[0] as i32 + p.w[0] as i32;
+}
+// error: use of 'p' after 'b', which it refers to, went out of scope

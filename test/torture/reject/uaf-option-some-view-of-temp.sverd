@@ -1,0 +1,8 @@
+// A view of a temporary array wrapped in Option::Some.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk() -> Array<f64,1> { return Array::<f64,1>::new(4); }
+fn main() -> i32 {
+  let o = Option::Some(mk().view());
+  match o { Option::Some(x) => { return x[0] as i32; } Option::None => { return 0; } }
+}
+// error: cannot take a view of a temporary array

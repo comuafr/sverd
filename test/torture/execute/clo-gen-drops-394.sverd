@@ -1,0 +1,56 @@
+// Generated program (destructor generator, seed 394): closures capturing destructor-bearing values and other closures by move, consumed by a generic callee, moved by `let`, in blocks and loops with continue, break and early return; the destruction order is the model's.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn eat<F>(f: F, early: bool) -> i32 where F: fn() -> i32 {
+    if early { return 0; }
+    unsafe { printf("eat;"); }
+    return f();
+}
+fn main() -> i32 {
+    let acc0: isize = 1;
+    let r1 = mk(1);
+    {
+        let r2 = mk(2);
+        let c3 = []() -> i32 { return 0; };
+        unsafe { printf("c%d;", c3()); }
+        unsafe { printf("c%d;", c3()); }
+        let c4 = []() -> i32 { return 0; };
+    }
+    {
+        let c5 = []() -> i32 { return 0; };
+        let r6 = mk(3);
+        for lp7i in 0..1 {
+            let lp7: isize = lp7i;
+            for lp8i in 0..2 {
+                let lp8: isize = lp8i;
+                unsafe { printf("c%d;", c5()); }
+                let r9 = mk(4);
+                let c10 = [r9]() -> i32 { return r9.id; };
+                let r11 = mk(5);
+            }
+            unsafe { printf("c%d;", c5()); }
+            unsafe { printf("c%d;", c5()); }
+        }
+        let c12 = [c5, r6]() -> i32 { return c5() + r6.id; };
+        unsafe { printf("c%d;", c12()); }
+    }
+    let r13 = mk(6);
+    let c14 = [r1, r13]() -> i32 { return r1.id + r13.id; };
+    let c15 = [c14]() -> i32 { return c14(); };
+    let r16 = mk(7);
+    let _ec15 = eat(c15, true);
+    let c17 = [r16]() -> i32 { return r16.id; };
+    for lp18i in 0..3 {
+        let lp18: isize = lp18i;
+        if lp18 == 1 { return 0; }
+        {
+            unsafe { printf("c%d;", c17()); }
+            unsafe { printf("c%d;", c17()); }
+            if lp18 == 1 { return 0; }
+        }
+    }
+    return 0;
+}
+// stdout: c0;c0;d2;c0;d5;d4;c0;d5;d4;c0;c0;c3;d3;d1;d6;c7;c7;d7;

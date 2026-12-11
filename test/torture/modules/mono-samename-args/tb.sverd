@@ -1,0 +1,4 @@
+import lib;
+struct Tag { v: i8, w: f64 }
+impl Id<Tag> for Tag { fn id(x: &Tag) -> i64 { return x.v as i64 * 100 + x.w as i64; } }
+pub fn run_b() -> i64 { let b = wrap(Tag { v: 3i8, w: 4.0 }); return ident(&b); }

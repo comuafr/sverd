@@ -1,0 +1,12 @@
+// In a match on &mut m, an arm reassigns the subject and then reads its binding.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+enum Slot { Free, Held(Array<f64,1>) }
+fn main() -> i32 {
+  let mut m = Slot::Held(Array::<f64,1>::new(4));
+  match &mut m {
+    Slot::Held(r) => { m = Slot::Free; return r[0] as i32; }
+    _ => {}
+  }
+  return 0;
+}
+// error: use of 'r' after 'm', which it refers to, was assigned

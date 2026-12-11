@@ -1,0 +1,62 @@
+// Gradual underflow: halving to zero, subnormal products, sums and quotients, f64 and f32 (no flush-to-zero at any level), against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    let mut x = id(1.0); let mut n: i64 = 0;
+    while x > 0.0 { x = x * 0.5; n += 1; }
+    pri(n);
+    let mut y = idf(1.0f32); let mut m: i64 = 0;
+    while y > 0.0f32 { y = y * 0.5f32; m += 1; }
+    pri(m);
+    let tiny = id(4.9406564584124654e-324); let mn = id(2.2250738585072014e-308);
+    pr(tiny); pr(tiny + tiny); pr(tiny * 0.5); pr(tiny * 0.75 * 2.0); pr(mn - tiny); pr(mn - tiny + tiny);
+    pr(mn / 2.0); pr(mn / 3.0); pr(mn * 0.3); pr((mn - tiny) * 1.5); pr(tiny / 2.0 * 2.0); pr(id(3.0) * tiny);
+    pr(id(1.0e-310) / id(1.0e10)); pr(id(1.0e-310) * id(1.0e10)); pr(sqrt(id(1.0e-310))); pr(sqrt(tiny));
+    let ft = idf(1.4012984643248171e-45f32); let fm = idf(1.17549435e-38f32);
+    prf(ft); prf(ft + ft); prf(ft * 0.5f32); prf(fm - ft); prf(fm / 2.0f32); prf(fm / 3.0f32); prf(ft * 3.0f32); prf(sqrt(ft));
+    prf((tiny * 1.0e20) as f32); pr(ft as f64); pr((fm / 4.0f32) as f64); prf(id(1.0e-45) as f32); prf(id(7.0e-46) as f32); prf(id(7.1e-46) as f32);
+    let mut s = 0.0; let mut k = 0; while k < 1000 { s += tiny; k += 1; } pr(s);
+    return 0;
+}
+// stdout: 1075
+// stdout: 150
+// stdout: 0000000000000001
+// stdout: 0000000000000002
+// stdout: 0000000000000000
+// stdout: 0000000000000002
+// stdout: 000fffffffffffff
+// stdout: 0010000000000000
+// stdout: 0008000000000000
+// stdout: 0005555555555555
+// stdout: 0004cccccccccccd
+// stdout: 0017fffffffffffe
+// stdout: 0000000000000000
+// stdout: 0000000000000003
+// stdout: 00000000000007e8
+// stdout: 01a56e1fc2f8f346
+// stdout: 1fc1297872d9cbae
+// stdout: 1e60000000000000
+// stdout: 00000001
+// stdout: 00000002
+// stdout: 00000000
+// stdout: 007fffff
+// stdout: 00400000
+// stdout: 002aaaab
+// stdout: 00000003
+// stdout: 1a3504f3
+// stdout: 00000000
+// stdout: 36a0000000000000
+// stdout: 37f0000000000000
+// stdout: 00000001
+// stdout: 00000000
+// stdout: 00000001
+// stdout: 00000000000003e8

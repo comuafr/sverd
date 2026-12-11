@@ -1,0 +1,32 @@
+// A generic instantiated at reference types: &T, &mut T and Option<&T> over elements of different size and alignment (plan 3.9, 3.12)
+// stdout: 7 1 2.5 9 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Wide { a: i8, b: f64, c: bool }
+fn ident<T>(x: T) -> T { return x; }
+fn first<T>(x: &T, y: &T, c: bool) -> Option<&T> { if c { return Option::Some(x); } return Option::None; }
+fn or_else<T>(o: Option<&T>, d: T) -> T where T: Copy { match o { Option::Some(p) => { return *p; } Option::None => { return d; } } }
+fn put<T>(x: &mut T, v: T) { *x = v; }
+[[noinline]] fn pi(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    let mut n: i32 = pi(7);
+    let r = ident(&n);
+    let o1 = first(r, &n, pi(1) == 1);
+    let w = Wide { a: 3i8, b: 1.5, c: true };
+    let x = Wide { a: 4i8, b: 2.5, c: false };
+    let f: f64 = 2.5;
+    let o2 = first(&f, &f, pi(1) == 1);
+    let o3 = first(&w, &x, pi(1) == 0);
+    let mut cc = 0;
+    match o3 { Option::Some(p) => { cc = 100; } Option::None => { cc = 1; } }
+    let z = Wide { a: 9i8, b: 0.0, c: false };
+    let o5 = first(&z, &x, pi(1) == 1);
+    let mut got: i32 = 0;
+    match o5 { Option::Some(p) => { got = p.a as i32; } Option::None => { got = 0; } }
+    let o4: Option<&bool> = first(&w.c, &x.c, pi(1) == 1);
+    if or_else(o4, false) != true { return 1; }
+    let before = or_else(o1, 0);
+    let m = ident(&mut n);
+    put(m, 3);
+    unsafe { printf("%d %d %g %d %d\n", before, cc, or_else(o2, 0.0), got, n); }
+    return 0;
+}

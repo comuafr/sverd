@@ -1,0 +1,29 @@
+import lib;
+pub fn run2() {
+    let mut mv0: u8 = 116u8;
+    let mut mv1: Buf<Pair<bool, u32>, 2> = Buf::<Pair<bool, u32>, 2> { d: [Pair { a: false, b: 14384u32 }, Pair { a: true, b: 65533u32 }], k: -33i8 };
+    let mut mv2: u16 = 2964u16;
+    let mut mv3 = id(mv2);
+    let mut mv4: [2]Pair<bool, u32> = frombuf(mv1);
+    let mut mv5 = p2(mv2, mv3, mv1);
+    let mut mv6: Pair<Buf<Pair<bool, u32>, 2>, u16> = Pair::fst(&mv5);
+    let mut mv7 = rep::<u16, 2>(mv3);
+    let mut mv8 = tobuf(mv4, (-6i8));
+    let mut mv9 = Pair::with_a(mv6, mv1);
+    let mut mv10 = dbl(mv4);
+    let mut mv11 = tg2(&mv7);
+    let mut mv12 = cat(mv4, mv4);
+    show(1000, csg(&mv0));
+    show(1001, csg(&mv1));
+    show(1002, csg(&mv2));
+    show(1003, csg(&mv3));
+    show(1004, csg(&mv4));
+    show(1005, csg(&mv5));
+    show(1006, csg(&mv6));
+    show(1007, csg(&mv7));
+    show(1008, csg(&mv8));
+    show(1009, csg(&mv9));
+    show(1010, csg(&mv10));
+    show(1011, csg(&mv11));
+    show(1012, csg(&mv12));
+}

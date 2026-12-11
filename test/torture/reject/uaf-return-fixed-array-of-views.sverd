@@ -1,0 +1,5 @@
+// A fixed array of views of a local cannot be returned.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn f() -> [2]View<f64,1> { let a = Array::<f64,1>::new(4); return [a.view(), a.view()]; }
+fn main() -> i32 { return 0; }
+// error: cannot return a value that refers to the local variable 'a'

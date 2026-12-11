@@ -1,0 +1,32 @@
+// Enum payloads of different alignment inside generic structs, arrays and Options, rewritten through &mut (plan 3.9, 3.12)
+// stdout: 15 14 26 1042
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Pair<A, B> { a: A, b: B }
+enum W<A, B> { P(A), Q(B), R(A, B), Z }
+fn val<A, B>(w: &W<A, B>, fa: fn(A) -> i64, fb: fn(B) -> i64) -> i64 where A: Copy, B: Copy {
+    match *w { W::P(a) => { return fa(a); } W::Q(b) => { return fb(b) * 2; } W::R(a, b) => { return fa(a) + fb(b) * 3; } W::Z => { return -1; } }
+}
+fn ai8(x: i8) -> i64 { return x as i64; }
+fn af64(x: f64) -> i64 { return x as i64; }
+fn abool(x: bool) -> i64 { if x { return 1; } return 0; }
+fn au16(x: u16) -> i64 { return x as i64; }
+fn flip<A, B>(w: &mut W<A, B>, a: A, b: B) where A: Copy, B: Copy {
+    match *w { W::P(x) => { *w = W::Q(b); } W::Q(y) => { *w = W::R(a, y); } W::R(x, y) => { *w = W::Z; } W::Z => { *w = W::P(a); } }
+}
+[[noinline]] fn k(x: i8) -> i8 { return x; }
+fn main() -> i32 {
+    let mut a: W<i8, f64> = W::<i8, f64>::R(k(3), 4.0);
+    let mut b: W<bool, u16> = W::<bool, u16>::Q(7u16);
+    let mut c: [3]Pair<W<f64, i8>, Option<W<bool, u16>>> = [Pair { a: W::<f64, i8>::P(2.0), b: Option::Some(b) },
+        Pair { a: W::<f64, i8>::Z, b: Option::None }, Pair { a: W::<f64, i8>::R(1.0, k(-5)), b: Option::Some(W::<bool, u16>::R(true, 9u16)) }];
+    let t1 = val(&a, ai8, af64);
+    let t2 = val(&b, abool, au16);
+    flip(&mut a, k(1), 8.0);
+    flip(&mut b, false, 100u16);
+    flip(&mut c[1].a, 6.0, k(2));
+    let t3 = val(&a, ai8, af64) + val(&b, abool, au16) + val(&c[1].a, af64, ai8);
+    let mut t4: i64 = 0;
+    for i in 0..3 { match c[i].b { Option::Some(w) => { t4 += val(&w, abool, au16); } Option::None => { t4 += 1000; } } }
+    unsafe { printf("%ld %ld %ld %ld\n", t1, t2, t3, t4); }
+    return 0;
+}

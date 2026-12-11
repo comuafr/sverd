@@ -1,0 +1,37 @@
+// Function values: a table of fn pointers, lambdas and named functions mixed, an Option of fn, a struct holding one, recursion through a fn-pointer parameter, a callback receiving itself.
+struct Op { name: i32, f: fn(i64, i64) -> i64 }
+fn add(a: i64, b: i64) -> i64 { return a + b; }
+fn sub(a: i64, b: i64) -> i64 { return a - b; }
+fn pick(i: i32) -> Option<fn(i64, i64) -> i64> {
+    if i == 0 { return Option::Some(add); }
+    if i == 1 { return Option::Some([](a: i64, b: i64) -> i64 { return a * b; }); }
+    return Option::None;
+}
+fn fix(f: fn(fn(i64) -> i64, i64) -> i64, n: i64) -> i64 {
+    return f([](m: i64) -> i64 { return m; }, n);
+}
+fn count_down(self_: fn(i64, i64) -> i64, n: i64, acc: i64) -> i64 {
+    if n == 0 { return acc; }
+    return self_(n - 1, acc + n);
+}
+fn trampoline(n: i64, acc: i64) -> i64 { return count_down(trampoline, n, acc); }
+fn main() -> i32 {
+    let ops = [Op { name: 1, f: add }, Op { name: 2, f: sub }, Op { name: 3, f: [](a: i64, b: i64) -> i64 { return a * 10 + b; } }];
+    let mut t: i64 = 0;
+    for i in 0..3 { t = t * 7 + (ops[i].f)(8, 3); }
+    if t != ((0 * 7 + 11) * 7 + 5) * 7 + 83 { return 1; }
+    let mut s: i64 = 0;
+    for i in 0..3 {
+        match pick(i as i32) {
+            Option::Some(f) => { s += f(6, 7); }
+            Option::None => { s += 1000; }
+        }
+    }
+    if s != 13 + 42 + 1000 { return 2; }
+    if trampoline(100, 0) != 5050 { return 3; }
+    if fix([](g: fn(i64) -> i64, n: i64) -> i64 { return g(n) + g(n + 1); }, 4) != 9 { return 4; }
+    let o = ops[2];
+    let f = o.f;
+    if f(1, 2) != 12 || o.name != 3 { return 5; }
+    return 0;
+}

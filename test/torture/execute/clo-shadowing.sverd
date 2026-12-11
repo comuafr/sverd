@@ -1,0 +1,31 @@
+// Name resolution around lambdas: a local closure hides a function of the same name, a body `let` shadows a capture, nested blocks shadow it again, a match binding shadows a capture, a capture that has the name of a function hides it inside the body.
+fn x(a: i32) -> i32 { return a + 1000; }
+fn f(a: i32) -> i32 { return a + 1; }
+enum E { A(i32), B }
+fn main() -> i32 {
+    let k: i32 = 5;
+    if f(1) != 2 { return 1; }
+    let f = [k](a: i32) -> i32 { return a + k; };
+    if f(1) != 6 { return 2; }
+    let x: i32 = 3;
+    let g = [x](a: i32) -> i32 {
+        let x = a * 2;
+        let r = x + 1;
+        {
+            let x = r * 10;
+            if x != 70 { return 0 - 1; }
+        }
+        return x * 100 + r;
+    };
+    if g(3) != 607 || x != 3 { return 3; }
+    let e = E::A(4);
+    let h = [e, k](k2: i32) -> i32 {
+        match e { E::A(k) => { return k + k2 * 10; } E::B => { return 0; } }
+    };
+    if h(1) != 14 { return 4; }
+    let y: i32 = 9;
+    let z = [](y: i32) -> i32 { return x(y); };
+    let w = [x](a: i32) -> i32 { return x + a; };
+    if z(1) != 1001 || w(1) != 4 { return 5; }
+    return 0;
+}

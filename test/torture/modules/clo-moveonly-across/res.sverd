@@ -1,0 +1,8 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub struct Res { pub id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("d%d;", r.id); } }
+pub fn mk(i: i32) -> Res { return Res { id: i }; }
+pub fn eat<F>(f: F, k: i32) -> i32 where F: fn(i32) -> i32 { let r = f(k); unsafe { printf("eaten;"); } return r; }
+pub fn eat_ref<F>(f: &F, k: i32) -> i32 where F: fn(i32) -> i32 { return f(k) + f(k + 1); }
+pub fn skip<F>(f: F) where F: fn(i32) -> i32 { unsafe { printf("skipped;"); } }
+pub fn nl() { unsafe { printf("|\n"); } }

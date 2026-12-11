@@ -1,0 +1,27 @@
+// Move-only captures through a chain: a closure captured by move into a second closure, then into a third that is consumed by a generic callee; and `let g = f` moves a closure. Each T is destroyed exactly once, in capture order.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn eat<F>(f: F) -> i32 where F: fn() -> i32 { return f(); }
+fn main() -> i32 {
+    let a = mk(1);
+    let f = [a]() -> i32 { return a.id; };
+    let g = [f]() -> i32 { return f() + 10; };
+    let t = mk(7);
+    let h = [g, t]() -> i32 { return g() + t.id; };
+    let r = eat(h);
+    unsafe { printf("r=%d;", r); }
+    let b = mk(2);
+    let f2 = [b]() -> i32 { return b.id; };
+    let moved = f2;
+    unsafe { printf("moved;"); }
+    let c = mk(3);
+    let f3 = [c, moved]() -> i32 { return c.id + moved(); };
+    unsafe { printf("f3=%d;", f3()); }
+    unsafe { printf("end;\n"); }
+    if r != 18 { return 1; }
+    return 0;
+}
+// stdout: d1;d7;r=18;moved;f3=5;end;
+// stdout: d3;d2;

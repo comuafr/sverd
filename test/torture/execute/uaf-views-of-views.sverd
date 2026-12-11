@@ -1,0 +1,25 @@
+// Sub-views of sub-views passed through identity and pick, rebound in a loop to windows of a live array.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i + 1) as f64; } return a; }
+
+fn id(v: View<f64, 1>) -> View<f64, 1> { return v; }
+fn pick(a: View<f64, 1>, b: View<f64, 1>, c: bool) -> View<f64, 1> { return c ? a : b; }
+fn main() -> i32 {
+  let a = mk(8);
+  let b = mk(5);
+  let mut v = id(a[1..][..6][2..]);
+  if v.len() != 4 || v[0] != 4.0 { return 1; }
+  let mut s = 0.0;
+  for i in 0..5 {
+    {
+      let c = mk(3);
+      s += c[1];
+    }
+    v => pick(a[i..], b[..i + 1], i % 2 == 0);
+    s += v[0] + v.len() as f64;
+  }
+  // i even: a[i..], i odd: b[..i+1]
+  // i=0: 1+8 ; i=1: 1+2 ; i=2: 3+6 ; i=3: 1+4 ; i=4: 5+4 ; plus 5 * 2
+  if s != 9.0 + 3.0 + 9.0 + 5.0 + 9.0 + 10.0 { return 2; }
+  return 0;
+}

@@ -1,0 +1,7 @@
+// A by-copy capture is not modifiable in the body (plan §3.8): calling a closure does not change it.
+// error: cannot assign to 'n'
+fn main() -> i32 {
+    let mut n: i32 = 1;
+    let f = [n]() -> i32 { n += 1; return n; };
+    return f();
+}

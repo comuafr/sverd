@@ -1,0 +1,73 @@
+// Signed zeros through arithmetic, sqrt, floor, ceil, abs, negation, multiplication and division, f64 and f32, bit patterns against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+fn main() -> i32 {
+    let pz = id(0.0); let nz = id(-0.0); let one = id(1.0); let inf = one / pz;
+    pr(pz + nz); pr(nz + nz); pr(nz + pz); pr(pz - pz); pr(nz - pz); pr(nz - nz); pr(-pz);
+    pr(pz * -one); pr(nz * -one); pr(nz * nz); pr(pz / -one); pr(nz / one); pr(one / nz); pr(-one / nz);
+    pr(sqrt(nz)); pr(sqrt(pz)); pr(floor(-0.25 + pz)); pr(ceil(-0.25)); pr(ceil(nz)); pr(floor(nz)); pr(abs(nz)); pr(abs(-pz));
+    pr(floor(id(-0.0) * 3.0)); pr(ceil(id(-0.5))); pri(isnan(pz * inf * nz)); pri(isnan(-inf + inf * 0.0 + 1.0)); pri(isnan(inf - inf + 1.0));
+    let z = idf(0.0f32); let m = idf(-0.0f32);
+    prf(z + m); prf(m + m); prf(z - z); prf(m - z); prf(-z); prf(m * m); prf(z * -1.0f32); prf(m / 3.0f32); prf(1.0f32 / m);
+    prf(sqrt(m)); prf(abs(m)); prf(ceil(-0.5f32)); prf(floor(m));
+    pr(m as f64); pr((nz as f32) as f64); prf((-1.0e-50 * one) as f32); prf((id(1.0e-50) * -1.0) as f32);
+    if pz == nz { pri(1); } else { pri(0); }
+    if (1.0 / pz) == (1.0 / nz) { pri(1); } else { pri(0); }
+    return 0;
+}
+fn isnan(x: f64) -> i64 { if x != x { return 1; } return 0; }
+// stdout: 0000000000000000
+// stdout: 8000000000000000
+// stdout: 0000000000000000
+// stdout: 0000000000000000
+// stdout: 8000000000000000
+// stdout: 0000000000000000
+// stdout: 8000000000000000
+// stdout: 8000000000000000
+// stdout: 0000000000000000
+// stdout: 0000000000000000
+// stdout: 8000000000000000
+// stdout: 8000000000000000
+// stdout: fff0000000000000
+// stdout: 7ff0000000000000
+// stdout: 8000000000000000
+// stdout: 0000000000000000
+// stdout: bff0000000000000
+// stdout: 8000000000000000
+// stdout: 8000000000000000
+// stdout: 8000000000000000
+// stdout: 0000000000000000
+// stdout: 0000000000000000
+// stdout: 8000000000000000
+// stdout: 8000000000000000
+// stdout: 1
+// stdout: 1
+// stdout: 1
+// stdout: 00000000
+// stdout: 80000000
+// stdout: 00000000
+// stdout: 80000000
+// stdout: 80000000
+// stdout: 00000000
+// stdout: 80000000
+// stdout: 80000000
+// stdout: ff800000
+// stdout: 80000000
+// stdout: 00000000
+// stdout: 80000000
+// stdout: 80000000
+// stdout: 8000000000000000
+// stdout: 8000000000000000
+// stdout: 80000000
+// stdout: 80000000
+// stdout: 1
+// stdout: 0

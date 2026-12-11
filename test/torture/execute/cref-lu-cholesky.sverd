@@ -1,0 +1,71 @@
+// LU factorisation without pivoting, forward and back substitution, and Cholesky, on diagonally dominant matrices, against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn lu(a: View<mut f64, 2>) {
+    let n = a.extent(0);
+    for k in 0..n {
+        for i in k + 1..n {
+            a[i, k] = a[i, k] / a[k, k];
+            for j in k + 1..n { a[i, j] = a[i, j] - mul(a[i, k], a[k, j]); }
+        }
+    }
+}
+[[noinline]] fn solve(a: View<f64, 2>, b: View<mut f64, 1>) {
+    let n = a.extent(0);
+    for i in 0..n { for j in 0..i { b[i] = b[i] - mul(a[i, j], b[j]); } }
+    for ii in 0..n { let i = n - 1 - ii; for j in i + 1..n { b[i] = b[i] - mul(a[i, j], b[j]); } b[i] = b[i] / a[i, i]; }
+}
+[[noinline]] fn chol(a: View<mut f64, 2>) {
+    let n = a.extent(0);
+    for j in 0..n {
+        let mut d = a[j, j];
+        for k in 0..j { d = d - mul(a[j, k], a[j, k]); }
+        a[j, j] = sqrt(d);
+        for i in j + 1..n {
+            let mut s = a[i, j];
+            for k in 0..j { s = s - mul(a[i, k], a[j, k]); }
+            a[i, j] = s / a[j, j];
+        }
+    }
+}
+fn main() -> i32 {
+    let n = 8;
+    let mut a = Array::<f64, 2>::new(n, n); let mut s = Array::<f64, 2>::new(n, n); let mut b = Array::<f64, 1>::new(n);
+    let mut x: i64 = 11;
+    for i in 0..n { for j in 0..n { x = lcg(x); a[i, j] = ((x / 8) % 2001 - 1000) as f64 / 250.0; } }
+    for i in 0..n { for j in 0..n { let t = if_big(i, j); s[i, j] = a[i, j] + a[j, i] + t; } }
+    for i in 0..n { a[i, i] = a[i, i] + 40.0; b[i] = (i as f64) * 0.5 - 1.0; }
+    lu(a); solve(a, b);
+    for i in 0..n { pr(b[i]); }
+    pr(a[n - 1, n - 1]); pr(a[3, 1]);
+    chol(s);
+    for i in 0..n { pr(s[i, i]); } pr(s[n - 1, 2]);
+    return 0;
+}
+fn if_big(i: isize, j: isize) -> f64 { if i == j { return 60.0; } return 0.0; }
+// stdout: bf97a64c6352fc89
+// stdout: bf9003a855c1e3ba
+// stdout: bf70908c2d90c0bd
+// stdout: 3f99834d2a072e0d
+// stdout: 3f95d8bd72dd5b8b
+// stdout: 3fa27030c40b78f4
+// stdout: 3fa7c2286e3b5e38
+// stdout: 3fb0f3dfbf2dc0a9
+// stdout: 4043b20cf0ae1aed
+// stdout: 3fa484d60b15f3fd
+// stdout: 401d43506b5f9374
+// stdout: 401db4ee4ac73861
+// stdout: 401cbc6bbe7c05bb
+// stdout: 401fe2110e5ddfe4
+// stdout: 402057645a24a17f
+// stdout: 401e92688e422be0
+// stdout: 401cc697a27cfb14
+// stdout: 401e510d7b1c842a
+// stdout: 3fc3d53b3b6186a9

@@ -1,0 +1,30 @@
+// A by-copy capture is a snapshot: later reassignment of the variable, of a struct field or of an array element does not reach the closure; by-reference captures see everything.
+struct P { a: i8, b: i64, c: i16 }
+[[noinline]] fn id(x: i64) -> i64 { return x; }
+fn main() -> i32 {
+    let mut n: i64 = id(10);
+    let mut p = P { a: 1 as i8, b: id(20), c: 3 as i16 };
+    let mut arr: [4]i32 = [1 as i32, 2 as i32, 3 as i32, 4 as i32];
+    let by_copy = [n, p, arr]() -> i64 { return n + p.b + (p.a as i64) + (arr[3] as i64) + (arr[0] as i64); };
+    let by_ref = [&n, &p, &arr]() -> i64 { return *n + p.b + (p.a as i64) + (arr[3] as i64) + (arr[0] as i64); };
+    if by_copy() != 36 || by_ref() != 36 { return 1; }
+    n = id(1000);
+    p.b = id(2000);
+    p.a = 7 as i8;
+    arr[3] = 40 as i32;
+    arr[0] = 100 as i32;
+    if by_copy() != 36 { return 2; }
+    if by_ref() != 1000 + 2000 + 7 + 40 + 100 { return 3; }
+    let again = [n]() -> i64 { return n; };
+    n = id(5);
+    let third = [n]() -> i64 { return n; };
+    n = id(6);
+    if again() != 1000 || third() != 5 || n != 6 { return 4; }
+    let mut total: i64 = 0;
+    for i in 0..4 {
+        let k = [i]() -> isize { return i * i; };
+        total += k() as i64;
+    }
+    if total != 14 { return 5; }
+    return 0;
+}

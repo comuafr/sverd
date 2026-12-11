@@ -1,0 +1,4 @@
+// the same variable twice as &mut in one call.
+// error: arguments 1 and 2 may overlap
+fn two(a: &mut i32, b: &mut i32) { *a = *b; }
+fn main() -> i32 { let mut n: i32 = 1; two(&mut n, &mut n); return 0; }

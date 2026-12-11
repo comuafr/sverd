@@ -1,0 +1,5 @@
+// Moving an Array out of a match binding by reference.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn f(r: &mut Option<Array<f64,1>>) -> Array<f64,1> { match r { Option::Some(x) => { return *x; } Option::None => { return Array::<f64,1>::new(1); } } }
+fn main() -> i32 { return 0; }
+// error: cannot move a value of type 'Array<f64, 1>' out of a reference

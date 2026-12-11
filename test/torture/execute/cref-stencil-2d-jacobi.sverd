@@ -1,0 +1,44 @@
+// 2D five-point Jacobi sweep on a matrix, interior as a loop nest, f64; checksum of rows against C (division only).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn jac(u: View<f64, 2>, v: View<mut f64, 2>) {
+    let n = u.extent(0); let m = u.extent(1);
+    for i in 1..n - 1 {
+        for j in 1..m - 1 {
+            v[i, j] = ((u[i - 1, j] + u[i + 1, j]) + (u[i, j - 1] + u[i, j + 1])) / 4.0;
+        }
+    }
+}
+fn main() -> i32 {
+    let n = 12; let m = 9;
+    let mut u = Array::<f64, 2>::new(n, m); let mut v = Array::<f64, 2>::new(n, m);
+    for i in 0..n { for j in 0..m {
+        u[i, j] = 0.0; if i == 0 { u[i, j] = 1.0 + (j as f64) / 3.0; } if j == m - 1 { u[i, j] = 0.7; }
+        v[i, j] = u[i, j];
+    } }
+    for s in 0..25 { jac(u, v); jac(v, u); }
+    for i in 0..n { let mut r = 0.0; for j in 0..m { r += u[i, j]; } pr(r); }
+    pr(u[5, 4]); pr(u[n - 2, m - 2]);
+    return 0;
+}
+// stdout: 4032088888888888
+// stdout: 4027facedc5c7ea1
+// stdout: 4021bb9c9ae1bee2
+// stdout: 401b4986772bfb78
+// stdout: 4015c22fd928819f
+// stdout: 4011eb7b03e3e00a
+// stdout: 400e4cacee3c5fec
+// stdout: 400a003a16f38a78
+// stdout: 40063682476eca28
+// stdout: 40023965edf9b370
+// stdout: 3ffa527c4388dcca
+// stdout: 3fe6666666666666
+// stdout: 3fe386e000bf5e02
+// stdout: 3fd66667cbc2b359

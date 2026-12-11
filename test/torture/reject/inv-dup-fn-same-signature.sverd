@@ -1,0 +1,5 @@
+// two functions with the same signature.
+// error: redefinition of function 'f'
+fn f(a: i32) -> i32 { return a; }
+fn f(a: i32) -> i32 { return a + 1; }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,8 @@
+// a move-only value moved on every iteration.
+// error: use of 'a' after it was moved
+fn eat(a: Array<i32, 1>) { }
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(3);
+    for i in 0..2 { eat(a); }
+    return 0;
+}

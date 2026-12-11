@@ -1,0 +1,29 @@
+// reduce(+), reduce(min/max) and a plain strict loop against C reference values: strict loop exact in the bits of the sum, reduce within tolerance (plan 3.11, 3.13).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn fill(x: View<mut f64, 1>, y: View<mut f64, 1>) {
+    let mut s: i64 = 21;
+    for i in 0..x.len() {
+        s = lcg(s); x[i] = (((s / 8) % 20001 - 10000) as f64) / 1009.0;
+        s = lcg(s); y[i] = (((s / 8) % 20001 - 10000) as f64) / 997.0;
+    }
+}
+[[noinline]] fn strict_sum(x: View<f64, 1>) -> f64 { let mut s = 0.0; for i in 0..x.len() { s += x[i]; } return s; }
+[[noinline]] fn red_sum(x: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in 0..x.len() { s += x[i]; } return s; }
+[[noinline]] fn red_dot(x: View<f64, 1>, y: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in 0..x.len() { s += x[i] * y[i]; } return s; }
+[[noinline]] fn red_min(x: View<f64, 1>) -> f64 { let mut m = x[0]; reduce(min: m) for i in 0..x.len() { m = min(m, x[i]); } return m; }
+[[noinline]] fn red_max(x: View<f64, 1>) -> f64 { let mut m = x[0]; reduce(max: m) for i in 0..x.len() { m = max(m, x[i]); } return m; }
+fn near(a: f64, b: f64) -> bool { return abs(a - b) <= 1.0e-9; }
+fn main() -> i32 {
+    let mut x = Array::<f64, 1>::new(1000);
+    let mut y = Array::<f64, 1>::new(1000);
+    fill(x, y);
+    if strict_sum(x) != -25.008919722497538 { return 1; }
+    if !near(red_sum(x), -25.008919722497538) { return 2; }
+    if !near(red_dot(x, y), -1113.4691100059347) { return 3; }
+    if red_min(x) != -9.9048562933597619 { return 4; }
+    if red_max(x) != 9.9018830525272552 { return 5; }
+    unsafe { printf("ok\n"); }
+    return 0;
+}
+// stdout: ok

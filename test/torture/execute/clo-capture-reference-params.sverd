@@ -1,0 +1,25 @@
+// Capturing a reference parameter by copy (&mut T and &T): the closure writes or reads through it; the owner keeps using the reference between calls; a loop index captured with `&` and a sum captured with `&mut` in the same lambda.
+fn bump(r: &mut i64) -> i64 {
+    let g = [r](d: i64) { *r += d; };
+    g(1);
+    *r += 100;
+    g(2);
+    return *r;
+}
+fn peek(r: &i64) -> i64 {
+    let g = [r](d: i64) -> i64 { return *r + d; };
+    return g(1) + g(2);
+}
+fn main() -> i32 {
+    let mut n: i64 = 10;
+    if bump(&mut n) != 113 || n != 113 { return 1; }
+    if peek(&n) != 114 + 115 { return 2; }
+    let mut s: i64 = 0;
+    for i in 0..4 {
+        let g = [&i, &mut s]() { *s += (*i as i64) * 10; };
+        g();
+        g();
+    }
+    if s != 120 { return 3; }
+    return 0;
+}

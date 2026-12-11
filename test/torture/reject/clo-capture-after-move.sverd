@@ -1,0 +1,10 @@
+// A move-only value captured twice by move.
+// error: use of 't' after it was moved
+struct T { id: i32 }
+fn drop(t: &mut T) { }
+fn main() -> i32 {
+    let t = T { id: 1 };
+    let f = [t]() -> i32 { return 1; };
+    let g = [t]() -> i32 { return 2; };
+    return f() + g();
+}

@@ -1,0 +1,145 @@
+// Generated program (seed 40154): generic structs, enums, value parameters, concepts with an associated type and lambdas nested at random, checksums checked against a Python model (plan 3.9)
+// stdout: 0 767631
+// stdout: 1 -4
+// stdout: 2 4
+// stdout: 3 -4
+// stdout: 4 20808
+// stdout: 5 27
+// stdout: 6 32
+// stdout: 7 248
+// stdout: 8 186053
+// stdout: 9 -4
+// stdout: 10 32
+// stdout: 11 0
+// stdout: 12 767631
+// stdout: 13 767631
+// stdout: 14 20808
+// stdout: 15 2040
+struct Pair<A, B> { a: A, b: B }
+struct Buf<T, N: isize> { d: [N]T, k: i8 }
+struct Cx<T> { re: T, im: T }
+struct Wide { a: i8, b: f64, c: bool }
+enum Color { Red, Green, Blue }
+enum W<A, B> { P(A), Q(B), R(A, B), Z }
+concept Cs<T> requires Copy<T> { type Tag: Copy; fn cs(x: &T) -> i64; fn tag(x: &T) -> T::Tag; }
+concept Num<T> requires Copy<T> { type Real: Copy; fn nadd(a: T, b: T) -> T; fn nmul(a: T, b: T) -> T; fn nre(x: &T) -> T::Real; }
+impl Num<i32> for i32 { type Real = i64; fn nadd(a: i32, b: i32) -> i32 { return a + b; } fn nmul(a: i32, b: i32) -> i32 { return a * b; } fn nre(x: &i32) -> i64 { return *x as i64; } }
+impl Num<i64> for i64 { type Real = i64; fn nadd(a: i64, b: i64) -> i64 { return a + b; } fn nmul(a: i64, b: i64) -> i64 { return a * b; } fn nre(x: &i64) -> i64 { return *x; } }
+impl Num<f32> for f32 { type Real = f64; fn nadd(a: f32, b: f32) -> f32 { return a + b; } fn nmul(a: f32, b: f32) -> f32 { return a * b; } fn nre(x: &f32) -> f64 { return *x as f64; } }
+impl Num<f64> for f64 { type Real = f64; fn nadd(a: f64, b: f64) -> f64 { return a + b; } fn nmul(a: f64, b: f64) -> f64 { return a * b; } fn nre(x: &f64) -> f64 { return *x; } }
+impl Num<Cx<i32>> for Cx<i32> { type Real = i64; fn nadd(a: Cx<i32>, b: Cx<i32>) -> Cx<i32> { return Cx { re: a.re + b.re, im: a.im + b.im }; } fn nmul(a: Cx<i32>, b: Cx<i32>) -> Cx<i32> { return Cx { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }; } fn nre(x: &Cx<i32>) -> i64 { return x.re as i64; } }
+impl Num<Cx<i64>> for Cx<i64> { type Real = i64; fn nadd(a: Cx<i64>, b: Cx<i64>) -> Cx<i64> { return Cx { re: a.re + b.re, im: a.im + b.im }; } fn nmul(a: Cx<i64>, b: Cx<i64>) -> Cx<i64> { return Cx { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }; } fn nre(x: &Cx<i64>) -> i64 { return x.re; } }
+impl Num<Cx<f64>> for Cx<f64> { type Real = f64; fn nadd(a: Cx<f64>, b: Cx<f64>) -> Cx<f64> { return Cx { re: a.re + b.re, im: a.im + b.im }; } fn nmul(a: Cx<f64>, b: Cx<f64>) -> Cx<f64> { return Cx { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }; } fn nre(x: &Cx<f64>) -> f64 { return x.re; } }
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn show(i: i32, v: i64) { unsafe { printf("%d %ld\n", i, v); } }
+[[noinline]] fn id<T>(x: T) -> T where T: Copy { return x; }
+fn mk<A, B>(a: A, b: B) -> Pair<A, B> { return Pair { a: a, b: b }; }
+fn swap<A, B>(p: Pair<A, B>) -> Pair<B, A> where A: Copy, B: Copy { return Pair { a: p.b, b: p.a }; }
+fn tagged<A>(a: A, t: i8) -> Pair<Pair<i8, A>, A> where A: Copy { return Pair { a: Pair { a: t, b: a }, b: a }; }
+fn some<T>(x: T) -> Option<T> { return Option::Some(x); }
+fn flat<T>(o: Option<Option<T>>) -> Option<T> where T: Copy { match o { Option::Some(i) => { return i; } Option::None => { return Option::None; } } }
+fn orelse<T>(o: Option<T>, d: T) -> T where T: Copy { match o { Option::Some(v) => { return v; } Option::None => { return d; } } }
+fn mkp<A, B>(a: A) -> W<A, B> { return W::P(a); }
+fn mkq<A, B>(b: B) -> W<A, B> { return W::Q(b); }
+fn mkr<A, B>(a: A, b: B) -> W<A, B> { return W::R(a, b); }
+fn flipw<A, B>(w: W<A, B>) -> W<B, A> where A: Copy, B: Copy { match w { W::P(a) => { return W::Q(a); } W::Q(b) => { return W::P(b); } W::R(a, b) => { return W::R(b, a); } W::Z => { return W::Z; } } }
+fn leftw<A, B>(w: W<A, B>, d: A) -> A where A: Copy, B: Copy { match w { W::P(a) => { return a; } W::Q(b) => { return d; } W::R(a, b) => { return a; } W::Z => { return d; } } }
+fn rep<T, N: isize>(x: T) -> [N]T where T: Copy { return [x; N]; }
+fn dbl<T, N: isize>(a: [N]T) -> [N * 2]T where T: Copy, N > 0 { let mut r: [N * 2]T = [a[0]; N * 2]; for i in 0..N { r[i] = a[i]; r[N * 2 - 1 - i] = a[i]; } return r; }
+fn head<T, N: isize>(a: [N]T) -> T where T: Copy, N > 0 { return a[0]; }
+fn last<T, N: isize>(a: &[N]T) -> T where T: Copy, N > 0 { return a[N - 1]; }
+fn tobuf<T, N: isize>(a: [N]T, k: i8) -> Buf<T, N> where T: Copy { return Buf { d: a, k: k }; }
+fn frombuf<T, N: isize>(b: Buf<T, N>) -> [N]T where T: Copy { return b.d; }
+fn okk<A, B>(a: A) -> Result<A, B> { return Result::Ok(a); }
+fn errr<A, B>(b: B) -> Result<A, B> { return Result::Err(b); }
+fn res_to_opt<A, B>(r: Result<A, B>) -> Option<A> where A: Copy, B: Copy { match r { Result::Ok(a) => { return Option::Some(a); } Result::Err(b) => { return Option::None; } } }
+fn csg<T>(x: &T) -> i64 where T: Cs { return cs(x); }
+fn csv<T>(x: T) -> i64 where T: Cs { return cs(&x); }
+fn tg<T>(x: &T) -> T::Tag where T: Cs { return tag(x); }
+fn tg2<T>(x: &T) -> Pair<T::Tag, T::Tag> where T: Cs { return Pair { a: tag(x), b: tag(x) }; }
+fn setpair<A, B>(p: &mut Pair<A, B>, a: A, b: B) { p.a = a; p.b = b; }
+fn setarr<T, N: isize>(a: &mut [N]T, i: isize, v: T) where T: Copy { a[i] = v; }
+fn bump<T>(x: &mut T, y: T) -> T where T: Copy { let o = *x; *x = y; return o; }
+fn apply<T, U, F>(f: F, x: T) -> U where F: fn(T) -> U { return f(x); }
+fn maparr<T, U, N: isize, F>(a: [N]T, f: F) -> [N]U where T: Copy, U: Copy, N > 0, F: fn(T) -> U { let mut r: [N]U = [f(a[0]); N]; for i in 0..N { r[i] = f(a[i]); } return r; }
+fn mapo<T, U, F>(o: Option<T>, f: F) -> Option<U> where F: fn(T) -> U { match o { Option::Some(v) => { return Option::Some(f(v)); } Option::None => { return Option::None; } } }
+fn poly<T>(x: T) -> T where T: Num { return nadd(nmul(x, x), x); }
+fn quad<T>(x: T) -> T where T: Num { return poly(poly(x)); }
+fn dot<T, N: isize>(a: &[N]T, b: &[N]T) -> T where T: Num, N > 0 { let mut t = nmul(a[0], b[0]); for i in 1..N { t = nadd(t, nmul(a[i], b[i])); } return t; }
+fn rdot<T, N: isize>(a: &[N]T, b: &[N]T) -> T::Real where T: Num, N > 0 { let d = dot(a, b); return nre(&d); }
+fn p1<A, B>(a: A, b: B) -> Pair<B, A> where A: Copy, B: Copy { return swap(mk(a, b)); }
+fn p2<A, B, C>(a: A, b: B, c: C) -> Pair<Pair<C, A>, B> { return mk(mk(c, a), b); }
+fn p3<T>(x: T) -> Pair<Option<Pair<i8, T>>, [2]T> where T: Copy { return Pair { a: some(mk(3i8, x)), b: [x, x] }; }
+fn p4<A, B>(a: A, b: B) -> Pair<Pair<B, i8>, Pair<A, A>> where A: Copy { return Pair { a: mk(b, 7i8), b: Pair { a: a, b: a } }; }
+fn p5<A, B>(a: A, b: B) -> Pair<Option<A>, Result<B, A>> where A: Copy { return Pair { a: some(a), b: Result::Err(a) }; }
+fn cl<T>(x: &T) -> T where T: Clone { return x.clone(); }
+[[noinline]] fn nb(b: bool) -> bool { return b; }
+fn sel<T>(x: &T, y: &T, c: bool) -> Option<&T> { if c { return Option::Some(x); } return Option::Some(y); }
+fn pick<T>(x: &T, y: &T, c: bool, d: T) -> T where T: Copy { match sel(x, y, c) { Option::Some(p) => { return *p; } Option::None => { return d; } } }
+impl<A, B> Pair<A, B> {
+    fn sw(p: &Pair<A, B>) -> Pair<B, A> where A: Copy, B: Copy { return Pair { a: p.b, b: p.a }; }
+    fn fst(p: &Pair<A, B>) -> A where A: Copy { return p.a; }
+    fn with_a(p: Pair<A, B>, a: A) -> Pair<A, B> where B: Copy { return Pair { a: a, b: p.b }; }
+}
+impl<T, N: isize> Buf<T, N> {
+    fn cap(b: &Buf<T, N>) -> isize { return N; }
+    fn at(b: &Buf<T, N>, i: isize) -> T where T: Copy { return b.d[i]; }
+    fn set(b: &mut Buf<T, N>, i: isize, v: T) where T: Copy { b.d[i] = v; }
+}
+fn cat<T, M: isize, N: isize>(a: [M]T, b: [N]T) -> [M + N]T where T: Copy, M > 0, N > 0 { let mut r: [M + N]T = [a[0]; M + N]; for i in 0..M { r[i] = a[i]; } for j in 0..N { r[M + j] = b[j]; } return r; }
+fn tile<T, N: isize>(a: [N]T) -> [N * N]T where T: Copy, N > 0 { let mut r: [N * N]T = [a[0]; N * N]; for i in 0..N { for j in 0..N { r[i * N + j] = a[j]; } } return r; }
+fn sumv<T>(a: View<T, 1>) -> i64 where T: Cs { let mut s: i64 = 0; for i in 0..a.len() { s = (s * 3 + csg(&a[i])) % 1000003; } return s; }
+impl Cs<Cx<f64>> for Cx<f64> { type Tag = i16; fn cs(x: &Cx<f64>) -> i64 { return (csg(&x.re) * 3 + csg(&x.im)) % 1000003; } fn tag(x: &Cx<f64>) -> i16 { return (((csg(x) % 100) + 100) % 100) as i16; } }
+impl Cs<f64> for f64 { type Tag = u8; fn cs(x: &f64) -> i64 { return (*x * 4.0) as i64; } fn tag(x: &f64) -> u8 { return (((csg(x) % 100) + 100) % 100) as u8; } }
+impl Cs<W<[3]Color, f32>> for W<[3]Color, f32> { type Tag = u8; fn cs(x: &W<[3]Color, f32>) -> i64 { match *x { W::P(a) => { return (csg(&a) * 11 + 1) % 1000003; } W::Q(b) => { return (csg(&b) * 13 + 2) % 1000003; } W::R(a, b) => { return ((csg(&a) * 17 + csg(&b)) * 19 + 3) % 1000003; } W::Z => { return 4; } } } fn tag(x: &W<[3]Color, f32>) -> u8 { return (((csg(x) % 100) + 100) % 100) as u8; } }
+impl Cs<[3]Color> for [3]Color { type Tag = i32; fn cs(x: &[3]Color) -> i64 { let mut s: i64 = 0; for i in 0..3 { s = (s * 7 + csg(&x[i])) % 1000003; } return s; } fn tag(x: &[3]Color) -> i32 { return (((csg(x) % 100) + 100) % 100) as i32; } }
+impl Cs<Color> for Color { type Tag = i16; fn cs(x: &Color) -> i64 { match *x { Color::Red => { return 0; } Color::Green => { return 1; } Color::Blue => { return 2; } } } fn tag(x: &Color) -> i16 { return (((csg(x) % 100) + 100) % 100) as i16; } }
+impl Cs<f32> for f32 { type Tag = u32; fn cs(x: &f32) -> i64 { return (*x * 4.0f32) as i64; } fn tag(x: &f32) -> u32 { return (((csg(x) % 100) + 100) % 100) as u32; } }
+impl Cs<Option<Cx<f64>>> for Option<Cx<f64>> { type Tag = i8; fn cs(x: &Option<Cx<f64>>) -> i64 { match *x { Option::Some(v) => { return (csg(&v) * 5 + 7) % 1000003; } Option::None => { return 2; } } } fn tag(x: &Option<Cx<f64>>) -> i8 { return (((csg(x) % 100) + 100) % 100) as i8; } }
+impl Cs<Pair<u8, u8>> for Pair<u8, u8> { type Tag = u8; fn cs(x: &Pair<u8, u8>) -> i64 { return (csg(&x.a) * 3 + csg(&x.b)) % 1000003; } fn tag(x: &Pair<u8, u8>) -> u8 { return (((csg(x) % 100) + 100) % 100) as u8; } }
+impl Cs<u8> for u8 { type Tag = u32; fn cs(x: &u8) -> i64 { return *x as i64; } fn tag(x: &u8) -> u32 { return (((csg(x) % 100) + 100) % 100) as u32; } }
+impl Cs<Pair<Option<Pair<i8, Cx<f64>>>, [2]Cx<f64>>> for Pair<Option<Pair<i8, Cx<f64>>>, [2]Cx<f64>> { type Tag = i8; fn cs(x: &Pair<Option<Pair<i8, Cx<f64>>>, [2]Cx<f64>>) -> i64 { return (csg(&x.a) * 3 + csg(&x.b)) % 1000003; } fn tag(x: &Pair<Option<Pair<i8, Cx<f64>>>, [2]Cx<f64>>) -> i8 { return (((csg(x) % 100) + 100) % 100) as i8; } }
+impl Cs<Option<Pair<i8, Cx<f64>>>> for Option<Pair<i8, Cx<f64>>> { type Tag = u32; fn cs(x: &Option<Pair<i8, Cx<f64>>>) -> i64 { match *x { Option::Some(v) => { return (csg(&v) * 5 + 7) % 1000003; } Option::None => { return 2; } } } fn tag(x: &Option<Pair<i8, Cx<f64>>>) -> u32 { return (((csg(x) % 100) + 100) % 100) as u32; } }
+impl Cs<Pair<i8, Cx<f64>>> for Pair<i8, Cx<f64>> { type Tag = i8; fn cs(x: &Pair<i8, Cx<f64>>) -> i64 { return (csg(&x.a) * 3 + csg(&x.b)) % 1000003; } fn tag(x: &Pair<i8, Cx<f64>>) -> i8 { return (((csg(x) % 100) + 100) % 100) as i8; } }
+impl Cs<i8> for i8 { type Tag = u32; fn cs(x: &i8) -> i64 { return *x as i64; } fn tag(x: &i8) -> u32 { return (((csg(x) % 100) + 100) % 100) as u32; } }
+impl Cs<[2]Cx<f64>> for [2]Cx<f64> { type Tag = i16; fn cs(x: &[2]Cx<f64>) -> i64 { let mut s: i64 = 0; for i in 0..2 { s = (s * 7 + csg(&x[i])) % 1000003; } return s; } fn tag(x: &[2]Cx<f64>) -> i16 { return (((csg(x) % 100) + 100) % 100) as i16; } }
+impl Cs<[3]W<[3]Color, f32>> for [3]W<[3]Color, f32> { type Tag = u32; fn cs(x: &[3]W<[3]Color, f32>) -> i64 { let mut s: i64 = 0; for i in 0..3 { s = (s * 7 + csg(&x[i])) % 1000003; } return s; } fn tag(x: &[3]W<[3]Color, f32>) -> u32 { return (((csg(x) % 100) + 100) % 100) as u32; } }
+impl Cs<Buf<W<[3]Color, f32>, 3>> for Buf<W<[3]Color, f32>, 3> { type Tag = u8; fn cs(x: &Buf<W<[3]Color, f32>, 3>) -> i64 { return (csg(&x.d) * 31 + x.k as i64) % 1000003; } fn tag(x: &Buf<W<[3]Color, f32>, 3>) -> u8 { return (((csg(x) % 100) + 100) % 100) as u8; } }
+impl Cs<[6]W<[3]Color, f32>> for [6]W<[3]Color, f32> { type Tag = i32; fn cs(x: &[6]W<[3]Color, f32>) -> i64 { let mut s: i64 = 0; for i in 0..6 { s = (s * 7 + csg(&x[i])) % 1000003; } return s; } fn tag(x: &[6]W<[3]Color, f32>) -> i32 { return (((csg(x) % 100) + 100) % 100) as i32; } }
+impl Cs<i16> for i16 { type Tag = u8; fn cs(x: &i16) -> i64 { return *x as i64; } fn tag(x: &i16) -> u8 { return (((csg(x) % 100) + 100) % 100) as u8; } }
+impl Cs<i32> for i32 { type Tag = i32; fn cs(x: &i32) -> i64 { return *x as i64; } fn tag(x: &i32) -> i32 { return (((csg(x) % 100) + 100) % 100) as i32; } }
+impl Cs<u32> for u32 { type Tag = i32; fn cs(x: &u32) -> i64 { return *x as i64; } fn tag(x: &u32) -> i32 { return (((csg(x) % 100) + 100) % 100) as i32; } }
+fn main() -> i32 {
+    let mut v0: Cx<f64> = Cx::<f64> { re: 3.25, im: (-8.75) };
+    let mut v1: f64 = (-1.0);
+    let mut v2: W<[3]Color, f32> = W::<[3]Color, f32>::R([Color::Green, Color::Blue, Color::Green], 1.75f32);
+    let mut v3: Option<Cx<f64>> = some(v0);
+    let mut v4: Pair<u8, u8> = tg2(&v2);
+    let mut v5 = p3(v0);
+    let mut v6 = rep::<W<[3]Color, f32>, 3>(v2);
+    let mut v7 = bump(&mut v1, v1);
+    let mut v8 = Pair::sw(&v4);
+    let mut v9 = quad(v7);
+    let mut v10 = tobuf(v6, 3i8);
+    setarr(&mut v6, 0, v2);
+    let mut v11 = id(v10);
+    show(0, csv(v11));
+    let mut v12: W<[3]Color, f32> = head(v6);
+    show(1, csg(&v1));
+    let mut v13 = dbl(v6);
+    show(2, csg(&v0));
+    show(3, csg(&v1));
+    show(4, csg(&v2));
+    show(5, csg(&v3));
+    show(6, csg(&v4));
+    show(7, csg(&v5));
+    show(8, csg(&v6));
+    show(9, csg(&v7));
+    show(10, csg(&v8));
+    show(11, csg(&v9));
+    show(12, csg(&v10));
+    show(13, csg(&v11));
+    show(14, csg(&v12));
+    show(15, csg(&v13));
+    return 0;
+}

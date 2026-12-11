@@ -1,0 +1,54 @@
+// Modified Gram-Schmidt QR with sqrt norms and power iteration, products rounded apart, f64, against C (orthogonality residual bits).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn mgs(q: View<mut f64, 2>, r: View<mut f64, 2>) {
+    let n = q.extent(0); let m = q.extent(1);
+    for j in 0..m {
+        let mut s = 0.0; for i in 0..n { s = s + mul(q[i, j], q[i, j]); }
+        let nr = sqrt(s); r[j, j] = nr;
+        for i in 0..n { q[i, j] = q[i, j] / nr; }
+        for k in j + 1..m {
+            let mut d = 0.0; for i in 0..n { d = d + mul(q[i, j], q[i, k]); }
+            r[j, k] = d;
+            for i in 0..n { q[i, k] = q[i, k] - mul(d, q[i, j]); }
+        }
+    }
+}
+fn main() -> i32 {
+    let n = 9; let m = 5;
+    let mut q = Array::<f64, 2>::new(n, m); let mut r = Array::<f64, 2>::new(m, m);
+    for i in 0..n { for j in 0..m { q[i, j] = 1.0 / ((i + j + 1) as f64); } }
+    for i in 0..m { for j in 0..m { r[i, j] = 0.0; } }
+    mgs(q, r);
+    for j in 0..m { pr(r[j, j]); }
+    let mut e = 0.0;
+    for j in 0..m { for k in 0..m { let mut d = 0.0; for i in 0..n { d = d + mul(q[i, j], q[i, k]); } if j != k { e = max(e, abs(d)); } else { e = max(e, abs(d - 1.0)); } } }
+    pr(e); pr(r[1, 3]); pr(q[4, 2]);
+    let mut v = Array::<f64, 1>::new(m); let mut w = Array::<f64, 1>::new(m);
+    for i in 0..m { v[i] = 1.0; }
+    let mut lam = 0.0;
+    for it in 0..30 {
+        for i in 0..m { let mut s = 0.0; for j in 0..m { s = s + mul(r[i, j] + r[j, i], v[j]); } w[i] = s; }
+        let mut nn = 0.0; for i in 0..m { nn = nn + mul(w[i], w[i]); } lam = sqrt(nn);
+        for i in 0..m { v[i] = w[i] / lam; }
+    }
+    pr(lam); pr(v[0]);
+    return 0;
+}
+// stdout: 3ff3da9e763ecf13
+// stdout: 3fc3b619112d33d1
+// stdout: 3f8a04866db26c26
+// stdout: 3f4b88fd77cd09cf
+// stdout: 3f07f315ef75451b
+// stdout: 3d8bd8e400000000
+// stdout: 3fc56dc599ce0fac
+// stdout: 3fc64b76722114a0
+// stdout: 40076d653527f26b
+// stdout: 3fed7067e687af2f

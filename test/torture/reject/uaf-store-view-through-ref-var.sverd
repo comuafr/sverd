@@ -1,0 +1,14 @@
+// The &mut to the view is held in a variable before the call.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn put(out: &mut View<f64,1>, x: View<f64,1>) { *out => x; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut r = a.view();
+  let rr = &mut r;
+  {
+    let b = Array::<f64,1>::new(4);
+    put(rr, b.view());
+  }
+  return r[0] as i32;
+}
+// error: use of 'r' after 'b', which it refers to, went out of scope

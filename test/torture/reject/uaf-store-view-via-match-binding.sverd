@@ -1,0 +1,5 @@
+// A view of a local, kept in an Option and extracted by match, stored in the caller's view.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn f(h: &mut View<f64,1>) { let mut o: Option<View<f64,1>> = Option::None; let a = Array::<f64,1>::new(4); o = Option::Some(a.view()); match o { Option::Some(x) => { *h => x; } Option::None => {} } }
+fn main() -> i32 { return 0; }
+// error: cannot store a view of the local variable 'a' in memory that outlives it

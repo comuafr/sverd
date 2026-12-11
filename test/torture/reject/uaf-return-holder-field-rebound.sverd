@@ -1,0 +1,6 @@
+// A struct holding a parameter view, its field rebound to a local, returned.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct H { v: View<f64,1> }
+fn f(v: View<f64,1>) -> H { let a = Array::<f64,1>::new(4); let mut h = H { v: v }; h.v => a.view(); return h; }
+fn main() -> i32 { return 0; }
+// error: cannot return a value that refers to the local variable 'a'

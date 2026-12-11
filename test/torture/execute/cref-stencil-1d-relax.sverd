@@ -1,0 +1,100 @@
+// 1D relaxation sweeps with array assignment on sections and explicit loops, f64 and f32, against C (division, no product).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn sweep(u: View<f64, 1>, v: View<mut f64, 1>) {
+    let n = u.len();
+    for i in 1..n - 1 { v[i] = u[i] + ((u[i - 1] - u[i]) - u[i] + u[i + 1]) / 4.0; }
+    v[0] = u[0]; v[n - 1] = u[n - 1];
+}
+[[noinline]] fn sweepf(u: View<f32, 1>, v: View<mut f32, 1>) {
+    let n = u.len();
+    for i in 1..n - 1 { v[i] = (u[i - 1] + u[i] + u[i + 1]) / 3.0f32; }
+    v[0] = u[0]; v[n - 1] = u[n - 1];
+}
+fn main() -> i32 {
+    let n = 33;
+    let mut u = Array::<f64, 1>::new(n); let mut v = Array::<f64, 1>::new(n);
+    let mut uf = Array::<f32, 1>::new(n); let mut vf = Array::<f32, 1>::new(n);
+    for i in 0..n { u[i] = 0.0; v[i] = 0.0; uf[i] = 0.0f32; vf[i] = 0.0f32; }
+    u[n / 2] = 1.0; u[3] = 0.3; uf[n / 2] = 1.0f32; uf[3] = 0.3f32; u[n - 1] = 5.0; uf[n - 1] = 5.0f32;
+    for s in 0..40 { sweep(u, v); sweep(v, u); sweepf(uf, vf); sweepf(vf, uf); }
+    let mut t = 0.0; let mut tf = 0.0f32;
+    for i in 0..n { pr(u[i]); prf(uf[i]); t += u[i]; tf += uf[i]; }
+    pr(t); prf(tf);
+    return 0;
+}
+// stdout: 0000000000000000
+// stdout: 00000000
+// stdout: 3f72cbd21b107945
+// stdout: 3b9b5ba7
+// stdout: 3f82cf52e3c42c3a
+// stdout: 3c1bf085
+// stdout: 3f8c4467da026727
+// stdout: 3c6b6db8
+// stdout: 3f92ea82c00bf66e
+// stdout: 3c9e7858
+// stdout: 3f97cc8db69f9bf3
+// stdout: 3cc8c40d
+// stdout: 3f9cd72fc688f9e3
+// stdout: 3cf559c0
+// stdout: 3fa10d28be2be3d4
+// stdout: 3d12aa05
+// stdout: 3fa3d2d5f7fc07fa
+// stdout: 3d2d2d95
+// stdout: 3fa6c4f4f1cd0536
+// stdout: 3d4b7633
+// stdout: 3fa9ef13be6a7039
+// stdout: 3d6f5cc0
+// stdout: 3fad65daceea3853
+// stdout: 3d8dc83b
+// stdout: 3fb0a862e974f922
+// stdout: 3da9ef11
+// stdout: 3fb2fbfeb03faebe
+// stdout: 3dcebf5f
+// stdout: 3fb5eb028ef1e3e0
+// stdout: 3dffb373
+// stdout: 3fb9d61d0277743a
+// stdout: 3e20a387
+// stdout: 3fbf4c269a767275
+// stdout: 3e4c8873
+// stdout: 3fc38a049cab8dea
+// stdout: 3e8372e3
+// stdout: 3fc91a0dd9886e3e
+// stdout: 3ea9d1b3
+// stdout: 3fd07d3dcefa27af
+// stdout: 3edb8ee0
+// stdout: 3fd5f76ea52bbbba
+// stdout: 3f0d7fbc
+// stdout: 3fdd69fab99ddec0
+// stdout: 3f35419c
+// stdout: 3fe3a5383a7d27f2
+// stdout: 3f663025
+// stdout: 3fea06d89636f58e
+// stdout: 3f90a635
+// stdout: 3ff1077ed6ff581a
+// stdout: 3fb3af3c
+// stdout: 3ff5f3e51b024f3f
+// stdout: 3fdc6f51
+// stdout: 3ffbd54cb2830d2b
+// stdout: 40057851
+// stdout: 400156b2b3f344e5
+// stdout: 401f81d3
+// stdout: 4005387a9999deca
+// stdout: 403c1d70
+// stdout: 4009837a32930adc
+// stdout: 405af574
+// stdout: 400e24792cec756a
+// stdout: 407b9791
+// stdout: 401181369eaa213c
+// stdout: 408ebcc8
+// stdout: 4014000000000000
+// stdout: 40a00000
+// stdout: 403cef816d267040
+// stdout: 42032545

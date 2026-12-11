@@ -1,0 +1,125 @@
+// Generated program (closure generator, seed 169): closures capturing ints of several widths, floats, padded structs, fixed arrays, by copy, `&` and `&mut`, nested closures, called directly, through generic F and &F, through fn pointers, in loops; the output is the result of a Python model.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct S { a: i8, b: i64, c: i16 }
+[[noinline]] fn pr(x: i64) { unsafe { printf("%lld\n", x); } }
+fn run1<F>(f: F, a: i64, b: i64) -> i64 where F: fn(i64, i64) -> i64 { return f(a, b) + f(b, a); }
+fn run2<F>(f: &F, a: i64, b: i64) -> i64 where F: fn(i64, i64) -> i64 { return f(a, b) + f(b, a); }
+fn main() -> i32 {
+    let mut acc: i64 = 0;
+    let mut v1: i32 = 137 as i32;
+    let c2 = [&v1](a: i64, b: i64) -> i64 {
+        return (((((*v1 as i64) % 97) * (a % 97)) - (*v1 as i64)) + ((((*v1 as i64) % 97) * ((17 as i64) % 97)) + ((*v1 as i64) % 64)));
+    };
+    let r3: i64 = c2(2, (0 - 11));
+    acc = (acc + r3) % 100003;
+    pr(r3);
+    let r4: i64 = run2(&c2, 8, 1);
+    acc = (acc + r4) % 100003;
+    pr(r4);
+    let r5: i64 = c2((acc % 1000), (acc % 1000));
+    acc = (acc + r5) % 100003;
+    pr(r5);
+    let c6 = [&mut v1](a: i64, b: i64) -> i64 {
+        *v1 = (((((*v1 as i64) + (42 as i64)) + ((*v1 as i64) + (*v1 as i64)))) % 100) as i32;
+        return (((((0 - 18) as i64) - (*v1 as i64)) & 6) % 3);
+    };
+    let r7: i64 = run2(&c6, (0 - 22), 17);
+    acc = (acc + r7) % 100003;
+    pr(r7);
+    let r8: i64 = run1(c6, (0 - 24), (0 - 5));
+    acc = (acc + r8) % 100003;
+    pr(r8);
+    let mut v9: i32 = 872 as i32;
+    let r10: i64 = c6(1, 7);
+    acc = (acc + r10) % 100003;
+    pr(r10);
+    let r11: i64 = c6(1, 7);
+    acc = (acc + r11) % 100003;
+    pr(r11);
+    for lp12i in 0..3 {
+        let mut lp12: i64 = lp12i as i64;
+        for lp13i in 0..3 {
+            let mut lp13: i64 = lp13i as i64;
+            let r14: i64 = run2(&c6, (0 - 9), (0 - 16));
+            acc = (acc + r14) % 100003;
+            pr(r14);
+            let r15: i64 = run1(c6, (acc % 1000), lp13);
+            acc = (acc + r15) % 100003;
+            pr(r15);
+        }
+        let c16 = [v1, &v9, &mut lp12](a: i64, b: i64) -> i64 {
+            let t17: i64 = (((((*v9 as i64) % 97) * ((*v9 as i64) % 97)) % 97) * (((v1 as i64) % 3) % 97));
+            *lp12 = ((((((0 - 10) as i64) & 255) > ((*lp12 as i64) % 7) ? (((0 - 10) as i64) & 255) : ((*lp12 as i64) % 7))) % 100) as i64;
+            return (*lp12 as i64);
+        };
+    }
+    let c18 = [v1, v9](a: i64, b: i64) -> i64 {
+        let t19: i64 = (((v9 as i64) > (v9 as i64) ? (v9 as i64) : (v9 as i64)) + ((v1 as i64) + (v1 as i64)));
+        return (v9 as i64);
+    };
+    let c20 = [c18](a: i64, b: i64) -> i64 {
+        let t21: i64 = c18(c18((28 as i64), (47 as i64)), (((0 - 36) as i64) % 3));
+        return (44 as i64);
+    };
+    for lp22i in 0..3 {
+        let mut lp22: i64 = lp22i as i64;
+        let c23 = [&mut v9, c18](a: i64, b: i64) -> i64 {
+            let t24: i64 = ((*v9 as i64) > (*v9 as i64) ? (*v9 as i64) : (*v9 as i64));
+            *v9 = ((((((*v9 as i64) - (*v9 as i64)) % 97) * ((b - (*v9 as i64)) % 97))) % 100) as i32;
+            return (b + (*v9 as i64));
+        };
+        let r25: i64 = c6((0 - 9), lp22);
+        acc = (acc + r25) % 100003;
+        pr(r25);
+        let c26 = [&mut v1, &mut v9, &lp22, c18, c20](a: i64, b: i64) -> i64 {
+            *v1 = ((((*v1 as i64) & 1)) % 100) as i32;
+            *v9 = (((((*v9 as i64) + b) > ((*v9 as i64) > ((0 - 19) as i64) ? (*v9 as i64) : ((0 - 19) as i64)) ? ((*v9 as i64) + b) : ((*v9 as i64) > ((0 - 19) as i64) ? (*v9 as i64) : ((0 - 19) as i64)))) % 100) as i32;
+            return ((((*v1 as i64) + (a % 7)) % 97) * ((((((0 - 16) as i64) % 97) * ((*lp22 as i64) % 97)) > ((*lp22 as i64) + (*lp22 as i64)) ? ((((0 - 16) as i64) % 97) * ((*lp22 as i64) % 97)) : ((*lp22 as i64) + (*lp22 as i64))) % 97));
+        };
+        let r27: i64 = run2(&c2, 5, lp22);
+        acc = (acc + r27) % 100003;
+        pr(r27);
+    }
+    let r28: i64 = run1(c18, 0, (acc % 1000));
+    acc = (acc + r28) % 100003;
+    pr(r28);
+    pr(v1 as i64);
+    pr(v9 as i64);
+    pr(acc);
+    return 0;
+}
+// stdout: 632
+// stdout: 1464
+// stdout: 4392
+// stdout: 1
+// stdout: 0
+// stdout: 1
+// stdout: 0
+// stdout: 2
+// stdout: 0
+// stdout: 1
+// stdout: 1
+// stdout: 1
+// stdout: 2
+// stdout: 1
+// stdout: 1
+// stdout: 0
+// stdout: 1
+// stdout: 2
+// stdout: 0
+// stdout: 1
+// stdout: 1
+// stdout: 1
+// stdout: 2
+// stdout: 1
+// stdout: 1
+// stdout: 0
+// stdout: 1755
+// stdout: 0
+// stdout: 2952
+// stdout: 1
+// stdout: 2865
+// stdout: 1744
+// stdout: 73
+// stdout: 872
+// stdout: 15826

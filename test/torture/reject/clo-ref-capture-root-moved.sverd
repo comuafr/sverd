@@ -1,0 +1,8 @@
+// A closure capturing `&a` has `a` as root (§3.4): moving `a` then calling the closure is refused.
+// error: use of 'f' after 'a', which it refers to, was moved
+fn main() -> i32 {
+    let a = Array::<i64, 1>::new(4);
+    let f = [&a](i: isize) -> i64 { return a[i]; };
+    let b = a;
+    return f(0) as i32;
+}

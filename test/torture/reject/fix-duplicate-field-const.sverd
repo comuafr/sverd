@@ -1,0 +1,6 @@
+// A constant of a struct with a duplicate field: the evaluation crashed on the field that has no value.
+// error: duplicate field 'x'
+struct V { x: f64, x: f64 }
+const fn unit() -> V { return V { x: 1.0 }; }
+const U: V = unit();
+fn main() -> i32 { return 0; }

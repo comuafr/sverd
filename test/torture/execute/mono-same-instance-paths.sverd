@@ -1,0 +1,23 @@
+// One instance of a generic struct and function reached by many paths: direct, via other generics, a lambda, a concept witness (plan 3.9)
+// stdout: 12 12 12 12 12 12 12
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Pair<A, B> { a: A, b: B }
+concept Sum<T> requires Copy<T> { fn sum(x: &T) -> i64; }
+impl Sum<Pair<i8, f64>> for Pair<i8, f64> { fn sum(x: &Pair<i8, f64>) -> i64 { return x.a as i64 + x.b as i64; } }
+fn mk<A, B>(a: A, b: B) -> Pair<A, B> { return Pair { a: a, b: b }; }
+fn viaw<A, B>(a: A, b: B) -> Pair<A, B> { return mk(a, b); }
+fn viaw2<B, A>(b: B, a: A) -> Pair<A, B> { return viaw(a, b); }
+fn s<T>(x: &T) -> i64 where T: Sum { return sum(x); }
+fn call<F>(f: F) -> Pair<i8, f64> where F: fn() -> Pair<i8, f64> { return f(); }
+[[noinline]] fn k8(x: i8) -> i8 { return x; }
+fn main() -> i32 {
+    let p1: Pair<i8, f64> = mk(k8(4), 8.0);
+    let p2 = viaw(k8(4), 8.0);
+    let p3 = viaw2(8.0, k8(4));
+    let p4 = call([]() -> Pair<i8, f64> { return mk(4i8, 8.0); });
+    let p5 = mk::<i8, f64>(k8(4), 8.0);
+    let p6: Pair<i8, f64> = Pair { a: k8(4), b: 8.0 };
+    let p7 = call([p1]() -> Pair<i8, f64> { return viaw2(p1.b, p1.a); });
+    unsafe { printf("%ld %ld %ld %ld %ld %ld %ld\n", s(&p1), s(&p2), s(&p3), s(&p4), s(&p5), s(&p6), s(&p7)); }
+    return 0;
+}

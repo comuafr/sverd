@@ -1,0 +1,10 @@
+// Array moved in the condition of a while loop: second test reads a moved value.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn take(a: Array<f64,1>) -> bool { return true; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut i = 0;
+  while take(a) && i < 2 { i += 1; }
+  return 0;
+}
+// error: use of 'a' after it was moved

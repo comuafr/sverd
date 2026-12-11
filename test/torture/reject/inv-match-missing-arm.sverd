@@ -1,0 +1,5 @@
+// arm removed from an exhaustive match.
+// error: this match has no arm for 'E::C': add it, or a '_' arm
+enum E { A, B, C }
+fn f(e: E) -> i32 { match e { E::A => { return 1; } E::B => { return 2; } } }
+fn main() -> i32 { return f(E::C); }

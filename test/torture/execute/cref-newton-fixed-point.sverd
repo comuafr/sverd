@@ -1,0 +1,57 @@
+// Newton iterations (square root, cube root, a root of x^3 - 2x - 5) until a fixed point, iteration counts and bits against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn newton_sqrt(a: f64) -> f64 {
+    let mut x = a; let mut it = 0;
+    while it < 60 { let nx = 0.5 * (x + a / x); if nx == x { break; } x = nx; it += 1; }
+    return x;
+}
+[[noinline]] fn newton_cbrt(a: f64, iters: View<mut i64, 1>) -> f64 {
+    let mut x = a; let mut it = 0;
+    while it < 100 {
+        let x2 = mul(x, x);
+        let nx = x - (mul(x2, x) - a) / mul(3.0, x2);
+        if nx == x { break; }
+        x = nx; it += 1;
+    }
+    iters[0] = it as i64;
+    return x;
+}
+[[noinline]] fn newton_poly(x0: f64) -> f64 {
+    let mut x = x0; let mut it = 0;
+    while it < 100 {
+        let f = (mul(mul(x, x), x) - mul(2.0, x)) - 5.0; let d = mul(3.0, mul(x, x)) - 2.0;
+        let nx = x - f / d; if nx == x { break; } x = nx; it += 1;
+    }
+    return x;
+}
+[[noinline]] fn newton_sqrtf(a: f32) -> f32 {
+    let mut x = a; let mut it = 0;
+    while it < 60 { let nx = 0.5f32 * (x + a / x); if nx == x { break; } x = nx; it += 1; }
+    return x;
+}
+fn main() -> i32 {
+    let mut it = Array::<i64, 1>::new(1);
+    pr(newton_sqrt(2.0)); pr(newton_sqrt(1.0e10)); pr(newton_sqrt(3.0e-7));
+    pr(newton_cbrt(10.0, it)); pri(it[0]); pr(newton_cbrt(0.001, it)); pri(it[0]);
+    pr(newton_poly(2.0)); pr(newton_poly(-3.0)); prf(newton_sqrtf(2.0f32)); prf(newton_sqrtf(12345.0f32));
+    return 0;
+}
+// stdout: 3ff6a09e667f3bcc
+// stdout: 40f86a0000000000
+// stdout: 3f41f2a13c62d573
+// stdout: 40013c484138704f
+// stdout: 9
+// stdout: 3fb999999999999a
+// stdout: 100
+// stdout: 4000c1a4350819e3
+// stdout: 4000c1a4350819e3
+// stdout: 3fb504f3
+// stdout: 42de3753

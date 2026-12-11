@@ -1,0 +1,81 @@
+// Generated program (destructor generator, seed 122): closures capturing destructor-bearing values and other closures by move, consumed by a generic callee, moved by `let`, in blocks and loops with continue, break and early return; the destruction order is the model's.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn eat<F>(f: F, early: bool) -> i32 where F: fn() -> i32 {
+    if early { return 0; }
+    unsafe { printf("eat;"); }
+    return f();
+}
+fn main() -> i32 {
+    let acc0: isize = 1;
+    let r1 = mk(1);
+    for lp2i in 0..1 {
+        let lp2: isize = lp2i;
+        {
+            if lp2 == 2 { return 0; }
+            if lp2 == 0 { continue; }
+            {
+                if lp2 == 2 { break; }
+                if lp2 == 1 { continue; }
+                if lp2 == 0 { break; }
+            }
+            {
+                if lp2 == 2 { break; }
+                let r3 = mk(2);
+            }
+            {
+                if lp2 == 2 { break; }
+                let r4 = mk(3);
+                if lp2 == 1 { break; }
+                let c5 = []() -> i32 { return 0; };
+                let _ec5 = eat(c5, true);
+            }
+        }
+        let r6 = mk(4);
+        if lp2 == 0 { continue; }
+        let r7 = mk(5);
+    }
+    let c8 = [r1]() -> i32 { return r1.id; };
+    let c9 = []() -> i32 { return 0; };
+    let r10 = mk(6);
+    let r11 = mk(7);
+    let c12 = []() -> i32 { return 0; };
+    let c13 = [c12, c8]() -> i32 { return c12() + c8(); };
+    {
+        let c14 = []() -> i32 { return 0; };
+        let m15 = c14;
+    }
+    for lp16i in 0..1 {
+        let lp16: isize = lp16i;
+        unsafe { printf("c%d;", c9()); }
+        for lp17i in 0..2 {
+            let lp17: isize = lp17i;
+            let r18 = mk(8);
+            {
+                let c19 = [r18]() -> i32 { return r18.id; };
+                let c20 = [c19]() -> i32 { return c19(); };
+                if lp17 == 2 { continue; }
+                unsafe { printf("c%d;", c13()); }
+                unsafe { printf("c%d;", c9()); }
+            }
+            for lp21i in 0..2 {
+                let lp21: isize = lp21i;
+                unsafe { printf("c%d;", c9()); }
+                let r22 = mk(9);
+                unsafe { printf("c%d;", c13()); }
+            }
+        }
+        let r23 = mk(10);
+        let r24 = mk(11);
+    }
+    let c25 = [r11, c13, c9]() -> i32 { return r11.id + c13() + c9(); };
+    let c26 = []() -> i32 { return 0; };
+    let _ec25 = eat(c25, false);
+    let c27 = []() -> i32 { return 0; };
+    unsafe { printf("c%d;", c26()); }
+    let r28 = mk(12);
+    return 0;
+}
+// stdout: c0;c1;c0;d8;c0;c1;d9;c0;c1;d9;c1;c0;d8;c0;c1;d9;c0;c1;d9;d11;d10;eat;d7;d1;c0;d12;d6;

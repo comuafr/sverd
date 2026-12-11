@@ -1,0 +1,13 @@
+// Swapped views: a view that came from a is read after a is moved.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn swap(x: &mut View<f64,1>, y: &mut View<f64,1>) { let t = *x; *x => *y; *y => t; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut h = a.view();
+  let b = Array::<f64,1>::new(4);
+  let mut g = b.view();
+  swap(&mut h, &mut g);
+  let c = a;
+  return g[0] as i32;
+}
+// error: use of 'g' after 'a', which it refers to, was moved

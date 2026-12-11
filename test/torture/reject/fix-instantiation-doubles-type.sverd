@@ -1,0 +1,5 @@
+// A generic that doubles its type at each level: the instantiation is stopped, the compiler no longer runs out of memory.
+// error: the instantiation of 'f' does not end: each instance needs another
+struct Pair<A, B> { a: A, b: B }
+fn f<T>(x: T, n: i32) -> i32 where T: Copy { if n <= 0 { return 0; } return 1 + f(Pair { a: x, b: x }, n - 1); }
+fn main() -> i32 { return f(1i8, 3); }

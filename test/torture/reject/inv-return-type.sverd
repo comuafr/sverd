@@ -1,0 +1,4 @@
+// returned expression of the wrong type.
+// error: expected 'f64', found 'i32'
+fn f(x: i32) -> f64 { return x; }
+fn main() -> i32 { return 0; }

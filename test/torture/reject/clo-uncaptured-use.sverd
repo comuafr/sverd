@@ -1,0 +1,7 @@
+// The body sees only its captures and parameters.
+// error: 'k' is not captured
+fn main() -> i32 {
+    let k: i32 = 1;
+    let f = [](x: i32) -> i32 { return x + k; };
+    return f(0);
+}

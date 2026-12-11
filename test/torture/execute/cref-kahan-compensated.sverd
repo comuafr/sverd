@@ -1,0 +1,54 @@
+// Kahan and Neumaier compensated sums against the C reference, f64 and f32: strict IEEE must keep the compensation (plan 3.11).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn kahan(a: View<f64, 1>) -> f64 {
+    let mut s = 0.0; let mut c = 0.0;
+    for i in 0..a.len() { let y = a[i] - c; let t = s + y; c = (t - s) - y; s = t; }
+    return s;
+}
+[[noinline]] fn neumaier(a: View<f64, 1>) -> f64 {
+    let mut s = a[0]; let mut c = 0.0;
+    for i in 1..a.len() {
+        let t = s + a[i];
+        if abs(s) >= abs(a[i]) { c += (s - t) + a[i]; } else { c += (a[i] - t) + s; }
+        s = t;
+    }
+    return s + c;
+}
+[[noinline]] fn kahanf(a: View<f32, 1>) -> f32 {
+    let mut s = 0.0f32; let mut c = 0.0f32;
+    for i in 0..a.len() { let y = a[i] - c; let t = s + y; c = (t - s) - y; s = t; }
+    return s;
+}
+[[noinline]] fn plain(a: View<f64, 1>) -> f64 { let mut s = 0.0; for i in 0..a.len() { s += a[i]; } return s; }
+fn main() -> i32 {
+    let n = 2000;
+    let mut a = Array::<f64, 1>::new(n);
+    let mut b = Array::<f32, 1>::new(n);
+    let mut x: i64 = 7;
+    for i in 0..n {
+        x = lcg(x);
+        let v = ((x / 16) % 100000) as f64 / 7.0;
+        a[i] = v; if i % 3 == 0 { a[i] = -v * 1.0e8; }
+        b[i] = (((x / 16) % 1000) as f32) / 10.0f32 + 0.1f32;
+    }
+    pr(plain(a)); pr(kahan(a)); pr(neumaier(a)); prf(kahanf(b));
+    let mut t = Array::<f64, 1>::new(5);
+    t[0] = 1.0e16; t[1] = 1.0; t[2] = -1.0e16; t[3] = 1.0; t[4] = 1.0;
+    pr(plain(t)); pr(kahan(t)); pr(neumaier(t));
+    return 0;
+}
+// stdout: c2fb14c61a17a13c
+// stdout: c2fb14c61a17a13b
+// stdout: c2fb14c61a17a13b
+// stdout: 47c324cd
+// stdout: 4000000000000000
+// stdout: 4000000000000000
+// stdout: 4008000000000000

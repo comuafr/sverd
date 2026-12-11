@@ -1,0 +1,13 @@
+// An explicit panic inside a lambda that captures a value, reached through a generic callee and a fn pointer, carries its message.
+// panic: lambda says no
+[[noinline]] fn id(x: i32) -> i32 { return x; }
+fn via_ptr(p: fn(i32) -> i32, x: i32) -> i32 { return p(x); }
+fn one(y: i32) -> i32 { return y; }
+fn gen<F>(f: F, x: i32) -> i32 where F: fn(i32) -> i32 { return f(x) + via_ptr(one, 1); }
+fn main() -> i32 {
+    let limit: i32 = 10;
+    let f = [limit](x: i32) -> i32 { if x > limit { panic("lambda says no"); } return x; };
+    let a = gen(f, id(5));
+    let b = gen(f, id(11));
+    return a + b;
+}

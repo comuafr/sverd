@@ -1,0 +1,88 @@
+// Horner evaluation and its derivative with the product rounded apart (no fusion), f64 and f32, against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn horner(c: View<f64, 1>, x: f64) -> f64 {
+    let mut r = c[c.len() - 1];
+    for i in 1..c.len() { r = mul(r, x) + c[c.len() - 1 - i]; }
+    return r;
+}
+[[noinline]] fn hornerf(c: View<f32, 1>, x: f32) -> f32 {
+    let mut r = c[c.len() - 1];
+    for i in 1..c.len() { r = mulf(r, x) + c[c.len() - 1 - i]; }
+    return r;
+}
+[[noinline]] fn dhorner(c: View<f64, 1>, x: f64) -> f64 {
+    let mut p = c[c.len() - 1];
+    let mut d = 0.0;
+    for i in 1..c.len() { d = mul(d, x) + p; p = mul(p, x) + c[c.len() - 1 - i]; }
+    return d;
+}
+fn main() -> i32 {
+    let mut c = Array::<f64, 1>::new(12);
+    let mut cf = Array::<f32, 1>::new(12);
+    let mut f = 1.0;
+    for i in 0..12 { c[i] = (1.0 / (f + 0.5)) * (if_neg(i)); cf[i] = c[i] as f32; f = f * (i as f64 + 1.0); }
+    let mut k = 0;
+    while k < 16 {
+        let x = (k as f64) * 0.1875 - 1.5;
+        pr(horner(c, x)); prf(hornerf(cf, x as f32)); pr(dhorner(c, x));
+        k += 1;
+    }
+    return 0;
+}
+fn if_neg(i: isize) -> f64 { if i % 2 == 0 { return 1.0; } return -1.0; }
+// stdout: 400b010a0d23e321
+// stdout: 40580851
+// stdout: c00dfeccfd610402
+// stdout: 4005ecf4ef706ee6
+// stdout: 402f67a8
+// stdout: c0085c6f4449ed34
+// stdout: 4001ce1c8ef55cb5
+// stdout: 400e70e5
+// stdout: c003be9e121cd27f
+// stdout: 3ffcf01aa1192e5e
+// stdout: 3fe780d6
+// stdout: bfffefa9cf66df06
+// stdout: 3ff78c3561d3b2b2
+// stdout: 3fbc61ac
+// stdout: bff9c4c6a8466698
+// stdout: 3ff334114dc340c8
+// stdout: 3f99a08a
+// stdout: bff4be2c2c1677a2
+// stdout: 3fef6bbea2338b1c
+// stdout: 3f7b5df6
+// stdout: bff0a83572931d88
+// stdout: 3fe9d14542f9ba1f
+// stdout: 3f4e8a2a
+// stdout: bfeab04f26526db9
+// stdout: 3fe5555555555555
+// stdout: 3f2aaaab
+// stdout: bfe5555555555555
+// stdout: 3fe1c09fa665a878
+// stdout: 3f0e04fe
+// stdout: bfe1050b7d45ff4c
+// stdout: 3fddcb9ea9f64800
+// stdout: 3eee5cf6
+// stdout: bfdb1e484392bca8
+// stdout: 3fd93f9c16a79867
+// stdout: 3ec9fce1
+// stdout: bfd59771a37780b4
+// stdout: 3fd5a0a8bea3c5d2
+// stdout: 3ead0546
+// stdout: bfd133b1dc850509
+// stdout: 3fd2bd72a3463ee4
+// stdout: 3e95eb96
+// stdout: bfcb795e860063be
+// stdout: 3fd06dec3aadf9b4
+// stdout: 3e836f62
+// stdout: bfc60b390ffb6174
+// stdout: 3fcd235577376e6e
+// stdout: 3e691aac
+// stdout: bfc1d329884067dd

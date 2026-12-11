@@ -1,0 +1,89 @@
+// All six comparisons over every pair of {NaN, -inf, -1, -0, 0, 1, inf} in f64 and f32, plus negated forms, as a bit mask, against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn mask(x: f64, y: f64) -> i64 {
+    let mut m: i64 = 0;
+    if x < y { m += 1; } if x <= y { m += 2; } if x > y { m += 4; } if x >= y { m += 8; } if x == y { m += 16; } if x != y { m += 32; }
+    if !(x < y) { m += 64; } if !(x >= y) { m += 128; } if !(x == y) { m += 256; } if !(x != y) { m += 512; }
+    return m;
+}
+[[noinline]] fn maskf(x: f32, y: f32) -> i64 {
+    let mut m: i64 = 0;
+    if x < y { m += 1; } if x <= y { m += 2; } if x > y { m += 4; } if x >= y { m += 8; } if x == y { m += 16; } if x != y { m += 32; }
+    if !(x < y) { m += 64; } if !(x >= y) { m += 128; } if !(x == y) { m += 256; } if !(x != y) { m += 512; }
+    return m;
+}
+fn main() -> i32 {
+    let mut v = Array::<f64, 1>::new(7);
+    let zero = 0.0;
+    v[0] = zero / zero; v[1] = -1.0 / zero; v[2] = -1.0; v[3] = -zero; v[4] = zero; v[5] = 1.0; v[6] = 1.0 / zero;
+    let mut h: i64 = 0;
+    for i in 0..7 { for j in 0..7 {
+        let a = mask(v[i], v[j]); let b = maskf(v[i] as f32, v[j] as f32);
+        pri(a); if a != b { return 1; } h = (h * 3 + a) % 1000003;
+    } }
+    pri(h);
+    // NaN in selection loops
+    let mut best = v[2]; for i in 0..7 { if v[i] > best { best = v[i]; } } pr(best);
+    let mut cnt = 0; for i in 0..7 { if v[i] == v[i] { cnt += 1; } } pri(cnt as i64);
+    return 0;
+}
+// stdout: 480
+// stdout: 480
+// stdout: 480
+// stdout: 480
+// stdout: 480
+// stdout: 480
+// stdout: 480
+// stdout: 480
+// stdout: 602
+// stdout: 419
+// stdout: 419
+// stdout: 419
+// stdout: 419
+// stdout: 419
+// stdout: 480
+// stdout: 364
+// stdout: 602
+// stdout: 419
+// stdout: 419
+// stdout: 419
+// stdout: 419
+// stdout: 480
+// stdout: 364
+// stdout: 364
+// stdout: 602
+// stdout: 602
+// stdout: 419
+// stdout: 419
+// stdout: 480
+// stdout: 364
+// stdout: 364
+// stdout: 602
+// stdout: 602
+// stdout: 419
+// stdout: 419
+// stdout: 480
+// stdout: 364
+// stdout: 364
+// stdout: 364
+// stdout: 364
+// stdout: 602
+// stdout: 419
+// stdout: 480
+// stdout: 364
+// stdout: 364
+// stdout: 364
+// stdout: 364
+// stdout: 364
+// stdout: 602
+// stdout: 510707
+// stdout: 7ff0000000000000
+// stdout: 6

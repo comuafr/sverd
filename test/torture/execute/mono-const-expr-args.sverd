@@ -1,0 +1,19 @@
+// Value arguments written as constants and const fn calls (K * 2, dbl(K), K + 1), a struct whose array size is A * B + 1, explicit N behind N * 2 (plan 3.9, 3.10)
+// stdout: 6 4 6 7 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const K: isize = 3;
+const fn dbl(n: isize) -> isize { return n * 2; }
+struct Mt<A: isize, B: isize> { d: [A * B + 1]i32 }
+struct Buf<T, N: isize> { d: [N]T }
+fn half<T, N: isize>(b: &Buf<T, N * 2>) -> isize { return N; }
+fn rep<T, N: isize>(x: T) -> Buf<T, N> where T: Copy { return Buf { d: [x; N] }; }
+fn len<T, N: isize>(b: &Buf<T, N>) -> isize { return N; }
+fn cnt<A: isize, B: isize>(m: &Mt<A, B>) -> isize { return A * B + 1; }
+fn main() -> i32 {
+  let a = rep::<i32, K * 2>(1i32);
+  let b: Buf<i32, K + 1> = rep::<i32, 4>(2i32);
+  let c = rep::<i8, dbl(K)>(1i8);
+  let m: Mt<2, K> = Mt { d: [0; 7] };
+  unsafe { printf("%ld %ld %ld %ld %ld\n", len(&a), len(&b), len(&c), cnt(&m), half::<i32, 3>(&a)); }
+  return 0;
+}

@@ -1,0 +1,70 @@
+// Iterative radix-2 FFT with twiddles by repeated complex product (products rounded apart), forward then inverse, against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn fft(re: View<mut f64, 1>, im: View<mut f64, 1>, inv: f64) {
+    let n = re.len();
+    let mut j = 0;
+    for i in 1..n {
+        let mut bit = n / 2;
+        while j % (2 * bit) >= bit { j = j - bit; bit = bit / 2; }
+        j = j + bit;
+        if i < j { let t = re[i]; re[i] = re[j]; re[j] = t; let u = im[i]; im[i] = im[j]; im[j] = u; }
+    }
+    let mut len = 2;
+    while len <= n {
+        let wr = cos_q(len); let wi = inv * sin_q(len);
+        let mut i = 0;
+        while i < n {
+            let mut cr = 1.0; let mut ci = 0.0;
+            for k in 0..len / 2 {
+                let ur = re[i + k]; let ui = im[i + k];
+                let xr = re[i + k + len / 2]; let xi = im[i + k + len / 2];
+                let vr = mul(xr, cr) - mul(xi, ci); let vi = mul(xr, ci) + mul(xi, cr);
+                re[i + k] = ur + vr; im[i + k] = ui + vi;
+                re[i + k + len / 2] = ur - vr; im[i + k + len / 2] = ui - vi;
+                let nr = mul(cr, wr) - mul(ci, wi); ci = mul(cr, wi) + mul(ci, wr); cr = nr;
+            }
+            i += len;
+        }
+        len = len * 2;
+    }
+}
+// twiddle table for lengths 2..64 as exact decimal constants (cos, sin of 2 pi / len)
+fn cos_q(len: isize) -> f64 {
+    if len == 2 { return -1.0; } if len == 4 { return 0.0; } if len == 8 { return 0.7071067811865476; }
+    if len == 16 { return 0.9238795325112867; } if len == 32 { return 0.9807852804032304; } return 0.9951847266721969;
+}
+fn sin_q(len: isize) -> f64 {
+    if len == 2 { return 0.0; } if len == 4 { return 1.0; } if len == 8 { return 0.7071067811865475; }
+    if len == 16 { return 0.3826834323650898; } if len == 32 { return 0.19509032201612825; } return 0.0980171403295606;
+}
+fn main() -> i32 {
+    let n = 64;
+    let mut re = Array::<f64, 1>::new(n); let mut im = Array::<f64, 1>::new(n);
+    for i in 0..n { re[i] = ((i * 7) % 13) as f64 - 6.0 + 1.0 / ((i + 1) as f64); im[i] = ((i * 5) % 9) as f64 * 0.25; }
+    fft(re, im, -1.0);
+    pr(re[0]); pr(im[0]); pr(re[1]); pr(im[1]); pr(re[n / 2]); pr(im[n - 1]);
+    let mut p = 0.0; for i in 0..n { p += mul(re[i], re[i]) + mul(im[i], im[i]); } pr(p);
+    fft(re, im, 1.0);
+    for i in 0..n { re[i] = re[i] / 64.0; im[i] = im[i] / 64.0; }
+    pr(re[0]); pr(re[5]); pr(im[5]); pr(re[n - 1]);
+    return 0;
+}
+// stdout: 4012f9be897cd528
+// stdout: 404f800000000000
+// stdout: 4003d7c7f9cde428
+// stdout: c006ce13616e27ca
+// stdout: c044a844f4141519
+// stdout: 3feabfa2f965ca08
+// stdout: 40eedd0ec769808b
+// stdout: c014000000000000
+// stdout: 4009555555555559
+// stdout: 3ffbffffffffffff
+// stdout: 4018100000000003

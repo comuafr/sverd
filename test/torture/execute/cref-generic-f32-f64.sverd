@@ -1,0 +1,43 @@
+// A generic Numeric kernel (dot with a rounded product, Horner, running mean) instantiated at f32 and f64, against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+concept Num<T> requires Copy<T> {
+    fn operator+(a: T, b: T) -> T;
+    fn operator-(a: T, b: T) -> T;
+    fn operator/(a: T, b: T) -> T;
+}
+fn horner<T>(c: View<T, 1>, x: T, m: fn(T, T) -> T) -> T where T: Num {
+    let mut r = c[c.len() - 1];
+    for i in 1..c.len() { r = m(r, x) + c[c.len() - 1 - i]; }
+    return r;
+}
+fn mean<T>(c: View<T, 1>, one: T) -> T where T: Num {
+    let mut m = c[0]; let mut k = one;
+    for i in 1..c.len() { k = k + one; m = m + (c[i] - m) / k; }
+    return m;
+}
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(9); let mut b = Array::<f32, 1>::new(9);
+    for i in 0..9 { a[i] = 1.0 / ((i * i + 3) as f64); b[i] = a[i] as f32; }
+    pr(horner(a, 0.7, mul)); prf(horner(b, 0.7f32, mulf)); pr(horner(a, -1.3, mul)); prf(horner(b, -1.3f32, mulf));
+    pr(mean(a, 1.0)); prf(mean(b, 1.0f32));
+    let mut c = Array::<f64, 1>::new(200); let mut d = Array::<f32, 1>::new(200);
+    for i in 0..200 { c[i] = ((i * 37) % 101) as f64 / 7.0; d[i] = c[i] as f32; }
+    pr(mean(c, 1.0)); prf(mean(d, 1.0f32));
+    return 0;
+}
+// stdout: 3fe4314a27436538
+// stdout: 3f218a51
+// stdout: 3fcac85fdcff0ec8
+// stdout: 3e5642fe
+// stdout: 3fbb3d8462a176b7
+// stdout: 3dd9ec23
+// stdout: 401c98de5ab277f2
+// stdout: 40e4c6f2

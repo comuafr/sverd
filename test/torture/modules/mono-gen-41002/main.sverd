@@ -1,0 +1,83 @@
+// Generated program (seed 41002): the same generic instances created in lib-importing modules m1, m2 and main (linkonce across objects), checksums checked against a Python model (plan 3.9, 3.14)
+// stdout: 0 352005
+// stdout: 1 -210
+// stdout: 2 977
+// stdout: 3 166
+// stdout: 4 1328
+// stdout: 5 408017
+// stdout: 6 632065
+// stdout: 7 66400
+// stdout: 8 41160
+// stdout: 9 9491
+// stdout: 10 925603
+// stdout: 11 166
+// stdout: 12 -210
+// stdout: 13 166
+// stdout: 14 166
+// stdout: 1000 377127
+// stdout: 1001 -501503
+// stdout: 1002 75424
+// stdout: 1003 176
+// stdout: 1004 377127
+// stdout: 1005 -501503
+// stdout: 1006 -501503
+// stdout: 1007 377127
+// stdout: 1008 -501503
+// stdout: 1009 -5925
+// stdout: 1010 902639
+// stdout: 1011 -504330
+// stdout: 1012 29888
+// stdout: 1013 -501503
+// stdout: 2000 38
+// stdout: 2001 1435
+// stdout: 2002 2
+// stdout: 2003 5668
+// stdout: 2004 5668
+// stdout: 2005 130369
+// stdout: 2006 152
+// stdout: 2007 18657
+// stdout: 2008 38
+// stdout: 2009 74991
+// stdout: 2010 974885
+// stdout: 2011 28347
+// stdout: 2012 74991
+// stdout: 2013 74691
+// stdout: 2014 974885
+import lib;
+import m1;
+import m2;
+fn main() -> i32 {
+    run1();
+    run2();
+    let mut v0: i8 = 38i8;
+    let mut v1: u16 = 1435u16;
+    let mut v2: Option<i32> = Option::<i32>::None;
+    let mut v3 = tagged(v1, (-8i8));
+    let mut v4 = bump(&mut v3, v3);
+    let mut v5 = okk::<Pair<Pair<i8, u16>, u16>, Pair<Pair<i8, u16>, u16>>(v3);
+    let mut v6 = tg2(&v0);
+    let mut v7: W<i8, u16> = mkq::<i8, u16>(v1);
+    let mut v8 = leftw(v7, v0);
+    let mut v9 = p4(v7, v8);
+    let mut v10: W<Pair<Pair<i8, i8>, Pair<W<i8, u16>, W<i8, u16>>>, Pair<Pair<i8, i8>, Pair<W<i8, u16>, W<i8, u16>>>> = mkq::<Pair<Pair<i8, i8>, Pair<W<i8, u16>, W<i8, u16>>>, Pair<Pair<i8, i8>, Pair<W<i8, u16>, W<i8, u16>>>>(v9);
+    let mut v11: Option<Pair<Pair<i8, u16>, u16>> = res_to_opt(v5);
+    let mut v12 = bump(&mut v9, v9);
+    let mut v13 = tagged(v7, 7i8);
+    let mut v14 = id::<W<Pair<Pair<i8, i8>, Pair<W<i8, u16>, W<i8, u16>>>, Pair<Pair<i8, i8>, Pair<W<i8, u16>, W<i8, u16>>>>>(v10);
+    show(2000, csg(&v0));
+    show(2001, csg(&v1));
+    show(2002, csg(&v2));
+    show(2003, csg(&v3));
+    show(2004, csg(&v4));
+    show(2005, csg(&v5));
+    show(2006, csg(&v6));
+    show(2007, csg(&v7));
+    show(2008, csg(&v8));
+    show(2009, csg(&v9));
+    show(2010, csg(&v10));
+    show(2011, csg(&v11));
+    show(2012, csg(&v12));
+    show(2013, csg(&v13));
+    show(2014, csg(&v14));
+    return 0;
+}

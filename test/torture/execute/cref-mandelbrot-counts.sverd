@@ -1,0 +1,48 @@
+// Mandelbrot escape counts on a grid: any rounding difference shows in a count (z*z split into rounded products), f64 and f32.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn count(cr: f64, ci: f64) -> i64 {
+    let mut zr = 0.0; let mut zi = 0.0; let mut k: i64 = 0;
+    while k < 200 {
+        let r2 = mul(zr, zr); let i2 = mul(zi, zi);
+        if r2 + i2 > 4.0 { return k; }
+        zi = mul(2.0, mul(zr, zi)) + ci; zr = (r2 - i2) + cr;
+        k += 1;
+    }
+    return k;
+}
+[[noinline]] fn countf(cr: f32, ci: f32) -> i64 {
+    let mut zr = 0.0f32; let mut zi = 0.0f32; let mut k: i64 = 0;
+    while k < 200 {
+        let r2 = mulf(zr, zr); let i2 = mulf(zi, zi);
+        if r2 + i2 > 4.0f32 { return k; }
+        zi = mulf(2.0f32, mulf(zr, zi)) + ci; zr = (r2 - i2) + cr;
+        k += 1;
+    }
+    return k;
+}
+fn main() -> i32 {
+    let mut sum: i64 = 0; let mut sumf: i64 = 0; let mut h: i64 = 0;
+    for j in 0..24 { for i in 0..36 {
+        let cr = -2.2 + mul(i as f64, 0.0875); let ci = -1.2 + mul(j as f64, 0.1);
+        let a = count(cr, ci); let b = countf(cr as f32, ci as f32);
+        sum += a; sumf += b; h = (h * 31 + a * 7 + b) % 1000003;
+    } }
+    pri(sum); pri(sumf); pri(h);
+    pri(count(-0.75, 0.1)); pri(count(0.285, 0.01)); pri(countf(-0.75f32, 0.1f32)); pri(count(-1.401155, 0.0));
+    return 0;
+}
+// stdout: 38833
+// stdout: 38901
+// stdout: 99697
+// stdout: 33
+// stdout: 19
+// stdout: 33
+// stdout: 200

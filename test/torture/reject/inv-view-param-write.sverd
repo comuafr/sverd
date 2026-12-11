@@ -1,0 +1,8 @@
+// View<mut T> changed to View<T> on a written view.
+// error: cannot assign to an element of a 'View<i32, 1>'; it needs a 'View<mut i32, 1>'
+fn fill(v: View<i32, 1>) { for i in 0..v.len() { v[i] = 1; } }
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(3);
+    fill(a);
+    return a[0] - 1;
+}

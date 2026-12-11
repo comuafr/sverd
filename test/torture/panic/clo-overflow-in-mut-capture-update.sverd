@@ -1,0 +1,12 @@
+// A closure with an &mut i8 capture overflows on the third call; the panic is reported (with checks), after two successful updates.
+// panic: integer overflow
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: i8) -> i8 { return x; }
+fn drive<F>(f: F) where F: fn(i8) { for i in 0..5 { f(id(50 as i8)); } }
+fn main() -> i32 {
+    let mut acc: i8 = 0 as i8;
+    let f = [&mut acc](d: i8) { *acc = *acc + d; };
+    drive(f);
+    unsafe { printf("unreachable %d\n", acc as i32); }
+    return 0;
+}

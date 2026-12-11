@@ -1,0 +1,22 @@
+// Halves of split_at used, then the root reassigned only after the last use.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i + 1) as f64; } return a; }
+
+fn main() -> i32 {
+  let mut a = mk(6);
+  let mut s = 0.0;
+  {
+    let h = a.split_at(2);
+    let l = h.left;
+    let r = h.right;
+    s += l[1] + r[3];
+  }
+  a = mk(3);
+  {
+    let h = a.split_at(1);
+    s += h.left.len() as f64 + h.right.len() as f64;
+  }
+  a = mk(1);
+  if s != 2.0 + 6.0 + 3.0 { return 1; }
+  return 0;
+}

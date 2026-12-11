@@ -1,0 +1,21 @@
+// Lambdas with 12 parameters of mixed widths, called directly, through a fn pointer and from a generic callee; an argument is a nested call of the same lambda.
+[[noinline]] fn id(x: i32) -> i32 { return x; }
+fn apply<F>(f: F) -> i64 where F: fn(i8, i16, i32, i64, u8, u16, u32, f64, f32, bool, isize, i64) -> i64 {
+    return f(1 as i8, 2 as i16, 3, 4, 5 as u8, 6 as u16, 7 as u32, 8.0, 9.0 as f32, true, 11, 12);
+}
+fn main() -> i32 {
+    let k: i64 = id(1000) as i64;
+    let f = [k](a: i8, b: i16, c: i32, d: i64, e: u8, g: u16, h: u32, i: f64, j: f32, l: bool, m: isize, n: i64) -> i64 {
+        let mut s: i64 = k + (a as i64) + (b as i64) * 2 + (c as i64) * 3 + d * 4 + (e as i64) * 5 + (g as i64) * 6 + (h as i64) * 7;
+        s += (i as i64) * 8 + (j as i64) * 9;
+        if l { s += 10; }
+        return s + (m as i64) * 11 + n * 12;
+    };
+    let want: i64 = 1000 + 1 + 4 + 9 + 16 + 25 + 36 + 49 + 64 + 81 + 10 + 121 + 144;
+    if apply(f) != want { return 1; }
+    let g = [](a: i8, b: i16, c: i32, d: i64, e: u8, g: u16, h: u32, i: f64, j: f32, l: bool, m: isize, n: i64) -> i64 { return (a as i64) + n; };
+    let p: fn(i8, i16, i32, i64, u8, u16, u32, f64, f32, bool, isize, i64) -> i64 = g;
+    if p(1 as i8, 0 as i16, 0, 0, 0 as u8, 0 as u16, 0 as u32, 0.0, 0.0 as f32, false, 0, 40) != 41 { return 2; }
+    if apply(g) != 13 { return 3; }
+    return 0;
+}

@@ -1,0 +1,9 @@
+// A closure capturing `&mut a` is invalid once `a` is assigned a new Array.
+// error: use of 'f' after 'a', which it refers to, was assigned
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(4);
+    let f = [&mut a](i: isize) { a[i] = 1; };
+    a = Array::<i64, 1>::new(8);
+    f(0);
+    return 0;
+}

@@ -1,0 +1,12 @@
+// Two modules each declare a struct Tag (different layout) and instantiate Box<Tag> and ident<Tag> from a third: the instances must stay distinct across objects (plan 3.9, 3.14)
+// stdout: 7 304 7 304
+import lib;
+import ta;
+import tb;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let x = run_a();
+    let y = run_b();
+    unsafe { printf("%ld %ld %ld %ld\n", x, y, run_a(), run_b()); }
+    return 0;
+}

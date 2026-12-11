@@ -1,0 +1,21 @@
+// Array moved through identity functions and reassigned with the result, in a loop and a branch (no double free).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i + 1) as f64; } return a; }
+
+fn id(a: Array<f64, 1>) -> Array<f64, 1> { return a; }
+fn pick(a: Array<f64, 1>, b: Array<f64, 1>, c: bool) -> Array<f64, 1> { if c { return a; } return b; }
+fn main() -> i32 {
+  let mut a = mk(4);
+  a = id(a);
+  a = id(id(a));
+  if a.len() != 4 { return 1; }
+  let mut i = 0;
+  while i < 4 {
+    a = pick(a, mk(i + 2), i == 1);
+    i += 1;
+  }
+  // i = 0: len 2; i = 1: keeps 2; i = 2: len 4; i = 3: len 5
+  if a.len() != 5 { return 2; }
+  if a[4] != 5.0 { return 3; }
+  return 0;
+}

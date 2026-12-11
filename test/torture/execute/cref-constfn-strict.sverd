@@ -1,0 +1,46 @@
+// const fn kernels (Kahan, Newton, series, f32 narrowing, fma, floor) evaluated at compile time against the strict C values, with a*b+c shapes kept unfused.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+const fn kahan_series(n: isize) -> f64 {
+    let mut s = 0.0; let mut c = 0.0;
+    for i in 1..n { let y = 1.0 / (i as f64) - c; let t = s + y; c = (t - s) - y; s = t; }
+    return s;
+}
+const fn newton(a: f64) -> f64 { let mut x = a; for i in 0..40 { x = 0.5 * (x + a / x); } return x; }
+const fn series_exp(x: f64) -> f64 {
+    let mut term = 1.0; let mut s = 1.0;
+    for k in 1..30 { term = term * x / (k as f64); s = s + term; }
+    return s;
+}
+const fn muladd(a: f64, b: f64, c: f64) -> f64 { return a * b + c; }
+const fn muladdf(a: f32, b: f32, c: f32) -> f32 { return a * b + c; }
+const fn mixed(x: f64) -> f32 { let y = x as f32; return y * y - (x * x) as f32; }
+const fn fused(a: f64, b: f64, c: f64) -> f64 { return fma(a, b, c); }
+const fn rounds(x: f64) -> f64 { return floor(x * 4.0 + 0.5) / 4.0 + ceil(x - 0.2); }
+const A: f64 = kahan_series(5000);
+const B: f64 = newton(7.0);
+const C: f64 = series_exp(1.5);
+const D: f64 = muladd(1.0 + 1.0 / 134217728.0, 1.0 - 1.0 / 134217728.0, -1.0);
+const E: f32 = muladdf(1.0f32 + 1.0f32 / 4096.0f32, 1.0f32 - 1.0f32 / 4096.0f32, -1.0f32);
+const F: f32 = mixed(1.0000001);
+const G: f64 = fused(1.0 + 1.0 / 134217728.0, 1.0 - 1.0 / 134217728.0, -1.0);
+const H: f64 = rounds(2.3) + rounds(-2.7);
+fn main() -> i32 {
+    pr(A); pr(B); pr(C); pr(D); prf(E); prf(F); pr(G); pr(H);
+    return 0;
+}
+// stdout: 402230493ffe9536
+// stdout: 40052a7fa9d2f8ea
+// stdout: 4011ed3fe64fc543
+// stdout: 0000000000000000
+// stdout: b3800000
+// stdout: 00000000
+// stdout: bc90000000000000
+// stdout: 3fe0000000000000

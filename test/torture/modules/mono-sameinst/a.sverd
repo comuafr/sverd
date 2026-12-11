@@ -1,0 +1,4 @@
+import lib;
+pub fn from_a() -> Pair<i8, f64> { return mk(k(3), 1.5); }
+pub fn sum_a(p: Pair<i8, f64>) -> i64 { let u = un(&p); return sz(&p) + u.a as i64 + u.b as i64; }
+pub fn wa() -> i64 { let w = wrap::<i8, Pair<i8, f64>>(mk(k(4), 2.0)); return un(&w) + sz(&w); }

@@ -1,0 +1,21 @@
+// A holder with a destructor that reads its view, declared after its root: dropped first. Destruction order is observable.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i + 1) as f64; } return a; }
+
+struct Rd { v: View<f64, 1>, id: i32 }
+fn drop(r: &mut Rd) { unsafe { printf("drop %d sum %g\n", r.id, r.v[0] + r.v[r.v.len() - 1]); } }
+fn main() -> i32 {
+  let a = mk(4);
+  let h1 = Rd { v: a.view(), id: 1 };
+  {
+    let b = mk(3);
+    let h2 = Rd { v: b.view(), id: 2 };
+    let h3 = Rd { v: h2.v[1..], id: 3 };
+  }
+  let h4 = Rd { v: a[1..3], id: 4 };
+  return 0;
+}
+// stdout: drop 3 sum 5
+// stdout: drop 2 sum 4
+// stdout: drop 4 sum 5
+// stdout: drop 1 sum 5

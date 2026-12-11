@@ -1,0 +1,5 @@
+// call of a non-const function in a const initialiser.
+// error: cannot call 'three' in a constant expression
+fn three() -> i32 { return 3; }
+const K: i32 = three();
+fn main() -> i32 { return K - 3; }

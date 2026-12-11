@@ -1,0 +1,7 @@
+// Two lambdas of the same signature have two types: a ternary of both is refused (plan §3.8).
+// error: each lambda has a type of its own
+fn main() -> i32 {
+    let c: bool = true;
+    let f = c ? [](x: i32) -> i32 { return x + 1; } : [](x: i32) -> i32 { return x + 2; };
+    return f(1);
+}

@@ -1,0 +1,53 @@
+// sqrt, abs, floor, ceil, fma, min, max on a table of awkward f64 and f32 values (NaN, infinities, huge, halves), against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+fn fo(a: View<mut i64, 1>, x: f64) { a[0] = (a[0] * 31 + (bits(x) % 1000000007) as i64) % 1000000007; }
+fn fof(a: View<mut i64, 1>, x: f32) { a[0] = (a[0] * 31 + (bitsf(x) as i64)) % 1000000007; }
+[[noinline]] fn run(v: View<f64, 1>, acc: View<mut i64, 1>) {
+    let n = v.len();
+    for i in 0..n {
+        let x = v[i]; acc[0] = acc[0] % 1000000007;
+        if x == x { fo(acc, sqrt(abs(x))); fo(acc, floor(x)); fo(acc, ceil(x)); fo(acc, abs(x)); }
+        else { acc[0] = acc[0] * 31 + 7; }
+        for j in 0..n {
+            let y = v[j];
+            if x == x && y == y && !(x == 0.0 && y == 0.0) { fo(acc, min(x, y)); fo(acc, max(x, y)); }
+            if x == x && y == y { fo(acc, fma(x, y, 1.0)); fo(acc, fma(x, 2.0, -y)); }
+        }
+    }
+}
+[[noinline]] fn runf(v: View<f32, 1>, acc: View<mut i64, 1>) {
+    let n = v.len();
+    for i in 0..n {
+        let x = v[i]; acc[0] = acc[0] % 1000000007;
+        if x == x { fof(acc, sqrt(abs(x))); fof(acc, floor(x)); fof(acc, ceil(x)); fof(acc, abs(x)); }
+        for j in 0..n {
+            let y = v[j];
+            if x == x && y == y && !(x == 0.0f32 && y == 0.0f32) { fof(acc, min(x, y)); fof(acc, max(x, y)); }
+            if x == x && y == y { fof(acc, fma(x, y, 1.0f32)); }
+        }
+    }
+}
+fn main() -> i32 {
+    let vals = [0.5, -0.5, 1.5, -1.5, 2.5, 4503599627370495.5, -4503599627370495.5, 1.0e300, -1.0e-300, 0.1, 3.0, 0.0, -0.0, 1.0e308];
+    let mut v = Array::<f64, 1>::new(17);
+    for i in 0..14 { v[i] = vals[i]; }
+    v[14] = 1.0 / vals[11]; v[15] = -1.0 / vals[11]; v[16] = (v[14] - v[14]);
+    let mut acc = Array::<i64, 1>::new(1); acc[0] = 0; run(v, acc); pri(acc[0]); pr(sqrt(v[2])); pr(fma(v[5], v[5], v[1]));
+    let mut f = Array::<f32, 1>::new(9);
+    f[0] = 0.5f32; f[1] = -1.5f32; f[2] = 8388607.5f32; f[3] = 3.0e38f32; f[4] = 0.1f32; f[5] = -0.0f32; f[6] = 2.5f32; f[7] = (1.0f32 / 0.0f32); f[8] = 1.0e-40f32;
+    acc[0] = 0; runf(f, acc); pri(acc[0]); prf(sqrt(f[0]));
+    return 0;
+}
+// stdout: 22606283147
+// stdout: 3ff3988e1409212e
+// stdout: 466ffffffffffffe
+// stdout: 295583423
+// stdout: 3f3504f3

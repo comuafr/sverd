@@ -1,0 +1,23 @@
+// Instances that differ only by a value parameter or by signedness must stay distinct, with their own layout and code (plan 3.9)
+// stdout: 3 6 4 -1 255 2 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Buf<T, N: isize> { d: [N]T, k: i8 }
+fn fill<T, N: isize>(x: T, k: i8) -> Buf<T, N> where T: Copy { return Buf { d: [x; N], k: k }; }
+fn len<T, N: isize>(b: &Buf<T, N>) -> isize { return N; }
+fn twice<T, N: isize>(b: Buf<T, N>) -> Buf<T, N * 2> where T: Copy, N > 0 {
+    let mut r: Buf<T, N * 2> = Buf { d: [b.d[0]; N * 2], k: b.k };
+    for i in 0..N { r.d[i] = b.d[i]; r.d[N + i] = b.d[i]; }
+    return r;
+}
+fn widen<T>(x: T) -> i64 where T: Copy { return 0; }
+[[noinline]] fn m1() -> i32 { return -1; }
+fn main() -> i32 {
+    let a = fill::<i32, 3>(m1(), 1i8);
+    let b = twice(a);
+    let c = fill::<i32, 4>(m1(), 2i8);
+    let u = fill::<u8, 2>(255u8, 3i8);
+    let v = fill::<i8, 2>(-1i8, 3i8);
+    let ua = u.d[0] as i32;
+    unsafe { printf("%ld %ld %ld %d %d %ld %d\n", len(&a), len(&b), len(&c), v.d[1] as i32 + 0 * b.d[5], ua, len(&u), u.k as i32); }
+    return 0;
+}

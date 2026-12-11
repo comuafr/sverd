@@ -1,0 +1,36 @@
+// A lambda with 20 by-copy captures, one by-reference capture among them, called directly, through a generic parameter and across a [[noinline]] boundary by value.
+[[noinline]] fn id(x: i64) -> i64 { return x; }
+[[noinline]] fn call<F>(f: F, x: i64) -> i64 where F: fn(i64) -> i64 { return f(x) + f(x + 1); }
+fn main() -> i32 {
+    let c0: i64 = id(1);
+    let c1: i64 = id(4);
+    let c2: i64 = id(7);
+    let c3: i64 = id(10);
+    let c4: i64 = id(13);
+    let c5: i64 = id(16);
+    let c6: i64 = id(19);
+    let c7: i64 = id(22);
+    let c8: i64 = id(25);
+    let c9: i64 = id(28);
+    let c10: i64 = id(31);
+    let c11: i64 = id(34);
+    let c12: i64 = id(37);
+    let c13: i64 = id(40);
+    let c14: i64 = id(43);
+    let c15: i64 = id(46);
+    let c16: i64 = id(49);
+    let c17: i64 = id(52);
+    let c18: i64 = id(55);
+    let c19: i64 = id(58);
+    let mut m: i64 = id(100);
+    let f = [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, &mut m](x: i64) -> i64 {
+        *m += 1;
+        return c0 * 1 + c1 * 2 + c2 * 3 + c3 * 4 + c4 * 5 + c5 * 6 + c6 * 7 + c7 * 8 + c8 * 9 + c9 * 10 + c10 * 11 + c11 * 12 + c12 * 13 + c13 * 14 + c14 * 15 + c15 * 16 + c16 * 17 + c17 * 18 + c18 * 19 + c19 * 20 + x + *m;
+    };
+    let base: i64 = 8190;
+    if f(0) != base + 101 { return 1; }
+    if f(5) != base + 5 + 102 { return 2; }
+    if call(f, 10) != (base + 10 + 103) + (base + 11 + 104) { return 3; }
+    if m != 104 { return 4; }
+    return 0;
+}

@@ -1,0 +1,16 @@
+// A closure with a &mut capture rebinds a view to a root that outlives it.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i + 1) as f64; } return a; }
+
+fn main() -> i32 {
+  let a = mk(4);
+  let b = mk(6);
+  let c = mk(3);
+  let mut r = a.view();
+  let f = [&mut r](x: View<f64, 1>) { *r => x; };
+  f(b.view());
+  if r.len() != 6 { return 1; }
+  f(c[1..]);
+  if r[0] != 2.0 { return 2; }
+  return 0;
+}

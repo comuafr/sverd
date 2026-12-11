@@ -1,0 +1,9 @@
+// Division by a captured zero inside a closure called from a loop in a [[noinline]] generic.
+// panic: division by zero
+[[noinline]] fn id(x: i64) -> i64 { return x; }
+[[noinline]] fn sum<F>(f: F, n: isize) -> i64 where F: fn(i64) -> i64 { let mut s: i64 = 0; for i in 0..n { s += f(i as i64); } return s; }
+fn main() -> i32 {
+    let z: i64 = id(0);
+    let f = [z](x: i64) -> i64 { return 100 / (x - 2 + z); };
+    return sum(f, 4) as i32;
+}

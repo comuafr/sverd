@@ -1,0 +1,4 @@
+// assignment to a by-value parameter.
+// error: cannot assign to 'x', a parameter
+fn f(x: i32) -> i32 { x = x + 1; return x; }
+fn main() -> i32 { return f(0) - 1; }

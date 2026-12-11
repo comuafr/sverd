@@ -1,0 +1,21 @@
+// A struct owning an Array assigned from its own identity function, conditionally, in a loop, and through a ternary.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i + 1) as f64; } return a; }
+
+struct S { a: Array<f64, 1> }
+fn id(s: S) -> S { return s; }
+fn main() -> i32 {
+  let mut s = S { a: mk(4) };
+  s = id(s);
+  let mut i = 0;
+  while i < 5 {
+    s = i == 1 ? S { a: mk(2) } : id(s);
+    i += 1;
+  }
+  if s.a.len() != 2 { return 1; }
+  let c = i > 3;
+  s = c ? id(s) : id(s);
+  let t = c ? s : S { a: mk(7) };
+  if t.a.len() != 2 { return 2; }
+  return 0;
+}

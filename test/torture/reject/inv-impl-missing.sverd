@@ -1,0 +1,6 @@
+// no impl and no function gives the type the concept witness.
+// error: 'Sq' does not satisfy 'T: Area', which 'total' requires
+concept Area<T> { fn area(x: &T) -> f64; }
+struct Sq { s: f64 }
+fn total<T>(x: &T) -> f64 where T: Area { return area(x); }
+fn main() -> i32 { let q = Sq { s: 2.0 }; if total(&q) > 0.0 { return 0; } return 1; }

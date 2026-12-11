@@ -1,0 +1,13 @@
+// The same instances (Pair<i8, f64>, W<i8, Pair<i8, f64>>, un/sz/mk at them) created in four modules must be one: separate compilation and whole program agree (plan 3.9, 3.14)
+import lib;
+// stdout: 33 54 87 11 24
+import a;
+import b;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let m = mk(k(6), 0.5);
+    if sum_a(m) != sum_b(m) { return 1; }
+    unsafe { printf("%ld %ld %ld %ld %ld\n", sum_a(from_a()), sum_b(from_b()), cross(), wa(), wb()); }
+    let w = wrap::<i8, Pair<i8, f64>>(m);
+    return (un(&w) + sz(&w)) as i32 - 11;
+}

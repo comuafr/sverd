@@ -1,0 +1,5 @@
+// body needs an operator the constraint no longer provides.
+// error: operator '+' does not apply to 'T'
+concept Numeric<T> { fn operator+(a: T, b: T) -> T; }
+fn add<T>(a: T, b: T) -> T { return a + b; }
+fn main() -> i32 { return add(1, 2) - 3; }

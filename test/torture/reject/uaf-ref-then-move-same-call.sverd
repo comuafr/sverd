@@ -1,0 +1,8 @@
+// f(&a, a).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn f(a: &Array<f64,1>, b: Array<f64,1>) -> f64 { return a[0] + b[0]; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  return f(&a, a) as i32;
+}
+// error: cannot move 'a' here: a reference or a view made earlier in the same expression refers to it

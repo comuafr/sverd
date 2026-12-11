@@ -1,0 +1,12 @@
+// An Option<View> of an inner-scope array copied after the scope.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+  let mut o: Option<View<f64,1>> = Option::None;
+  {
+    let b = Array::<f64,1>::new(4);
+    o = Option::Some(b.view());
+  }
+  let q = o;
+  return 0;
+}
+// error: use of 'o' after 'b', which it refers to, went out of scope

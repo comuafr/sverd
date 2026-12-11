@@ -1,0 +1,10 @@
+// An impl of a concept for Pair<i8, i8> does not make Pair<i8, i16> satisfy it: each instance needs its own impl (plan 3.9)
+// error: 'Pair<i8, i16>' does not satisfy 'T: Cs'
+struct Pair<A, B> { a: A, b: B }
+concept Cs<T> { fn cs(x: &T) -> i64; }
+impl Cs<Pair<i8, i8>> for Pair<i8, i8> { fn cs(x: &Pair<i8, i8>) -> i64 { return x.a as i64 + x.b as i64; } }
+fn g<T>(x: &T) -> i64 where T: Cs { return cs(x); }
+fn main() -> i32 {
+    let p: Pair<i8, i16> = Pair { a: 1i8, b: 2i16 };
+    return g(&p) as i32;
+}

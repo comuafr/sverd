@@ -1,0 +1,10 @@
+// Array moved in one branch of a ternary: maybe moved afterwards.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn take(a: Array<f64,1>) -> i32 { return 1; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let c = false;
+  let x = c ? take(a) : 0;
+  return a[0] as i32;
+}
+// error: use of 'a' after it was moved

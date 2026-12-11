@@ -1,0 +1,9 @@
+// A ternary between views of two temporary arrays.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk() -> Array<f64,1> { return Array::<f64,1>::new(4); }
+fn main() -> i32 {
+  let c = true;
+  let r = c ? mk().view() : mk().view();
+  return r[0] as i32;
+}
+// error: cannot take a view of a temporary array

@@ -1,0 +1,10 @@
+// In a parallel for, capturing a variable declared outside by &mut is a write to it (D35).
+// error: in a 'parallel for': it is declared outside the loop
+fn main() -> i32 {
+    let mut n: i64 = 0;
+    parallel for i in 0..10 {
+        let f = [&mut n]() { *n += 1; };
+        f();
+    }
+    return 0;
+}

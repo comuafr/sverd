@@ -1,0 +1,4 @@
+// duplicated struct field.
+// error: duplicate field 'a'
+struct S { a: i32, b: i32, a: i32 }
+fn main() -> i32 { return 0; }

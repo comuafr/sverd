@@ -1,0 +1,86 @@
+// Integer to float rounding (i64 and u64 to f32 and f64, ties to even) and in-range float to integer truncation, against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn idi(x: i64) -> i64 { return x; }
+[[noinline]] fn idu(x: u64) -> u64 { return x; }
+fn main() -> i32 {
+    pr(idi(9007199254740993) as f64); pr(idi(9007199254740995) as f64); pr(idi(-9007199254740993) as f64); pr(idi(9223372036854775807) as f64);
+    prf(idi(16777217) as f32); prf(idi(16777219) as f32); prf(idi(-16777217) as f32); prf(idi(33554434) as f32); prf(idi(33554435) as f32);
+    prf(idi(9223372036854775807) as f32); prf(idi(-9223372036854775807 - 1) as f32);
+    prf(idi(1099511627775) as f32); prf(idi(1099511627776 + 1) as f32); prf(idi(4294967297) as f32);
+    prf(idi(72057594054705152) as f32); prf(idi(72057594054705153) as f32); prf(idi(72057598332895232) as f32);
+    pr(idu(18446744073709551615) as f64); prf(idu(18446744073709551615) as f32); pr(idu(9223372036854775809) as f64); prf(idu(16777217) as f32);
+    prf(idu(9223373136366403584) as f32); prf(idu(9223373136366403585) as f32);
+    let mut s: i64 = 5; let mut h: i64 = 0; let mut hf: i64 = 0;
+    for i in 0..300 {
+        let ii = i as i64;
+        s = lcg(s); let a = (s / 4) % 2147483648; s = lcg(s); let b = (s / 4) % 2147483648;
+        let v = a * 4294967296 + b * 2 + (ii % 2);
+        let f = v as f32; let d = v as f64;
+        h = (h * 31 + (bitsf(f) as i64)) % 1000000007; hf = (hf * 31 + ((bits(d) / 4096) as i64)) % 1000000007;
+        if i % 50 == 0 { prf(f); pr(d); }
+    }
+    pri(h); pri(hf);
+    pri(idi(0) + (-0.9 * 1.0) as i64); pri((2.9999999999999996 + idi(0) as f64) as i64); pri((-2.5 + idi(0) as f64) as i64); pri((1.0e18 + idi(0) as f64) as i64);
+    pri((9007199254740992.0 + idi(0) as f64) as i64); pri((-9223372036854775808.0 + idi(0) as f64) as i64); pri((4294967295.5 + idi(0) as f64) as i64);
+    pri((16777216.0f32 + idi(0) as f32) as i64); pri((-3.99f32 + idi(0) as f32) as i64); pri((255.9 + idi(0) as f64) as u8 as i64); pri((200.5 + idi(0) as f64) as u32 as i64);
+    pri((-1.0e-300 + idi(0) as f64) as i64); pri((0.99999994f32 + idi(0) as f32) as i64);
+    return 0;
+}
+// stdout: 4340000000000000
+// stdout: 4340000000000002
+// stdout: c340000000000000
+// stdout: 43e0000000000000
+// stdout: 4b800000
+// stdout: 4b800002
+// stdout: cb800000
+// stdout: 4c000000
+// stdout: 4c000001
+// stdout: 5f000000
+// stdout: df000000
+// stdout: 53800000
+// stdout: 53800000
+// stdout: 4f800000
+// stdout: 5b800000
+// stdout: 5b800000
+// stdout: 5b800000
+// stdout: 43f0000000000000
+// stdout: 5f800000
+// stdout: 43e0000000000000
+// stdout: 4b800000
+// stdout: 5f000001
+// stdout: 5f000001
+// stdout: 5d91bf71
+// stdout: 43b237ee1610848d
+// stdout: 5c8f8962
+// stdout: 4391f12c4446a2bc
+// stdout: 5cc53a28
+// stdout: 4398a744f076cc8e
+// stdout: 5db29b5d
+// stdout: 43b6536b9735f409
+// stdout: 5df261a9
+// stdout: 43be4c352233a45d
+// stdout: 5d58278e
+// stdout: 43ab04f1ba68c7fd
+// stdout: 80684121
+// stdout: 363503275
+// stdout: 0
+// stdout: 2
+// stdout: -2
+// stdout: 1000000000000000000
+// stdout: 9007199254740992
+// stdout: -9223372036854775808
+// stdout: 4294967295
+// stdout: 16777216
+// stdout: -3
+// stdout: 255
+// stdout: 200
+// stdout: 0
+// stdout: 0

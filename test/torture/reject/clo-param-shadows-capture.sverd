@@ -1,0 +1,7 @@
+// A parameter with the name of a capture.
+// error: is already a capture or a parameter
+fn main() -> i32 {
+    let x: i32 = 1;
+    let f = [x](x: i32) -> i32 { return x; };
+    return f(0);
+}

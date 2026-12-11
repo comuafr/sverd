@@ -1,0 +1,60 @@
+// Matrix product in the six loop orders: each order sums in its own order, so the bits differ between orders but must match C per order.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn mm(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>, order: isize) {
+    let n = a.extent(0);
+    for i in 0..n { for j in 0..n { c[i, j] = 0.0; } }
+    if order == 0 { for i in 0..n { for j in 0..n { for k in 0..n { c[i, j] = c[i, j] + mul(a[i, k], b[k, j]); } } } }
+    if order == 1 { for i in 0..n { for k in 0..n { for j in 0..n { c[i, j] = c[i, j] + mul(a[i, k], b[k, j]); } } } }
+    if order == 2 { for j in 0..n { for i in 0..n { for k in 0..n { c[i, j] = c[i, j] + mul(a[i, k], b[k, j]); } } } }
+    if order == 3 { for j in 0..n { for k in 0..n { for i in 0..n { c[i, j] = c[i, j] + mul(a[i, k], b[k, j]); } } } }
+    if order == 4 { for k in 0..n { for i in 0..n { for j in 0..n { c[i, j] = c[i, j] + mul(a[i, k], b[k, j]); } } } }
+    if order == 5 { for k in 0..n { for j in 0..n { for i in 0..n { c[i, j] = c[i, j] + mul(a[i, k], b[k, j]); } } } }
+}
+fn main() -> i32 {
+    let n = 9;
+    let mut a = Array::<f64, 2>::new(n, n); let mut b = Array::<f64, 2>::new(n, n); let mut c = Array::<f64, 2>::new(n, n);
+    let mut x: i64 = 3;
+    for i in 0..n { for j in 0..n {
+        x = lcg(x); a[i, j] = ((x / 8) % 20001 - 10000) as f64 / 977.0;
+        x = lcg(x); b[i, j] = ((x / 8) % 20001 - 10000) as f64 / 1013.0;
+    } }
+    for o in 0..6 {
+        mm(a, b, c, o);
+        let mut t = 0.0;
+        for i in 0..n { for j in 0..n { t += c[i, j]; } }
+        pr(t); pr(c[0, 0]); pr(c[n - 1, 3]); pr(c[4, n - 1]);
+    }
+    return 0;
+}
+// stdout: 408aec8511f8c24c
+// stdout: c0428cce95a6ad36
+// stdout: c05adfe24aff5f8e
+// stdout: 401e755304ba0058
+// stdout: 408aec8511f8c24c
+// stdout: c0428cce95a6ad36
+// stdout: c05adfe24aff5f8e
+// stdout: 401e755304ba0058
+// stdout: 408aec8511f8c24c
+// stdout: c0428cce95a6ad36
+// stdout: c05adfe24aff5f8e
+// stdout: 401e755304ba0058
+// stdout: 408aec8511f8c24c
+// stdout: c0428cce95a6ad36
+// stdout: c05adfe24aff5f8e
+// stdout: 401e755304ba0058
+// stdout: 408aec8511f8c24c
+// stdout: c0428cce95a6ad36
+// stdout: c05adfe24aff5f8e
+// stdout: 401e755304ba0058
+// stdout: 408aec8511f8c24c
+// stdout: c0428cce95a6ad36
+// stdout: c05adfe24aff5f8e
+// stdout: 401e755304ba0058

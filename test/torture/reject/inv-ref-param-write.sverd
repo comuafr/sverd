@@ -1,0 +1,8 @@
+// &mut changed to & on a parameter written through.
+// error: cannot assign through a '&' reference; it needs '&mut'
+fn set(r: &i32) { *r = 4; }
+fn main() -> i32 {
+    let mut n: i32 = 1;
+    set(&n);
+    return n - 4;
+}

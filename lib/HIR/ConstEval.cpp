@@ -588,7 +588,9 @@ class Evaluator {
       const auto *S = cast<StructLitExpr>(E);
       std::vector<ConstValue> Fields(S->Fields.size());
       for (size_t I = 0; I != Fields.size(); ++I)
-        if (!eval(S->Fields[I], Fields[I]))
+        // A field has no value after an error in the declaration of the
+        // struct.
+        if (!S->Fields[I] || !eval(S->Fields[I], Fields[I]))
           return false;
       Out = ConstValue::getAggregate(std::move(Fields));
       return true;

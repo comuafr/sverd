@@ -1,0 +1,98 @@
+// Generated program (seed 7290): destruction order of values moved through generic instances (Pair, Option, W, [2]T of a struct with a destructor), conditional moves, reassignment, try, blocks and loops, checked against a Python model (plan 3.5, 3.9)
+// stdout: d1;d2;d3;d1003;d4;d5;d1005;d5;d1005;|1;|2;|3;d7;d6;|4;d8;d9;|5;d10;d11;|6;d12;d13;d1014;d5014;d14;d14;d1014;d1017;d5017;d17;d15;d16;|7;|8;d2018;d3018;d18;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct D { id: i32 }
+fn drop(d: &mut D) { unsafe { printf("d%d;", d.id); } }
+struct Pair<A, B> { a: A, b: B }
+enum W<A, B> { P(A), Q(B), R(A, B), Z }
+fn mark(n: i32) { unsafe { printf("|%d;", n); } }
+[[noinline]] fn flag(a: [8]bool, i: isize) -> bool { return a[i]; }
+fn mk<A, B>(a: A, b: B) -> Pair<A, B> { return Pair { a: a, b: b }; }
+fn some<T>(x: T) -> Option<T> { return Option::Some(x); }
+fn mkp<A, B>(a: A) -> W<A, B> { return W::P(a); }
+fn mkq<A, B>(b: B) -> W<A, B> { return W::Q(b); }
+fn mkr<A, B>(a: A, b: B) -> W<A, B> { return W::R(a, b); }
+fn arr2<T>(a: T, b: T) -> [2]T { return [a, b]; }
+fn orelse<T>(o: Option<T>, d: T) -> T { match o { Option::Some(v) => { return v; } Option::None => { return d; } } }
+fn leftw<A, B>(w: W<A, B>, d: A) -> A { match w { W::P(a) => { return a; } W::Q(b) => { return d; } W::R(a, b) => { return a; } W::Z => { return d; } } }
+fn flipw<A, B>(w: W<A, B>) -> W<B, A> { match w { W::P(a) => { return W::Q(a); } W::Q(b) => { return W::P(b); } W::R(a, b) => { return W::R(b, a); } W::Z => { return W::Z; } } }
+fn flat<T>(o: Option<Option<T>>) -> Option<T> { match o { Option::Some(i) => { return i; } Option::None => { return Option::None; } } }
+fn keep<T>(a: T, b: T, c: bool) -> T { if c { return a; } return b; }
+fn consume<T>(x: T) { }
+fn tryo<T>(o: Option<T>, d: T) -> Option<T> { let v = try o; return Option::Some(v); }
+fn main() -> i32 {
+    let fl: [8]bool = [false, true, true, true, false, false, false, true];
+    {
+    let mut v0 = D { id: 1 };
+    let mut v1 = D { id: 2 };
+    v0 = v1;
+    if flag(fl, 1) { consume(v0); }
+    for i in 0..1 {
+        let t = mk(D { id: 3 }, D { id: 1003 });
+    }
+    let mut v2 = D { id: 4 };
+    std::drop(v2);
+    for i in 0..2 {
+        let t = mk(D { id: 5 }, D { id: 1005 });
+    }
+    {
+        mark(1);
+        {
+            let mut v3 = D { id: 6 };
+            mark(2);
+            mark(3);
+            let mut v4 = D { id: 7 };
+        }
+        {
+            mark(4);
+            let mut v5 = D { id: 8 };
+            let mut v6 = some(v5);
+            std::drop(v6);
+        }
+        {
+            let mut v7 = D { id: 9 };
+            consume(v7);
+        }
+    }
+    let mut v8 = D { id: 10 };
+    let mut v9 = mkq::<D, D>(v8);
+    let mut v10 = D { id: 11 };
+    let mut v11 = mkp::<D, D>(v10);
+    mark(5);
+    let mut v12 = flipw(v11);
+    std::drop(v9);
+    {
+        if flag(fl, 2) { consume(v12); }
+        mark(6);
+        let mut v13 = D { id: 12 };
+        {
+            let mut v14 = some(v13);
+            consume(v14);
+            let mut v15 = D { id: 13 };
+        }
+    }
+    for i in 0..2 {
+        let t = mkr(D { id: 14 }, D { id: 1014 });
+        if i == 1 { continue; }
+        let u = leftw(t, D { id: 5014 });
+    }
+    {
+        let mut v16 = D { id: 15 };
+        let mut v17 = D { id: 16 };
+        let mut v18 = mkp::<D, D>(v16);
+        for i in 0..1 {
+            let t = mkr(D { id: 17 }, D { id: 1017 });
+            if i == 1 { continue; }
+            let u = leftw(t, D { id: 5017 });
+        }
+    }
+    mark(7);
+    mark(8);
+    for i in 0..1 {
+        let t = some(D { id: 18 });
+        let u = arr2(D { id: 2018 }, D { id: 3018 });
+    }
+    }
+    unsafe { printf("\n"); }
+    return 0;
+}

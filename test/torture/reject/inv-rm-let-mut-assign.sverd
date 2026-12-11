@@ -1,0 +1,7 @@
+// let without mut, assigned later (mutation: remove mut).
+// error: cannot assign to 's', which is not declared 'mut'
+fn main() -> i32 {
+    let s: i32 = 0;
+    for i in 0..3 { s = s + 1; }
+    return s - 3;
+}

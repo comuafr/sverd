@@ -1,0 +1,7 @@
+// Only a lambda without captures converts to fn(...).
+// error: only a lambda without captures converts to a function pointer
+fn main() -> i32 {
+    let k: i32 = 1;
+    let p: fn(i32) -> i32 = [&k](x: i32) -> i32 { return x + *k; };
+    return p(1);
+}

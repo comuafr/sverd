@@ -1995,6 +1995,17 @@ void Sema::checkMatch(MatchStmt *M) {
         } else if (auto V = evalConstInt(A.Lit)) {
           Key = static_cast<uint64_t>(*V);
           Spelling = std::to_string(*V);
+        } else if (auto *IL = dyn_cast<IntLitExpr>(ignoreParens(A.Lit))) {
+          // Past the largest `i64`.
+          Key = IL->Value;
+          Spelling = std::to_string(IL->Value);
+        } else if (auto *Neg = dyn_cast<UnaryExpr>(ignoreParens(A.Lit));
+                   Neg && Neg->Op == UnaryOp::Neg &&
+                   isa<IntLitExpr>(ignoreParens(Neg->Sub))) {
+          // The smallest `i64`.
+          uint64_t Abs = cast<IntLitExpr>(ignoreParens(Neg->Sub))->Value;
+          Key = 0 - Abs;
+          Spelling = "-" + std::to_string(Abs);
         }
       }
       break;

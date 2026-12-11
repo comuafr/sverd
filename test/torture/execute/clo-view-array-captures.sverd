@@ -1,0 +1,25 @@
+// Captures of an Array by move, a View, a View<mut> and an Array by &mut, in closures called repeatedly; the closure owning the Array is called in a loop and passed by value to a generic function.
+fn drive<F>(f: F, n: isize) -> i64 where F: fn(isize) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..n { s += f(i); }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(5);
+    for i in 0..5 { a[i] = (i * i) as i64; }
+    let v: View<i64, 1> = a[1..4];
+    let sum = [v](i: isize) -> i64 { return v[i] + v.len() as i64; };
+    if drive(sum, 3) != 1 + 4 + 9 + 9 { return 1; }
+    let mut b = Array::<i64, 1>::new(4);
+    let w: View<mut i64, 1> = b[..];
+    let fill = [w](i: isize, x: i64) { w[i] = x * 2; };
+    for i in 0..4 { fill(i, i as i64 + 1); }
+    if b[0] != 2 || b[3] != 8 { return 2; }
+    let own = [b](i: isize) -> i64 { return b[i] + 1; };
+    if drive(own, 4) != 2 + 4 + 6 + 8 + 4 { return 3; }
+    let mut c = Array::<i64, 1>::new(3);
+    let inc = [&mut c](i: isize) { c[i] += 10 * (i as i64) + 1; };
+    inc(0); inc(2); inc(2);
+    if c[0] != 1 || c[1] != 0 || c[2] != 42 { return 4; }
+    return 0;
+}

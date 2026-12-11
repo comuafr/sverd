@@ -1,0 +1,29 @@
+// A move-only closure stored in Option<F> (type deduced from the closure) and in a generic struct W<F> with another destructor-bearing field: matched by value, dropped at end of the arm; at scope exit locals are destroyed in reverse order, struct fields in declaration order.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+struct W<F> { f: F, t: T }
+fn main() -> i32 {
+    let a = mk(1);
+    let f = [a]() -> i32 { return a.id; };
+    let o = Option::Some(f);
+    unsafe { printf("made;"); }
+    match o {
+        Option::Some(g) => { unsafe { printf("got%d;", g()); } }
+        Option::None => { }
+    }
+    unsafe { printf("matched;"); }
+    let b = mk(2);
+    let h = [b]() -> i32 { return b.id * 10; };
+    let w = W { f: h, t: mk(3) };
+    unsafe { printf("w%d;", (w.f)()); }
+    let c = mk(4);
+    let k = [c]() -> i32 { return c.id; };
+    let r: Result<i32, i32> = Result::Ok(5);
+    let o2 = Option::Some(k);
+    unsafe { printf("end;\n"); }
+    return 0;
+}
+// stdout: made;got1;d1;matched;w20;end;
+// stdout: d4;d2;d3;

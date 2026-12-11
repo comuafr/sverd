@@ -1,0 +1,8 @@
+// let without mut, borrowed with &mut.
+// error: cannot take a mutable reference to 'n', which is not declared 'mut'
+fn bump(r: &mut i32) { *r += 1; }
+fn main() -> i32 {
+    let n: i32 = 1;
+    bump(&mut n);
+    return n - 2;
+}

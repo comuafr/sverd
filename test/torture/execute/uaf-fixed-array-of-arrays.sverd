@@ -1,0 +1,21 @@
+// A fixed array of Arrays: elements replaced when no view is live, a view taken only afterwards.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i + 1) as f64; } return a; }
+
+fn main() -> i32 {
+  let mut a: [3]Array<f64, 1> = [mk(1), mk(2), mk(3)];
+  a[1] = mk(5);
+  let mut i = 0;
+  while i < 3 {
+    a[i] = mk(i + 4);
+    i += 1;
+  }
+  let v = a[2].view();
+  let w = a[0][1..];
+  if v.len() != 6 { return 1; }
+  if w.len() != 3 { return 2; }
+  let mut b: [3]Array<f64, 1> = [mk(1), mk(1), mk(1)];
+  b = a;
+  if b[1].len() != 5 { return 3; }
+  return 0;
+}

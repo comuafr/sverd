@@ -1,0 +1,126 @@
+// Generated program (closure generator, seed 5): closures capturing ints of several widths, floats, padded structs, fixed arrays, by copy, `&` and `&mut`, nested closures, called directly, through generic F and &F, through fn pointers, in loops; the output is the result of a Python model.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct S { a: i8, b: i64, c: i16 }
+[[noinline]] fn pr(x: i64) { unsafe { printf("%lld\n", x); } }
+fn run1<F>(f: F, a: i64, b: i64) -> i64 where F: fn(i64, i64) -> i64 { return f(a, b) + f(b, a); }
+fn run2<F>(f: &F, a: i64, b: i64) -> i64 where F: fn(i64, i64) -> i64 { return f(a, b) + f(b, a); }
+fn main() -> i32 {
+    let mut acc: i64 = 0;
+    let mut v1: u16 = 814 as u16;
+    v1 = 860 as u16;
+    let c2 = [v1](a: i64, b: i64) -> i64 {
+        return (v1 as i64);
+    };
+    let c3 = [](a: i64, b: i64) -> i64 {
+        let t4: i64 = (((0 - 1) as i64) % 7);
+        return (((0 - 34) as i64) - ((0 - 50) as i64));
+    };
+    let c5 = [v1, c3](a: i64, b: i64) -> i64 {
+        return (((v1 as i64) % 97) * ((((v1 as i64) & 6) > a ? ((v1 as i64) & 6) : a) % 97));
+    };
+    let r6: i64 = run1(c5, (0 - 8), 7);
+    acc = (acc + r6) % 100003;
+    pr(r6);
+    let r7: i64 = run2(&c2, (0 - 19), 30);
+    acc = (acc + r7) % 100003;
+    pr(r7);
+    let mut v8: i32 = (0 - 268) as i32;
+    v1 = 562 as u16;
+    let r9: i64 = run2(&c3, (acc % 1000), (0 - 28));
+    acc = (acc + r9) % 100003;
+    pr(r9);
+    let r10: i64 = c5((0 - 15), 7);
+    acc = (acc + r10) % 100003;
+    pr(r10);
+    let c11 = [&v1, &mut v8, c2](a: i64, b: i64) -> i64 {
+        *v8 = (((*v1 as i64)) % 100) as i32;
+        return (((b - a) & 255) & 1);
+    };
+    let r12: i64 = run2(&c5, (0 - 27), 8);
+    acc = (acc + r12) % 100003;
+    pr(r12);
+    let c13 = [c2](a: i64, b: i64) -> i64 {
+        return (((((0 - 34) as i64) & 255) + (((50 as i64) % 97) * (((0 - 29) as i64) % 97))) + ((((0 - 32) as i64) % 97) * ((((8 as i64) % 97) * ((38 as i64) % 97)) % 97)));
+    };
+    let r14: i64 = run1(c11, (0 - 5), 1);
+    acc = (acc + r14) % 100003;
+    pr(r14);
+    let c15 = [&mut v8, &v1, c2](a: i64, b: i64) -> i64 {
+        *v8 = (((*v1 as i64)) % 100) as i32;
+        return ((((*v1 as i64) % 10) & 6) + ((b % 64) + (b & 255)));
+    };
+    for lp16i in 0..3 {
+        let mut lp16: i64 = lp16i as i64;
+        for lp17i in 0..1 {
+            let mut lp17: i64 = lp17i as i64;
+            let c18 = [lp17, v1, &v8, &mut lp16, c2, c3](a: i64, b: i64) -> i64 {
+                *lp16 = (((((lp17 as i64) % 7) > (v1 as i64) ? ((lp17 as i64) % 7) : (v1 as i64))) % 100) as i64;
+                return (((((a % 97) * (((0 - 27) as i64) % 97)) + ((*v8 as i64) + (lp17 as i64))) % 97) * (((((1 as i64) & 6) % 97) * (((*v8 as i64) - (*v8 as i64)) % 97)) % 97));
+            };
+            let mut v19: S = S { a: 31 as i8, b: (0 - 305), c: 947 as i16 };
+            let r20: i64 = c5(22, (acc % 1000));
+            acc = (acc + r20) % 100003;
+            pr(r20);
+            let c21 = [&mut lp16, v19, v1, &v8, c5, c13](a: i64, b: i64) -> i64 {
+                *lp16 = (((((v19.c as i64) > (*v8 as i64) ? (v19.c as i64) : (*v8 as i64)) & 255)) % 100) as i64;
+                return (((((*v8 as i64) % 3) % 10) % 97) * (((((0 - 47) as i64) % 3) % 64) % 97));
+            };
+        }
+        let c22 = [v8, &mut lp16, &v1, c2, c5](a: i64, b: i64) -> i64 {
+            *lp16 = (((c2(((0 - 34) as i64), b) % 10)) % 100) as i64;
+            return ((((((0 - 18) as i64) % 97) * ((*v1 as i64) % 97)) & 1) + (((*lp16 as i64) % 97) * (c5((*v1 as i64), (v8 as i64)) % 97)));
+        };
+        for lp23i in 0..3 {
+            let mut lp23: i64 = lp23i as i64;
+            let c24 = [&lp23, &mut v8, &lp16, v1, c2](a: i64, b: i64) -> i64 {
+                *v8 = (((a + (b + (v1 as i64)))) % 100) as i32;
+                return ((28 as i64) + ((((v1 as i64) % 97) * ((28 as i64) % 97)) - (*lp23 as i64)));
+            };
+            let r25: i64 = c2((acc % 1000), lp23);
+            acc = (acc + r25) % 100003;
+            pr(r25);
+        }
+    }
+    let mut v26: [4]i32 = [(0 - 70) as i32, 90 as i32, 2 as i32, 59 as i32];
+    let mut v27: u32 = 93 as u32;
+    let c28 = [&v1, v26, v8, &v27, c2, c3, c13](a: i64, b: i64) -> i64 {
+        return (((v8 as i64) > (*v1 as i64) ? (v8 as i64) : (*v1 as i64)) & 1);
+    };
+    let c29 = [&mut v26, &mut v8, v1](a: i64, b: i64) -> i64 {
+        v26[0] = ((((((*v8 as i64) % 97) * ((v26[(a & 3) as isize] as i64) % 97)) + ((*v8 as i64) & 1))) % 100) as i32;
+        *v8 = (((((*v8 as i64) > (v1 as i64) ? (*v8 as i64) : (v1 as i64)) & 255)) % 100) as i32;
+        return (((a - (*v8 as i64)) % 97) * (((v1 as i64) & 6) % 97));
+    };
+    pr(v1 as i64);
+    pr(v8 as i64);
+    pr(v26[0] as i64); pr(v26[1] as i64); pr(v26[2] as i64); pr(v26[3] as i64);
+    pr(v27 as i64);
+    pr(acc);
+    return 0;
+}
+// stdout: 924
+// stdout: 1720
+// stdout: 32
+// stdout: 336
+// stdout: 1008
+// stdout: 0
+// stdout: 1848
+// stdout: 860
+// stdout: 860
+// stdout: 860
+// stdout: 1848
+// stdout: 860
+// stdout: 860
+// stdout: 860
+// stdout: 1848
+// stdout: 860
+// stdout: 860
+// stdout: 860
+// stdout: 562
+// stdout: 62
+// stdout: -70
+// stdout: 90
+// stdout: 2
+// stdout: 59
+// stdout: 93
+// stdout: 17304

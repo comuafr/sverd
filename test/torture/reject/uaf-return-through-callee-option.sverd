@@ -1,0 +1,6 @@
+// A callee wrapping a view of a local in an Option does not hide its root.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn g(v: View<f64,1>) -> Option<View<f64,1>> { return Option::Some(v); }
+fn f() -> Option<View<f64,1>> { let a = Array::<f64,1>::new(4); return g(a.view()); }
+fn main() -> i32 { return 0; }
+// error: cannot return a value that refers to the local variable 'a'

@@ -1,0 +1,25 @@
+// Lambdas created inside a parallel for body capturing the loop index and a by-copy value, a lambda over a View<mut> written at the iteration's own element, and a reduce(+) loop whose body calls a closure.
+fn main() -> i32 {
+    let n: isize = 50;
+    let mut out = Array::<i64, 1>::new(n);
+    let off: i64 = 7;
+    parallel for i in 0..n {
+        let idx = [i, off](k: i64) -> i64 { return (i as i64) * k + off; };
+        out[i] = idx(3) + idx(1);
+    }
+    for i in 0..n { if out[i] != (i as i64) * 4 + 14 { return 1 + i as i32; } }
+    let w: View<mut i64, 1> = out[..];
+    let set = [w, off](j: isize, v: i64) { w[j] = v + off; };
+    parallel for j in 0..n { set(j, (j * j) as i64); }
+    for j in 0..n { if out[j] != ((j * j) as i64) + 7 { return 100 + j as i32; } }
+    let sq = [off](t: i64) -> i64 { return t * 2 + off; };
+    let mut tot: i64 = 0;
+    reduce(+: tot) for i in 0..n { tot += sq(out[i]); }
+    let mut want: i64 = 0;
+    for i in 0..n { want += 2 * (((i * i) as i64) + 7) + 7; }
+    if tot != want { return 200; }
+    let mut mx: i64 = 0;
+    reduce(max: mx) for i in 0..n { mx = max(mx, sq(i as i64)); }
+    if mx != 2 * 49 + 7 { return 201; }
+    return 0;
+}

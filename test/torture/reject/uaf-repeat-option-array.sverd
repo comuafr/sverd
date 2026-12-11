@@ -1,0 +1,8 @@
+// [x; 2] of Option<Array>.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+  let x = Option::Some(Array::<f64,1>::new(4));
+  let a = [x; 2];
+  return 0;
+}
+// error: cannot repeat a value of the move-only type 'Option<Array<f64, 1>>'

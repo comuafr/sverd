@@ -1,0 +1,32 @@
+import lib;
+pub fn run1() {
+    let mut mv0: i8 = 35i8;
+    let mut mv1: W<Result<i32, f64>, i16> = W::<Result<i32, f64>, i16>::Q((-161i16));
+    let mut mv2: Cx<f64> = Cx::<f64> { re: (-3.25), im: 3.0 };
+    let mut mv3 = rep::<Cx<f64>, 1>(mv2);
+    let mut mv4 = dbl(mv3);
+    let mut mv5: [2]Cx<f64> = dbl(mv3);
+    let mut mv6 = p1(mv3, mv2);
+    let mut mv7: f64 = rdot(&mv3, &mv3);
+    let mut mv8 = mk(mv3, mv0);
+    let mut mv9 = Pair::with_a(mv8, mv3);
+    let mut mv10 = p1(mv9, mv6);
+    let mut mv11 = dbl(mv4);
+    let mut mv12 = mk(mv6, mv8);
+    let mut mv13 = bump(&mut mv8, mv8);
+    show(0, csg(&mv2));
+    show(1, csg(&mv0));
+    show(2, csg(&mv1));
+    show(3, csg(&mv2));
+    show(4, csg(&mv3));
+    show(5, csg(&mv4));
+    show(6, csg(&mv5));
+    show(7, csg(&mv6));
+    show(8, csg(&mv7));
+    show(9, csg(&mv8));
+    show(10, csg(&mv9));
+    show(11, csg(&mv10));
+    show(12, csg(&mv11));
+    show(13, csg(&mv12));
+    show(14, csg(&mv13));
+}

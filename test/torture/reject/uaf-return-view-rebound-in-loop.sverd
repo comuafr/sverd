@@ -1,0 +1,5 @@
+// A view parameter rebound to a local in a loop body, then returned.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn f(v: View<f64,1>) -> View<f64,1> { let a = Array::<f64,1>::new(4); let mut z = v; for i in 0..2 { z => a.view(); } return z; }
+fn main() -> i32 { return 0; }
+// error: cannot return a view of the local variable 'a'

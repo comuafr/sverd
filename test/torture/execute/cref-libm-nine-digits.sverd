@@ -1,0 +1,196 @@
+// exp, log, sin, cos, tan, pow, hypot in f64 and f32 against libm, printed to 9 digits (and special cases) so a last-ulp libm change cannot fail it.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn idf(x: f32) -> f32 { return x; }
+fn p(x: f64) { unsafe { printf("%.9e\n", x); } }
+fn pf(x: f32) { unsafe { printf("%.5e\n", x as f64); } }
+fn main() -> i32 {
+    let xs = [0.0, 0.5, 1.0, 2.0, 3.7, -1.25, 10.0, 100.0, -0.001, 1.0e-5];
+    for i in 0..10 {
+        let x = id(xs[i]);
+        p(exp(x)); p(sin(x)); p(cos(x)); p(tan(x)); p(hypot(x, 3.0)); p(pow(abs(x) + 1.0, x)); p(log(abs(x) + 0.5));
+        let y = idf(xs[i] as f32);
+        pf(exp(y)); pf(sin(y)); pf(cos(y)); pf(tan(y)); pf(hypot(y, 3.0f32)); pf(pow(abs(y) + 1.0f32, y)); pf(log(abs(y) + 0.5f32));
+    }
+    // special values
+    let z = id(0.0); let one = id(1.0);
+    p(log(z)); pri(if_nan(log(-one))); p(exp(id(-1000.0))); p(exp(id(1000.0))); p(pow(z, z)); p(pow(id(-8.0), id(3.0))); p(pow(id(2.0), id(-1074.0)));
+    p(pow(one, id(1.0) / z)); p(hypot(id(1.0e200), id(1.0e200))); p(hypot(id(3.0e-200), id(4.0e-200))); p(sin(id(1.0e22))); p(cos(id(1.0e22)));
+    pf(exp(idf(88.0f32))); pf(exp(idf(89.0f32))); pf(log(idf(1.0e-45f32))); pf(sin(idf(1.0e10f32)));
+    // compile-time arguments
+    p(exp(1.0)); p(sin(2.0)); p(pow(2.0, 0.5)); p(hypot(5.0, 12.0)); p(log(10.0)); p(cos(0.0)); pf(exp(1.0f32)); pf(pow(2.0f32, 0.5f32));
+    return 0;
+}
+fn if_nan(x: f64) -> i64 { if x != x { return 1; } return 0; }
+// stdout: 1.000000000e+00
+// stdout: 0.000000000e+00
+// stdout: 1.000000000e+00
+// stdout: 0.000000000e+00
+// stdout: 3.000000000e+00
+// stdout: 1.000000000e+00
+// stdout: -6.931471806e-01
+// stdout: 1.00000e+00
+// stdout: 0.00000e+00
+// stdout: 1.00000e+00
+// stdout: 0.00000e+00
+// stdout: 3.00000e+00
+// stdout: 1.00000e+00
+// stdout: -6.93147e-01
+// stdout: 1.648721271e+00
+// stdout: 4.794255386e-01
+// stdout: 8.775825619e-01
+// stdout: 5.463024898e-01
+// stdout: 3.041381265e+00
+// stdout: 1.224744871e+00
+// stdout: 0.000000000e+00
+// stdout: 1.64872e+00
+// stdout: 4.79426e-01
+// stdout: 8.77583e-01
+// stdout: 5.46302e-01
+// stdout: 3.04138e+00
+// stdout: 1.22474e+00
+// stdout: 0.00000e+00
+// stdout: 2.718281828e+00
+// stdout: 8.414709848e-01
+// stdout: 5.403023059e-01
+// stdout: 1.557407725e+00
+// stdout: 3.162277660e+00
+// stdout: 2.000000000e+00
+// stdout: 4.054651081e-01
+// stdout: 2.71828e+00
+// stdout: 8.41471e-01
+// stdout: 5.40302e-01
+// stdout: 1.55741e+00
+// stdout: 3.16228e+00
+// stdout: 2.00000e+00
+// stdout: 4.05465e-01
+// stdout: 7.389056099e+00
+// stdout: 9.092974268e-01
+// stdout: -4.161468365e-01
+// stdout: -2.185039863e+00
+// stdout: 3.605551275e+00
+// stdout: 9.000000000e+00
+// stdout: 9.162907319e-01
+// stdout: 7.38906e+00
+// stdout: 9.09297e-01
+// stdout: -4.16147e-01
+// stdout: -2.18504e+00
+// stdout: 3.60555e+00
+// stdout: 9.00000e+00
+// stdout: 9.16291e-01
+// stdout: 4.044730436e+01
+// stdout: -5.298361409e-01
+// stdout: -8.481000317e-01
+// stdout: 6.247330752e-01
+// stdout: 4.763402146e+00
+// stdout: 3.067341103e+02
+// stdout: 1.435084525e+00
+// stdout: 4.04473e+01
+// stdout: -5.29836e-01
+// stdout: -8.48100e-01
+// stdout: 6.24733e-01
+// stdout: 4.76340e+00
+// stdout: 3.06734e+02
+// stdout: 1.43508e+00
+// stdout: 2.865047969e-01
+// stdout: -9.489846194e-01
+// stdout: 3.153223624e-01
+// stdout: -3.009569674e+00
+// stdout: 3.250000000e+00
+// stdout: 3.628873693e-01
+// stdout: 5.596157879e-01
+// stdout: 2.86505e-01
+// stdout: -9.48985e-01
+// stdout: 3.15322e-01
+// stdout: -3.00957e+00
+// stdout: 3.25000e+00
+// stdout: 3.62887e-01
+// stdout: 5.59616e-01
+// stdout: 2.202646579e+04
+// stdout: -5.440211109e-01
+// stdout: -8.390715291e-01
+// stdout: 6.483608275e-01
+// stdout: 1.044030651e+01
+// stdout: 2.593742460e+10
+// stdout: 2.351375257e+00
+// stdout: 2.20265e+04
+// stdout: -5.44021e-01
+// stdout: -8.39072e-01
+// stdout: 6.48361e-01
+// stdout: 1.04403e+01
+// stdout: 2.59374e+10
+// stdout: 2.35138e+00
+// stdout: 2.688117142e+43
+// stdout: -5.063656411e-01
+// stdout: 8.623188723e-01
+// stdout: -5.872139152e-01
+// stdout: 1.000449899e+02
+// stdout: 2.704813829e+200
+// stdout: 4.610157727e+00
+// stdout: inf
+// stdout: -5.06366e-01
+// stdout: 8.62319e-01
+// stdout: -5.87214e-01
+// stdout: 1.00045e+02
+// stdout: inf
+// stdout: 4.61016e+00
+// stdout: 9.990004998e-01
+// stdout: -9.999998333e-04
+// stdout: 9.999995000e-01
+// stdout: -1.000000333e-03
+// stdout: 3.000000167e+00
+// stdout: 9.999990005e-01
+// stdout: -6.911491779e-01
+// stdout: 9.99000e-01
+// stdout: -1.00000e-03
+// stdout: 1.00000e+00
+// stdout: -1.00000e-03
+// stdout: 3.00000e+00
+// stdout: 9.99999e-01
+// stdout: -6.91149e-01
+// stdout: 1.000010000e+00
+// stdout: 1.000000000e-05
+// stdout: 9.999999999e-01
+// stdout: 1.000000000e-05
+// stdout: 3.000000000e+00
+// stdout: 1.000000000e+00
+// stdout: -6.931271808e-01
+// stdout: 1.00001e+00
+// stdout: 1.00000e-05
+// stdout: 1.00000e+00
+// stdout: 1.00000e-05
+// stdout: 3.00000e+00
+// stdout: 1.00000e+00
+// stdout: -6.93127e-01
+// stdout: -inf
+// stdout: 1
+// stdout: 0.000000000e+00
+// stdout: inf
+// stdout: 1.000000000e+00
+// stdout: -5.120000000e+02
+// stdout: 4.940656458e-324
+// stdout: 1.000000000e+00
+// stdout: 1.414213562e+200
+// stdout: 5.000000000e-200
+// stdout: -8.522008498e-01
+// stdout: 5.232147854e-01
+// stdout: 1.65164e+38
+// stdout: inf
+// stdout: -1.03279e+02
+// stdout: -4.87506e-01
+// stdout: 2.718281828e+00
+// stdout: 9.092974268e-01
+// stdout: 1.414213562e+00
+// stdout: 1.300000000e+01
+// stdout: 2.302585093e+00
+// stdout: 1.000000000e+00
+// stdout: 2.71828e+00
+// stdout: 1.41421e+00

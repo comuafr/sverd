@@ -1,0 +1,27 @@
+// A concept with two requirements and an associated type, implemented for a builtin, a struct and two instances of a generic struct, used through nested generics (plan 3.9)
+// stdout: 5 8 35 40 2.5
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Pair<A, B> { a: A, b: B }
+struct Lin { s: i32 }
+concept Meter<T> requires Copy<T> { type Unit: Copy; fn size(x: &T) -> i64; fn unit(x: &T) -> T::Unit; }
+impl Meter<i8> for i8 { type Unit = i8; fn size(x: &i8) -> i64 { return 1; } fn unit(x: &i8) -> i8 { return *x; } }
+impl Meter<Lin> for Lin { type Unit = i32; fn size(x: &Lin) -> i64 { return x.s as i64; } fn unit(x: &Lin) -> i32 { return x.s * 2; } }
+impl Meter<Pair<i8, Lin>> for Pair<i8, Lin> { type Unit = Pair<i8, i32>; fn size(x: &Pair<i8, Lin>) -> i64 { return sz(&x.a) + sz(&x.b); } fn unit(x: &Pair<i8, Lin>) -> Pair<i8, i32> { return Pair { a: un(&x.a), b: un(&x.b) }; } }
+impl Meter<Pair<Lin, f64>> for Pair<Lin, f64> { type Unit = f64; fn size(x: &Pair<Lin, f64>) -> i64 { return sz(&x.a) * 10; } fn unit(x: &Pair<Lin, f64>) -> f64 { return x.b; } }
+impl Meter<f64> for f64 { type Unit = f64; fn size(x: &f64) -> i64 { return 0; } fn unit(x: &f64) -> f64 { return *x; } }
+fn sz<T>(x: &T) -> i64 where T: Meter { return size(x); }
+fn un<T>(x: &T) -> T::Unit where T: Meter { return unit(x); }
+fn both<T>(x: &T) -> Pair<i64, T::Unit> where T: Meter { return Pair { a: sz(x), b: un(x) }; }
+fn twice<T>(x: &T) -> Pair<Pair<i64, T::Unit>, Pair<i64, T::Unit>> where T: Meter { return Pair { a: both(x), b: both(x) }; }
+[[noinline]] fn k(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    let l = Lin { s: k(4) };
+    let p: Pair<i8, Lin> = Pair { a: 1i8, b: l };
+    let q: Pair<Lin, f64> = Pair { a: Lin { s: k(3) }, b: 2.5 };
+    let t = twice(&p);
+    let u = both(&q);
+    let v = un(&p);
+    if t.b.b.b != 8 || t.a.b.a != 1i8 { return 1; }
+    unsafe { printf("%ld %d %ld %ld %g\n", sz(&p), v.b, t.a.a + u.a + t.b.a - 5 + 1 - 1 + 0 * v.b as i64, sz(&q) + 10, u.b); }
+    return 0;
+}

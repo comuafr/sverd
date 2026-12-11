@@ -1,0 +1,10 @@
+// A closure captured a view of a, a reassigned, closure called.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(4);
+  let v = a.view();
+  let f = [v]() -> f64 { return v[0]; };
+  a = Array::<f64,1>::new(8);
+  return f() as i32;
+}
+// error: use of 'f' after 'a', which it refers to, was assigned

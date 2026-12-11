@@ -1,0 +1,86 @@
+// f32 against f64 conversions: rounding to nearest even at ties, overflow to infinity, widening exactness, round trips, against C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+fn main() -> i32 {
+    let mut s: i64 = 17;
+    let mut h: i64 = 0;
+    for i in 0..400 {
+        s = lcg(s); let mant = (s / 4) % 9007199254740992; s = lcg(s); let e = (s / 8) % 90 - 45;
+        let mut v = mant as f64 / 4503599627370496.0;
+        let mut k: i64 = 0;
+        while k < e { v = v * 2.0; k += 1; }
+        while k > e { v = v * 0.5; k -= 1; }
+        let f = v as f32; let w = f as f64;
+        h = (h * 131 + (bitsf(f) as i64)) % 1000000007;
+        if i % 40 == 0 { pr(v); prf(f); pr(w); prf((-v) as f32); }
+        if (w as f32) != f { return 1; }
+    }
+    pri(h);
+    // ties: 1 + 2^-24 is halfway between two f32 values
+    let t = id(1.0) + 5.9604644775390625e-8;
+    prf(t as f32); prf((t + 1.0e-16) as f32); prf((id(1.0) + 1.7881393432617188e-7) as f32); prf(id(1.0000001192092896) as f32);
+    prf(id(3.4028235677973366e38) as f32); prf(id(3.4028234663852886e38) as f32); prf(id(3.4028235e38) as f32); prf(id(-3.5e38) as f32);
+    pr(id(16777217.0)); prf(id(16777217.0) as f32); prf(id(16777219.0) as f32); prf(id(-16777219.0) as f32);
+    return 0;
+}
+// stdout: 40c78ad95d000000
+// stdout: 463c56cb
+// stdout: 40c78ad960000000
+// stdout: c63c56cb
+// stdout: 3f220cd6b9000000
+// stdout: 391066b6
+// stdout: 3f220cd6c0000000
+// stdout: b91066b6
+// stdout: 3d28789f15000000
+// stdout: 2943c4f9
+// stdout: 3d28789f20000000
+// stdout: a943c4f9
+// stdout: 3d8559f271000000
+// stdout: 2c2acf94
+// stdout: 3d8559f280000000
+// stdout: ac2acf94
+// stdout: 3d1ed9219a000000
+// stdout: 28f6c90d
+// stdout: 3d1ed921a0000000
+// stdout: a8f6c90d
+// stdout: 3e8670e8a4000000
+// stdout: 34338745
+// stdout: 3e8670e8a0000000
+// stdout: b4338745
+// stdout: 4076095d0a000000
+// stdout: 43b04ae8
+// stdout: 4076095d00000000
+// stdout: c3b04ae8
+// stdout: 3bf78d6f08000000
+// stdout: 1fbc6b78
+// stdout: 3bf78d6f00000000
+// stdout: 9fbc6b78
+// stdout: 3c6cdef83d000000
+// stdout: 2366f7c2
+// stdout: 3c6cdef840000000
+// stdout: a366f7c2
+// stdout: 4020784d99000000
+// stdout: 4103c26d
+// stdout: 4020784da0000000
+// stdout: c103c26d
+// stdout: 363823934
+// stdout: 3f800000
+// stdout: 3f800000
+// stdout: 3f800002
+// stdout: 3f800001
+// stdout: 7f800000
+// stdout: 7f7fffff
+// stdout: 7f7fffff
+// stdout: ff800000
+// stdout: 4170000010000000
+// stdout: 4b800000
+// stdout: 4b800002
+// stdout: cb800002

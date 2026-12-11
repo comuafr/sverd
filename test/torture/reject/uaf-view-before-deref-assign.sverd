@@ -1,0 +1,12 @@
+// A view of *a, then *a = new array, view used.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn f(a: &mut Array<f64,1>) -> f64 {
+  let v = a.view();
+  *a = Array::<f64,1>::new(1);
+  return v[0];
+}
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(4);
+  return f(&mut a) as i32;
+}
+// error: use of 'v' after 'a', which it refers to, was assigned

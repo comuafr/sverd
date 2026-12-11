@@ -1,0 +1,4 @@
+// calling a value of a type parameter without a fn constraint.
+// error: a value of type 'F' cannot be called
+fn apply<F>(f: F, x: i32) -> i32 { return f(x); }
+fn main() -> i32 { return apply([](x: i32) -> i32 { return x; }, 0); }

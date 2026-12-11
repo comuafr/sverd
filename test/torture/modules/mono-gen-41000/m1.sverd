@@ -1,0 +1,20 @@
+import lib;
+pub fn run1() {
+    let mut mv0: Result<Buf<f64, 2>, bool> = Result::<Buf<f64, 2>, bool>::Err(false);
+    let mut mv1: Result<Pair<isize, isize>, isize> = Result::<Pair<isize, isize>, isize>::Err(77isize);
+    let mut mv2: W<Cx<f64>, Pair<i32, isize>> = W::<Cx<f64>, Pair<i32, isize>>::Z;
+    show(0, csv(mv2));
+    let mut mv3: Pair<Pair<i8, Result<Buf<f64, 2>, bool>>, Result<Buf<f64, 2>, bool>> = tagged(mv0, (-6i8));
+    show(1, csv(mv3));
+    let mut mv4: Buf<Pair<Wide, i8>, 3> = Buf::<Pair<Wide, i8>, 3> { d: [Pair { a: Wide { a: 21i8, b: (-5.75), c: false }, b: 31i8 }, Pair { a: Wide { a: (-3i8), b: (-8.75), c: true }, b: (-34i8) }, Pair { a: Wide { a: (-38i8), b: (-4.25), c: true }, b: (-2i8) }], k: -44i8 };
+    show(2, csg(&mv2));
+    let mut mv5: [3]Pair<Wide, i8> = frombuf(mv4);
+    let mut mv6 = cat(mv5, mv5);
+    show(3, csg(&mv0));
+    show(4, csg(&mv1));
+    show(5, csg(&mv2));
+    show(6, csg(&mv3));
+    show(7, csg(&mv4));
+    show(8, csg(&mv5));
+    show(9, csg(&mv6));
+}

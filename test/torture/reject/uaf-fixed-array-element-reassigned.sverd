@@ -1,0 +1,9 @@
+// A view of a[0], then a[0] reassigned (the old Array is freed).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+  let mut a: [2]Array<f64,1> = [Array::<f64,1>::new(4), Array::<f64,1>::new(4)];
+  let v = a[0].view();
+  a[0] = Array::<f64,1>::new(2);
+  return v[0] as i32;
+}
+// error: use of 'v' after 'a', which it refers to, was assigned

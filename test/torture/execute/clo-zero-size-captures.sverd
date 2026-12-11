@@ -1,0 +1,16 @@
+// Zero-size closures: no captures, a capture of an empty struct, nested closures with no data, copies of them; passed by value to generic functions and compared through behaviour only.
+struct Unit { }
+fn run<F>(f: F, x: i32) -> i32 where F: fn(i32) -> i32 { return f(f(x)); }
+fn main() -> i32 {
+    let u = Unit { };
+    let e = [](x: i32) -> i32 { return x + 1; };
+    let c = [u](x: i32) -> i32 { return x * 2; };
+    let nest = [e, c, u](x: i32) -> i32 { return c(e(x)); };
+    let copy = nest;
+    if run(e, 0) != 2 || run(c, 3) != 12 { return 1; }
+    if run(nest, 1) != 10 || run(copy, 1) != 10 { return 2; }
+    let k: i32 = 5;
+    let with = [k, e](x: i32) -> i32 { return e(x) + k; };
+    if run(with, 0) != 12 { return 3; }
+    return 0;
+}

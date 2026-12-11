@@ -1,0 +1,6 @@
+// one branch without return in a non-void function.
+// error: function 'f' does not return a value on all paths
+fn f(a: i32) -> i32 {
+    if a > 0 { return 1; }
+}
+fn main() -> i32 { return f(1) - 1; }

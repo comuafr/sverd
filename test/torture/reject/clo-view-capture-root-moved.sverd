@@ -1,0 +1,10 @@
+// A closure capturing a View by copy keeps the view's root: moving the Array and calling the closure is refused.
+// error: use of 'f' after 'a', which it refers to, was moved
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(4);
+    let v: View<mut i64, 1> = a[..];
+    let f = [v](i: isize) { v[i] = 1; };
+    let b = a;
+    f(0);
+    return 0;
+}

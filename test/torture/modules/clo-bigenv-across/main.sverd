@@ -1,0 +1,20 @@
+// A closure with a large, padded environment (struct with an array, floats, narrow ints, a reference) crosses a module boundary by value and by reference into [[noinline]] generics, and as a plain fn pointer; the module is compiled apart under --build-dir.
+import drv;
+fn main() -> i32 {
+    let big = Wide { a: 1 as i8, b: 1000, c: 2.0 as f32, d: [10 as i16, 20 as i16, 30 as i16, 40 as i16, 50 as i16] };
+    let mut calls: i32 = 0;
+    let f = [big, &mut calls](i: isize, w: Wide) -> i64 {
+        *calls += 1;
+        let mut s: i64 = big.b + (big.a as i64) + (w.a as i64) + w.b + (i as i64);
+        for k in 0..5 { s += (big.d[k] as i64) * (w.d[k] as i64); }
+        return s + ((big.c + w.c) * 2.0 as f32) as i64;
+    };
+    // per call: 1000 + 1 + 2 + 30 + i + (10+40+90+160+250) + 5 = 1588 + i
+    if drive(f, 4) != 4 * 1588 + 6 { return 1; }
+    let w = Wide { a: 0 as i8, b: 0, c: 0.0 as f32, d: [0 as i16, 0 as i16, 0 as i16, 0 as i16, 0 as i16] };
+    if drive_ref(&f, w) != (1001 + 1 + 4) + (1001 + 2 + 4) { return 2; }
+    if calls != 6 { return 3; }
+    let g = [](i: isize, w: Wide) -> i64 { return (i as i64) * 100 + (w.d[4] as i64); };
+    if pick(g, 3) != 300 + 15 { return 4; }
+    return 0;
+}

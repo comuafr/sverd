@@ -1,0 +1,8 @@
+// `&mut` capture of a variable not declared mut.
+// error: cannot capture 'k' by '&mut'
+fn main() -> i32 {
+    let k: i32 = 1;
+    let f = [&mut k]() { *k = 2; };
+    f();
+    return 0;
+}

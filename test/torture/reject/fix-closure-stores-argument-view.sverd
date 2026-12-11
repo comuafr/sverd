@@ -1,0 +1,14 @@
+// error: use of 'r' after 'b', which it refers to, went out of scope
+// A closure that captured `&mut r` stores its view argument in `r`;
+// the view's root `b` is gone when `r` is read.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut r = a.view();
+  let f = [&mut r](x: View<f64,1>) { *r => x; };
+  {
+    let b = Array::<f64,1>::new(4);
+    f(b.view());
+  }
+  return r[0] as i32;
+}

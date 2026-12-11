@@ -1,0 +1,9 @@
+// A closure captured &a, a is moved, the closure is called.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let f = [&a]() -> f64 { return a[0]; };
+  let g = a;
+  return f() as i32;
+}
+// error: use of 'f' after 'a', which it refers to, was moved

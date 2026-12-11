@@ -1,0 +1,7 @@
+// Moving an Array into a closure by copy-capture consumes it.
+// error: use of 'a' after it was moved
+fn main() -> i32 {
+    let a = Array::<i64, 1>::new(4);
+    let f = [a](i: isize) -> i64 { return a[i]; };
+    return a[0] as i32;
+}

@@ -1,0 +1,6 @@
+// A view of a local stored in a caller's struct through a local &mut to a local holder.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct H { v: View<f64,1> }
+fn f(h: &mut H) { let a = Array::<f64,1>::new(4); let mut g = H { v: a.view() }; let t = &mut g; h.v => t.v; }
+fn main() -> i32 { return 0; }
+// error: cannot store a view of the local variable 'a' in memory that outlives it

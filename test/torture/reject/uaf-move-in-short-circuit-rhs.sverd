@@ -1,0 +1,10 @@
+// Array moved in the right operand of &&: it may be moved afterwards.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn take(a: Array<f64,1>) -> bool { return true; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let c = false;
+  let x = c && take(a);
+  return a[0] as i32;
+}
+// error: use of 'a' after it was moved

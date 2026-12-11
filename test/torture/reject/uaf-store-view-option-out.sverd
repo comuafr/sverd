@@ -1,0 +1,12 @@
+// A function stores a view in an Option held through &mut; the root dies before the use.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn put(out: &mut Option<View<f64,1>>, x: View<f64,1>) { *out = Option::Some(x); }
+fn main() -> i32 {
+  let mut r: Option<View<f64,1>> = Option::None;
+  {
+    let b = Array::<f64,1>::new(4);
+    put(&mut r, b.view());
+  }
+  match r { Option::Some(v) => { return v[0] as i32; } Option::None => { return 0; } }
+}
+// error: use of 'r' after 'b', which it refers to, went out of scope

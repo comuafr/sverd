@@ -1,0 +1,16 @@
+// Option<&T> and &T taken on locals of nested scopes, read only inside their scopes.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i + 1) as f64; } return a; }
+
+fn first(a: &Array<f64, 1>) -> Option<&f64> { if a.len() == 0 { return Option::None; } return Option::Some(&a[0]); }
+fn main() -> i32 {
+  let a = mk(3);
+  let mut s = 0.0;
+  for i in 0..3 {
+    let b = mk(i);
+    match first(&b) { Option::Some(r) => { s += *r; } Option::None => { s += 100.0; } }
+    match first(&a) { Option::Some(r) => { s += *r; } Option::None => { } }
+  }
+  if s != 100.0 + 1.0 + 1.0 + 1.0 + 1.0 + 1.0 { return 1; }
+  return 0;
+}

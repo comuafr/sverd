@@ -1,0 +1,25 @@
+// put(&mut r, v) where the root of v outlives r: accepted, and the view is valid at each read.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i + 1) as f64; } return a; }
+
+fn put(out: &mut View<f64, 1>, x: View<f64, 1>) { *out => x; }
+fn putq(o: Option<&mut View<f64, 1>>, x: View<f64, 1>) {
+  match o { Option::Some(r) => { *r => x; } Option::None => {} }
+}
+fn main() -> i32 {
+  let a = mk(4);
+  let b = mk(6);
+  let c = mk(4);
+  let mut r = a.view();
+  if r[3] != 4.0 { return 1; }
+  put(&mut r, b.view());
+  if r[5] != 6.0 { return 2; }
+  putq(Option::Some(&mut r), c.view());
+  if r.len() != 4 { return 3; }
+  putq(Option::None, b.view());
+  if r.len() != 4 { return 4; }
+  let mut vs = [a.view(), b.view()];
+  put(&mut vs[0], c[2..]);
+  if vs[0][0] != 3.0 { return 5; }
+  return 0;
+}

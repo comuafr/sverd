@@ -1,0 +1,9 @@
+// A generic copy-out of a reference: *x for T without Copy.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn dup<T>(x: &T) -> T { return *x; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(2);
+  let b = dup(&a);
+  return 0;
+}
+// error: cannot move a value of type 'T' out of a reference

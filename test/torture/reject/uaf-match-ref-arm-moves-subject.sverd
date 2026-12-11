@@ -1,0 +1,13 @@
+// In a match on &mut m, an arm moves the subject away and then reads a view of its payload.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+enum Slot { Free, Held(Array<f64,1>) }
+fn main() -> i32 {
+  let mut m = Slot::Held(Array::<f64,1>::new(4));
+  let mut n = Slot::Free;
+  match &mut m {
+    Slot::Held(r) => { let v = r.view(); n = m; return v[0] as i32; }
+    _ => {}
+  }
+  return 0;
+}
+// error: use of 'v' after 'm', which it refers to, was moved

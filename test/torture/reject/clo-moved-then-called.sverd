@@ -1,0 +1,10 @@
+// A closure owning a destructor-bearing value is move-only: calling it after `let g = f` is refused.
+// error: use of 'f' after it was moved
+struct T { id: i32 }
+fn drop(t: &mut T) { }
+fn main() -> i32 {
+    let a = T { id: 1 };
+    let f = [a]() -> i32 { return a.id; };
+    let g = f;
+    return f() + g();
+}

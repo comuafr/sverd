@@ -1,0 +1,127 @@
+// Generated random f64/f32 kernels (seed 9003: straight-line, recurrences, stencils, branches, whole-array) compared bit by bit with the C reference; products rounded apart.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn cv(x: f64) -> f64 { if x != x { return 0.0; } let mut y = x; if y > 1.0e9 { y = 1.0e9; } if y < -1.0e9 { y = -1.0e9; } return (y as i64) as f64; }
+fn cvf(x: f32) -> f32 { if x != x { return 0.0f32; } let mut y = x; if y > 1.0e9f32 { y = 1.0e9f32; } if y < -1.0e9f32 { y = -1.0e9f32; } return (y as i64) as f32; }
+fn pr(x: f64) { if x != x { unsafe { printf("nan\n"); } } else { unsafe { printf("%016llx\n", bits(x)); } } }
+fn prf(x: f32) { if x != x { unsafe { printf("nan\n"); } } else { unsafe { printf("%08x\n", bitsf(x) as u64); } } }
+[[noinline]] fn k0(a: View<f32,1>, b: View<f32,1>, c: View<mut f32,1>) -> f32 {
+  let r = (-b[1]);
+  c[0] = r;
+  return r;
+}
+
+[[noinline]] fn k1(a: View<f32,1>, b: View<f32,1>, c: View<mut f32,1>) -> f32 {
+  c[0] = a[0]; c[6] = a[6];
+  for i in 1..6 { c[i] = (((mulf(a[i - 1], b[i]) - (a[i] + a[i + 1])) as f64) as f32); }
+  return c[2];
+}
+
+[[noinline]] fn k2(a: View<f32,1>, b: View<f32,1>, c: View<mut f32,1>) -> f32 {
+  let mut s = -3.0f32;
+  let mut u = 1.0f32;
+  for i in 0..7 {
+    let t = mulf(mulf(b[i], b[i]), (0.7409313321113586f32 + a[i])); u = u; s = t; c[i] = u;
+  }
+  return s;
+}
+
+[[noinline]] fn k3(a: View<f32,1>, b: View<f32,1>, c: View<mut f32,1>) -> f32 {
+  let mut s = 0.5f32;
+  for i in 0..7 {
+    if (a[i] + abs(a[i])) >= ((mulf(s, s) as f64) as f32) { s = s; } else { s = 9.99994610111476e-41f32; } c[i] = s;
+  }
+  return s;
+}
+
+[[noinline]] fn k4(a: View<f64,1>, b: View<f64,1>, c: View<mut f64,1>) -> f64 {
+  let mut s = 8.0;
+  let mut u = 1.0;
+  for i in 0..7 {
+    let t = ((abs((s - a[i])) as f32) as f64); u = (sqrt(u) - 1.0); s = t; c[i] = u;
+  }
+  return s;
+}
+
+[[noinline]] fn k5(a: View<f64,1>, b: View<f64,1>, c: View<mut f64,1>) -> f64 {
+  let r = (a[1] - a[2]);
+  c[0] = r;
+  return r;
+}
+
+fn main() -> i32 {
+  let mut a_f64 = Array::<f64,1>::new(7); let mut b_f64 = Array::<f64,1>::new(7);
+  a_f64[0] = -7.550925669596111; b_f64[0] = -2.0;
+  a_f64[1] = -9.470050719881836; b_f64[1] = 5.914720866470045;
+  a_f64[2] = -8.669879741071988; b_f64[2] = 3.0;
+  a_f64[3] = -0.11151221224062624; b_f64[3] = -3.0;
+  a_f64[4] = 2.0; b_f64[4] = 1.3951318918780657;
+  a_f64[5] = 4.654292198633351; b_f64[5] = -8.361181852418229;
+  a_f64[6] = 2.365246275315025; b_f64[6] = 1.0;
+  let mut a_f32 = Array::<f32,1>::new(7); let mut b_f32 = Array::<f32,1>::new(7);
+  a_f32[0] = 0.3712356984615326f32; b_f32[0] = 0.5f32;
+  a_f32[1] = -1.0f32; b_f32[1] = -0.9642205834388733f32;
+  a_f32[2] = -3.0f32; b_f32[2] = -7.875f32;
+  a_f32[3] = 6.0f32; b_f32[3] = -3.375f32;
+  a_f32[4] = 3.75f32; b_f32[4] = 4.0f32;
+  a_f32[5] = -5.0f32; b_f32[5] = -1.0838364362716675f32;
+  a_f32[6] = 9.99994610111476e-41f32; b_f32[6] = 9.99994610111476e-41f32;
+  { let mut c = Array::<f32,1>::new(7); for j in 0..7 { c[j] = 0.0; } let r = k0(a_f32, b_f32, c); prf(r); for j in 0..7 { prf(c[j]); } }
+  { let mut c = Array::<f32,1>::new(7); for j in 0..7 { c[j] = 0.0; } let r = k1(a_f32, b_f32, c); prf(r); for j in 0..7 { prf(c[j]); } }
+  { let mut c = Array::<f32,1>::new(7); for j in 0..7 { c[j] = 0.0; } let r = k2(a_f32, b_f32, c); prf(r); for j in 0..7 { prf(c[j]); } }
+  { let mut c = Array::<f32,1>::new(7); for j in 0..7 { c[j] = 0.0; } let r = k3(a_f32, b_f32, c); prf(r); for j in 0..7 { prf(c[j]); } }
+  { let mut c = Array::<f64,1>::new(7); for j in 0..7 { c[j] = 0.0; } let r = k4(a_f64, b_f64, c); pr(r); for j in 0..7 { pr(c[j]); } }
+  { let mut c = Array::<f64,1>::new(7); for j in 0..7 { c[j] = 0.0; } let r = k5(a_f64, b_f64, c); pr(r); for j in 0..7 { pr(c[j]); } }
+  return 0;
+}
+// stdout: 3f76d729
+// stdout: 3f76d729
+// stdout: 00000000
+// stdout: 00000000
+// stdout: 00000000
+// stdout: 00000000
+// stdout: 00000000
+// stdout: 00000000
+// stdout: 409c0000
+// stdout: 3ebe129b
+// stdout: 4069174c
+// stdout: 409c0000
+// stdout: 3ec00000
+// stdout: 41ca0000
+// stdout: 3f6f8458
+// stdout: 000116c2
+// stdout: 00000000
+// stdout: 3f800000
+// stdout: 3f800000
+// stdout: 3f800000
+// stdout: 3f800000
+// stdout: 3f800000
+// stdout: 3f800000
+// stdout: 3f800000
+// stdout: 000116c2
+// stdout: 3f000000
+// stdout: 000116c2
+// stdout: 000116c2
+// stdout: 000116c2
+// stdout: 000116c2
+// stdout: 000116c2
+// stdout: 000116c2
+// stdout: 4038c86740000000
+// stdout: 0000000000000000
+// stdout: bff0000000000000
+// stdout: nan
+// stdout: nan
+// stdout: nan
+// stdout: nan
+// stdout: nan
+// stdout: bfe99b002b264aa0
+// stdout: bfe99b002b264aa0
+// stdout: 0000000000000000
+// stdout: 0000000000000000
+// stdout: 0000000000000000
+// stdout: 0000000000000000
+// stdout: 0000000000000000
+// stdout: 0000000000000000

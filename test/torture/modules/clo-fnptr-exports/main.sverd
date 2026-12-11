@@ -1,0 +1,14 @@
+// fn pointers crossing a module boundary in both directions: an exported function and an exported lambda returned, a main lambda passed in, a struct of pointers built in one module and used in the other.
+import lib;
+fn main() -> i32 {
+    let f = from_lib(0);
+    let g = from_lib(1);
+    if f(5) != 15 || g(5) != 4 { return 1; }
+    if apply(f, 1) != 81 || apply(g, 10) != 6 { return 2; }
+    if apply([](x: i64) -> i64 { return x * x; }, 2) != 65536 { return 3; }
+    let h = hooks();
+    if run_hooks(h, 2) != 106 { return 4; }
+    let mine = Hooks { on_a: g, on_b: triple };
+    if run_hooks(mine, 10) != 27 { return 5; }
+    return 0;
+}

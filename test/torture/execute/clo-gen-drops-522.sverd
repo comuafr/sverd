@@ -1,0 +1,101 @@
+// Generated program (destructor generator, seed 522): closures capturing destructor-bearing values and other closures by move, consumed by a generic callee, moved by `let`, in blocks and loops with continue, break and early return; the destruction order is the model's.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct T { id: i32 }
+fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
+fn mk(i: i32) -> T { return T { id: i }; }
+fn eat<F>(f: F, early: bool) -> i32 where F: fn() -> i32 {
+    if early { return 0; }
+    unsafe { printf("eat;"); }
+    return f();
+}
+fn main() -> i32 {
+    let acc0: isize = 1;
+    let r1 = mk(1);
+    {
+        {
+            {
+            }
+            for lp2i in 0..3 {
+                let lp2: isize = lp2i;
+                if lp2 == 1 { continue; }
+                if lp2 == 0 { break; }
+                let r3 = mk(2);
+                let c4 = [r3]() -> i32 { return r3.id; };
+            }
+            let c5 = [r1]() -> i32 { return r1.id; };
+        }
+        {
+            {
+            }
+            {
+                let r6 = mk(3);
+                let r7 = mk(4);
+                let c8 = [r7, r6]() -> i32 { return r7.id + r6.id; };
+            }
+            {
+            }
+            {
+                let r9 = mk(5);
+                let c10 = [r9]() -> i32 { return r9.id; };
+                let r11 = mk(6);
+                unsafe { printf("c%d;", c10()); }
+                let r12 = mk(7);
+            }
+        }
+        let r13 = mk(8);
+        let c14 = [r13]() -> i32 { return r13.id; };
+        unsafe { printf("c%d;", c14()); }
+    }
+    {
+        let r15 = mk(9);
+        {
+            let r16 = mk(10);
+            {
+                let c17 = [r16]() -> i32 { return r16.id; };
+                let c18 = []() -> i32 { return 0; };
+                let r19 = mk(11);
+            }
+            {
+                let c20 = [r15]() -> i32 { return r15.id; };
+                unsafe { printf("c%d;", c20()); }
+                let c21 = [c20]() -> i32 { return c20(); };
+            }
+            {
+            }
+            {
+                let r22 = mk(12);
+            }
+        }
+        {
+            for lp23i in 0..3 {
+                let lp23: isize = lp23i;
+                if lp23 == 2 { continue; }
+                if lp23 == 2 { break; }
+                if lp23 == 1 { break; }
+                if lp23 == 2 { continue; }
+            }
+            {
+                let r24 = mk(13);
+            }
+        }
+        let r25 = mk(14);
+        {
+            {
+                let c26 = [r25]() -> i32 { return r25.id; };
+                let _ec26 = eat(c26, true);
+            }
+            let r27 = mk(15);
+        }
+        {
+            let r28 = mk(16);
+            let r29 = mk(17);
+        }
+    }
+    let r30 = mk(18);
+    let r31 = mk(19);
+    let c32 = []() -> i32 { return 0; };
+    let r33 = mk(20);
+    let c34 = [c32]() -> i32 { return c32(); };
+    return 0;
+}
+// stdout: d1;d4;d3;c5;d7;d6;d5;c8;d8;d11;d10;c9;d9;d12;d13;d14;d15;d17;d16;d20;d19;d18;

@@ -1,0 +1,35 @@
+import lib;
+pub fn run1() {
+    let mut mv0: Buf<i32, 1> = Buf::<i32, 1> { d: [(-845i32)], k: 50i8 };
+    let mut mv1: Cx<f64> = Cx::<f64> { re: 2.0, im: (-2.25) };
+    let mut mv2: i32 = (-453i32);
+    show(0, csg(&mv0));
+    let mut mv3 = tg2(&mv1);
+    let mut mv4: Buf<isize, 1> = Buf::<isize, 1> { d: [113isize], k: 8i8 };
+    let mut mv5: Pair<i16, i16> = bump(&mut mv3, mv3);
+    let mut mv6 = tg2(&mv3);
+    let mut mv7 = pick(&mv3, &mv5, nb(false), mv3);
+    let mut ar8 = Array::<Buf<i32, 1>, 1>::new(2);
+    ar8[0] = mv0;
+    ar8[1] = mv0;
+    let mut mv9 = sumv(ar8.view());
+    let mut mv10 = cl(&mv0);
+    let mut mv11: Pair<Pair<Cx<f64>, Buf<i32, 1>>, i64> = p2(mv10, mv9, mv1);
+    let mut mv12 = frombuf(mv10);
+    let mut mv13: Cx<f64> = cl(&mv1);
+    let mut mv14 = cat(mv12, mv12);
+    show(1, csg(&mv0));
+    show(2, csg(&mv1));
+    show(3, csg(&mv2));
+    show(4, csg(&mv3));
+    show(5, csg(&mv4));
+    show(6, csg(&mv5));
+    show(7, csg(&mv6));
+    show(8, csg(&mv7));
+    show(9, csg(&mv9));
+    show(10, csg(&mv10));
+    show(11, csg(&mv11));
+    show(12, csg(&mv12));
+    show(13, csg(&mv13));
+    show(14, csg(&mv14));
+}

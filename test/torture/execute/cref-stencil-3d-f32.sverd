@@ -1,0 +1,31 @@
+// 3D seven-point stencil with f32 and a rank-3 array, strict single precision against C (division only).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn relax(u: View<f32, 3>, v: View<mut f32, 3>) {
+    for i in 1..u.extent(0) - 1 { for j in 1..u.extent(1) - 1 { for k in 1..u.extent(2) - 1 {
+        let s = ((u[i - 1, j, k] + u[i + 1, j, k]) + (u[i, j - 1, k] + u[i, j + 1, k])) + (u[i, j, k - 1] + u[i, j, k + 1]);
+        v[i, j, k] = (s + u[i, j, k]) / 7.0f32;
+    } } }
+}
+fn main() -> i32 {
+    let mut u = Array::<f32, 3>::new(6, 7, 8); let mut v = Array::<f32, 3>::new(6, 7, 8);
+    for i in 0..6 { for j in 0..7 { for k in 0..8 {
+        u[i, j, k] = ((i * 3 + j * 5 + k * 7) % 11) as f32 / 4.0f32; v[i, j, k] = u[i, j, k];
+    } } }
+    for s in 0..10 { relax(u, v); relax(v, u); }
+    let mut t = 0.0f32;
+    for i in 0..6 { for j in 0..7 { for k in 0..8 { t += u[i, j, k]; } } }
+    prf(t); prf(u[2, 3, 4]); prf(u[4, 5, 6]); prf(u[0, 0, 0]);
+    return 0;
+}
+// stdout: 43d0ec7b
+// stdout: 3fa540ee
+// stdout: 3fba35d1
+// stdout: 00000000

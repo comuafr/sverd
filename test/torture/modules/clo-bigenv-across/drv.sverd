@@ -1,0 +1,9 @@
+pub struct Wide { pub a: i8, pub b: i64, pub c: f32, pub d: [5]i16 }
+[[noinline]] pub fn drive<F>(f: F, n: isize) -> i64 where F: fn(isize, Wide) -> i64 {
+    let mut s: i64 = 0;
+    let w = Wide { a: 2 as i8, b: 30, c: 0.5 as f32, d: [1 as i16, 2 as i16, 3 as i16, 4 as i16, 5 as i16] };
+    for i in 0..n { s += f(i, w); }
+    return s;
+}
+[[noinline]] pub fn drive_ref<F>(f: &F, x: Wide) -> i64 where F: fn(isize, Wide) -> i64 { return f(1, x) + f(2, x); }
+pub fn pick(p: fn(isize, Wide) -> i64, n: isize) -> i64 { return drive(p, n); }

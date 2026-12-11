@@ -1,0 +1,12 @@
+// A fixed array of views whose element is rebound to an inner-scope array, used after it.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut vs: [2]View<f64,1> = [a.view(), a.view()];
+  {
+    let b = Array::<f64,1>::new(4);
+    vs[1] => b.view();
+  }
+  return vs[1][0] as i32;
+}
+// error: use of 'vs' after 'b', which it refers to, went out of scope

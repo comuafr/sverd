@@ -733,6 +733,33 @@ class Elaborator {
     }
   }
 
+  /// Whether a value of type \p T lets its holder store a reference or a
+  /// view: it holds, at any depth (in an `Option`, a struct, the captures of
+  /// a closure), a mutable reference to something that holds them.
+  static bool storesBorrows(const Type *T) {
+    if (const auto *R = dyn_cast<ReferenceType>(T))
+      return (R->isMut() && R->getPointee()->hasBorrow()) ||
+             storesBorrows(R->getPointee());
+    if (const auto *V = dyn_cast<ViewType>(T))
+      return (V->isMut() && V->getElement()->hasBorrow()) ||
+             storesBorrows(V->getElement());
+    if (const auto *A = dyn_cast<ArrayType>(T))
+      return storesBorrows(A->getElement());
+    if (const auto *H = dyn_cast<HeapArrayType>(T))
+      return storesBorrows(H->getElement());
+    if (const auto *St = dyn_cast<StructType>(T)) {
+      for (const FieldDecl *F : St->getDecl()->Fields)
+        if (F->Ty && storesBorrows(F->Ty))
+          return true;
+    }
+    if (const auto *E = dyn_cast<EnumType>(T))
+      for (const EnumDecl::Variant &V : E->getDecl()->Variants)
+        for (const Type *P : V.Payload)
+          if (P && storesBorrows(P))
+            return true;
+    return false;
+  }
+
   /// Rule 1: two arguments that may designate the same memory, one of
   /// them allowing writes. \p Callee is null for an indirect call.
   void checkArgs(const std::vector<Expr *> &Args, Function *Callee,
@@ -748,17 +775,30 @@ class Elaborator {
     // The callee may store what one argument points into in what a mutable
     // reference to references or views designates.
     for (size_t I = 0; I != Args.size(); ++I) {
-      auto *RT = dyn_cast<ReferenceType>(Args[I]->Ty);
-      if (!RT || !RT->isMut() || !RT->getPointee()->hasBorrow())
+      if (!storesBorrows(Args[I]->Ty))
         continue;
-      for (const Root &X : Roots[I]) {
-        auto It = X.K == Root::Storage ? S.Roots.find(X.L) : S.Roots.end();
+      // What the argument designates, and what that designates in turn: a
+      // reference to a closure reaches the variables it captured.
+      std::vector<Local *> Targets;
+      for (const Root &X : Roots[I])
+        if (X.K == Root::Storage)
+          Targets.push_back(X.L);
+      for (size_t T = 0; T != Targets.size(); ++T) {
+        auto It = S.Roots.find(Targets[T]);
+        if (It == S.Roots.end())
+          continue;
+        for (const Root &X : It->second)
+          if (X.K == Root::Storage && !llvm::is_contained(Targets, X.L))
+            Targets.push_back(X.L);
+      }
+      for (Local *L : Targets) {
+        auto It = S.Roots.find(L);
         if (It == S.Roots.end())
           continue;
         for (size_t J = 0; J != Args.size(); ++J)
           if (J != I)
             for (Root Y : Roots[J])
-              if (!(Y == X)) {
+              if (!(Y.K == Root::Storage && Y.L == L)) {
                 if (Y.K == Root::Temp)
                   Y.K = Root::Dead;
                 It->second.insert(Y);

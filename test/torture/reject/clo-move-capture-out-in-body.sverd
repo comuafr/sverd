@@ -1,0 +1,10 @@
+// The body of a lambda cannot move a captured value out (the closure could be called twice).
+// error: cannot move a value of type 'T'
+struct T { id: i32 }
+fn drop(t: &mut T) { }
+fn eat(t: T) -> i32 { return t.id; }
+fn main() -> i32 {
+    let t = T { id: 1 };
+    let f = [t]() -> i32 { return eat(t); };
+    return f();
+}

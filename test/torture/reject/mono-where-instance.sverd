@@ -1,0 +1,5 @@
+// A where condition stated again by an intermediate generic is checked on the instance reached through it (plan 3.9)
+// error: does not satisfy its 'where' clause, with N = 0
+fn head<T, N: isize>(a: [N]T) -> T where T: Copy, N > 0 { return a[0]; }
+fn viah<T, N: isize>(a: [N]T) -> T where T: Copy, N > 0 { return head(a); }
+fn main() -> i32 { let a: [0]i32 = []; return viah(a); }

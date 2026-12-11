@@ -1,0 +1,14 @@
+// Storing a view into a struct element of a fixed array through &mut hs[1].
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct H { v: View<f64,1> }
+fn put(out: &mut H, x: View<f64,1>) { out.v => x; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut hs: [2]H = [H { v: a.view() }, H { v: a.view() }];
+  {
+    let b = Array::<f64,1>::new(4);
+    put(&mut hs[1], b.view());
+  }
+  return hs[1].v[0] as i32;
+}
+// error: use of 'hs' after 'b', which it refers to, went out of scope

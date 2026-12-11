@@ -1,0 +1,11 @@
+pub struct Pair<A, B> { a: A, b: B }
+pub enum W<A, B> { P(A), Q(B), R(A, B), Z }
+pub concept Meter<T> requires Copy<T> { type Unit: Copy; fn size(x: &T) -> i64; fn unit(x: &T) -> T::Unit; }
+impl Meter<i8> for i8 { type Unit = i16; fn size(x: &i8) -> i64 { return 1; } fn unit(x: &i8) -> i16 { return *x as i16 * 10i16; } }
+impl Meter<Pair<i8, f64>> for Pair<i8, f64> { type Unit = Pair<i16, f64>; fn size(x: &Pair<i8, f64>) -> i64 { return 2; } fn unit(x: &Pair<i8, f64>) -> Pair<i16, f64> { return Pair { a: un(&x.a), b: x.b }; } }
+impl Meter<W<i8, Pair<i8, f64>>> for W<i8, Pair<i8, f64>> { type Unit = i64; fn size(x: &W<i8, Pair<i8, f64>>) -> i64 { return 5; } fn unit(x: &W<i8, Pair<i8, f64>>) -> i64 { match *x { W::P(a) => { return a as i64; } W::Q(b) => { return b.a as i64 + b.b as i64; } W::R(a, b) => { return -1; } W::Z => { return 0; } } } }
+pub fn mk<A, B>(a: A, b: B) -> Pair<A, B> { return Pair { a: a, b: b }; }
+pub fn sz<T>(x: &T) -> i64 where T: Meter { return size(x); }
+pub fn un<T>(x: &T) -> T::Unit where T: Meter { return unit(x); }
+pub fn wrap<A, B>(b: B) -> W<A, B> { return W::Q(b); }
+[[noinline]] pub fn k(x: i8) -> i8 { return x; }

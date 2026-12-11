@@ -1,0 +1,14 @@
+// Swapping two views through &mut; one of the roots is inner-scope.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn swap(x: &mut View<f64,1>, y: &mut View<f64,1>) { let t = *x; *x => *y; *y => t; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut h = a.view();
+  {
+    let b = Array::<f64,1>::new(4);
+    let mut g = b.view();
+    swap(&mut h, &mut g);
+  }
+  return h[0] as i32;
+}
+// error: use of 'h' after 'b', which it refers to, went out of scope

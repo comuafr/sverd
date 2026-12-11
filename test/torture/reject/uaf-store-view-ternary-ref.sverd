@@ -1,0 +1,16 @@
+// The &mut passed is chosen by a ternary between two views.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn put(out: &mut View<f64,1>, x: View<f64,1>) { *out => x; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut r = a.view();
+  let mut s = a.view();
+  {
+    let b = Array::<f64,1>::new(4);
+    let c = true;
+    let t = c ? &mut r : &mut s;
+    put(t, b.view());
+  }
+  return r[0] as i32 + s[0] as i32;
+}
+// error: use of 'r' after 'b', which it refers to, went out of scope

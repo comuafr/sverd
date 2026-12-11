@@ -1,0 +1,10 @@
+// A reduction variable cannot be captured by a lambda (plan §3.13).
+// error: it is the reduction variable of a loop around
+fn main() -> i32 {
+    let mut s: i64 = 0;
+    reduce(+: s) for i in 0..10 {
+        let f = [s]() -> i64 { return s; };
+        s += f();
+    }
+    return 0;
+}

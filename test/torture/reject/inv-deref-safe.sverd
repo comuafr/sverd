@@ -1,0 +1,4 @@
+// raw pointer dereference outside unsafe.
+// error: dereferencing a raw pointer requires an 'unsafe' block
+fn rd(p: *i32) -> i32 { return *p; }
+fn main() -> i32 { return 0; }

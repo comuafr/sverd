@@ -1,0 +1,7 @@
+// use of an Array after a let moved it.
+// error: use of 'a' after it was moved
+fn main() -> i32 {
+    let a = Array::<i32, 1>::new(3);
+    let moved = a;
+    return a[0];
+}

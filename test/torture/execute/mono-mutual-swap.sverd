@@ -1,0 +1,19 @@
+// Mutual recursion between two generic functions that swap their type arguments: a finite cycle of four instances (plan 3.9)
+// stdout: 7 1867 1417
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Pair<A, B> { a: A, b: B }
+fn ping<A, B>(p: Pair<A, B>, n: i32, acc: i64, fa: fn(A) -> i64, fb: fn(B) -> i64) -> i64 where A: Copy, B: Copy {
+  if n == 0 { return acc; }
+  return pong(Pair { a: p.b, b: p.a }, n - 1, acc * 3 + fa(p.a), fb, fa);
+}
+fn pong<A, B>(p: Pair<A, B>, n: i32, acc: i64, fa: fn(A) -> i64, fb: fn(B) -> i64) -> i64 where A: Copy, B: Copy {
+  if n == 0 { return acc + 1000; }
+  return ping(Pair { a: p.b, b: p.a }, n - 1, acc * 5 + fa(p.a), fb, fa);
+}
+fn i8l(x: i8) -> i64 { return x as i64; }
+fn f64l(x: f64) -> i64 { return (x * 2.0) as i64; }
+fn main() -> i32 {
+  let p = Pair { a: 3i8, b: 1.5 };
+  unsafe { printf("%ld %ld %ld\n", ping(p, 0, 7, i8l, f64l), ping(p, 5, 0, i8l, f64l), pong(p, 4, 1, i8l, f64l)); }
+  return 0;
+}

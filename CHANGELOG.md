@@ -956,3 +956,19 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Signalé, non corrigé** : écrire à travers `&mut w.b` invalide la référence voisine `&mut w.a` quand le type a un destructeur (les garde-fous suivent la variable, pas le champ ; même chose pour deux noms liés par un `match &mut`), et le message dit que `w` « was assigned » ; un `Array` `let mut` passé à deux surcharges `View<T>` et `View<mut T>` est un appel ambigu, de même `f<T>(&T)` contre `f<T>(&mut T)` pour un argument `&mut` (conforme à §3.7, à confirmer) ; la règle des littéraux dans la surcharge (le candidat qui laisse le plus de littéraux à leur type par défaut gagne) n'est pas écrite dans le plan, un test la fixe.
 - Les tests `test/driver/inc-*` fixent la liste des modules recompilés à chaque étape telle qu'elle est aujourd'hui : ils échoueront si le compilateur en recompile un jour plus ou moins, même à raison.
 - ASan ne voit pas un débordement de moins de 64 octets après un `Array` (l'allocation est arrondie à l'alignement) ; les contrôles de bornes couvrent ces cas.
+
+**Suite du tour 45 : cinquième vague**
+
+**Fait** :
+- **Cinq agents Sonnet** : chasse à la mémoire libérée dans du code sans `unsafe` (ASan pour juge, 2 400 programmes générés et 200 variantes à la main), noyaux numériques comparés bit à bit à une référence C (28 noyaux, 44 000 noyaux générés), monomorphisation sur plusieurs modules (4 000 programmes), programmes invalides acceptés à tort (45 000 mutants des tests valides, 53 classes de mutation), lambdas et valeurs de fonction (deux générateurs). Le dépôt passe de 1710 à 1937 tests, tous verts.
+- **Bogues trouvés et corrigés**, chacun avec un test `fix-*` :
+  - sûreté mémoire, programmes sans `unsafe` qui lisaient de la mémoire libérée : une closure `[&mut r]` qui range sa vue argument dans `r` ; `put(Option::Some(&mut r), b.view())` (la `&mut` dans un `Option`, un struct ou un tableau fixe n'était pas suivie) ;
+  - compilateur : épuisement de la mémoire sur `f<T>` qui appelle `f::<Pair<T, T>>` (refusé maintenant comme les autres suites d'instances sans fin) ; segfault en évaluant une constante d'un struct qui a un champ en double ;
+  - accepté à tort : deux bras de `match` identiques pour un littéral `u64` au-delà de 2^63 ou pour le plus petit `i64`.
+- Aucun écart de calcul flottant avec C (contraction coupée) : le code émis ne porte que le flag `contract`. Avec la contraction par défaut, 128 valeurs sur 14 550 diffèrent, presque toutes d'un ulp.
+- `docs/PLAN.md` : précision de la règle 2 étendue (§3.4), §13 points 28 à 30.
+
+**Écarts** :
+- **Décision prise seul** : l'extension de la propagation des racines à tout argument qui permet d'écrire une référence ou une vue, et aux captures `&mut` d'une closure appelée. Elle est prudente : elle peut refuser un programme juste où la closure ne range rien.
+- **À trancher, non corrigé** : visibilité des champs entre modules (§13, point 28) ; appel à travers `&closure` (point 29) ; `fma`, `min`, `max`, `pow`, `hypot` sur des tableaux (point 30).
+- **Signalé, non corrigé** : `*r => b.view()` à travers `let r = &mut v` local refusé alors que `b` vit plus longtemps que `v` ; `put(&mut r, a.view())` avec `r` une vue de `a` refusé pour recouvrement ; `Pair::norm(&r)` ne trouve pas une fonction d'un `impl Pair<f64, f64>` (il faut `Pair::<f64, f64>::norm`) ; messages : `try` dans `main`, « cannot move ... out of a field » pour une capture, un `return` final manquant signalé au nom de la fonction, usage après move d'un `T` sans mention de `Copy` ; un enum non `pub` nommé dans un motif depuis un autre module (déjà noté à la troisième vague).

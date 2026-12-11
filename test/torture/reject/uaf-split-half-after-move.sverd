@@ -1,0 +1,10 @@
+// A half of split_at(a) used after a is moved.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let s = a.split_at(2);
+  let l = s.left;
+  let b = a;
+  return l[0] as i32;
+}
+// error: use of 'l' after 'a', which it refers to, was moved

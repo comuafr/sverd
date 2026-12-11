@@ -1,0 +1,47 @@
+// Fused whole-array expressions (sqrt, floor, abs, min on views, a scalar broadcast, overlapping sections) against C loops, f64 and f32.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn f1(a: View<f64, 1>, b: View<f64, 1>, c: View<mut f64, 1>) { c = sqrt(abs(a)) + b / 3.0 - floor(a); }
+[[noinline]] fn f2(a: View<f32, 1>, b: View<f32, 1>, c: View<mut f32, 1>) { c = (a - b) / 7.0f32 + ceil(b) - abs(a); }
+[[noinline]] fn f3(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) { c = (a + b) / (abs(a) + 1.0) - 0.5; }
+[[noinline]] fn shift(a: View<mut f64, 1>) { let n = a.len(); a[1..n] = a[0..n - 1] / 2.0 + 1.0; }
+fn main() -> i32 {
+    let n = 23;
+    let mut a = Array::<f64, 1>::new(n); let mut b = Array::<f64, 1>::new(n); let mut c = Array::<f64, 1>::new(n);
+    let mut af = Array::<f32, 1>::new(n); let mut bf = Array::<f32, 1>::new(n); let mut cf = Array::<f32, 1>::new(n);
+    for i in 0..n { a[i] = ((i * 17) % 23) as f64 / 3.0 - 3.5; b[i] = ((i * 5) % 11) as f64 / 7.0; af[i] = a[i] as f32; bf[i] = b[i] as f32; }
+    f1(a, b, c); f2(af, bf, cf);
+    let mut t = 0.0; let mut tf = 0.0f32;
+    for i in 0..n { t += c[i]; tf += cf[i]; if i % 5 == 0 { pr(c[i]); prf(cf[i]); } }
+    pr(t); prf(tf);
+    let mut m = Array::<f64, 2>::new(5, 6); let mut p = Array::<f64, 2>::new(5, 6); let mut q = Array::<f64, 2>::new(5, 6);
+    for i in 0..5 { for j in 0..6 { m[i, j] = (i as f64) - (j as f64) / 4.0; p[i, j] = ((i + 2 * j) % 5) as f64 - 1.5; } }
+    f3(m, p, q);
+    let mut u = 0.0; for i in 0..5 { for j in 0..6 { u += q[i, j]; } } pr(u); pr(q[2, 3]); pr(q[4, 5]);
+    shift(a); let mut w = 0.0; for i in 0..n { w += a[i]; } pr(w); pr(a[n - 1]);
+    return 0;
+}
+// stdout: 40177bba845a0fd2
+// stdout: c0800000
+// stdout: 3fdfcc9cbf9dbd30
+// stdout: bf21f58e
+// stdout: 3fffe29857d1e70b
+// stdout: 3e9cbc14
+// stdout: 401472818846e4ec
+// stdout: bfb5fc84
+// stdout: bfd7c26e518a61f0
+// stdout: bf94e5e0
+// stdout: 4045abfa181f5209
+// stdout: c19ee95c
+// stdout: 4003606fad7dd557
+// stdout: 3fe71c71c71c71c8
+// stdout: 3feccccccccccccc
+// stdout: 40352aaaaaaaaaac
+// stdout: 3ff4000000000000

@@ -1,0 +1,74 @@
+// Generated program (seed 41003): the same generic instances created in lib-importing modules m1, m2 and main (linkonce across objects), checksums checked against a Python model (plan 3.9, 3.14)
+// stdout: 0 -26145
+// stdout: 1 -26145
+// stdout: 2 15
+// stdout: 3 -453
+// stdout: 4 60
+// stdout: 5 3511
+// stdout: 6 60
+// stdout: 7 240
+// stdout: 8 60
+// stdout: 9 -104580
+// stdout: 10 -26145
+// stdout: 11 -182880
+// stdout: 12 -845
+// stdout: 13 15
+// stdout: 14 -6760
+// stdout: 1000 95346
+// stdout: 1001 95
+// stdout: 1002 46525
+// stdout: 1003 445
+// stdout: 1004 95346
+// stdout: 1005 3
+// stdout: 1006 765034
+// stdout: 1007 45
+// stdout: 1008 34
+// stdout: 1009 95355
+// stdout: 1010 169
+// stdout: 1011 380
+// stdout: 1012 41746
+// stdout: 1013 95355
+// stdout: 1014 2232
+// stdout: 2000 38173
+// stdout: 2001 9538
+// stdout: 2002 129
+// stdout: 2003 46
+// stdout: 2004 38215
+// stdout: 2005 38173
+// stdout: 2006 47697
+// stdout: 2007 570
+// stdout: 2008 9538
+// stdout: 2009 46
+// stdout: 2010 211
+// stdout: 2011 147
+import lib;
+import m1;
+import m2;
+fn main() -> i32 {
+    run1();
+    run2();
+    let mut v0: Buf<Option<f32>, 3> = Buf::<Option<f32>, 3> { d: [Option::<f32>::None, Option::<f32>::None, Option::Some(9.5f32)], k: -41i8 };
+    let mut v1: i16 = 129i16;
+    let mut v2: u8 = 46u8;
+    let mut v3 = tagged(v0, 7i8);
+    let mut v4 = apply([](q: Pair<Pair<i8, Buf<Option<f32>, 3>>, Buf<Option<f32>, 3>>) -> Pair<Buf<Option<f32>, 3>, Pair<i8, Buf<Option<f32>, 3>>> { return Pair { a: q.b, b: q.a }; }, v3);
+    show(2000, csg(&v4));
+    let mut v5 = some(v0);
+    let mut v6 = tagged(v1, 6i8);
+    let mut v7 = orelse(v5, v0);
+    let mut v8: [1]u8 = rep::<u8, 1>(v2);
+    let mut v9 = tagged(v2, 3i8);
+    let mut v10 = Pair::fst(&v6);
+    show(2001, csg(&v0));
+    show(2002, csg(&v1));
+    show(2003, csg(&v2));
+    show(2004, csg(&v3));
+    show(2005, csg(&v4));
+    show(2006, csg(&v5));
+    show(2007, csg(&v6));
+    show(2008, csg(&v7));
+    show(2009, csg(&v8));
+    show(2010, csg(&v9));
+    show(2011, csg(&v10));
+    return 0;
+}

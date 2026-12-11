@@ -1,0 +1,8 @@
+// field write through an immutable struct binding.
+// error: cannot assign to 'p', which is not declared 'mut'
+struct P { x: i32, y: i32 }
+fn main() -> i32 {
+    let p = P { x: 1, y: 2 };
+    p.x = 5;
+    return p.x - 5;
+}

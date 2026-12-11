@@ -1,0 +1,6 @@
+// Too many arguments to a lambda.
+// error: expects 1 argument, 2 given
+fn main() -> i32 {
+    let f = [](x: i32) -> i32 { return x; };
+    return f(1, 2);
+}

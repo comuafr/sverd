@@ -1,0 +1,35 @@
+import lib;
+pub fn run2() {
+    let mut mv0: W<W<isize, f32>, Cx<i32>> = W::<W<isize, f32>, Cx<i32>>::P(W::<isize, f32>::Q((-4.5f32)));
+    let mut mv1: W<[2]Wide, Color> = W::<[2]Wide, Color>::Q(Color::Green);
+    let mut mv2: u32 = 82965u32;
+    let mut mv3: Result<W<f32, i64>, [2]bool> = Result::<W<f32, i64>, [2]bool>::Err([false, false]);
+    let mut mv4: Option<W<W<isize, f32>, Cx<i32>>> = some::<W<W<isize, f32>, Cx<i32>>>(mv0);
+    show(1000, csv(mv2));
+    let mut mv5 = pick(&mv2, &mv2, nb(false), mv2);
+    let mut ar6 = Array::<u32, 1>::new(3);
+    ar6[0] = mv5;
+    ar6[1] = mv2;
+    ar6[2] = mv5;
+    let mut mv7 = sumv(ar6.view());
+    let mut mv8 = some(mv2);
+    show(1001, csg(&mv4));
+    let mut mv9 = W::<W<W<isize, f32>, Cx<i32>>, u32>::Z;
+    let mut mv10 = rep::<W<[2]Wide, Color>, 3>(mv1);
+    let mut mv11 = rep::<u32, 4>(mv5);
+    let mut mv12 = W::<u32, [3]W<[2]Wide, Color>>::Z;
+    let mut mv13: W<Option<u32>, u32> = mkq::<Option<u32>, u32>(mv2);
+    show(1002, csg(&mv0));
+    show(1003, csg(&mv1));
+    show(1004, csg(&mv2));
+    show(1005, csg(&mv3));
+    show(1006, csg(&mv4));
+    show(1007, csg(&mv5));
+    show(1008, csg(&mv7));
+    show(1009, csg(&mv8));
+    show(1010, csg(&mv9));
+    show(1011, csg(&mv10));
+    show(1012, csg(&mv11));
+    show(1013, csg(&mv12));
+    show(1014, csg(&mv13));
+}

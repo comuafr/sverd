@@ -1,0 +1,21 @@
+// match binds an owned payload by move; the subject is reassigned while the binding is still read (it owns the old value).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i + 1) as f64; } return a; }
+
+enum Slot { Free, Held(Array<f64, 1>) }
+fn main() -> i32 {
+  let mut m = Slot::Held(mk(4));
+  let mut k = 0.0;
+  match m {
+    Slot::Held(r) => { m = Slot::Free; k = r[3]; }
+    _ => {}
+  }
+  m = Slot::Held(mk(2));
+  match m {
+    Slot::Held(r) => { let v = r.view(); m = Slot::Held(mk(9)); k += v[1]; }
+    Slot::Free => { m = Slot::Free; }
+  }
+  match &m { Slot::Held(r) => { k += r.len() as f64; } Slot::Free => {} }
+  if k != 4.0 + 2.0 + 9.0 { return 1; }
+  return 0;
+}

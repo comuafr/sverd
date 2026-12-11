@@ -1,0 +1,9 @@
+// f(a, s.right) with s = a.split_at(2).
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn f(b: Array<f64,1>, a: View<f64,1>) -> f64 { return a[0] + b[0]; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let s = a.split_at(2);
+  return f(a, s.right) as i32;
+}
+// error: use of 's' after 'a', which it refers to, was moved

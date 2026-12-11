@@ -1,0 +1,23 @@
+// &mut captures write through to the variable, a struct field and an array element (no `*` for fields and elements), several closures over distinct variables, and a by-copy capture is not changed by calls.
+struct Acc { n: i64, hits: i32 }
+fn main() -> i32 {
+    let mut a = Acc { n: 0, hits: 0 };
+    let mut xs: [3]i64 = [0, 0, 0];
+    let mut k: i64 = 5;
+    let m: i64 = k;
+    let bump = [&mut a, &mut xs, &mut k, m](i: isize, v: i64) -> i64 {
+        a.n += v + m;
+        a.hits += 1;
+        xs[i] += a.n;
+        *k += 1;
+        a.hits += (m as i32) - 5;
+        return a.n;
+    };
+    let r1 = bump(0, 10);
+    let r2 = bump(2, 20);
+    let r3 = bump(0, 1);
+    if r1 != 15 || r2 != 15 + 25 || r3 != 15 + 25 + 6 { return 1; }
+    if a.hits != 3 || xs[0] != 15 + 46 || xs[1] != 0 || xs[2] != 40 { return 2; }
+    if k != 5 + 3 { return 3; }
+    return 0;
+}

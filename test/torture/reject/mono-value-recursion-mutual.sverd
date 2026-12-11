@@ -1,0 +1,5 @@
+// Mutual recursion that grows a value parameter at each step never ends: refused (plan 3.9)
+// error: does not end
+fn ping<N: isize>() -> isize { return pong::<N + 1>(); }
+fn pong<N: isize>() -> isize { return ping::<N + 1>(); }
+fn main() -> i32 { return ping::<0>() as i32; }

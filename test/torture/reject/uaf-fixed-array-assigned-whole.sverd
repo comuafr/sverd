@@ -1,0 +1,10 @@
+// A view of a[0], then the whole fixed array of Arrays is moved into b.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+  let mut a: [2]Array<f64,1> = [Array::<f64,1>::new(4), Array::<f64,1>::new(4)];
+  let mut b: [2]Array<f64,1> = [Array::<f64,1>::new(1), Array::<f64,1>::new(1)];
+  let v = a[0].view();
+  b = a;
+  return v[0] as i32;
+}
+// error: use of 'v' after 'a', which it refers to, was moved

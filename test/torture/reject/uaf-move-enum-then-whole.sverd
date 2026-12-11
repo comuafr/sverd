@@ -1,0 +1,9 @@
+// match e binds a payload by move, then the whole enum is moved in the arm.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+enum E { A(Array<f64,1>, Array<f64,1>), B }
+fn main() -> i32 {
+  let e = E::A(Array::<f64,1>::new(4), Array::<f64,1>::new(4));
+  match e { E::A(x, y) => { let z = x; let w = e; } E::B => {} }
+  return 0;
+}
+// error: use of 'e' after it was moved

@@ -1,0 +1,7 @@
+// i32 + i64 has no implicit conversion.
+// error: operands of '+' have different types 'i32' and 'i64'
+fn main() -> i32 {
+    let a: i32 = 1;
+    let b = a + 1i64;
+    return 0;
+}

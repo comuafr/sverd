@@ -1,0 +1,6 @@
+// break in a parallel for.
+// error: 'break' is not allowed in a 'parallel for'
+fn main() -> i32 {
+    parallel for i in 0..8 { if i == 3 { break; } }
+    return 0;
+}

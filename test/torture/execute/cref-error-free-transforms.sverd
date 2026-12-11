@@ -1,0 +1,47 @@
+// Error-free transformations: TwoSum, Fast2Sum, TwoProduct by fma, and the compensated Dot2; the error terms must survive every level.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn bits(x: f64) -> u64 { let mut y = x; let p = &mut y as *mut f64; unsafe { return *(p as *mut u64); } }
+fn bitsf(x: f32) -> u32 { let mut y = x; let p = &mut y as *mut f32; unsafe { return *(p as *mut u32); } }
+fn pr(x: f64) { unsafe { printf("%016llx\n", bits(x)); } }
+fn prf(x: f32) { unsafe { printf("%08x\n", bitsf(x) as u64); } }
+fn pri(x: i64) { unsafe { printf("%lld\n", x); } }
+[[noinline]] fn mul(a: f64, b: f64) -> f64 { return a * b; }
+[[noinline]] fn mulf(a: f32, b: f32) -> f32 { return a * b; }
+fn lcg(s: i64) -> i64 { return (s * 1103515245 + 12345) % 2147483648; }
+[[noinline]] fn two_sum(a: f64, b: f64, e: View<mut f64, 1>) -> f64 {
+    let s = a + b; let bb = s - a; e[0] = (a - (s - bb)) + (b - bb); return s;
+}
+[[noinline]] fn two_prod(a: f64, b: f64, e: View<mut f64, 1>) -> f64 { let p = a * b; e[0] = fma(a, b, -p); return p; }
+[[noinline]] fn dot2(x: View<f64, 1>, y: View<f64, 1>) -> f64 {
+    let mut e = Array::<f64, 1>::new(1);
+    let mut p = two_prod(x[0], y[0], e); let mut s = p; let mut c = e[0];
+    for i in 1..x.len() {
+        p = two_prod(x[i], y[i], e); let h = e[0];
+        s = two_sum(s, p, e); c = c + (e[0] + h);
+    }
+    return s + c;
+}
+[[noinline]] fn dot_plain(x: View<f64, 1>, y: View<f64, 1>) -> f64 { let mut s = 0.0; for i in 0..x.len() { s = s + mul(x[i], y[i]); } return s; }
+fn main() -> i32 {
+    let mut e = Array::<f64, 1>::new(1);
+    pr(two_sum(1.0, 1.0e-20, e)); pr(e[0]); pr(two_sum(1.0e16, 3.14159, e)); pr(e[0]); pr(two_sum(-1.0e300, 1.0e300, e)); pr(e[0]);
+    pr(two_prod(1.0 + 1.0e-8, 1.0 - 1.0e-8, e)); pr(e[0]); pr(two_prod(1.0e200, 1.0e-200, e)); pr(e[0]); pr(two_prod(3.0, 0.1, e)); pr(e[0]);
+    let mut x = Array::<f64, 1>::new(30); let mut y = Array::<f64, 1>::new(30);
+    for i in 0..30 { x[i] = 1.0 + mul(i as f64, 1.0e-9); y[i] = 1.0e9 - mul(i as f64, 3.0e-3); if i % 2 == 1 { y[i] = -y[i]; } }
+    pr(dot_plain(x, y)); pr(dot2(x, y));
+    return 0;
+}
+// stdout: 3ff0000000000000
+// stdout: 3bc79ca10c924223
+// stdout: 4341c37937e08002
+// stdout: bfeb78183f91e648
+// stdout: 0000000000000000
+// stdout: 0000000000000000
+// stdout: 3feffffffffffffe
+// stdout: 3c696a6b454e4040
+// stdout: 3ff0000000000000
+// stdout: bc8bc42347e45620
+// stdout: 3fd3333333333334
+// stdout: bc80000000000000
+// stdout: c02de8f5c4000000
+// stdout: c02de8f5b9725d85

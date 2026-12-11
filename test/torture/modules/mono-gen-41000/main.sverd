@@ -1,0 +1,77 @@
+// Generated program (seed 41000): the same generic instances created in lib-importing modules m1, m2 and main (linkonce across objects), checksums checked against a Python model (plan 3.9, 3.14)
+// stdout: 0 4
+// stdout: 1 -30
+// stdout: 2 4
+// stdout: 3 6
+// stdout: 4 2239
+// stdout: 5 4
+// stdout: 6 -30
+// stdout: 7 103868
+// stdout: 8 3352
+// stdout: 9 153085
+// stdout: 1000 116
+// stdout: 1001 152896
+// stdout: 1002 2964
+// stdout: 1003 2964
+// stdout: 1004 166224
+// stdout: 1005 387917
+// stdout: 1006 461652
+// stdout: 1007 23712
+// stdout: 1008 152923
+// stdout: 1009 461652
+// stdout: 1010 618088
+// stdout: 1011 48
+// stdout: 1012 311176
+// stdout: 2000 990
+// stdout: 2001 -177
+// stdout: 2002 654266
+// stdout: 2003 -177
+// stdout: 2004 271328
+// stdout: 2005 53364
+// stdout: 2006 -177
+// stdout: 2007 255750
+// stdout: 2008 1
+// stdout: 2009 53364
+// stdout: 2010 426912
+// stdout: 2011 -23
+// stdout: 2012 53364
+// stdout: 2013 426912
+// stdout: 2014 459
+import lib;
+import m1;
+import m2;
+fn main() -> i32 {
+    run1();
+    run2();
+    let mut v0: Pair<[2]bool, Option<i16>> = Pair { a: [false, true], b: Option::<i16>::Some(196i16) };
+    let mut v1: Pair<[1]Wide, f32> = Pair { a: [Wide { a: (-27i8), b: 5.5, c: true }], b: 6.75f32 };
+    let mut v2: Buf<u32, 1> = Buf::<u32, 1> { d: [53364u32], k: -15i8 };
+    let mut v3 = pick(&v1, &v1, nb(true), v1);
+    let mut v4: Option<Buf<u32, 1>> = some(v2);
+    let mut v5: [1]u32 = frombuf(v2);
+    let mut v6 = cl(&v1);
+    let mut v7 = p2(v4, v3, v4);
+    let mut v8 = Buf::cap(&v2);
+    let mut v9 = frombuf(v2);
+    let mut v10 = dbl(v9);
+    let mut v11: Pair<Pair<i8, isize>, isize> = tagged(v8, (-3i8));
+    let mut v12 = tile(v9);
+    let mut v13: [2]u32 = id(v10);
+    let mut v14 = p1(v0, v1);
+    show(2000, csg(&v0));
+    show(2001, csg(&v1));
+    show(2002, csg(&v2));
+    show(2003, csg(&v3));
+    show(2004, csg(&v4));
+    show(2005, csg(&v5));
+    show(2006, csg(&v6));
+    show(2007, csg(&v7));
+    show(2008, csg(&v8));
+    show(2009, csg(&v9));
+    show(2010, csg(&v10));
+    show(2011, csg(&v11));
+    show(2012, csg(&v12));
+    show(2013, csg(&v13));
+    show(2014, csg(&v14));
+    return 0;
+}
