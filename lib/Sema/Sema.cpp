@@ -1577,7 +1577,11 @@ void Sema::checkStmt(Stmt *S) {
   }
   case Stmt::SK_Expr: {
     TryScope Tries(*this);
+    auto *RA = dyn_cast<AssignExpr>(ignoreParens(cast<ExprStmt>(S)->E));
+    bool Reduces = RA && !ReduceVars.empty() && checkReduceUpdate(RA);
     check(cast<ExprStmt>(S)->E, nullptr);
+    if (Reduces)
+      checkReduceCall(RA);
     Tries.finish(cast<ExprStmt>(S)->E);
     return;
   }
@@ -1810,11 +1814,163 @@ void Sema::checkMatch(MatchStmt *M) {
 
 /// Checks iterator \p IterIndex and what it encloses. Each iterator opens a
 /// scope, so an inner bound may use an outer loop variable.
+/// How a variable of `reduce(op: v)` is updated in the loop.
+static std::string reduceForm(ReduceOp Op, llvm::StringRef V) {
+  switch (Op) {
+  case ReduceOp::Add:
+    return (V + " += ...' or '" + V + " -= ...").str();
+  case ReduceOp::Min:
+  case ReduceOp::Max:
+    return (V + " = " + getSpelling(Op) + "(" + V + ", ...)").str();
+  case ReduceOp::LogAnd:
+  case ReduceOp::LogOr:
+    return (V + " = " + V + " " + getSpelling(Op) + " ...").str();
+  default:
+    return (V + " " + getSpelling(Op) + "= ...").str();
+  }
+}
+
+/// Whether \p A updates a variable of a `reduce` around, in the one form
+/// its operation allows (plan §3.13); notes then the uses of the name that
+/// are part of the update. An error when the form is another one.
+bool Sema::checkReduceUpdate(AssignExpr *A) {
+  auto *N = dyn_cast<NameExpr>(ignoreParens(A->LHS));
+  VarDecl *V = N ? lookupVar(N->Name) : nullptr;
+  auto It = V ? ReduceVars.find(V) : ReduceVars.end();
+  if (It == ReduceVars.end())
+    return false;
+  ReduceOp Op = It->second;
+  auto IsV = [&](Expr *E) {
+    auto *EN = dyn_cast<NameExpr>(ignoreParens(E));
+    return EN && lookupVar(EN->Name) == V;
+  };
+  const Expr *Second = nullptr;
+  bool Ok = false;
+  switch (Op) {
+  case ReduceOp::Add:
+    Ok = A->HasOp && (A->Op == BinaryOp::Add || A->Op == BinaryOp::Sub);
+    break;
+  case ReduceOp::Mul:
+    Ok = A->HasOp && A->Op == BinaryOp::Mul;
+    break;
+  case ReduceOp::And:
+    Ok = A->HasOp && A->Op == BinaryOp::BitAnd;
+    break;
+  case ReduceOp::Or:
+    Ok = A->HasOp && A->Op == BinaryOp::BitOr;
+    break;
+  case ReduceOp::Xor:
+    Ok = A->HasOp && A->Op == BinaryOp::BitXor;
+    break;
+  case ReduceOp::Min:
+  case ReduceOp::Max: {
+    auto *C = dyn_cast<CallExpr>(ignoreParens(A->RHS));
+    auto *Callee = C ? dyn_cast<NameExpr>(C->Callee) : nullptr;
+    if (!A->HasOp && Callee && Callee->Name == getSpelling(Op) &&
+        C->Args.size() == 2 && IsV(C->Args[0]) != IsV(C->Args[1])) {
+      Ok = true;
+      Second = ignoreParens(C->Args[IsV(C->Args[0]) ? 0 : 1]);
+    }
+    break;
+  }
+  case ReduceOp::LogAnd:
+  case ReduceOp::LogOr: {
+    auto *B = dyn_cast<BinaryExpr>(ignoreParens(A->RHS));
+    if (!A->HasOp && B && IsV(B->LHS) &&
+        B->Op ==
+            (Op == ReduceOp::LogAnd ? BinaryOp::LogAnd : BinaryOp::LogOr)) {
+      Ok = true;
+      Second = ignoreParens(B->LHS);
+    }
+    break;
+  }
+  }
+  if (!Ok) {
+    Diags.error(A->Loc, "in a loop that reduces it with '" +
+                            Twine(getSpelling(Op)) + "', '" + V->Name +
+                            "' is only updated as '" + reduceForm(Op, V->Name) +
+                            "'");
+    // The uses are reported once.
+    ReduceVars.erase(It);
+    return false;
+  }
+  ReduceUses.insert(ignoreParens(A->LHS));
+  if (Second)
+    ReduceUses.insert(Second);
+  A->Reduce = true;
+  return true;
+}
+
+/// `m = min(m, x)` reduces only with the `min` of the language.
+void Sema::checkReduceCall(AssignExpr *A) {
+  auto *C = dyn_cast<CallExpr>(ignoreParens(A->RHS));
+  if (!C || A->HasOp || A->RHS->Ty->isError())
+    return;
+  if (C->Builtin != BuiltinFn::Math ||
+      (C->Math != MathFn::Min && C->Math != MathFn::Max)) {
+    Diags.error(C->Loc, "the update of a reduction variable calls the "
+                        "'min' or the 'max' of the language");
+    A->Reduce = false;
+  }
+}
+
 void Sema::checkFor(ForStmt *F, size_t IterIndex) {
   if (IterIndex == F->Iters.size()) {
+    // The ranges are evaluated before the loop: they read the variables
+    // of the reduction as any other.
+    auto Saved = ReduceVars;
+    if (F->HasReduce) {
+      for (ForStmt::Reduction &R : F->Reductions) {
+        VarDecl *V = lookupVar(R.Name);
+        if (!V) {
+          Diags.error(R.Loc, "use of undeclared identifier '" + R.Name + "'");
+          continue;
+        }
+        R.Var = V;
+        Type *T = V->Ty;
+        if (T->isError())
+          continue;
+        bool Fits = true;
+        switch (F->Op) {
+        case ReduceOp::Add:
+        case ReduceOp::Mul:
+          // Any type that has the operator; reassociated when it is the
+          // one of the language.
+          Fits = !T->isReference() && !T->isBool();
+          break;
+        case ReduceOp::Min:
+        case ReduceOp::Max:
+          Fits = T->isNumeric();
+          break;
+        case ReduceOp::And:
+        case ReduceOp::Or:
+        case ReduceOp::Xor:
+          Fits = T->isInteger();
+          break;
+        case ReduceOp::LogAnd:
+        case ReduceOp::LogOr:
+          Fits = T->isBool();
+          break;
+        }
+        if (!Fits)
+          Diags.error(R.Loc, "'" + R.Name + "' is a " + quote(T) +
+                                 ": it cannot be reduced with '" +
+                                 getSpelling(F->Op) + "'");
+        else if (!V->Mutable)
+          Diags.error(R.Loc, "the reduction variable '" + R.Name +
+                                 "' is not declared 'mut'");
+        else if (ReduceVars.count(V))
+          Diags.error(R.Loc, "'" + R.Name +
+                                 "' is already the reduction variable of a "
+                                 "loop around this one");
+        else
+          ReduceVars[V] = F->Op;
+      }
+    }
     ++LoopDepth;
     checkBlock(F->Body);
     --LoopDepth;
+    ReduceVars = std::move(Saved);
     return;
   }
   ForStmt::Iter &It = F->Iters[IterIndex];
@@ -1961,6 +2117,10 @@ Type *Sema::checkLambda(LambdaExpr *L) {
     Type *Ty = Ctx.getError();
     if (!V) {
       Diags.error(C.Loc, "use of undeclared identifier '" + C.Name + "'");
+    } else if (ReduceVars.count(V)) {
+      Diags.error(C.Loc, "cannot capture '" + C.Name +
+                             "': it is the reduction variable of a loop "
+                             "around");
     } else if (C.Kind == LambdaExpr::ByCopy) {
       Ty = V->Ty;
     } else if (V->Ty->isReference()) {
@@ -2331,6 +2491,16 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
         return Ctx.getError();
       }
       N->Var = V;
+      if (auto It = ReduceVars.find(V);
+          It != ReduceVars.end() && !ReduceUses.count(E)) {
+        Diags.error(E->Loc, "in a loop that reduces it with '" +
+                                Twine(getSpelling(It->second)) + "', '" +
+                                N->Name + "' is only updated as '" +
+                                reduceForm(It->second, N->Name) +
+                                "': its value is not known before the end "
+                                "of the loop");
+        ReduceVars.erase(It);
+      }
       return V->Ty;
     }
     // `N` of `fn f<N: isize>`: a value known in each instance.

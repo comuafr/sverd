@@ -1,0 +1,65 @@
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O3 -march=x86-64-v3 %s | %FileCheck %s --check-prefix=VEC
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s --check-prefix=HIR
+
+// `reduce` (plan §3.11, §7): the operation of the reduction alone carries
+// `reassoc nsz`, which is what lets the loop vectorise; the operations of
+// its operands, and the same loop without `reduce`, stay strict.
+
+pub fn dot(x: View<f64, 1>, y: View<f64, 1>) -> f64 {
+  let mut s = 0.0;
+  reduce(+: s) for i in 0..x.len() {
+    s += x[i] * y[i];
+  }
+  return s;
+}
+
+pub fn strict(x: View<f64, 1>, y: View<f64, 1>) -> f64 {
+  let mut s = 0.0;
+  for i in 0..x.len() {
+    s += x[i] * y[i];
+  }
+  return s;
+}
+
+pub fn largest(x: View<f64, 1>) -> f64 {
+  let mut m = x[0];
+  reduce(max: m) for i in 0..x.len() {
+    m = max(m, x[i] + 1.0);
+  }
+  return m;
+}
+
+pub fn count(x: View<i32, 1>) -> i32 {
+  let mut n: i32 = 0;
+  reduce(+: n) for i in 0..x.len() {
+    n += x[i];
+  }
+  return n;
+}
+
+// CHECK-LABEL: define {{.*}}3dot
+// CHECK: fmul contract double
+// CHECK: fadd reassoc nsz contract double
+// CHECK-LABEL: define {{.*}}6strict
+// CHECK: fmul contract double
+// CHECK: fadd contract double
+// CHECK-LABEL: define {{.*}}7largest
+// CHECK: fadd contract double
+// CHECK: call nsz contract double @llvm.maxnum.f64
+// CHECK-LABEL: define {{.*}}5count
+// CHECK: add nsw i32
+
+// VEC-LABEL: define {{.*}}3dot
+// VEC: fadd reassoc nsz contract <4 x double>
+// VEC-LABEL: define {{.*}}6strict
+// VEC-NOT: <4 x double>
+// VEC-LABEL: define {{.*}}7largest
+// VEC: <4 x double> @llvm.maxnum.v4f64
+
+// HIR-LABEL: 3dot
+// HIR: reduce s += (
+// HIR-LABEL: 6strict
+// HIR-NOT: reduce s
+// HIR-LABEL: 7largest
+// HIR: reduce m = math.max(copy m,

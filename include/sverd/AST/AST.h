@@ -263,6 +263,9 @@ public:
   /// `a = a op b`.
   FunctionDecl *OpTarget = nullptr;
   bool OpIsCompound = false;
+  /// Set by Sema: the update of a variable of the `reduce` of a loop around;
+  /// its operation may be reassociated (plan §3.11).
+  bool Reduce = false;
   AssignExpr(SourceLoc Loc, Expr *LHS, Expr *RHS)
       : Expr(EK_Assign, Loc), HasOp(false), Op(BinaryOp::Add), LHS(LHS),
         RHS(RHS) {}
@@ -608,9 +611,23 @@ public:
   static bool classof(const Stmt *S) { return S->getKind() == SK_Match; }
 };
 
+/// The operation of `reduce(op: ...)` (plan §3.13).
+enum class ReduceOp { Add, Mul, Min, Max, And, Or, Xor, LogAnd, LogOr };
+const char *getSpelling(ReduceOp Op);
+
 /// `for i in a..b step s, j in ... { }`; the first iterator is the outermost.
 class ForStmt : public Stmt {
 public:
+  /// `reduce(+: s, t)` ahead of the loop.
+  struct Reduction {
+    SourceLoc Loc;
+    llvm::StringRef Name;
+    /// Set by Sema.
+    VarDecl *Var = nullptr;
+  };
+  bool HasReduce = false;
+  ReduceOp Op = ReduceOp::Add;
+  std::vector<Reduction> Reductions;
   struct Iter {
     VarDecl *Var;
     Expr *Lo, *Hi;

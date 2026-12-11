@@ -352,6 +352,7 @@ class Cloner {
                                           A->HasOp, A->Op, Loc);
       N->Checked = A->Checked;
       N->DropOld = A->DropOld;
+      N->Reduce = A->Reduce;
       return N;
     }
     case hir::Stmt::SK_Expr:

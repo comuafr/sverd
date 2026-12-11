@@ -109,7 +109,6 @@ impl Zero<f64> for f64 { fn zero() -> f64 { return 0.0; } }
 SVERD_GAPS = [
     (r"^\[\[pure\]\]\n", ""),
     (r"\bparallel for\b", "for"),
-    (r"\breduce\([^)]*\) for\b", "for"),
     (r"\*(\w+)\.offset\((\w+)\)",
      r"*((\1 as usize + (\2 as usize) * 4usize) as *i32)"),
 ]

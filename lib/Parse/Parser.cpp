@@ -1062,11 +1062,12 @@ Stmt *Parser::parseStmt() {
   case TK::KwMatch:
     return parseMatch();
   case TK::KwParallel:
-  case TK::KwReduce:
-    unsupported(llvm::Twine("'") + getTokenSpelling(tok().Kind) + "'");
+    unsupported("'parallel'");
     consume();
     skipToStmtEnd();
     return nullptr;
+  case TK::KwReduce:
+    return parseReduce();
   case TK::Semi:
     Diags.error(Loc, "empty statement");
     consume();
@@ -1195,6 +1196,78 @@ Stmt *Parser::parseMatch() {
   }
   expect(TK::RBrace, "to close the match");
   return M;
+}
+
+/// `reduce(+: s, t) for ...` (plan §3.13).
+Stmt *Parser::parseReduce() {
+  consume(); // reduce
+  auto Fail = [&]() -> Stmt * {
+    skipToStmtEnd();
+    return nullptr;
+  };
+  if (!expect(TK::LParen, "after 'reduce'"))
+    return Fail();
+  ReduceOp Op;
+  llvm::StringRef Word = at(TK::Identifier) ? tok().Text : llvm::StringRef();
+  switch (tok().Kind) {
+  case TK::Plus:
+    Op = ReduceOp::Add;
+    break;
+  case TK::Star:
+    Op = ReduceOp::Mul;
+    break;
+  case TK::Amp:
+    Op = ReduceOp::And;
+    break;
+  case TK::Pipe:
+    Op = ReduceOp::Or;
+    break;
+  case TK::Caret:
+    Op = ReduceOp::Xor;
+    break;
+  case TK::AmpAmp:
+    Op = ReduceOp::LogAnd;
+    break;
+  case TK::PipePipe:
+    Op = ReduceOp::LogOr;
+    break;
+  default:
+    if (Word == "min") {
+      Op = ReduceOp::Min;
+      break;
+    }
+    if (Word == "max") {
+      Op = ReduceOp::Max;
+      break;
+    }
+    Diags.error(tok().Loc,
+                "expected the operation of the reduction: '+', '*', 'min', "
+                "'max', '&', '|', '^', '&&' or '||'");
+    return Fail();
+  }
+  consume();
+  if (!expect(TK::Colon, "after the operation of the reduction"))
+    return Fail();
+  std::vector<ForStmt::Reduction> Reds;
+  do {
+    Token Name = tok();
+    if (!expect(TK::Identifier, "as reduction variable"))
+      return Fail();
+    Reds.push_back({Name.Loc, Name.Text, nullptr});
+  } while (tryConsume(TK::Comma));
+  if (!expect(TK::RParen, "after the reduction variables"))
+    return Fail();
+  if (!at(TK::KwFor)) {
+    Diags.error(tok().Loc, "expected 'for' after 'reduce(...)'");
+    return Fail();
+  }
+  Stmt *S = parseFor();
+  if (auto *F = llvm::dyn_cast_or_null<ForStmt>(S)) {
+    F->HasReduce = true;
+    F->Op = Op;
+    F->Reductions = std::move(Reds);
+  }
+  return S;
 }
 
 Stmt *Parser::parseFor() {

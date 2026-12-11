@@ -1,0 +1,14 @@
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+fn f(x: View<f64, 1>) {
+  let mut s = 0.0;
+  let mut t = 0.0;
+  reduce(+: s, t) for i in 0..x.len() { s += x[i]; }
+  reduce(min: s) for i in 0..x.len() step 2, j in 0..2 { s = min(s, x[i]); }
+  reduce(&&: s) for i in 0..1 {}
+}
+
+// CHECK: (for reduce(+: s t)
+// CHECK-NEXT: (iter i ..
+// CHECK: (for reduce(min: s)
+// CHECK: (for reduce(&&: s)

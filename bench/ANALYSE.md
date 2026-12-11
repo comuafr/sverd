@@ -63,3 +63,11 @@ La variante S compile les fichiers `.sverd` avec `sverdc` tel qu'il est à la fi
 - **`integrate`** fait déjà mieux que (1) (la closure est inlinée) ; il lui manque la vectorisation de la somme.
 - Si les quatre kernels à réduction rejoignaient la parité, la moyenne dépasserait 90 %. `reduce` puis `-fveclib` sont donc les deux morceaux de M4 qui décident du critère 1 ; `parallel for` et `[[pure]]` ne se voient pas sur cette suite.
 - Les sommes de contrôle de (S) sont celles de (1) au bit près sur ces quatre kernels : la somme est faite dans l'ordre du source.
+
+### Après `reduce` (2026-12-11)
+
+`reduce` est compilé par `sverdc` et la substitution correspondante est retirée de `SVERD_GAPS`. La mesure passe de 66 % à **87 %** de (4).
+
+- `dot`, `norm`, `integrate` et `nbody` sont à 1,00 dans les deux tailles : la réduction vectorise comme dans l'IR oracle, y compris dans `dot<T>` instancié pour `f64` et à travers la closure d'`integrate`.
+- Dix kernels sur onze sont entre 0,99 et 1,04.
+- Il reste `expsum` (0,21 à 0,22) : la somme vectorise, mais `exp` reste un appel scalaire sans `-fveclib`. À parité sur `expsum`, la moyenne serait à 100 %.

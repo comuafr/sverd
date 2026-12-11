@@ -418,8 +418,10 @@ class Lowering {
         std::vector<hir::Expr *>{First, lowerArg(A->RHS, Op->Params[1]->Ty)},
         Op->Ty->getResult(), Loc);
     Call->InUnsafe = UnsafeDepth != 0;
-    Stmts.push_back(Ctx.make<hir::AssignStmt>(MakePlace(), Call, false,
-                                              BinaryOp::Add, Loc));
+    auto *AS =
+        Ctx.make<hir::AssignStmt>(MakePlace(), Call, false, BinaryOp::Add, Loc);
+    AS->Reduce = A->Reduce;
+    Stmts.push_back(AS);
     if (Stmts.size() == 1)
       return Stmts[0];
     return Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc);
@@ -874,6 +876,7 @@ class Lowering {
         auto *AS =
             Ctx.make<hir::AssignStmt>(Place, Value, A->HasOp, A->Op, Loc);
         AS->Checked = Opts.Checks && A->HasOp && isCheckedOp(A->Op, Place->Ty);
+        AS->Reduce = A->Reduce;
         return AS;
       }
       if (const auto *C = dyn_cast<CallExpr>(E)) {

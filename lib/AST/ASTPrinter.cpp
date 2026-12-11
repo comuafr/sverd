@@ -72,6 +72,30 @@ const char *sverd::getSpelling(BinaryOp Op) {
   return Names[static_cast<unsigned>(Op)];
 }
 
+const char *sverd::getSpelling(ReduceOp Op) {
+  switch (Op) {
+  case ReduceOp::Add:
+    return "+";
+  case ReduceOp::Mul:
+    return "*";
+  case ReduceOp::Min:
+    return "min";
+  case ReduceOp::Max:
+    return "max";
+  case ReduceOp::And:
+    return "&";
+  case ReduceOp::Or:
+    return "|";
+  case ReduceOp::Xor:
+    return "^";
+  case ReduceOp::LogAnd:
+    return "&&";
+  case ReduceOp::LogOr:
+    return "||";
+  }
+  return "";
+}
+
 namespace {
 
 class Printer {
@@ -445,6 +469,12 @@ public:
     }
     case Stmt::SK_For:
       OS << "for";
+      if (cast<ForStmt>(S)->HasReduce) {
+        OS << " reduce(" << getSpelling(cast<ForStmt>(S)->Op) << ':';
+        for (const ForStmt::Reduction &R : cast<ForStmt>(S)->Reductions)
+          OS << ' ' << R.Name;
+        OS << ')';
+      }
       for (const ForStmt::Iter &It : cast<ForStmt>(S)->Iters) {
         line() << "(iter " << It.Var->Name << (It.Inclusive ? " ..=" : " ..");
         {

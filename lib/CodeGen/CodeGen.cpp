@@ -11,6 +11,7 @@
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/SaveAndRestore.h"
 #include <functional>
 #include <map>
 
@@ -475,6 +476,8 @@ class CodeGenFunction {
   const FunctionInfo &Info;
   llvm::Function *Fn;
   llvm::IRBuilder<> B;
+  /// The value of the update of a reduction variable being emitted.
+  const hir::Expr *ReduceValue = nullptr;
   llvm::BasicBlock *EntryBB = nullptr;
   llvm::Value *SRetPtr = nullptr;
   std::map<const hir::Local *, Address> Locals;
@@ -1082,7 +1085,12 @@ class CodeGenFunction {
     const Type *T = E->Ty;
     llvm::Type *LT = Args[0]->getType();
     auto Call = [&](llvm::Intrinsic::ID ID) -> llvm::Value * {
-      return B.CreateIntrinsic(ID, {LT}, Args);
+      auto *C = llvm::cast<llvm::CallInst>(B.CreateIntrinsic(ID, {LT}, Args));
+      // The `min` or `max` of a reduction: which zero comes out of +0 and
+      // -0 is not told, and a NaN is left out (plan §3.11).
+      if (E == ReduceValue && T->isFloat())
+        C->setHasNoSignedZeros(true);
+      return C;
     };
     switch (E->Fn) {
     case MathFn::Sqrt:
@@ -1760,8 +1768,32 @@ class CodeGenFunction {
         setLive(L->L, true);
       return;
     }
+    // The operation of a reduction alone may be reassociated: not the
+    // ones of its operands (plan §3.11).
+    auto Reduced = [&](BinaryOp Op, llvm::Value *L, llvm::Value *R,
+                       bool Checked, SourceLoc Loc) {
+      llvm::IRBuilderBase::FastMathFlagGuard Guard(B);
+      if (S->Reduce && T->isFloat()) {
+        llvm::FastMathFlags FMF = B.getFastMathFlags();
+        FMF.setAllowReassoc(true);
+        FMF.setNoSignedZeros(true);
+        B.setFastMathFlags(FMF);
+      }
+      return emitBinaryOp(Op, L, R, T, Checked, Loc);
+    };
     if (!S->HasOp) {
-      llvm::Value *V = emitScalar(S->Value);
+      llvm::Value *V;
+      const auto *BE = dyn_cast<hir::BinaryExpr>(S->Value);
+      if (S->Reduce && BE && BE->LHS->Ty == T && T->isFloat()) {
+        // `s = s + x`, what `s += x` is in an instance of a generic.
+        llvm::Value *L = emitScalar(BE->LHS);
+        llvm::Value *R = emitScalar(BE->RHS);
+        V = Reduced(BE->Op, L, R, BE->Checked, BE->Loc);
+      } else {
+        llvm::SaveAndRestore<const hir::Expr *> Top(
+            ReduceValue, S->Reduce ? S->Value : nullptr);
+        V = emitScalar(S->Value);
+      }
       storeScalar(V, emitPlace(S->Place), T);
       return;
     }
@@ -1769,7 +1801,7 @@ class CodeGenFunction {
     Address Place = emitPlace(S->Place);
     llvm::Value *R = emitScalar(S->Value);
     llvm::Value *L = loadScalar(Place, T);
-    storeScalar(emitBinaryOp(S->Op, L, R, T, S->Checked, S->Loc), Place, T);
+    storeScalar(Reduced(S->Op, L, R, S->Checked, S->Loc), Place, T);
   }
 
   /// Canonical counted loop (plan §3.13, §7). The trip count is computed

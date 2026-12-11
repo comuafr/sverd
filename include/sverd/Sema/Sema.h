@@ -166,6 +166,12 @@ class Sema {
   /// The `try` of the statement being checked; null where one cannot be
   /// written yet (a loop condition).
   std::vector<TryExpr *> *TryList = nullptr;
+  /// The variables of the `reduce` of the loops around, and the uses of
+  /// their names that are their updates.
+  std::map<const VarDecl *, ReduceOp> ReduceVars;
+  std::set<const Expr *> ReduceUses;
+  bool checkReduceUpdate(AssignExpr *A);
+  void checkReduceCall(AssignExpr *A);
   struct TryScope;
   Type *checkTry(TryExpr *T);
   bool tryOrder(Expr *E);

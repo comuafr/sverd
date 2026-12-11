@@ -584,6 +584,11 @@ public:
   /// elaboration for move-only types.
   enum DropOldKind { DO_No, DO_Yes, DO_IfLive };
   DropOldKind DropOld = DO_No;
+  /// The update of a variable of a `reduce`: its operation, the one of
+  /// `op=` or the one that gives the value, may be reassociated with those
+  /// of the other iterations (plan §3.11). Tells nothing when the operation
+  /// is a call.
+  bool Reduce = false;
   AssignStmt(Expr *Place, Expr *Value, bool HasOp, BinaryOp Op, SourceLoc Loc)
       : Stmt(SK_Assign, Loc), Place(Place), Value(Value), HasOp(HasOp), Op(Op) {
   }

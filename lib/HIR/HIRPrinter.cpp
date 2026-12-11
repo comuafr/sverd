@@ -328,6 +328,8 @@ public:
       const auto *A = cast<AssignStmt>(S);
       if (A->Checked)
         OS << "checked ";
+      if (A->Reduce)
+        OS << "reduce ";
       if (A->DropOld != AssignStmt::DO_No)
         OS << (A->DropOld == AssignStmt::DO_Yes ? "drop " : "drop-if-live ");
       expr(A->Place);

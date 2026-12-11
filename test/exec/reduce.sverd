@@ -1,0 +1,95 @@
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 -march=native %s -o %t.opt && %t.opt | %FileCheck %s
+
+// `reduce(op: v) for ...` (plan §3.13): the loop gives the same values,
+// the operation of the reduction alone may be reassociated. The values
+// here are exact in any order.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Zero<T> { fn zero() -> T; }
+concept Numeric<T> requires Copy<T>, Zero<T> {
+  fn operator+(a: T, b: T) -> T;
+  fn operator*(a: T, b: T) -> T;
+}
+impl Zero<f64> for f64 { fn zero() -> f64 { return 0.0; } }
+impl Zero<i32> for i32 { fn zero() -> i32 { return 0; } }
+struct Q { x: f64 }
+fn operator+(a: Q, b: Q) -> Q { return Q { x: a.x + b.x }; }
+fn operator*(a: Q, b: Q) -> Q { return Q { x: a.x * b.x }; }
+impl Zero<Q> for Q { fn zero() -> Q { return Q { x: 0.0 }; } }
+
+fn dot<T>(x: View<T, 1>, y: View<T, 1>) -> T where T: Numeric {
+  let mut s: T = T::zero();
+  reduce(+: s) for i in 0..x.len() {
+    s += x[i] * y[i];
+  }
+  return s;
+}
+
+fn stats(x: View<f64, 1>) {
+  let mut sum = 0.0;
+  let mut neg = 0.0;
+  let mut prod = 1.0;
+  let mut lo = x[0];
+  let mut hi = x[0];
+  reduce(+: sum, neg) for i in 0..x.len() {
+    sum += x[i];
+    neg -= x[i];
+  }
+  reduce(*: prod) for i in 0..x.len() { prod *= x[i]; }
+  reduce(min: lo) for i in 0..x.len() { lo = min(lo, x[i]); }
+  reduce(max: hi) for i in 0..x.len() { hi = max(x[i], hi); }
+  unsafe { printf("%g %g %g %g %g\n", sum, neg, prod, lo, hi); }
+}
+
+fn bits(x: View<i32, 1>) {
+  let mut all: i32 = -1;
+  let mut any: i32 = 0;
+  let mut par: i32 = 0;
+  let mut total: i32 = 0;
+  let mut every = true;
+  let mut some = false;
+  reduce(&: all) for i in 0..x.len() { all &= x[i]; }
+  reduce(|: any) for i in 0..x.len() { any |= x[i]; }
+  reduce(^: par) for i in 0..x.len() { par ^= x[i]; }
+  reduce(+: total) for i in 0..x.len() { total += x[i]; }
+  reduce(&&: every) for i in 0..x.len() { every = every && x[i] > 2; }
+  reduce(||: some) for i in 0..x.len() { some = some || x[i] > 6; }
+  unsafe { printf("%d %d %d %d %d %d\n", all, any, par, total, every as i32, some as i32); }
+}
+
+// A nest: the variable belongs to the outer loop, the inner one adds to it.
+fn nest(a: View<f64, 2>) -> f64 {
+  let mut s = 0.0;
+  reduce(+: s) for j in 0..a.extent(1), i in 0..a.extent(0) {
+    if a[i, j] < 0.0 { continue; }
+    s += a[i, j];
+  }
+  return s;
+}
+
+fn main() -> i32 {
+  let mut x = Array::<f64, 1>::new(8);
+  let mut y = Array::<f64, 1>::new(8);
+  let mut k = Array::<i32, 1>::new(8);
+  let mut q = Array::<Q, 1>::new(8);
+  let mut a = Array::<f64, 2>::new(3, 4);
+  for i in 0..8 {
+    x[i] = (i + 1) as f64;
+    y[i] = 0.5;
+    k[i] = (i + 3) as i32;
+    q[i] = Q { x: (i + 1) as f64 };
+  }
+  for j in 0..4, i in 0..3 { a[i, j] = (i - j) as f64; }
+  unsafe { printf("%g %d %g\n", dot(x, y), dot(k, k), dot(q, q).x); }
+  stats(x);
+  bits(k);
+  unsafe { printf("%g\n", nest(a)); }
+  return 0;
+}
+
+// CHECK: 18 380 204
+// CHECK-NEXT: 36 -36 40320 1 8
+// CHECK-NEXT: 0 15 8 52 1 1
+// CHECK-NEXT: 4

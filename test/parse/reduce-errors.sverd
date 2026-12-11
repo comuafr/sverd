@@ -1,0 +1,16 @@
+// RUN: %not %sverdc --emit-ast %s 2>&1 | %FileCheck %s
+
+fn f(n: isize) {
+  reduce for i in 0..n {}
+// CHECK: reduce-errors.sverd:[[@LINE-1]]:10: error: expected '(' after 'reduce'
+  reduce(-: s) for i in 0..n {}
+// CHECK: reduce-errors.sverd:[[@LINE-1]]:10: error: expected the operation of the reduction: '+', '*', 'min', 'max', '&', '|', '^', '&&' or '||'
+  reduce(+ s) for i in 0..n {}
+// CHECK: reduce-errors.sverd:[[@LINE-1]]:12: error: expected ':' after the operation of the reduction
+  reduce(+: 3) for i in 0..n {}
+// CHECK: reduce-errors.sverd:[[@LINE-1]]:13: error: expected 'identifier' as reduction variable
+  reduce(+: s) while true {}
+// CHECK: reduce-errors.sverd:[[@LINE-1]]:16: error: expected 'for' after 'reduce(...)'
+  parallel for i in 0..n {}
+// CHECK: reduce-errors.sverd:[[@LINE-1]]:3: error: 'parallel' is not supported yet
+}

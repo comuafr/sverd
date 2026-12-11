@@ -668,3 +668,24 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - `p.offset(n)` sur un pointeur brut est utilisé par `spmv.sverd` et n'existe pas dans le compilateur ; il n'est dans aucun jalon explicite. À placer.
 - Aucun changement au compilateur ni à ses tests dans ce tour.
 - La mesure est faite sur la même machine virtualisée que M-1 ; les rapports entre variantes sont stables, les temps absolus ne le sont pas.
+
+### Tour 35
+
+**Demandé** : « oui, pousse et commence par reduce ».
+
+**Fait** :
+- Commit du banc d'essai poussé sur `origin/main`.
+- **`reduce(op: v1, v2) for ...`** avec les neuf opérations du plan (`+ * min max & | ^ && ||`), sur une boucle simple ou un nid multi-indice. La mise à jour d'une variable de réduction porte `reassoc nsz` ; les opérations de ses opérandes restent strictes, de même que la même boucle écrite sans `reduce`.
+- **Règles vérifiées par `Sema`** : variable `mut`, type qui convient à l'opération, nom utilisé dans le corps seulement pour la mise à jour, sous la forme de l'opération (`s += e`, `m = min(m, e)`, `b = b && e`), pas de capture dans une lambda, pas deux boucles imbriquées pour la même variable.
+- **Génériques** : `reduce(+: s)` avec `s: T` et `where T: Numeric` ; dans l'instance `f64`, l'opérateur du langage reçoit les drapeaux. `dot<T>` du banc d'essai vectorise.
+- **Mesure** : le code de `sverdc` passe de 66 % à **87 %** de l'IR oracle. `dot`, `norm`, `integrate` et `nbody` sont à 1,00 ; dix kernels sur onze entre 0,99 et 1,04 ; `expsum` reste à 0,21, faute de `-fveclib`. Les sommes de contrôle concordent.
+- Tests : `test/exec/reduce.sverd`, `test/sema/reduce.sverd`, `test/codegen/reduce.sverd`, `test/parse/reduce.sverd`, `reduce-errors.sverd`. 132 tests passent, aussi sous ASan ; fuzzing sous ASan : 4000 exécutions, aucun crash.
+- Documentation : `docs/PLAN.md` (§3.13, table §7), `bench/ANALYSE.md`, `bench/RESULTS.md` régénéré, `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- **`min` et `max` flottants** : j'ai pris `llvm.minnum` / `llvm.maxnum` avec `nsz` seul, qui correspond au texte actuel de §3.11 (« résultat non spécifié »). L'autre option de `bench/experiments/minmax` (`nnan nsz`, une instruction au lieu de trois par vecteur, mais un NaN devient un comportement indéfini) reste à trancher par l'auteur ; le changement tient en une ligne.
+- **Forme de la mise à jour** : `s = s + e` est refusé, seul `s += e` passe. De même `b &&= e` n'existe pas, on écrit `b = b && e`. Choix pris seul, pour une règle simple à dire.
+- **Lecture de la variable dans le corps** : refusée, y compris dans un `if` qui précède un `break`. Le plan ne le disait pas ; c'est la règle d'OpenMP.
+- **Type utilisateur** : `reduce(+: q)` sur un struct qui a `operator+` est accepté et ne change rien au code.
+- **`parallel`** reste refusé (« not supported yet ») ; `parallel reduce(...) for` aussi.
+- La cible de 90 % n'est pas encore atteinte (87 %).

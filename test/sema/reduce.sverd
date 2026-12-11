@@ -1,0 +1,50 @@
+// RUN: %sverdc --verify %s
+
+// `reduce(op: v)` (plan §3.13): `v` is a `mut` variable of a type the
+// operation fits; in the loop it is only updated, in the form of the
+// operation, and its value is not read.
+
+fn mymin(a: f64, b: f64) -> f64 { return a; }
+fn f(x: View<f64, 1>, k: View<i32, 1>, fixed: f64) {
+  let mut s = 0.0;
+  let mut t = 0.0;
+  let mut n: i32 = 0;
+  let mut b = true;
+  let r = &mut s;
+  reduce(+: unknown) for i in 0..x.len() {} // expected-error {{use of undeclared identifier 'unknown'}}
+  reduce(+: fixed) for i in 0..x.len() {} // expected-error {{the reduction variable 'fixed' is not declared 'mut'}}
+  reduce(+: b) for i in 0..x.len() {} // expected-error {{'b' is a 'bool': it cannot be reduced with '+'}}
+  reduce(&: s) for i in 0..x.len() {} // expected-error {{'s' is a 'f64': it cannot be reduced with '&'}}
+  reduce(&&: n) for i in 0..x.len() {} // expected-error {{'n' is a 'i32': it cannot be reduced with '&&'}}
+  reduce(min: b) for i in 0..x.len() {} // expected-error {{'b' is a 'bool': it cannot be reduced with 'min'}}
+  reduce(+: r) for i in 0..x.len() {} // expected-error {{'r' is a '&mut f64': it cannot be reduced with '+'}}
+  reduce(+: s) for i in 0..x.len() { s *= x[i]; } // expected-error {{in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...'}}
+  reduce(+: s) for i in 0..x.len() { s = s + x[i]; } // expected-error {{in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...'}}
+  reduce(+: s) for i in 0..x.len() { t += s; } // expected-error {{in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...': its value is not known before the end of the loop}}
+  reduce(+: s) for i in 0..x.len() { s += s; } // expected-error {{in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...': its value is not known before the end of the loop}}
+  reduce(+: s) for i in 0..x.len() { if s > 1.0 { break; } s += x[i]; } // expected-error {{in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...': its value is not known before the end of the loop}}
+  reduce(*: s) for i in 0..x.len() { s += x[i]; } // expected-error {{in a loop that reduces it with '*', 's' is only updated as 's *= ...'}}
+  reduce(min: s) for i in 0..x.len() { s = min(s, s); } // expected-error {{in a loop that reduces it with 'min', 's' is only updated as 's = min(s, ...)'}}
+  reduce(min: s) for i in 0..x.len() { s = max(s, x[i]); } // expected-error {{in a loop that reduces it with 'min', 's' is only updated as 's = min(s, ...)'}}
+  reduce(min: s) for i in 0..x.len() { s = mymin(s, x[i]); } // expected-error {{in a loop that reduces it with 'min', 's' is only updated as 's = min(s, ...)'}}
+  reduce(max: s) for i in 0..x.len() { s = max(x[i], t); } // expected-error {{in a loop that reduces it with 'max', 's' is only updated as 's = max(s, ...)'}}
+  reduce(&&: b) for i in 0..x.len() { b = x[i] > 0.0 && b; } // expected-error {{in a loop that reduces it with '&&', 'b' is only updated as 'b = b && ...'}}
+  reduce(||: b) for i in 0..x.len() { b = b && x[i] > 0.0; } // expected-error {{in a loop that reduces it with '||', 'b' is only updated as 'b = b || ...'}}
+  reduce(^: n) for i in 0..x.len() { n |= k[i]; } // expected-error {{in a loop that reduces it with '^', 'n' is only updated as 'n ^= ...'}}
+  reduce(+: s) for i in 0..x.len() {
+    let g = [&mut s](v: f64) { *s += v; }; // expected-error {{cannot capture 's': it is the reduction variable of a loop around}}
+    reduce(+: s) for j in 0..x.len() {} // expected-error {{'s' is already the reduction variable of a loop around this one}}
+  }
+  reduce(+: s, t) for i in s as isize..x.len() {
+    s += x[i];
+    t -= x[i];
+    reduce(*: n) for j in 0..i { n *= k[j]; }
+    n += 1;
+  }
+  let after = s + t;
+}
+fn min(a: f64, b: f64) -> f64 { return b; }
+fn g(x: View<f64, 1>) {
+  let mut s = 0.0;
+  reduce(min: s) for i in 0..x.len() { s = min(s, x[i]); } // expected-error {{the update of a reduction variable calls the 'min' or the 'max' of the language}}
+}

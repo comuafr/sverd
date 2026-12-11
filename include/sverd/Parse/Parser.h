@@ -78,6 +78,7 @@ class Parser {
   Stmt *parseIf();
   Stmt *parseMatch();
   Stmt *parseFor();
+  Stmt *parseReduce();
 
   Expr *parseExpr();
   Expr *parseCond();

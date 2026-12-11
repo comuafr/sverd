@@ -467,6 +467,13 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
   - `continue` est permis ; `break`, `return` et `try` sont interdits (comme `EXIT` dans un `DO CONCURRENT`).
   - Lowering v1 : métadonnées `llvm.loop.parallel_accesses` et `llvm.access.group` sur chaque boucle du nid, pour que le vectorizer saute l'analyse de dépendances.
 - **`reduce(op: v1, v2) for ...`** (`op` ∈ `+ * min max & | ^ && ||`) : réduction avec réassociation autorisée sur ces seules variables. Se combine avec `parallel`.
+  - **Précisions** (mises en œuvre) :
+    - Une variable de réduction est une variable `mut` déclarée hors de la boucle. Son type convient à l'opération : numérique pour `min` et `max`, entier pour `&`, `|` et `^`, `bool` pour `&&` et `||` ; pour `+` et `*`, tout type qui a l'opérateur, paramètre de type compris (`reduce(+: s)` avec `s: T` et `where T: Numeric`).
+    - Dans le corps, elle n'est que **mise à jour**, sous la forme de son opération : `s += e` ou `s -= e` pour `+`, `s *= e`, `s &= e`, `s |= e`, `s ^= e`, `m = min(m, e)` ou `m = min(e, m)` (de même `max`), `b = b && e`, `b = b || e`. Toute autre utilisation de son nom dans le corps est une erreur : sa valeur n'est pas connue avant la fin de la boucle. Elle ne se capture pas dans une lambda. Les bornes de la boucle peuvent la lire.
+    - Sur un nid multi-indice, la réduction porte sur tout le nid. Une boucle intérieure peut avoir ses propres variables, pas celles d'une boucle qui l'entoure.
+    - Seule l'opération de la mise à jour est réassociable (`reassoc nsz`) ; les opérations de `e` restent strictes. Sur un entier ou un `bool`, `reduce` ne change rien au code. Sur un type dont l'opérateur est une fonction du programme, il ne change rien non plus.
+    - `min` et `max` flottants : `llvm.minnum` et `llvm.maxnum` avec `nsz` (un NaN est ignoré, le signe d'un zéro n'est pas dit), ce qui correspond au texte de §3.11. L'autre choix (`nnan`, plus court, mais un NaN devient un comportement indéfini) reste OUVERT (§13, point 7).
+    - **Pas encore là** (« not supported yet ») : `parallel`.
 - **Threads** : OpenMP uniquement, via `OpenMPIRBuilder` (M7). Pas de runtime à tâches natif.
 - Pas de modèle de mémoire concurrent ni d'atomiques en v1 (intrinsics en v2).
 
@@ -923,7 +930,8 @@ Un CFG est dérivé à la demande pour les analyses par flot de données.
 | lambda | struct de captures + fonction interne prenant l'environnement ; appel direct inlinable |
 | `for i in a..b step s` | nombre d'itérations calculé dans le préheader ; compteur canonique `k` : header `icmp ult`, incrément `add nuw nsw` ; `i = a + k*s` ; `llvm.loop` metadata dont `llvm.loop.mustprogress` |
 | `parallel for` | idem + `llvm.access.group` sur loads/stores + `llvm.loop.parallel_accesses`, sur chaque boucle du nid |
-| `reduce(+: s)` | opérations FP portant `reassoc nsz contract` ; entiers : normales |
+| `reduce(+: s)` | la mise à jour de `s` porte `reassoc nsz contract`, ses opérandes `contract` seul ; entiers : normales |
+| `reduce(min: m)` flottant | `call nsz @llvm.minnum` (de même `maxnum`) |
 | `a[i, j]` (`ColMajor`) | `gep` sur `i + j*lda`, stride interne constant (1), pas de multiplication sur l'indice interne |
 | `a[i]` en debug | test de bornes en une comparaison non signée → `call sverd_panic_bounds` (`noreturn cold`) ; supprimé en release |
 | arithmétique `isize` | `add/sub/mul nsw` ; en debug, `llvm.*.with.overflow` + trap |
