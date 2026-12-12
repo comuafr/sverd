@@ -1107,3 +1107,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Couper le load PRE dans les boucles vaut pour tout le code : une boucle non vectorisée relit une valeur qu'elle aurait gardée en registre. Effet vérifié seulement sur l'assembleur des seize kernels (quatre changent, en mieux), pas mesuré.
 - La branche du fork avec les dix nouveaux kernels a été poussée après accord de l'auteur (« go »), et `PIN` désigne son commit `3094a14`.
 - Constat non traité : `PLANCKIAN` appelle `exp` scalaire faute de `-fveclib` dans les options de la suite.
+
+### Tour 52
+
+**Demandé** : « go » (pousser la branche du fork, `PIN` et `origin/main`), puis « reset done ».
+
+**Fait** :
+- Poussé : branche `sverd` du fork (`3094a14`), `PIN`, `origin/main` (`2260d40`).
+- Boucles de cinq kernels `Lcals` comparées instruction par instruction avec le C++ (README mis à jour).
+- Dix kernels `Basic` portés en Sverd et branchés dans `Sverd_Seq` (commit local dans le clone) ; la suite compile et se lie. Assembleur comparé au C++, constats dans `bench/rajaperf/README.md`.
+
+**Écarts** :
+- Les sommes de contrôle des dix kernels `Basic` ne sont pas vérifiées : aucune exécution de la suite depuis la consigne du tour 51. `PIN` n'est pas avancé sur ce commit.
+- « reset done » : je n'ai pas su à quoi cela se rapporte ; dépôts, builds et machine étaient dans l'état où je les avais laissés.
+- Deux manques du langage rencontrés et contournés, non traités : indexation d'un pointeur brut, plusieurs opérateurs de `reduce` sur une boucle. Les threads de `parallel for` (M7) ne sont pas commencés.

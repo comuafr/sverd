@@ -55,6 +55,18 @@ Dix kernels `Lcals` sont portés (`DIFF_PREDICT`, `EOS`, `FIRST_DIFF`, `FIRST_MI
 
 - `FIRST_DIFF`, `FIRST_SUM`, `HYDRO_1D`, `EOS` : `sverdc` gardait `y[i + 1]` d'une itération pour la suivante au lieu de relire `y[i]`, ce qui coûtait deux mélanges (`vperm2f128`, `vshufpd`) par vecteur, absents du C++. Corrigé dans `sverdc` (load PRE coupé dans les boucles, `test/codegen/stencil-no-recurrence.sverd`) : la boucle est maintenant celle du C++, instruction pour instruction.
 - `PLANCKIAN` : `sverdc` vectorise la division mais appelle `exp` quatre fois par vecteur, le C++ reste scalaire. Avec `-fveclib=libmvec` dans `SVERD_FLAGS`, `exp` serait vectorisé ; le C++ aurait alors droit à la même option.
-- `FIRST_MIN` n'est vectorisé ni en Sverd ni en C++. Les cinq autres sont vectorisés des deux côtés, sans mélange côté Sverd ; leurs boucles n'ont pas encore été comparées instruction par instruction.
+- `TRIDIAG_ELIM`, `INT_PREDICT`, `DIFF_PREDICT` : la boucle vectorielle est celle du C++, instruction pour instruction.
+- `GEN_LIN_RECUR` : première boucle identique ; la seconde, qui parcourt les indices à rebours, est vectorisée par `sverdc` et reste scalaire en C++.
+- `FIRST_MIN` n'est vectorisé ni en Sverd ni en C++.
 
-Ce n'est qu'un point de départ : seize kernels sur une centaine, les plus simples, une seule machine, ni Fortran ni variantes parallèles.
+Dix kernels `Basic` de plus sont portés (`COPY8`, `IF_QUAD`, `INIT3`, `INIT_VIEW1D`, `INIT_VIEW1D_OFFSET`, `MULADDSUB`, `NESTED_INIT`, `PI_REDUCE`, `REDUCE3_INT`, `TRAP_INT`). Ils compilent et se lient à la suite, mais **leurs sommes de contrôle n'ont pas été vérifiées** : la suite n'a pas été relancée. Leur assembleur :
+
+- `INIT3`, `INIT_VIEW1D`, `INIT_VIEW1D_OFFSET`, `NESTED_INIT` : mêmes boucles vectorielles que le C++ (dans les deux, la conversion d'un indice de 64 bits en `f64` passe par des scalaires, faute d'instruction AVX2).
+- `MULADDSUB`, `REDUCE3_INT` : mêmes opérations, déroulées deux et quatre fois côté Sverd.
+- `IF_QUAD` : vectorisé par `sverdc` (`vsqrtpd`, masques), scalaire en C++, où `sqrt` peut écrire `errno`.
+- `PI_REDUCE`, `TRAP_INT` : vectorisés par `sverdc` grâce à `reduce`, scalaires en C++ (pas de réassociation sans `-ffast-math`).
+- `COPY8` : huit appels à `memcpy` côté Sverd, une boucle vectorielle côté C++.
+
+Ce que le portage a appris sur le langage : un pointeur brut ne s'indexe pas (un tableau de pointeurs venu de C se lit par `View::<*f64, 1>::from_raw`) ; `reduce` ne prend qu'un opérateur par boucle (somme et minimum de flottants dans la même boucle ne s'écrivent pas) ; une vue de rang 3 a son premier indice le plus rapide en mémoire, comme en Fortran.
+
+Ce n'est qu'un point de départ : vingt-six kernels sur une centaine, les plus simples, une seule machine, ni Fortran ni variantes parallèles.
