@@ -160,8 +160,10 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
                               T->Name + "<T, R>'");
     else if (T->Name == "f16" || T->Name == "bf16" || T->Name == "complex")
       Diags.error(T->Loc, "type '" + T->Name + "' is not supported yet");
-    else if (T->Name != "<error>")
+    else if (T->Name != "<error>") {
       Diags.error(T->Loc, "unknown type '" + T->Name + "'");
+      noteCSkipped(T->Loc, T->Name);
+    }
     return Ctx.getError();
   }
   case TypeRepr::Array: {
@@ -1244,6 +1246,12 @@ Type *Sema::argumentHint(Type *P) {
   if (auto *A = dyn_cast<ArrayType>(P); A && !A->getElement()->isDependent())
     return P;
   return nullptr;
+}
+
+void Sema::noteCSkipped(SourceLoc Loc, llvm::StringRef Name) {
+  if (auto It = Unit->CSkipped.find(Name.str()); It != Unit->CSkipped.end())
+    Diags.note(Loc, "an imported C header declares '" + Name + "', but " +
+                        It->second + ", which is not supported yet");
 }
 
 bool Sema::fieldHidden(const StructDecl *S, const FieldDecl *F) const {
@@ -3031,8 +3039,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
         }
     if (TypeScope.count(N->Name))
       Diags.error(E->Loc, "'" + N->Name + "' is a type parameter, not a value");
-    else
+    else {
       Diags.error(E->Loc, "use of undeclared identifier '" + N->Name + "'");
+      noteCSkipped(E->Loc, N->Name);
+    }
     return Ctx.getError();
   }
   case Expr::EK_Lambda:
@@ -6192,8 +6202,10 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
         Diags.error(N->Loc, "no 'clone' for these arguments: 'clone(&x)' "
                             "copies a value that is copied or an 'Array'; "
                             "another type needs its 'fn clone(x: &T) -> T'");
-      else
+      else {
         Diags.error(N->Loc, "use of undeclared function '" + Name + "'");
+        noteCSkipped(N->Loc, Name);
+      }
       return CheckArgsOnly();
     }
     Candidates = It->second;

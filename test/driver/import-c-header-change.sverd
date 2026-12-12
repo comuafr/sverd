@@ -1,0 +1,20 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d/src
+// RUN: cp %s %t.d/src/main.sverd
+// RUN: echo "#define LIMIT 10" > %t.d/src/lim.h
+// RUN: %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=SAME
+// RUN: echo "#define LIMIT 11" > %t.d/src/lim.h
+// RUN: %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
+// RUN: %not %t
+// RUN: rm %t.d/src/lim.h
+// RUN: %not %sverdc -v --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=GONE
+
+// A C header is a source of the module that imports it: the module is
+// compiled again when what the header declares changes.
+
+// FIRST: compiling: main
+// SAME: up to date: main
+// GONE: main.sverd:{{.*}}: error: cannot import the C header 'lim.h'
+
+import c "lim.h";
+fn main() -> i32 { return LIMIT - 10; }

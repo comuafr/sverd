@@ -11,6 +11,7 @@
 #include "sverd/Basic/SourceManager.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/raw_ostream.h"
+#include <map>
 #include <vector>
 
 namespace sverd {
@@ -753,6 +754,8 @@ struct ModuleInfo {
     SourceLoc Loc;
     llvm::StringRef Name;
     const ModuleInfo *Module = nullptr;
+    /// `import c "header.h";`: Name is the header (plan §3.15).
+    bool IsC = false;
   };
   std::vector<Import> Imports;
   /// Read from its interface, the declarations another compilation wrote
@@ -1103,6 +1106,9 @@ struct TranslationUnit {
   std::vector<ModuleInfo *> Modules;
   /// What the parser found in the file it has just read.
   std::vector<ModuleInfo::Import> Imports;
+  /// The declarations of imported C headers the language cannot express
+  /// yet, and why: said when one is used.
+  std::map<std::string, std::string> CSkipped;
   std::vector<ConceptDecl *> Concepts;
   /// Their functions are in Functions too.
   std::vector<ConceptImplDecl *> ConceptImpls;

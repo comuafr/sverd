@@ -1035,10 +1035,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Point 27 (D43) : avertissement localisé pour une variable locale de plus de 1 MiB. Point 28 (D44) : champs privés au module, `pub` honoré ; les modules des tests ont reçu `pub` sur les champs lus d'ailleurs.
 - Point 32 : le test exact de `-fcheck-alias` vaut entre une référence et une vue de rang 1.
 - Points 4, 5, 6, 7, 10, 21, 22, 24 : tranchés dans le plan, sans changement de code (D46 ; la phrase de §3.11 sur la contraction corrigée).
-- Tests : 28 nouveaux (`torture/execute/feat-*`, `torture/reject/replaces-*`, `par-outer-*`, `swap-*`, `offsets-*`, `split-dim-*`, `fix-copy-enum-payload-ref-after-assign`, `sema/stack-size`, `modules/private-fields`, `modules/replaces`, `exec/check-alias-ref-view`). 2326 tests, tous verts.
+- « continue » : M5, morceau 3, `import c "header.h";` par les bibliothèques Clang (`lib/Driver/CImport.cpp`, `sverdc` lié à `libclang-cpp`, paquets ajoutés à la CI). Fonctions, structs, constantes des macros numériques et des énumérateurs, pointeurs de fonctions ; un seul module `c` pour tous les headers ; ce qui n'est pas exprimable est omis et la raison dite à l'usage ; un header modifié fait recompiler avec `--build-dir`. Essayé sur `math.h`, `stdio.h`, `stdlib.h`, `string.h`, `time.h`. Tests : `exec/import-c`, `sema/import-c`, `driver/import-c-header-change`, `modules/import-errors`. Précisions dans §3.15 du plan.
+- Tests : 28 nouveaux (`torture/execute/feat-*`, `torture/reject/replaces-*`, `par-outer-*`, `swap-*`, `offsets-*`, `split-dim-*`, `fix-copy-enum-payload-ref-after-assign`, `sema/stack-size`, `modules/private-fields`, `modules/replaces`, `exec/check-alias-ref-view`). 2329 tests, tous verts.
 
 **Écarts** :
-- « continue » (la suite de la roadmap, M5 morceaux 3 `import c` et 4 thunks) n'est pas commencé dans ce tour.
+- M5, morceau 4 (thunks pour les structs par valeur) n'est pas commencé : une fonction C qui prend ou rend un struct par valeur n'est pas importée.
+- `import c` : un `enum` C est importé comme son type entier et des constantes, non comme un enum Sverd, contre le mappage annoncé en §3.15 (un enum C a des valeurs choisies). À confirmer par l'auteur. Un module qui a un `import c` voit les noms de tous les headers importés dans le programme, pas seulement des siens. Le header est relu par Clang à chaque construction `--build-dir`, même à jour.
+- `sverdc` dépend maintenant de `libclang-cpp` à la compilation et à l'exécution (D25, resté PROPOSITION).
 - Point 23 : `fn setv(h: &mut H) { h.v => h.arr.view(); }` (un détenteur de lui-même fabriqué chez l'appelant) reste accepté. Point 25 : la variable d'un `reduce` lue à travers une `&s` prise avant la boucle reste acceptée. Les deux sont notés dans §13.
 - Point 31 : restent à `unsafe` ou à une réécriture `swap(&mut v[i], &mut v[j])` avec `i`, `j` quelconques, le repli générique, `f(g(x))` vers une référence, une ligne passée pour une vue contiguë.
 - `test/torture/reject/ctr-runtime-positions.sverd` testait `&mut u[i]` contre `&u[i + 1]`, maintenant prouvés distincts : il utilise deux variables `i` et `j`.

@@ -105,6 +105,9 @@ class Sema {
   /// Whether the field \p F of \p S is one the current module cannot
   /// name: declared without `pub` in another module (plan §3.14).
   bool fieldHidden(const StructDecl *S, const FieldDecl *F) const;
+  /// After an unknown name: says when a C header declares it in a way the
+  /// language cannot express.
+  void noteCSkipped(SourceLoc Loc, llvm::StringRef Name);
   void dropHidden(std::vector<FunctionDecl *> &Fns) const;
   /// What the type \p P of a parameter tells an argument before the call
   /// is resolved: nothing when it depends on a type parameter, except for

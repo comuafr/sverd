@@ -1,0 +1,516 @@
+//===----------------------------------------------------------------------===//
+// `import c "header.h";` (plan §3.15).
+//
+// Clang parses the header; what it declares is written as Sverd source,
+// which the driver then reads as it reads a module. Mapping:
+//
+//   int, long, ...     the integer of the same width (`char` is `u8`, the
+//                      type of the elements of a string literal)
+//   size_t, ptrdiff_t  usize, isize
+//   float, double      f32, f64
+//   T *, const T *     *mut T, *T (`*mut void` for a type not expressed)
+//   struct             struct, when all its fields are expressed
+//   enum               its integer type; each enumerator is a constant
+//   function pointer   fn(...) -> R
+//   #define N 42       const N: i32 = 42;
+//
+// A declaration that needs anything else (union, bit-field, `long double`,
+// complex, vector, a keyword of Sverd as its name) is left out, and the
+// reason kept for the diagnostic of its use.
+//===----------------------------------------------------------------------===//
+
+#include "sverd/Driver/CImport.h"
+#include "sverd/Lex/Token.h"
+#include "clang/AST/ASTContext.h"
+#include "clang/AST/Decl.h"
+#include "clang/AST/RecordLayout.h"
+#include "clang/AST/RecursiveASTVisitor.h"
+#include "clang/Basic/Diagnostic.h"
+#include "clang/Basic/SourceManager.h"
+#include "clang/Basic/TargetInfo.h"
+#include "clang/Frontend/ASTUnit.h"
+#include "clang/Lex/MacroInfo.h"
+#include "clang/Lex/Preprocessor.h"
+#include "clang/Tooling/Tooling.h"
+#include "llvm/ADT/APFloat.h"
+#include "llvm/ADT/APSInt.h"
+#include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/StringExtras.h"
+#include "llvm/Support/raw_ostream.h"
+
+using namespace sverd;
+
+namespace {
+
+bool isSverdWord(llvm::StringRef Name) {
+#define X(Kind, Spelling)                                                      \
+  if (Name == Spelling)                                                        \
+    return true;
+  SVERD_KEYWORDS(X)
+#undef X
+  static const char *const Types[] = {
+      "i8",    "i16",  "i32",    "i64",    "isize", "u8",   "u16",
+      "u32",   "u64",  "usize",  "f32",    "f64",   "bool", "void",
+      "Array", "View", "Option", "Result", "Self",  "c",    "_"};
+  for (const char *T : Types)
+    if (Name == T)
+      return true;
+  return false;
+}
+
+/// Keeps the first error of the header.
+class FirstError : public clang::DiagnosticConsumer {
+public:
+  std::string Message;
+  void HandleDiagnostic(clang::DiagnosticsEngine::Level Level,
+                        const clang::Diagnostic &Info) override {
+    if (Level < clang::DiagnosticsEngine::Error || !Message.empty())
+      return;
+    llvm::SmallString<128> Text;
+    Info.FormatDiagnostic(Text);
+    if (Info.getLocation().isValid() && Info.hasSourceManager()) {
+      clang::PresumedLoc P =
+          Info.getSourceManager().getPresumedLoc(Info.getLocation());
+      if (P.isValid())
+        Message = (llvm::Twine(P.getFilename()) + ":" +
+                   llvm::Twine(P.getLine()) + ": ")
+                      .str();
+    }
+    Message += Text.str();
+  }
+};
+
+class Writer {
+  clang::ASTContext &C;
+  std::set<std::string> &Known;
+  std::map<std::string, std::string> &Skipped;
+  /// The structs written or being written, and those that cannot be.
+  std::map<const clang::RecordDecl *, std::string> Structs;
+  std::set<const clang::RecordDecl *> Opaque;
+  std::string Consts, Types, Functions;
+
+  static std::string intType(unsigned Bits, bool Signed) {
+    return (Signed ? "i" : "u") + std::to_string(Bits);
+  }
+
+  void skip(llvm::StringRef Name, const std::string &Why) {
+    if (!Name.empty() && !Known.count(Name.str()))
+      Skipped.emplace(Name.str(), Why);
+  }
+
+  /// The name of a struct: its tag, or the typedef that names it.
+  static std::string recordName(const clang::RecordDecl *RD) {
+    if (RD->getIdentifier())
+      return RD->getName().str();
+    if (const clang::TypedefNameDecl *TD = RD->getTypedefNameForAnonDecl())
+      return TD->getName().str();
+    return "";
+  }
+
+  /// Writes the struct \p RD once; false, with \p Why, when it cannot be.
+  bool record(const clang::RecordDecl *RD, std::string &Name,
+              std::string &Why) {
+    RD = RD->getDefinition();
+    if (!RD) {
+      Why = "an incomplete struct";
+      return false;
+    }
+    if (auto It = Structs.find(RD); It != Structs.end()) {
+      Name = It->second;
+      return true;
+    }
+    if (Opaque.count(RD)) {
+      Why = "a struct with a field that is not supported yet";
+      return false;
+    }
+    Name = recordName(RD);
+    auto Fail = [&](const char *Reason) {
+      Opaque.insert(RD);
+      Why = Reason;
+      skip(Name, std::string("it is ") + Reason);
+      return false;
+    };
+    if (RD->isUnion())
+      return Fail("a union");
+    if (Name.empty())
+      return Fail("a struct without a name");
+    if (isSverdWord(Name))
+      return Fail("a struct whose name is a word of Sverd");
+    if (RD->hasAttrs() || RD->hasFlexibleArrayMember())
+      return Fail("a struct with attributes or a flexible array member");
+    // Already there under this name: an earlier header, or a function.
+    bool Declared = Known.count("struct " + Name);
+    Structs[RD] = Name;
+    std::string Body;
+    for (const clang::FieldDecl *F : RD->fields()) {
+      std::string FieldWhy, T;
+      if (F->isBitField() || F->hasAttrs() || !F->getIdentifier() ||
+          !type(F->getType(), T, FieldWhy, /*InSignature=*/false)) {
+        Structs.erase(RD);
+        return Fail("a struct with a field that is not supported yet");
+      }
+      std::string FName = F->getName().str();
+      if (isSverdWord(FName))
+        FName += '_';
+      Body += "    pub " + FName + ": " + T + ",\n";
+    }
+    if (Body.empty()) {
+      Structs.erase(RD);
+      return Fail("an empty struct");
+    }
+    if (!Declared) {
+      Known.insert("struct " + Name);
+      Types += "pub struct " + Name + " {\n" + Body + "}\n";
+    }
+    return true;
+  }
+
+  /// The Sverd type of \p Q in \p Out; false, with \p Why, when there is
+  /// none. \p InSignature: a parameter or a result, where a struct by
+  /// value is written and refused by the language at the call.
+  bool type(clang::QualType Q, std::string &Out, std::string &Why,
+            bool InSignature) {
+    // The typedefs the plan names, before they become `unsigned long`.
+    for (clang::QualType T = Q;;) {
+      const auto *TT = T->getAs<clang::TypedefType>();
+      if (!TT)
+        break;
+      llvm::StringRef N = TT->getDecl()->getName();
+      if (N == "size_t" || N == "uintptr_t") {
+        Out = "usize";
+        return true;
+      }
+      if (N == "ptrdiff_t" || N == "ssize_t" || N == "intptr_t") {
+        Out = "isize";
+        return true;
+      }
+      T = TT->getDecl()->getUnderlyingType();
+    }
+    clang::QualType T = Q.getCanonicalType();
+    if (T.isVolatileQualified()) {
+      Why = "a volatile type";
+      return false;
+    }
+    if (const auto *BT = T->getAs<clang::BuiltinType>()) {
+      if (BT->getKind() == clang::BuiltinType::Bool) {
+        Out = "bool";
+        return true;
+      }
+      if (BT->isInteger()) {
+        unsigned Bits = unsigned(C.getTypeSize(T));
+        if (Bits > 64) {
+          Why = "a 128-bit integer";
+          return false;
+        }
+        // `char` is the element of a string literal, `u8` here.
+        bool Char = BT->getKind() == clang::BuiltinType::Char_S ||
+                    BT->getKind() == clang::BuiltinType::Char_U;
+        Out = intType(Bits, !Char && BT->isSignedInteger());
+        return true;
+      }
+      if (BT->getKind() == clang::BuiltinType::Float) {
+        Out = "f32";
+        return true;
+      }
+      if (BT->getKind() == clang::BuiltinType::Double) {
+        Out = "f64";
+        return true;
+      }
+      if (BT->getKind() == clang::BuiltinType::Void) {
+        Out = "void";
+        return true;
+      }
+      Why = "the type '" + T.getAsString() + "'";
+      return false;
+    }
+    if (const auto *ET = T->getAs<clang::EnumType>()) {
+      clang::QualType Under = ET->getDecl()->getIntegerType();
+      if (Under.isNull()) {
+        Why = "an incomplete enum";
+        return false;
+      }
+      return type(Under, Out, Why, InSignature);
+    }
+    if (const auto *PT = T->getAs<clang::PointerType>()) {
+      clang::QualType To = PT->getPointeeType();
+      if (const auto *FT = To->getAs<clang::FunctionProtoType>())
+        return function(FT, Out, Why);
+      if (To->isFunctionType()) {
+        Why = "a function without a prototype";
+        return false;
+      }
+      std::string Inner, InnerWhy;
+      // What is behind a pointer need not be expressed.
+      if (!type(To.getUnqualifiedType(), Inner, InnerWhy,
+                /*InSignature=*/false))
+        Inner = "void";
+      Out = (To.isConstQualified() ? "*" : "*mut ") + Inner;
+      return true;
+    }
+    if (const auto *RT = T->getAs<clang::RecordType>()) {
+      std::string Name;
+      if (!record(RT->getDecl(), Name, Why))
+        return false;
+      Out = Name;
+      return true;
+    }
+    if (const auto *AT = C.getAsConstantArrayType(T)) {
+      if (InSignature) {
+        Why = "an array by value";
+        return false;
+      }
+      std::string Elem;
+      if (!type(AT->getElementType(), Elem, Why, false))
+        return false;
+      if (AT->getSize().getZExtValue() == 0) {
+        Why = "an array of no element";
+        return false;
+      }
+      Out = "[" + std::to_string(AT->getSize().getZExtValue()) + "]" + Elem;
+      return true;
+    }
+    Why = "the type '" + T.getAsString() + "'";
+    return false;
+  }
+
+  /// `fn(A, B) -> R` for a pointer to a function.
+  bool function(const clang::FunctionProtoType *FT, std::string &Out,
+                std::string &Why) {
+    if (FT->isVariadic()) {
+      Why = "a pointer to a variadic function";
+      return false;
+    }
+    Out = "fn(";
+    if (FT->getReturnType()->isRecordType()) {
+      Why = "a pointer to a function that returns a struct by value";
+      return false;
+    }
+    for (unsigned I = 0; I != FT->getNumParams(); ++I) {
+      std::string P;
+      if (FT->getParamType(I)->isRecordType()) {
+        Why = "a pointer to a function that takes a struct by value";
+        return false;
+      }
+      if (!type(FT->getParamType(I), P, Why, true))
+        return false;
+      Out += (I ? ", " : "") + P;
+    }
+    Out += ")";
+    std::string R;
+    if (!type(FT->getReturnType(), R, Why, true))
+      return false;
+    if (R != "void")
+      Out += " -> " + R;
+    return true;
+  }
+
+public:
+  Writer(clang::ASTContext &C, std::set<std::string> &Known,
+         std::map<std::string, std::string> &Skipped)
+      : C(C), Known(Known), Skipped(Skipped) {}
+
+  void functionDecl(const clang::FunctionDecl *FD) {
+    if (!FD->getIdentifier() || !FD->isExternallyVisible() ||
+        FD->isInlineSpecified())
+      return;
+    std::string Name = FD->getName().str();
+    if (llvm::StringRef(Name).starts_with("__") || Known.count(Name))
+      return;
+    const auto *FT = FD->getType()->getAs<clang::FunctionProtoType>();
+    if (!FT)
+      return skip(Name, "it has no prototype");
+    if (isSverdWord(Name))
+      return skip(Name, "its name is a word of Sverd");
+    std::string Line = "    fn " + Name + "(", Why, T;
+    // Until the thunks of plan §6.7.
+    if (FT->getReturnType()->isRecordType())
+      return skip(Name, "it returns a struct by value");
+    for (unsigned I = 0; I != FT->getNumParams(); ++I) {
+      if (FT->getParamType(I)->isRecordType())
+        return skip(Name, "it takes a struct by value");
+      if (!type(FT->getParamType(I), T, Why, true))
+        return skip(Name, "it takes " + Why);
+      Line += (I ? ", a" : "a") + std::to_string(I) + ": " + T;
+    }
+    if (FT->isVariadic())
+      Line += FT->getNumParams() ? ", ..." : "...";
+    Line += ")";
+    if (!type(FT->getReturnType(), T, Why, true))
+      return skip(Name, "it returns " + Why);
+    if (T != "void")
+      Line += " -> " + T;
+    Known.insert(Name);
+    Skipped.erase(Name);
+    Functions += Line + ";\n";
+  }
+
+  void constant(const std::string &Name, const std::string &Ty,
+                const std::string &Value) {
+    if (Name.empty() || llvm::StringRef(Name).starts_with("__") ||
+        Known.count(Name))
+      return;
+    if (isSverdWord(Name))
+      return skip(Name, "its name is a word of Sverd");
+    Known.insert(Name);
+    Skipped.erase(Name);
+    Consts += "pub const " + Name + ": " + Ty + " = " + Value + ";\n";
+  }
+
+  void enumDecl(const clang::EnumDecl *ED) {
+    ED = ED->getDefinition();
+    if (!ED)
+      return;
+    std::string T, Why;
+    if (!type(ED->getIntegerType(), T, Why, false))
+      return;
+    for (const clang::EnumConstantDecl *E : ED->enumerators())
+      constant(E->getName().str(), T, llvm::toString(E->getInitVal(), 10));
+  }
+
+  void recordDecl(const clang::RecordDecl *RD) {
+    if (!RD->isThisDeclarationADefinition() || RD->isUnion())
+      return;
+    std::string Name, Why;
+    if (!recordName(RD).empty())
+      record(RD, Name, Why);
+  }
+
+  /// `#define N 42`, `#define X (-1.5)`: a literal, perhaps negated or in
+  /// parentheses.
+  void macro(llvm::StringRef Name, const clang::MacroInfo *MI,
+             clang::Preprocessor &PP) {
+    if (MI->isFunctionLike() || MI->getNumTokens() == 0 ||
+        MI->getNumTokens() > 4)
+      return;
+    llvm::ArrayRef<clang::Token> Toks = MI->tokens();
+    while (Toks.size() >= 3 && Toks.front().is(clang::tok::l_paren) &&
+           Toks.back().is(clang::tok::r_paren))
+      Toks = Toks.slice(1, Toks.size() - 2);
+    bool Negative = false;
+    if (Toks.size() == 2 && Toks[0].is(clang::tok::minus)) {
+      Negative = true;
+      Toks = Toks.slice(1);
+    }
+    if (Toks.size() != 1 || !Toks[0].is(clang::tok::numeric_constant))
+      return;
+    std::string S = PP.getSpelling(Toks[0]);
+    llvm::StringRef Body(S);
+    bool Hex = Body.starts_with_insensitive("0x");
+    bool Float = !Hex && Body.find_first_of(".eE") != llvm::StringRef::npos;
+    if (Float) {
+      bool Single = Body.ends_with_insensitive("f");
+      Body = Body.rtrim("fFlL");
+      llvm::APFloat V(0.0);
+      auto St = V.convertFromString(Body, llvm::APFloat::rmNearestTiesToEven);
+      if (!St) {
+        llvm::consumeError(St.takeError());
+        return;
+      }
+      if (!V.isFinite())
+        return;
+      llvm::SmallString<32> Text;
+      V.toString(Text, 17, 0, false);
+      std::string Out = Text.str().str();
+      if (Out.find_first_of(".eE") == std::string::npos)
+        Out += ".0";
+      // `1E+20` is not a literal of Sverd without its `.0`.
+      if (Out.find('.') == std::string::npos) {
+        size_t E = Out.find_first_of("eE");
+        Out.insert(E, ".0");
+      }
+      constant(Name.str(), Single ? "f32" : "f64", (Negative ? "-" : "") + Out);
+      return;
+    }
+    size_t End = Body.find_first_of("uUlL");
+    llvm::StringRef Suffix =
+        End == llvm::StringRef::npos ? "" : Body.substr(End);
+    llvm::StringRef Digits = Body.substr(0, End);
+    if (!Suffix.empty() &&
+        Suffix.find_first_not_of("uUlL") != llvm::StringRef::npos)
+      return;
+    llvm::APInt V;
+    if (Digits.getAsInteger(0, V) || V.getActiveBits() > 64)
+      return;
+    uint64_t U = V.getZExtValue();
+    bool Unsigned = Suffix.contains_insensitive("u");
+    bool Long = Suffix.contains_insensitive("l");
+    std::string Ty;
+    if (Unsigned)
+      Ty = !Long && U <= UINT32_MAX ? "u32" : "u64";
+    else if (!Long && U <= uint64_t(INT32_MAX))
+      Ty = "i32";
+    else if (U <= uint64_t(INT64_MAX))
+      Ty = !Long && Hex && U <= UINT32_MAX ? "u32" : "i64";
+    else
+      Ty = "u64";
+    if (Negative && Ty[0] == 'u')
+      return;
+    constant(Name.str(), Ty, (Negative ? "-" : "") + std::to_string(U));
+  }
+
+  std::string text() const {
+    std::string Out = Consts + Types;
+    if (!Functions.empty())
+      Out += "extern \"C\" {\n" + Functions + "}\n";
+    return Out;
+  }
+};
+
+} // namespace
+
+CImport sverd::importCHeader(llvm::StringRef Header,
+                             const std::vector<std::string> &Dirs,
+                             std::set<std::string> &Known,
+                             std::map<std::string, std::string> &Skipped) {
+  CImport Result;
+  std::vector<std::string> Args = {"-xc", "-std=gnu17", "-w", "-resource-dir",
+                                   SVERD_CLANG_RESOURCE_DIR};
+  for (const std::string &Dir : Dirs) {
+    Args.push_back("-I");
+    Args.push_back(Dir.empty() ? "." : Dir);
+  }
+  std::string Code = ("#include \"" + Header + "\"\n").str();
+  FirstError Errors;
+  std::unique_ptr<clang::ASTUnit> AST =
+      clang::tooling::buildASTFromCodeWithArgs(
+          Code, Args, "sverd_import.c", "sverdc",
+          std::make_shared<clang::PCHContainerOperations>(),
+          clang::tooling::getClangStripDependencyFileAdjuster(),
+          clang::tooling::FileContentMappings(), &Errors);
+  if (!Errors.Message.empty() || !AST) {
+    Result.Error =
+        Errors.Message.empty() ? "Clang could not read it" : Errors.Message;
+    return Result;
+  }
+  clang::ASTContext &C = AST->getASTContext();
+  Writer W(C, Known, Skipped);
+  // Functions first: a struct and a function may share a name in C
+  // (`stat`), and the function is what a call names.
+  std::vector<const clang::Decl *> Decls;
+  for (const clang::Decl *D : C.getTranslationUnitDecl()->decls())
+    Decls.push_back(D);
+  for (const clang::Decl *D : Decls)
+    if (const auto *ED = llvm::dyn_cast<clang::EnumDecl>(D))
+      W.enumDecl(ED);
+  clang::Preprocessor &PP = AST->getPreprocessor();
+  std::vector<std::pair<std::string, const clang::MacroInfo *>> Macros;
+  for (const auto &M : PP.macros())
+    if (const clang::MacroInfo *MI = PP.getMacroInfo(M.first);
+        MI && !MI->isBuiltinMacro() &&
+        !PP.getSourceManager().isWrittenInBuiltinFile(MI->getDefinitionLoc()) &&
+        !PP.getSourceManager().isWrittenInCommandLineFile(
+            MI->getDefinitionLoc()))
+      Macros.emplace_back(M.first->getName().str(), MI);
+  llvm::sort(Macros,
+             [](const auto &A, const auto &B) { return A.first < B.first; });
+  for (const auto &[Name, MI] : Macros)
+    W.macro(Name, MI, PP);
+  for (const clang::Decl *D : Decls)
+    if (const auto *FD = llvm::dyn_cast<clang::FunctionDecl>(D))
+      W.functionDecl(FD);
+  for (const clang::Decl *D : Decls)
+    if (const auto *RD = llvm::dyn_cast<clang::RecordDecl>(D))
+      W.recordDecl(RD);
+  Result.Text = W.text();
+  return Result;
+}

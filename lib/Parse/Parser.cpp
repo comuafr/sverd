@@ -284,10 +284,21 @@ void Parser::parseItem(TranslationUnit &TU) {
     SourceLoc Loc = consume().Loc;
     if (IsPub || Attrs.Any)
       Diags.error(Loc, "'pub' and attributes do not apply to an import");
-    // `import c "header.h";` (plan §3.15) comes with Clang.
+    // `import c "header.h";` (plan §3.15): the driver reads the header.
     if (at(TK::Identifier) && peek().is(TK::StringLiteral)) {
-      Diags.error(Loc, "importing a C header is not supported yet");
-      skipToItem();
+      Token Lang = consume();
+      Token HeaderTok = consume();
+      SourceLoc HeaderLoc = HeaderTok.Loc;
+      llvm::StringRef Header =
+          llvm::cast<StringLitExpr>(parseStringLiteral(HeaderTok))->Value;
+      if (Lang.Text != "c")
+        Diags.error(Lang.Loc, "importing a header of '" + Lang.Text +
+                                  "' is not supported yet; only 'c' is");
+      else if (Header.empty())
+        Diags.error(HeaderLoc, "the name of the header is empty");
+      else
+        TU.Imports.push_back({Loc, Header, nullptr, /*IsC=*/true});
+      expect(TK::Semi, "after the import");
       return;
     }
     Token Name = tok();
@@ -301,7 +312,7 @@ void Parser::parseItem(TranslationUnit &TU) {
         tryConsume(TK::Identifier);
     }
     expect(TK::Semi, "after the import");
-    TU.Imports.push_back({Loc, Name.Text, nullptr});
+    TU.Imports.push_back({Loc, Name.Text, nullptr, /*IsC=*/false});
     return;
   }
   default:

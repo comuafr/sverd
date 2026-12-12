@@ -53,8 +53,22 @@ add_library(sverd STATIC
   lib/Lower/Monomorphize.cpp
   lib/CodeGen/CodeGen.cpp
   lib/Driver/Driver.cpp
+  lib/Driver/CImport.cpp
 )
 target_link_libraries(sverd PUBLIC sverd_options)
+# `import c` reads C headers with the Clang libraries of the same LLVM
+# (plan D25).
+# Its headers are next to those of LLVM; the one library is looked up by
+# hand, Clang's package file wanting every Clang tool installed.
+find_library(SVERD_CLANG_CPP clang-cpp HINTS ${LLVM_LIBRARY_DIR}
+             NO_DEFAULT_PATH REQUIRED)
+if(NOT EXISTS ${LLVM_INCLUDE_DIRS}/clang/Tooling/Tooling.h)
+  message(FATAL_ERROR "sverdc needs the Clang ${SVERD_LLVM_VERSION} headers "
+                      "(libclang-${SVERD_LLVM_VERSION}-dev)")
+endif()
+target_compile_definitions(sverd PRIVATE
+  SVERD_CLANG_RESOURCE_DIR="${LLVM_LIBRARY_DIR}/clang/${LLVM_VERSION_MAJOR}")
+target_link_libraries(sverd PUBLIC ${SVERD_CLANG_CPP})
 if(LLVM_LINK_LLVM_DYLIB)
   target_link_libraries(sverd PUBLIC LLVM)
 else()

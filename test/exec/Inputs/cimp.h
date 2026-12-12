@@ -1,0 +1,46 @@
+/* A header of the tests of `import c`: what is mapped, and what is not. */
+#ifndef CIMP_H
+#define CIMP_H
+#include <stddef.h>
+
+#define CIMP_COUNT 4
+#define CIMP_MASK 0xFFu
+#define CIMP_BIG 5000000000L
+#define CIMP_SCALE (-2.5)
+#define CIMP_HALF 0.5f
+#define CIMP_TWICE(x) ((x) * 2)
+#define CIMP_NAME "cimp"
+
+enum cimp_color { CIMP_RED, CIMP_GREEN = 5, CIMP_BLUE };
+
+struct cimp_point {
+  double x, y;
+  int tag;
+  unsigned char rgb[3];
+};
+
+typedef struct {
+  struct cimp_point *first;
+  size_t count;
+} cimp_span;
+
+typedef int (*cimp_compare)(const void *, const void *);
+
+/* From the C library. */
+double hypot(double x, double y);
+size_t strlen(const char *s);
+void qsort(void *base, size_t n, size_t size, cimp_compare cmp);
+int printf(const char *format, ...);
+int abs(int x);
+void *memset(void *s, int c, size_t n);
+
+/* Not expressed yet. */
+union cimp_either { int i; float f; };
+struct cimp_bits { unsigned a : 3; unsigned b : 5; };
+struct cimp_point cimp_origin(void);
+double cimp_norm(struct cimp_point p);
+long double cimp_wide(long double x);
+int cimp_either_tag(union cimp_either *e);
+int match(int x);
+
+#endif

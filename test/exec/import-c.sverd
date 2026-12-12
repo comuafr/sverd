@@ -1,0 +1,39 @@
+// `import c "header.h";` (plan §3.15, M5): functions, structs, constants
+// of macros and enums, pointers to functions.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: rm -rf %t.d && %sverdc -O2 --build-dir %t.d %s -o %t.sep && %t.sep | %FileCheck %s
+
+import c "Inputs/cimp.h";
+
+fn by_tag(a: *void, b: *void) -> i32 {
+    unsafe {
+        let p = a as *cimp_point;
+        let q = b as *cimp_point;
+        return (*p).tag - (*q).tag;
+    }
+}
+
+fn main() -> i32 {
+    let mut pts = [cimp_point { x: 3.0, y: 4.0, tag: 2, rgb: [1u8, 2, 3] },
+                   cimp_point { x: 6.0, y: 8.0, tag: 1, rgb: [4u8, 5, 6] }];
+    let color: u32 = CIMP_GREEN;
+    let big: i64 = CIMP_BIG;
+    let half: f32 = CIMP_HALF;
+    unsafe {
+        qsort(&mut pts[0] as *mut cimp_point as *mut void, 2, 24, by_tag);
+        let span = cimp_span { first: &mut pts[0] as *mut cimp_point, count: 2 };
+        // CHECK: 10 5 1 2
+        printf("%g %g %d %d\n", hypot(pts[0].x, pts[0].y), hypot(pts[1].x, pts[1].y),
+               (*span.first).tag, span.count as i32);
+        // CHECK: 4 255 5000000000 -2.5 0.5
+        printf("%d %u %ld %g %g\n", CIMP_COUNT, CIMP_MASK, big, CIMP_SCALE, half as f64);
+        // CHECK: 0 5 6 4 7
+        printf("%u %u %u %d %d\n", CIMP_RED, color, CIMP_BLUE, strlen("cimp") as i32, abs(-7));
+        memset(&mut pts[0].rgb[0] as *mut u8 as *mut void, 9, 3);
+        // CHECK: 9 9 9
+        printf("%d %d %d\n", pts[0].rgb[0] as i32, pts[0].rgb[1] as i32, pts[0].rgb[2] as i32);
+    }
+    return 0;
+}

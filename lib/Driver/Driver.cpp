@@ -1,6 +1,7 @@
 #include "sverd/Driver/Driver.h"
 #include "sverd/AST/ASTContext.h"
 #include "sverd/CodeGen/CodeGen.h"
+#include "sverd/Driver/CImport.h"
 #include "sverd/HIR/HIR.h"
 #include "sverd/Lex/Lexer.h"
 #include "sverd/Lower/ASTToHIR.h"
@@ -444,6 +445,44 @@ class ModuleLoader {
     bool Done;
   };
   std::vector<Loaded> Files;
+  /// The declarations of every C header imported so far are those of one
+  /// module, so that a type two headers share is one type.
+  ModuleInfo *CModule = nullptr;
+  std::set<std::string> CKnown;
+  std::set<std::string> CHeaders;
+
+  /// `import c "header.h";` in the file \p Path.
+  void loadC(ModuleInfo::Import &I, StringRef Path) {
+    if (!CModule) {
+      CModule = Ctx.make<ModuleInfo>();
+      CModule->Name = "c";
+      for (const ModuleInfo *Other : TU.Modules)
+        if (Other->Name == "c")
+          Diags.error(I.Loc, "a module named 'c' cannot be used with "
+                             "'import c'");
+      TU.Modules.insert(TU.Modules.begin(), CModule);
+    }
+    I.Module = CModule;
+    if (!CHeaders.insert(I.Name.str()).second)
+      return;
+    CImport C = importCHeader(I.Name, moduleDirs(Path, O), CKnown, TU.CSkipped);
+    if (!C.Error.empty()) {
+      Diags.error(I.Loc,
+                  "cannot import the C header '" + I.Name + "': " + C.Error);
+      return;
+    }
+    uint32_t Base = SM.addFile(("<import c \"" + I.Name + "\">").str(), C.Text);
+    UnitMark Mark(TU);
+    StringRef Saved = TU.ModuleName;
+    TU.ModuleName = CModule->Name;
+    Lexer Lex(SM, Diags, Base);
+    Parser P(Lex, Ctx, Diags);
+    P.parseItems(TU);
+    TU.ModuleName = Saved;
+    Mark.tag(TU, CModule);
+    for (size_t F = Mark.Functions; F != TU.Functions.size(); ++F)
+      TU.Functions[F]->IsPub = true;
+  }
 
   std::string find(StringRef Name, StringRef From) const {
     if (!O.Interfaces.empty())
@@ -464,8 +503,16 @@ public:
     TU.Imports.clear();
     TU.Modules.push_back(M);
     for (ModuleInfo::Import &I : M->Imports) {
+      if (I.IsC) {
+        loadC(I, Path);
+        // One import of the C module is enough for the names.
+        for (const ModuleInfo::Import &J : M->Imports)
+          if (&J != &I && J.Module == I.Module)
+            I.Module = nullptr;
+        continue;
+      }
       for (const ModuleInfo::Import &J : M->Imports)
-        if (&J != &I && J.Module && J.Name == I.Name)
+        if (&J != &I && !J.IsC && J.Module && J.Name == I.Name)
           Diags.error(I.Loc, "module '" + I.Name + "' is imported twice");
       std::string Found = find(I.Name, Path);
       if (Found.empty() && !O.Interfaces.empty()) {
@@ -1002,6 +1049,9 @@ class Builder {
   DiagnosticEngine &Diags;
   struct Unit {
     std::string Name, Path, Real, Object, Interface, InterfaceHash;
+    /// What its `import c` lines give: a header that changes is a source
+    /// that changes.
+    std::string CHash;
     std::set<Unit *> Needs; // the modules it imports, directly or not
     bool Done = false, Ok = false;
   };
@@ -1022,6 +1072,9 @@ class Builder {
       Sorted[N->Name] = N->InterfaceHash;
     for (const auto &[Name, Hash] : Sorted)
       Key += Name + ' ' + Hash + '\n';
+    Key += U.CHash;
+    for (const Unit *N : U.Needs)
+      Key += N->CHash;
     return hashOf(Key);
   }
 
@@ -1045,6 +1098,19 @@ class Builder {
     std::set<std::string> Imported;
     unsigned Before = Diags.getNumErrors();
     bool Ready = true;
+    for (size_t I = 0; I + 3 < Tokens.size(); ++I)
+      if (Tokens[I].is(TokenKind::KwImport) &&
+          Tokens[I + 1].is(TokenKind::Identifier) &&
+          Tokens[I + 2].is(TokenKind::StringLiteral) &&
+          Tokens[I + 3].is(TokenKind::Semi)) {
+        // Errors are those of the compilation of the module.
+        std::set<std::string> Known;
+        std::map<std::string, std::string> Skipped;
+        U.CHash += hashOf(importCHeader(Tokens[I + 2].Text.trim('"'),
+                                        moduleDirs(Path, O), Known, Skipped)
+                              .Text) +
+                   '\n';
+      }
     for (size_t I = 0; I + 2 < Tokens.size(); ++I) {
       if (!Tokens[I].is(TokenKind::KwImport) ||
           !Tokens[I + 1].is(TokenKind::Identifier) ||

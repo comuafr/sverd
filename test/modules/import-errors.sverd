@@ -13,8 +13,10 @@ import misnamed;
 import has_main;
 // CHECK-DAG: has_main.sverd:1:8: error: an imported module cannot define 'main'
 // BUILD-DAG: has_main.sverd:1:8: error: an imported module cannot define 'main'
-import c "stdio.h";
-// CHECK-DAG: import-errors.sverd:[[@LINE-1]]:1: error: importing a C header is not supported yet
+import c "no_such_header.h";
+// CHECK-DAG: import-errors.sverd:[[@LINE-1]]:1: error: cannot import the C header 'no_such_header.h': {{.*}}'no_such_header.h' file not found
+import fortran "blas.h";
+// CHECK-DAG: import-errors.sverd:[[@LINE-1]]:8: error: importing a header of 'fortran' is not supported yet; only 'c' is
 pub import geom;
 // CHECK-DAG: import-errors.sverd:[[@LINE-1]]:5: error: 'pub' and attributes do not apply to an import
 
