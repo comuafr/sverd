@@ -1007,3 +1007,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Frictions** (§13, point 31) : la liste classée de ce que du code naturel se voit refuser, avec le contournement. La plus gênante est le double tampon par échange de vues.
 - **Signalé, non corrigé** : `-fcheck-alias` ne voit pas une référence dans une vue à pas (point 32) ; messages : « use of 'f' after it was moved » pour un rappel générique sans dire `F: Copy`, `fn step(...)` sans dire que `step` est réservé, noms qualifiés dans un `where` ou un `impl` (`num::Field`), `T::is_zero(x)` refusé alors que `is_zero(x)` marche, « use of 'h' after 'c' ... was assigned » qui nomme la mauvaise variable ; diffusion d'un scalaire dans un tableau non supportée pour `bool`, un struct ou un `T` générique.
 - Pas de test `panic/` pour `-fcheck-alias` : le format n'a pas de jeu d'options avec ce drapeau.
+
+### Tour 46
+
+**Demandé** : « oui et met les dans une CI avec un rapport de test exporté sur la page d'accueil du repo. Ensuite détaille moi les décisions à prendre dans le paragraphe 13 ».
+
+**Fait** :
+- Les huit commits de la nuit de tests poussés sur `origin/main`.
+- Intégration continue GitHub Actions (`.github/workflows/ci.yml`) : à chaque push sur `main` et à chaque pull request, installation de LLVM 23 depuis apt.llvm.org, compilation, contrôle `clang-format`, toute la suite lit avec un fichier xunit.
+- `test/report.py` fait de ce fichier un tableau par suite (image `tests.svg`) et un rapport Markdown avec la sortie des tests en échec ; le workflow les publie sur la branche `ci-report`, le résumé du job et un artefact. Le `README.md` affiche le badge du workflow et le tableau.
+- Les décisions de §13 détaillées à l'auteur dans la réponse (pas de changement du plan).
+
+**Écarts** :
+- Le rapport est sur une branche à part (`ci-report`, un seul commit, réécrit à chaque fois) et non committé dans `README.md` : la page d'accueil l'affiche par une image, et `main` ne reçoit aucun commit du robot.
+- Le tableau n'apparaît qu'après le premier passage réussi du workflow sur `main`.

@@ -14,6 +14,8 @@ clang-format-23 -i <fichiers>                                  # avant de commit
 bench/run.py                                                   # suite de performance M-1, et le code de sverdc (variante S)
 ```
 
+L'intégration continue (`.github/workflows/ci.yml`) fait la même chose à chaque push sur `main` : compilation, `clang-format --dry-run`, toute la suite, puis `test/report.py` publie le rapport sur la branche `ci-report`, que le `README.md` affiche. `include/sverd/Lex/Token.h` est exclu du contrôle de format.
+
 Les outils LLVM portent le suffixe `-23` sur cette machine. L'API de LLVM 23 diffère par endroits des versions plus anciennes (`BasicBlock::hasTerminator`, `Triple` au lieu de chaînes, `BranchInst` déprécié) : vérifier dans `/usr/lib/llvm-23/include` plutôt que de mémoire.
 
 ## Architecture

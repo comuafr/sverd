@@ -1,5 +1,7 @@
 # Sverd
 
+[![CI](https://github.com/comuafr/sverd/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/comuafr/sverd/actions/workflows/ci.yml)
+
 Sverd est un langage compilé (AOT), fortement typé, à syntaxe de la famille C, pour le calcul haute performance sur LLVM. Il reprend la sémantique de Fortran (pas d'alias par défaut, tableaux N-dim en colonnes, boucles concurrentes) dans un langage doté de génériques vérifiés à la définition, de RAII et sans GC.
 
 - Extension des sources : `.sverd`
@@ -32,6 +34,10 @@ cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++-23
 cmake --build build
 cmake --build build --target check-sverd     # lit + FileCheck
 ```
+
+[![Rapport de tests](https://raw.githubusercontent.com/comuafr/sverd/ci-report/tests.svg)](https://github.com/comuafr/sverd/tree/ci-report#readme)
+
+Ce tableau est celui du dernier commit de `main` : l'intégration continue (`.github/workflows/ci.yml`) compile `sverdc`, lance toute la suite et publie le rapport (`test/report.py`) sur la branche `ci-report`, avec la sortie de chaque test en échec.
 
 Les tests sont dans `test/` : un dossier par étage du compilateur, et `test/torture/`, une suite à la manière de `gcc.c-torture` (petits programmes qui se vérifient eux-mêmes, compilés avec sept jeux d'options, et programmes invalides qui doivent être refusés proprement).
 
