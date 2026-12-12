@@ -1105,5 +1105,5 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Deux exécutions de la suite (dix kernels, puis trois) étaient parties avant la consigne ; aucune depuis. Leurs temps ne sont pas reportés dans le README.
 - Couper le load PRE dans les boucles vaut pour tout le code : une boucle non vectorisée relit une valeur qu'elle aurait gardée en registre. Effet vérifié seulement sur l'assembleur des seize kernels (quatre changent, en mieux), pas mesuré.
-- `PIN` désigne encore le commit du fork avec six kernels : la branche avec les dix nouveaux n'est pas poussée.
+- La branche du fork avec les dix nouveaux kernels a été poussée après accord de l'auteur (« go »), et `PIN` désigne son commit `3094a14`.
 - Constat non traité : `PLANCKIAN` appelle `exp` scalaire faute de `-fveclib` dans les options de la suite.
