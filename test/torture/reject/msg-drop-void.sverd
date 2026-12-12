@@ -1,0 +1,7 @@
+// error: argument of 'std::drop' has no value
+// std::drop of a void call.
+fn v() { }
+fn main() -> i32 {
+    std::drop(v());
+    return 0;
+}

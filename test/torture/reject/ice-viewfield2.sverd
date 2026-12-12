@@ -1,0 +1,7 @@
+// A broken declaration (viewfield2) and then a use of it (let a = [0; h(S::A)]; return 0;): refused with the declaration error, no crash.
+// error: a parameter of type 'S' is not supported in a const fn
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S { a: View<f64, 5> }
+const fn h(s: S) -> isize { return 1; }
+fn main() -> i32 { let a = [0; h(S::A)]; return 0; }

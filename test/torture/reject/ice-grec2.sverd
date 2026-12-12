@@ -1,0 +1,7 @@
+// A broken declaration (grec2) and then a use of it (let x = S::A; let g = [x](a: i32) -> i32 { return a; }; retu): refused with the declaration error, no crash.
+// error: 'S' needs type arguments: 'S<T>'
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S<T> { a: S<[2]T> }
+fn drop(s: &mut S) { }
+fn main() -> i32 { let x = S::A; let g = [x](a: i32) -> i32 { return a; }; return 0; }

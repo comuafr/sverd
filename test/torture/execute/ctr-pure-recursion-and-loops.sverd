@@ -1,0 +1,24 @@
+// pure functions with a while loop whose exit depends on data and a recursion: not willreturn, must still run; a pure for loop whose bound comes from data
+[[pure]] [[noinline]] fn collatz(n: i64) -> i64 {
+    let mut x = n;
+    let mut c: i64 = 0;
+    while x != 1 { if x % 2 == 0 { x = x / 2; } else { x = 3 * x + 1; } c += 1; }
+    return c;
+}
+[[pure]] [[noinline]] fn depth(n: i64) -> i64 { if n <= 1 { return 0; } return 1 + depth(n / 2); }
+[[pure]] [[noinline]] fn count(lo: isize, hi: isize, st: isize) -> i64 {
+    let mut c: i64 = 0;
+    for i in lo..hi step st { c += 1; }
+    return c;
+}
+fn main() -> i32 {
+    if collatz(27) != 111 { return 1; }
+    if collatz(1) != 0 { return 2; }
+    if depth(1000) != 9 { return 3; }
+    if count(0, 10, 3) != 4 { return 4; }
+    if count(10, 0, -3) != 4 { return 5; }
+    if count(5, 5, 1) != 0 { return 6; }
+    if count(9223372036854775800, 9223372036854775807, 4) != 2 { return 7; }
+    if count(-9223372036854775807, -9223372036854775800, 4) != 2 { return 8; }
+    return 0;
+}

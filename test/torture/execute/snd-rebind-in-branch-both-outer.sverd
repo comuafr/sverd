@@ -1,0 +1,13 @@
+// A view rebound in one branch only, read after the join; every candidate array outlives it.
+[[noinline]] fn flag(i: isize) -> bool { return i > 0; }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(2);
+  let mut b = Array::<f64,1>::new(2);
+  a[0] = 1.0; b[0] = 2.0;
+  let mut r = a.view();
+  if flag(1) { r => b.view(); }
+  if r[0] != 2.0 { return 1; }
+  if flag(0) { r => a.view(); } else { r => a.view(); }
+  if r[0] != 1.0 { return 2; }
+  return 0;
+}

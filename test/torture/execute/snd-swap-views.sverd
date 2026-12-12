@@ -1,0 +1,12 @@
+// Two views exchanged through &mut parameters; both arrays outlive them.
+fn swap(a: &mut View<f64,1>, b: &mut View<f64,1>) { let t = *a; *a => *b; *b => t; }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(2);
+  let mut b = Array::<f64,1>::new(2);
+  a[0] = 1.0; b[0] = 2.0;
+  let mut r1 = a.view();
+  let mut r2 = b.view();
+  swap(&mut r1, &mut r2);
+  if r1[0] != 2.0 || r2[0] != 1.0 { return 1; }
+  return 0;
+}

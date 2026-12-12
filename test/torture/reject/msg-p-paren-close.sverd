@@ -1,0 +1,6 @@
+// error: expected ')' to close the parenthesis
+// A parenthesised expression not closed.
+fn main() -> i32 {
+    let a = (1 + 2;
+    return 0;
+}

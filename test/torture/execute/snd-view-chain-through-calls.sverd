@@ -1,0 +1,11 @@
+// Views passed down through two function levels and a struct, then compared.
+struct H { v: View<f64,1> }
+fn mk(v: View<f64,1>) -> H { return H { v: v }; }
+fn id(h: H) -> H { return h; }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(3);
+  a[2] = 6.0;
+  let h = id(id(mk(a.view())));
+  if h.v[2] != 6.0 { return 1; }
+  return 0;
+}

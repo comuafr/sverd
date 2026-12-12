@@ -1,0 +1,17 @@
+// a pure function that reads through a view stored in a struct parameter reads memory that is not its own argument block: called again after a write
+struct H { v: View<i64, 1>, k: i64 }
+[[pure]] [[noinline]] fn get(h: H, i: isize) -> i64 { return h.v[i] * h.k; }
+[[pure]] [[noinline]] fn getr(h: &H, i: isize) -> i64 { return h.v[i] * h.k; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(4);
+    a[..] = 2;
+    let h = H { v: a.view(), k: 3 };
+    let x = get(h, 1);
+    let xr = getr(&h, 1);
+    a[1] = 5;
+    let y = get(h, 1);
+    let yr = getr(&h, 1);
+    if x != 6 || xr != 6 { return 1; }
+    if y != 15 || yr != 15 { return 2; }
+    return 0;
+}

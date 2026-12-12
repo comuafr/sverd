@@ -1,0 +1,10 @@
+// A broken declaration (dtortwo) and then a use of it (let w = W { s: S::A }; return w.get();): refused with the declaration error, no crash.
+// error: redefinition of function 'drop'
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S { a: i32 }
+fn drop(s: &mut S) { }
+fn drop(s: &mut S) { }
+struct W<T> { s: T }
+impl<T> W<T> { fn get(w: &W<T>) -> i32 { return 1; } }
+fn main() -> i32 { let w = W { s: S::A }; return w.get(); }

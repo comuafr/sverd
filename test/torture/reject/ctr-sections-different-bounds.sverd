@@ -1,0 +1,15 @@
+// a[0..n] and a[m..]: the bounds are not the same expression, so the sections may overlap
+// error: may overlap
+[[noinline]] fn two(w: View<i64, 1>, v: View<mut i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..v.len() { v[i] = 1; s += w[i]; v[i] = 2; s += w[i]; }
+    return s;
+}
+[[noinline]] fn five() -> isize { return 5; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(10);
+    a[..] = 0;
+    let n = five();
+    let m = five();
+    return two(a[0..n], a[m..]) as i32;
+}

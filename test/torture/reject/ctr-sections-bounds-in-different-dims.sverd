@@ -1,0 +1,12 @@
+// two blocks of a matrix whose bounds are not provably apart in any dimension
+// error: may overlap
+[[noinline]] fn two(w: View<i64, 2>, v: View<mut i64, 2>) -> i64 {
+    return w[0, 0] + v[0, 0];
+}
+[[noinline]] fn k() -> isize { return 2; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 2>::new(6, 6);
+    a[.., ..] = 0;
+    let k = k();
+    return two(a[..k, ..k], a[k - 1.., k - 1..]) as i32;
+}

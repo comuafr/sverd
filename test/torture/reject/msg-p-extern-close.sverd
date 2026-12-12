@@ -1,0 +1,4 @@
+// error: expected '}' to close the extern block
+// An extern block cut by the end of the file.
+fn main() -> i32 { return 0; }
+extern "C" { fn f();

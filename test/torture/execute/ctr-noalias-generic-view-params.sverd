@@ -1,0 +1,18 @@
+// a generic function over the element type with a mutable and a read view: noalias on both instances, called with disjoint halves of one array
+[[noinline]] fn blend<T>(w: View<T, 1>, v: View<mut T, 1>) where T: Copy {
+    for i in 0..v.len() { v[i] = w[i]; v[i] = w[i]; }
+}
+[[noinline]] fn scale(w: View<f64, 1>, v: View<mut f64, 1>, k: f64) {
+    for i in 0..v.len() { v[i] = w[i] * k; v[i] = v[i] + w[i]; }
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(10);
+    let mut f = Array::<f64, 1>::new(10);
+    for i in 0..10 { a[i] = i as i64; f[i] = i as f64; }
+    let k: isize = 5;
+    blend(a[..k], a[k..]);
+    for i in 0..5 { if a[5 + i] != i as i64 || a[i] != i as i64 { return 1; } }
+    scale(f[..k], f[k..], 3.0);
+    for i in 0..5 { if f[5 + i] != i as f64 * 4.0 { return 2; } }
+    return 0;
+}

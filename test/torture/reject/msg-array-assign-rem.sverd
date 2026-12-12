@@ -1,0 +1,8 @@
+// error: does not apply to
+// operator %= on an f64 array section.
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(3);
+    let b = Array::<f64, 1>::new(3);
+    a[..] %= b[..];
+    return 0;
+}

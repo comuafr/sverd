@@ -355,11 +355,11 @@ bool distinctSteps(const Step &A, const Step &B) {
 /// Whether everything dimension \p A selects comes before what \p B
 /// selects: constant bounds, or the end of one written as the start of the
 /// other (`v[..k]` and `v[k..]`).
-bool before(const SubviewExpr::Dim &A, const SubviewExpr::Dim &B) {
+bool before(const SubviewExpr::Dim &A, const SubviewExpr::Dim &B, bool Stable) {
   int64_t Lo = 0, Hi;
-  if (A.IsRange && A.Hi && B.Lo && sameExpr(A.Hi, B.Lo))
+  if (Stable && A.IsRange && A.Hi && B.Lo && sameExpr(A.Hi, B.Lo))
     return true;
-  if (!A.IsRange && B.IsRange && B.Lo) {
+  if (Stable && !A.IsRange && B.IsRange && B.Lo) {
     // `v[k]` and `v[k + 1..]`.
     if (auto *Bin = dyn_cast<BinaryExpr>(stripChecks(B.Lo)))
       if (int64_t One; Bin->Op == BinaryOp::Add && sameExpr(Bin->LHS, A.Lo) &&
@@ -373,18 +373,78 @@ bool before(const SubviewExpr::Dim &A, const SubviewExpr::Dim &B) {
   return constant(A.Lo, Hi) && Hi < Lo;
 }
 
-bool disjointSections(const SubviewExpr *A, const SubviewExpr *B) {
+bool disjointSections(const SubviewExpr *A, const SubviewExpr *B, bool Stable) {
   if (A->Dims.size() != B->Dims.size())
     return false;
   for (size_t I = 0; I != A->Dims.size(); ++I)
-    if (before(A->Dims[I], B->Dims[I]) || before(B->Dims[I], A->Dims[I]))
+    if (before(A->Dims[I], B->Dims[I], Stable) ||
+        before(B->Dims[I], A->Dims[I], Stable))
       return true;
   return false;
 }
 
+/// Whether evaluating \p E calls nothing and moves nothing: it cannot
+/// change a variable another argument of the same call reads.
+bool quiet(Expr *E) {
+  if (!E)
+    return true;
+  switch (E->getKind()) {
+  case Expr::EK_Local:
+  case Expr::EK_IntLit:
+  case Expr::EK_FloatLit:
+  case Expr::EK_BoolLit:
+  case Expr::EK_StringLit:
+  case Expr::EK_FnAddr:
+  case Expr::EK_EnumLit:
+    return true;
+  case Expr::EK_Field:
+    return quiet(cast<FieldExpr>(E)->Base);
+  case Expr::EK_Index:
+    return quiet(cast<IndexExpr>(E)->Base) && quiet(cast<IndexExpr>(E)->Index);
+  case Expr::EK_Element:
+    return quiet(cast<ElementExpr>(E)->Base) &&
+           llvm::all_of(cast<ElementExpr>(E)->Indices, quiet);
+  case Expr::EK_Deref:
+    return quiet(cast<DerefExpr>(E)->Ref);
+  case Expr::EK_EnumPayload:
+    return quiet(cast<EnumPayloadExpr>(E)->Base);
+  case Expr::EK_Copy:
+    return !cast<CopyExpr>(E)->IsMove && quiet(cast<CopyExpr>(E)->Place);
+  case Expr::EK_AddrOf:
+    return quiet(cast<AddrOfExpr>(E)->Place);
+  case Expr::EK_Unary:
+    return quiet(cast<UnaryExpr>(E)->Sub);
+  case Expr::EK_Binary:
+    return quiet(cast<BinaryExpr>(E)->LHS) && quiet(cast<BinaryExpr>(E)->RHS);
+  case Expr::EK_Cast:
+    return quiet(cast<CastExpr>(E)->Sub);
+  case Expr::EK_Coerce:
+    return quiet(cast<CoerceExpr>(E)->Sub);
+  case Expr::EK_BoundsCheck:
+    return quiet(cast<BoundsCheckExpr>(E)->Index);
+  case Expr::EK_ViewOf:
+    return quiet(cast<ViewOfExpr>(E)->Array);
+  case Expr::EK_Extent:
+    return quiet(cast<ExtentExpr>(E)->Base) && quiet(cast<ExtentExpr>(E)->Dim);
+  case Expr::EK_EnumTag:
+    return quiet(cast<EnumTagExpr>(E)->Place);
+  case Expr::EK_Subview: {
+    auto *V = cast<SubviewExpr>(E);
+    for (const SubviewExpr::Dim &D : V->Dims)
+      if (!quiet(D.Lo) || !quiet(D.Hi))
+        return false;
+    return quiet(V->Base);
+  }
+  default:
+    return false;
+  }
+}
+
 /// Whether the arguments \p X and \p Y of one call surely designate
-/// memory with nothing in common (plan §3.4, exception to rule 1).
-bool provablyDisjoint(Expr *X, Expr *Y) {
+/// memory with nothing in common (plan §3.4, exception to rule 1). With
+/// \p Stable unset, another argument may change a variable between the
+/// evaluation of the two: `v[..k]` and `v[k..]` prove nothing.
+bool provablyDisjoint(Expr *X, Expr *Y, bool Stable) {
   Access A = accessOf(X), B = accessOf(Y);
   if (!A.Known || !B.Known || A.Base != B.Base)
     return false;
@@ -392,7 +452,8 @@ bool provablyDisjoint(Expr *X, Expr *Y) {
   while (I != N && sameStep(A.Steps[I], B.Steps[I]))
     ++I;
   if (I == A.Steps.size() && I == B.Steps.size())
-    return A.Section && B.Section && disjointSections(A.Section, B.Section);
+    return A.Section && B.Section &&
+           disjointSections(A.Section, B.Section, Stable);
   if (I == N || !distinctSteps(A.Steps[I], B.Steps[I]))
     return false;
   // Past the point where they part, the paths must stay in memory the
@@ -795,6 +856,7 @@ class Elaborator {
         auto It = S.Roots.find(L);
         if (It == S.Roots.end())
           continue;
+        RootSet Added;
         for (size_t J = 0; J != Args.size(); ++J)
           if (J != I)
             for (Root Y : Roots[J])
@@ -802,11 +864,14 @@ class Elaborator {
                 if (Y.K == Root::Temp)
                   Y.K = Root::Dead;
                 It->second.insert(Y);
+                Added.insert(Y);
               }
+        spreadRoots(L, Added);
       }
     }
     if (InUnsafe || !Final)
       return;
+    bool Stable = llvm::all_of(Args, quiet);
     auto MayAlias = [&](size_t I) {
       return Callee && I < Callee->Params.size() && Callee->Params[I]->MayAlias;
     };
@@ -822,7 +887,7 @@ class Elaborator {
             for (const Root &Y : Roots[J])
               if (X.mayOverlap(Y))
                 Shared = &X;
-        if (!Shared || provablyDisjoint(Args[I], Args[J]))
+        if (!Shared || provablyDisjoint(Args[I], Args[J], Stable))
           continue;
         if (!Reported.insert(Args[J]->Loc.Offset).second)
           continue;
@@ -1140,6 +1205,22 @@ class Elaborator {
   // Statements
   //===--------------------------------------------------------------------===//
 
+  /// \p X now holds references or views with the roots \p New: what
+  /// refers to `X` (a reference to it, a closure that captured it) reaches
+  /// them too, and what refers to that in turn.
+  void spreadRoots(Local *X, const RootSet &New) {
+    std::vector<Local *> Reached = {X};
+    for (size_t I = 0; I != Reached.size(); ++I)
+      for (auto &[L, Set] : S.Roots)
+        if (Set.count({Reached[I], Root::Storage}) &&
+            !llvm::is_contained(Reached, L)) {
+          Reached.push_back(L);
+          for (const Root &R : New)
+            if (!(R.K == Root::Storage && R.L == L))
+              Set.insert(R);
+        }
+  }
+
   /// The effect of an assignment on the roots: what pointed into a
   /// move-only value that is replaced dangles, and the place takes the
   /// roots of the references and views it receives.
@@ -1163,13 +1244,15 @@ class Elaborator {
       return;
     if (auto *LE = dyn_cast<LocalExpr>(A->Place)) {
       S.Roots[LE->L] = New;
+      spreadRoots(LE->L, New);
       return;
     }
     bool Escapes = false;
     for (const Root &X : Where) {
-      if (X.K == Root::Storage && S.Roots.count(X.L))
+      if (X.K == Root::Storage && S.Roots.count(X.L)) {
         S.Roots[X.L].insert(New.begin(), New.end());
-      else if (X.K != Root::Dead)
+        spreadRoots(X.L, New);
+      } else if (X.K != Root::Dead)
         Escapes = true;
     }
     if (Escapes)
@@ -1197,6 +1280,25 @@ class Elaborator {
       }
   }
 
+  /// The `Split` held in \p Holder is gone: a view that went through one of
+  /// its halves is no longer known to be apart from the other half, which
+  /// the next `Split` in the same variable (the next pass of a loop) cuts
+  /// elsewhere.
+  static void forgetHalves(State &T, Local *Holder) {
+    auto *ST = dyn_cast<StructType>(Holder->Ty);
+    if (!ST || !ST->getDecl()->SplitOf)
+      return;
+    for (auto &[L, Set] : T.Roots) {
+      RootSet New;
+      for (Root X : Set) {
+        llvm::erase_if(X.Halves,
+                       [&](const auto &H) { return H.first == Holder->Id; });
+        New.insert(X);
+      }
+      Set = std::move(New);
+    }
+  }
+
   /// The state as seen from outside the scopes [\p From, end).
   State leaving(size_t From, SourceLoc Loc) const {
     State R = S;
@@ -1208,8 +1310,10 @@ class Elaborator {
     }
     if (!R.Roots.empty())
       for (size_t D = From; D < Scopes.size(); ++D)
-        for (Local *L : Declared[D])
+        for (Local *L : Declared[D]) {
           kill(R, {L, Root::Storage}, Death::Scope, Loc);
+          forgetHalves(R, L);
+        }
     return R;
   }
 

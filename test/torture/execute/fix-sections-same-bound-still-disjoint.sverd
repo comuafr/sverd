@@ -1,0 +1,24 @@
+// `a[..k]` and `a[k..]` stay provably apart when no argument of the call can
+// change `k`, and the halves of one split stay apart inside a loop.
+[[noinline]] fn two(w: View<i64, 1>, v: View<mut i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..w.len() { s += w[i]; }
+    for i in 0..v.len() { v[i] = s; }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    for i in 0..8 { a[i] = i as i64; }
+    let mut k: isize = 3;
+    if two(a[..k], a[k..]) != 3 { return 1; }
+    k += 1;
+    if two(a[..k], a[k..]) != 6 { return 2; }
+    if a[7] != 6 || a[3] != 3 { return 3; }
+    let mut t: i64 = 0;
+    for it in 1..4 {
+        let s = a.split_at(it);
+        t += two(s.left, s.right);
+    }
+    if t != 0 || a[7] != 0 { return 4; }
+    return 0;
+}

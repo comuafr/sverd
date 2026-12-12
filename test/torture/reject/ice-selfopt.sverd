@@ -1,0 +1,8 @@
+// A broken declaration (selfopt) and then a use of it (let w = W { s: S::A }; return 0;): refused with the declaration error, no crash.
+// error: struct 'S' contains itself
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S { a: Option<S> }
+struct W { s: S }
+fn drop(w: &mut W) { }
+fn main() -> i32 { let w = W { s: S::A }; return 0; }

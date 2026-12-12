@@ -1,0 +1,4 @@
+// error: expected 'identifier' as field name
+// A field that is not a name.
+struct S { 3: i32 }
+fn main() -> i32 { return 0; }

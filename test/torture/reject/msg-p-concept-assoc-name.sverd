@@ -1,0 +1,4 @@
+// error: expected 'identifier' as the name of the associated type
+// A concept whose associated type has no name.
+concept A<T> { type 3; }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,13 @@
+// An Option<&isize> assigned through &mut to a reference to an inner local.
+struct P { x: i32 }
+fn main() -> i32 {
+  let x: isize = 5;
+  let mut o: Option<&isize> = Option::None;
+  let oo = &mut o;
+  {
+    let y: isize = 6;
+    *oo = Option::Some(&y);
+  }
+  match o { Option::Some(p) => { return *p as i32; } Option::None => { return 0; } }
+}
+// error: use of 'o' after 'y', which it refers to, went out of scope

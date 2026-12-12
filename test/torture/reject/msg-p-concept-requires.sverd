@@ -1,0 +1,4 @@
+// error: expected 'identifier' as the name of a required concept
+// Requires followed by a number.
+concept A<T> requires 3 { }
+fn main() -> i32 { return 0; }

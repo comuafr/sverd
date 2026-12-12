@@ -1,0 +1,4 @@
+// error: expected function body
+// a function declaration without body outside extern.
+fn f() -> i32;
+fn main() -> i32 { return 0; }

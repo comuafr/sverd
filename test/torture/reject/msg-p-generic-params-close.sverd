@@ -1,0 +1,4 @@
+// error: expected '>' after generic parameters
+// Generic parameters not closed.
+fn f<T(x: T) -> T { return x; }
+fn main() -> i32 { return 0; }

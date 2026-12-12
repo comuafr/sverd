@@ -1,0 +1,14 @@
+// signed reduce that never overflows but passes near the limits: a sum of +big and -big terms, min and max with extreme values
+[[noinline]] fn rsum(v: View<i64, 1>) -> i64 { let mut s: i64 = 0; reduce(+: s) for i in 0..v.len() { s += v[i]; } return s; }
+[[noinline]] fn rmin(v: View<i64, 1>) -> i64 { let mut s: i64 = v[0]; reduce(min: s) for i in 0..v.len() { s = min(s, v[i]); } return s; }
+[[noinline]] fn rmax(v: View<i64, 1>) -> i64 { let mut s: i64 = v[0]; reduce(max: s) for i in 0..v.len() { s = max(s, v[i]); } return s; }
+fn main() -> i32 {
+    let n: isize = 64;
+    let mut a = Array::<i64, 1>::new(n);
+    let big: i64 = 4611686018427387904;
+    for i in 0..n { if i % 2 == 0 { a[i] = big - i as i64; } else { a[i] = 0 - big + i as i64; } }
+    if rsum(a) != 32 { return 1; }
+    if rmax(a) != big { return 2; }
+    if rmin(a) != 0 - big + 1 { return 3; }
+    return 0;
+}

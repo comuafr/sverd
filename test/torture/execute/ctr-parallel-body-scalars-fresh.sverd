@@ -1,0 +1,16 @@
+// body-local scalars of a parallel for are private to each iteration: a variable declared in the body and updated in an inner loop starts fresh every iteration, also with an inner parallel loop
+[[noinline]] fn run(n: isize, out: View<mut i64, 1>) {
+    parallel for i in 0..n {
+        let mut acc: i64 = 0;
+        let mut j: isize = 0;
+        while j < i { acc += j as i64; j += 1; }
+        out[i] = acc;
+    }
+}
+fn main() -> i32 {
+    let n: isize = 37;
+    let mut o = Array::<i64, 1>::new(n);
+    run(n, o.view_mut());
+    for i in 0..n { if o[i] != (i * (i - 1) / 2) as i64 { return 1 + i as i32; } }
+    return 0;
+}

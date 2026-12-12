@@ -1,0 +1,4 @@
+// error: expected '}' to close the enum
+// An enum cut by the end of the file.
+fn main() -> i32 { return 0; }
+enum E { A,

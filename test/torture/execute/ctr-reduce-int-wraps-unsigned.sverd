@@ -1,0 +1,22 @@
+// reduce on unsigned integers wraps like any unsigned arithmetic: sums, products and bit operations over u8, u16 and u32 are the same as the sequential loop, vectorised or not
+[[noinline]] fn sum8(v: View<u8, 1>) -> u8 { let mut s: u8 = 0; reduce(+: s) for i in 0..v.len() { s += v[i]; } return s; }
+[[noinline]] fn seq8(v: View<u8, 1>) -> u8 { let mut s: u8 = 0; for i in 0..v.len() { s += v[i]; } return s; }
+[[noinline]] fn mul16(v: View<u16, 1>) -> u16 { let mut s: u16 = 1; reduce(*: s) for i in 0..v.len() { s *= v[i]; } return s; }
+[[noinline]] fn seqm16(v: View<u16, 1>) -> u16 { let mut s: u16 = 1; for i in 0..v.len() { s *= v[i]; } return s; }
+[[noinline]] fn sum32(v: View<u32, 1>) -> u32 { let mut s: u32 = 0; parallel reduce(+: s) for i in 0..v.len() { s += v[i]; } return s; }
+[[noinline]] fn seq32(v: View<u32, 1>) -> u32 { let mut s: u32 = 0; for i in 0..v.len() { s += v[i]; } return s; }
+fn main() -> i32 {
+    let n: isize = 301;
+    let mut a = Array::<u8, 1>::new(n);
+    let mut b = Array::<u16, 1>::new(n);
+    let mut c = Array::<u32, 1>::new(n);
+    for i in 0..n {
+        a[i] = (i * 37 % 251) as u8 + 200;
+        b[i] = (i * 31 % 65521) as u16 | 1;
+        c[i] = 4000000000 as u32 - (i * 7919) as u32;
+    }
+    if sum8(a) != seq8(a) { return 1; }
+    if mul16(b) != seqm16(b) { return 2; }
+    if sum32(c) != seq32(c) { return 3; }
+    return 0;
+}

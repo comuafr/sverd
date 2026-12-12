@@ -1,0 +1,4 @@
+// error: expected a type argument
+// explicit empty type arguments f::<>.
+fn f<T>(x: T) -> T where T: Copy { return x; }
+fn main() -> i32 { return f::<>(3); }

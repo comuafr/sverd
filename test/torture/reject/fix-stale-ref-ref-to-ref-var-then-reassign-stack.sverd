@@ -1,0 +1,14 @@
+// error: use of 'q' after 'y', which it refers to, went out of scope
+fn main() -> i32 {
+  let x: isize = 1;
+  let mut p = &x;
+  let rp = &p;
+  let mut q = &x;
+  {
+    let y: isize = 2;
+    p = &y;
+    q = *rp;
+  }
+  let z: isize = 3;
+  return (*q) as i32;
+}

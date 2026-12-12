@@ -1,0 +1,4 @@
+// error: expected 'identifier' as function name
+// A function without a name.
+fn 3() -> i32 { return 0; }
+fn main() -> i32 { return 0; }

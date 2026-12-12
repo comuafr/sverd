@@ -1,0 +1,12 @@
+// halves of two different splits put in a struct: the struct inherits both roots
+// error: may overlap
+struct SP { l: View<mut i64, 1>, r: View<mut i64, 1> }
+[[noinline]] fn two(w: View<i64, 1>, v: View<mut i64, 1>) -> i64 { return w[0] + v[0]; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    a[..] = 0;
+    let s = a.split_at(4);
+    let t = a.split_at(1);
+    let x = SP { l: s.left, r: t.right };
+    return two(x.l, x.r) as i32;
+}

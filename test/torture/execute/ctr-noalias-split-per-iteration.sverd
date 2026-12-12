@@ -1,0 +1,24 @@
+// a new split_at in each loop iteration, both halves used inside the same iteration (the halves of one Split are disjoint), the cut moving with the iteration
+[[noinline]] fn fill(w: View<mut i64, 1>, v: View<mut i64, 1>, t: i64) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..w.len() { w[i] = t; s += w[i]; v[0] = -t; s += w[i]; }
+    return s;
+}
+fn main() -> i32 {
+    let n: isize = 9;
+    let mut a = Array::<i64, 1>::new(n);
+    a[..] = 0;
+    let mut total: i64 = 0;
+    for k in 1..n {
+        let s = a.split_at(k);
+        total += fill(s.left, s.right, k as i64);
+    }
+    // iteration k: left has k elements each counted twice: 2*k*k
+    let mut want: i64 = 0;
+    for k in 1..n { want += 2 * (k * k) as i64; }
+    if total != want { return 1; }
+    // the last iteration (k = 8) left a[0..8] = 8 and a[8] = -8
+    for i in 0..8 { if a[i] != 8 { return 2; } }
+    if a[8] != -8 { return 3; }
+    return 0;
+}

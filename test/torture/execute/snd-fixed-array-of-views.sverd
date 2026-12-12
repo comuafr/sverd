@@ -1,0 +1,17 @@
+// A fixed array of views rebound element by element from outer arrays, through a function too.
+fn put(o: &mut [2]View<f64,1>, i: isize, x: View<f64,1>) { o[i] => x; }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(2);
+  let mut b = Array::<f64,1>::new(2);
+  a[0] = 1.0; b[0] = 2.0;
+  let mut c = Array::<f64,1>::new(2);
+  let mut d = Array::<f64,1>::new(2);
+  c[0] = 3.0; d[0] = 4.0;
+  let mut vs: [2]View<f64,1> = [a.view(), a.view()];
+  vs[1] => b.view();
+  if vs[0][0] != 1.0 || vs[1][0] != 2.0 { return 1; }
+  put(&mut vs, 0, c.view());
+  put(&mut vs, 1, d.view());
+  if vs[0][0] != 3.0 || vs[1][0] != 4.0 { return 2; }
+  return 0;
+}

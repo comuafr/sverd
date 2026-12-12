@@ -1,0 +1,7 @@
+// A broken declaration (fconstunk) and then a use of it (let w = W { s: S::A }; let v = w.s; return 0;): refused with the declaration error, no crash.
+// error: use of undeclared function 'g'
+struct S { a: i32 }
+const C: isize = 3;
+const fn f(a: i32) -> i32 { return g(a); }
+struct W<T> { s: T }
+fn main() -> i32 { let w = W { s: S::A }; let v = w.s; return 0; }

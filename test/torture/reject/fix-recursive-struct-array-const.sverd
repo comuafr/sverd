@@ -1,0 +1,5 @@
+// The cycle is reported once and nothing recurses through the struct afterwards.
+// error: struct 'S' contains itself
+struct S { s: [2]S }
+const D: S = S { s: 1 };
+fn main() -> i32 { return 0; }

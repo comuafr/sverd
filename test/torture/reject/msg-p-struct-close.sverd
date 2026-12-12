@@ -1,0 +1,4 @@
+// error: expected '}' to close the struct
+// A struct cut by the end of the file.
+fn main() -> i32 { return 0; }
+struct S { x: i32,

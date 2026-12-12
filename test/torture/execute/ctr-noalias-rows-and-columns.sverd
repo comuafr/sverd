@@ -1,0 +1,16 @@
+// constant distinct rows and columns of one matrix passed together, one mutable: disjoint elements, so noalias holds even though the address ranges interleave
+[[noinline]] fn axpy(y: View<mut i64, 1, Strided>, x: View<i64, 1, Strided>, a: i64) {
+    for i in 0..y.len() { y[i] += a * x[i]; y[i] += a * x[i]; }
+}
+fn main() -> i32 {
+    let n: isize = 5;
+    let mut m = Array::<i64, 2>::new(n, n);
+    let mut e = Array::<i64, 2>::new(n, n);
+    for j in 0..n { for i in 0..n { m[i, j] = (10 * i + j) as i64; e[i, j] = m[i, j]; } }
+    axpy(m[0, ..], m[1, ..], 1);        // row 0 += 2 * row 1
+    axpy(m[.., 3], m[.., 4], 2);        // column 3 += 4 * column 4
+    for j in 0..n { e[0, j] += 2 * e[1, j]; }
+    for i in 0..n { e[i, 3] += 4 * e[i, 4]; }
+    for j in 0..n { for i in 0..n { if m[i, j] != e[i, j] { return 1 + (i * n + j) as i32; } } }
+    return 0;
+}

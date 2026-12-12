@@ -1,0 +1,8 @@
+// A view of a field of a temporary.
+struct Poly { c: Array<f64,1> }
+fn mk() -> Poly { let mut p = Poly { c: Array::<f64,1>::new(3) }; p.c[1] = 4.0; return p; }
+fn main() -> i32 {
+  let v = mk().c.view();
+  return v[1] as i32;
+}
+// error: cannot take a view of a temporary array

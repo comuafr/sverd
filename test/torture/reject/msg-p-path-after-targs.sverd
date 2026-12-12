@@ -1,0 +1,6 @@
+// error: expected '::' after type arguments
+// Type arguments followed by something else than '::'.
+fn main() -> i32 {
+    let a = Array::<f64, 1> new(3);
+    return 0;
+}

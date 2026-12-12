@@ -1,0 +1,7 @@
+// A broken declaration (grec) and then a use of it (return gen::<S>(1) as i32;): refused with the declaration error, no crash.
+// error: struct 'S' contains itself
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S<T> { a: S<T> }
+fn gen<N: isize>(x: i32) -> isize { return N; }
+fn main() -> i32 { return gen::<S>(1) as i32; }

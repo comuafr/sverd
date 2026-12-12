@@ -1,0 +1,8 @@
+// Returning a reference to a field of a by-value parameter.
+struct P { x: f64, y: f64 }
+fn get(p: P) -> &f64 { return &p.x; }
+fn main() -> i32 {
+  let r = get(P { x: 1.0, y: 2.0 });
+  return *r as i32;
+}
+// error: cannot return a reference to the parameter 'p'

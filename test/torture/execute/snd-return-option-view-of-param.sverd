@@ -1,0 +1,15 @@
+// Option<View> returned from a view parameter, and a reference returned from a reference parameter.
+fn first_big(v: View<f64,1>) -> Option<View<f64,1>> {
+  if v[0] > 1.0 { return Option::Some(v); }
+  return Option::None;
+}
+fn pick(a: &isize, b: &isize, c: bool) -> &isize { if c { return a; } return b; }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(2);
+  a[0] = 2.0;
+  match first_big(a.view()) { Option::Some(v) => { if v[0] != 2.0 { return 1; } } Option::None => { return 2; } }
+  let x: isize = 4; let y: isize = 5;
+  let p = pick(&x, &y, false);
+  if *p != 5 { return 3; }
+  return 0;
+}

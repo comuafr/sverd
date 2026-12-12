@@ -1,0 +1,4 @@
+// error: 'may_alias' applies to a parameter
+// may_alias on a function instead of a parameter.
+[[may_alias]] fn f() { }
+fn main() -> i32 { return 0; }

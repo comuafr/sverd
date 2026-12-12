@@ -1,0 +1,12 @@
+// rebinding a view declared outside a parallel for
+// error: cannot write to 'v' in a 'parallel for'
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    let mut b = Array::<i64, 1>::new(8);
+    let mut v = a.view_mut();
+    parallel for i in 0..4 {
+        v[i] = i as i64;
+        v => b.view_mut();
+    }
+    return 0;
+}

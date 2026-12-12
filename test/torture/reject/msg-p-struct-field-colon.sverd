@@ -1,0 +1,4 @@
+// error: expected ':' after field name
+// A field without type.
+struct S { x i32 }
+fn main() -> i32 { return 0; }

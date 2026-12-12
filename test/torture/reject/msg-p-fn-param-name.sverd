@@ -1,0 +1,4 @@
+// error: expected 'identifier' as parameter name
+// A parameter that is not a name.
+fn f(3: i32) -> i32 { return 0; }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,6 @@
+// error: expected 'identifier' as loop variable
+// A for loop whose variable is not a name.
+fn main() -> i32 {
+    for 3 in 0..3 { }
+    return 0;
+}

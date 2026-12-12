@@ -1,0 +1,8 @@
+// two elements of one fixed array at run-time positions: nothing says they differ
+// error: may overlap
+[[noinline]] fn bb(p: &mut i64, q: &i64) -> i64 { *p = 1; let r = *q; *p = 2; return r * 10 + *q; }
+fn main() -> i32 {
+    let mut u = [0i64, 0];
+    let i: isize = 0;
+    return bb(&mut u[i], &u[i + 1]) as i32;
+}

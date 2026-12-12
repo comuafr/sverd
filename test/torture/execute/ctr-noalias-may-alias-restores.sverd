@@ -1,0 +1,22 @@
+// [[may_alias]] on a parameter removes noalias from all of them: the same array as the read and the write view, overlapping sections included, gives the sequential result
+[[noinline]] fn shift([[may_alias]] w: View<i64, 1>, v: View<mut i64, 1>) {
+    for i in 0..v.len() { v[i] = w[i] + 1; v[i] = v[i] + w[i]; }
+}
+[[noinline]] fn sum([[may_alias]] w: View<i64, 1>, v: View<mut i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..v.len() { s += w[i]; v[i] = 7; s += w[i]; }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(6);
+    a[..] = 1;
+    shift(a.view(), a.view_mut());
+    for i in 0..6 { if a[i] != 4 { return 1; } }
+    // w = a[0..5], v = a[1..6]: each step reads the element the previous step wrote
+    let mut b = Array::<i64, 1>::new(6);
+    b[..] = 0;
+    let s = sum(b[0..5], b[1..6]);
+    // i = 0: w[0] = 0 twice; v[0] = b[1] = 7. i = 1: w[1] = 7 twice; ...
+    if s != 0 + 0 + 7 + 7 + 7 + 7 + 7 + 7 + 7 + 7 { return 2; }
+    return 0;
+}

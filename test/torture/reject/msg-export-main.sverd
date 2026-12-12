@@ -1,0 +1,4 @@
+// error: another function cannot be exported under it
+// export_name main on another function.
+[[export_name("main")]] fn other() -> i32 { return 1; }
+fn main() -> i32 { return 0; }

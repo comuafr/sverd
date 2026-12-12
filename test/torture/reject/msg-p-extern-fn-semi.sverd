@@ -1,0 +1,4 @@
+// error: expected ';' after a declaration without a body
+// An extern function without semicolon.
+extern "C" { fn f() -> i32 }
+fn main() -> i32 { return 0; }

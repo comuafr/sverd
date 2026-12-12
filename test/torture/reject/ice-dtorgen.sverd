@@ -1,0 +1,8 @@
+// A broken declaration (dtorgen) and then a use of it (let x = Option::Some(S::A); return 0;): refused with the declaration error, no crash.
+// error: a destructor for 'S<i32>', an instance of a generic struct, is not supported yet
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S<T> { a: T }
+fn drop(s: &mut S<i32>) { }
+fn drop(s: &mut S) { }
+fn main() -> i32 { let x = Option::Some(S::A); return 0; }

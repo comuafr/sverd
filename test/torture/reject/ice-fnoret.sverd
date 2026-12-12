@@ -1,0 +1,7 @@
+// A broken declaration (fnoret) and then a use of it (let a = [0; h(S::A)]; return 0;): refused with the declaration error, no crash.
+// error: function 'f' does not return a value on all paths
+struct S { a: i32 }
+const C: isize = 3;
+fn f(a: i32) -> i32 { }
+const fn h(s: S) -> isize { return 1; }
+fn main() -> i32 { let a = [0; h(S::A)]; return 0; }

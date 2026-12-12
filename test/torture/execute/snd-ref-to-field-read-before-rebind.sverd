@@ -1,0 +1,14 @@
+// A reference to a holder's field, last read before the field is rebound.
+struct H { v: View<f64,1> }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(2);
+  let mut b = Array::<f64,1>::new(2);
+  a[0] = 1.0; b[0] = 2.0;
+  let mut h = H { v: a.view() };
+  let rv = &h.v;
+  let first = rv[0];
+  h.v => b.view();
+  let rv2 = &h.v;
+  if first != 1.0 || rv2[0] != 2.0 { return 1; }
+  return 0;
+}

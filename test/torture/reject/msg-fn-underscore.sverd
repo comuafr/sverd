@@ -1,0 +1,4 @@
+// error: '_' is not a name
+// a function named _.
+fn _() -> i32 { return 1; }
+fn main() -> i32 { return 0; }

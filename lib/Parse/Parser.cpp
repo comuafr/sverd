@@ -106,7 +106,9 @@ void Parser::parseInto(TranslationUnit &TU) {
       Diags.error(tok().Loc, "expected module name");
     if (at(TK::ColonColon))
       unsupported("a nested module path");
-    while (!at(TK::Semi) && !at(TK::Eof))
+    // The rest of a path, and no further: without its ';' the declaration
+    // would swallow the items that follow.
+    while (at(TK::ColonColon) || at(TK::Identifier))
       consume();
     expect(TK::Semi, "after module declaration");
   }

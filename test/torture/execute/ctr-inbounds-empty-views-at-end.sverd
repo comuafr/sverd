@@ -1,0 +1,25 @@
+// zero-length views pointing one past the end of the array, empty rows of a matrix with zero columns, empty sections: loops over them do nothing and the pointers are never used
+[[noinline]] fn total(v: View<i64, 1, Strided>) -> i64 { let mut s: i64 = 0; for i in 0..v.len() { s += v[i]; } return s; }
+[[noinline]] fn fill(v: View<mut i64, 1>, x: i64) { for i in 0..v.len() { v[i] = x; } }
+[[noinline]] fn rows(m: View<i64, 2>) -> i64 { let mut s: i64 = 0; for i in 0..m.extent(0) { s += total(m[i, ..]) + 1; } return s; }
+fn main() -> i32 {
+    let n: isize = 6;
+    let mut a = Array::<i64, 1>::new(n);
+    a[..] = 3;
+    if total(a[n..n]) != 0 { return 1; }
+    if total(a[0..0]) != 0 { return 2; }
+    fill(a[n..], 9);
+    fill(a[..0], 9);
+    if total(a) != 18 { return 3; }
+    let z = Array::<i64, 2>::new(100, 0);
+    if rows(z) != 100 { return 4; }
+    let w = Array::<i64, 2>::new(0, 5);
+    if rows(w) != 0 { return 5; }
+    let e = Array::<i64, 1>::new(0);
+    if total(e) != 0 || e.len() != 0 { return 6; }
+    let k = a.split_at(n);
+    if k.right.len() != 0 || k.left.len() != n { return 7; }
+    let k0 = a.split_at(0);
+    if k0.left.len() != 0 || total(k0.right) != 18 { return 8; }
+    return 0;
+}

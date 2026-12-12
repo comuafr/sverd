@@ -1,0 +1,16 @@
+// the copy of a struct that holds a view keeps the roots of the original
+// error: may overlap
+struct H { v: View<i64, 1> }
+[[noinline]] fn viaR(v: View<mut i64, 1>, h: &H) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..v.len() { v[i] = 1; s += h.v[i]; v[i] = 2; s += h.v[i]; }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(4);
+    a[..] = 0;
+    let h = H { v: a.view() };
+    let k = h;
+    let j = k;
+    return viaR(a.view_mut(), &j) as i32;
+}

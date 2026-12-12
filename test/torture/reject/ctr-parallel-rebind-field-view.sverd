@@ -1,0 +1,11 @@
+// rebinding a view held in a struct field declared outside a parallel for
+// error: cannot write to 'w' in a 'parallel for'
+struct W { v: View<mut i64, 1> }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    let mut w = W { v: a.view_mut() };
+    parallel for i in 0..4 {
+        w.v => a.view_mut();
+    }
+    return 0;
+}

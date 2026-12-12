@@ -1,0 +1,14 @@
+// put<T>(&mut T, T) instantiated with View and with Option<View>.
+fn put<T>(o: &mut T, x: T) { *o = x; }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(3);
+  let mut b = Array::<f64,1>::new(3);
+  a[1] = 10.0; b[1] = 20.0;
+  let mut v = a.view();
+  put(&mut v, b.view());
+  if v[1] != 20.0 { return 1; }
+  let mut o: Option<View<f64,1>> = Option::Some(a.view());
+  put(&mut o, Option::Some(b.view()));
+  match o { Option::Some(w) => { if w[1] != 20.0 { return 2; } } Option::None => { return 3; } }
+  return 0;
+}

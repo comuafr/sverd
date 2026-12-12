@@ -1,0 +1,7 @@
+// A broken declaration (fconstalloc) and then a use of it (return E as i32;): refused with the declaration error, no crash.
+// error: operator '-' is not defined for 'S'
+struct S { a: i32 }
+const C: isize = 3;
+const fn f(a: i32) -> i32 { let x = Array::<i32, 1>::new(3); return a; }
+const E: isize = -S { a: 1 };
+fn main() -> i32 { return E as i32; }

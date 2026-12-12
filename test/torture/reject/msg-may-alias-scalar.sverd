@@ -1,0 +1,4 @@
+// error: 'may_alias' applies to a reference or view parameter
+// may_alias on a scalar parameter.
+fn f([[may_alias]] x: i32) -> i32 { return x; }
+fn main() -> i32 { return 0; }

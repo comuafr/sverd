@@ -1,0 +1,8 @@
+// error: no 'clone' for these arguments
+// clone of a struct that owns an Array and has no clone function.
+struct S { data: Array<f64, 1> }
+fn main() -> i32 {
+    let s = S { data: Array::<f64, 1>::new(2) };
+    let t = clone(&s);
+    return 0;
+}

@@ -1,0 +1,4 @@
+// error: must return a
+// a bare return in a function that returns i32.
+fn f() -> i32 { return; }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,12 @@
+// RUN: %not %sverdc -I %S/Inputs/msg %s -o %t 2>&1 | %FileCheck %s
+
+// A struct literal qualified by an imported module that exports no such
+// struct (plan §3.14).
+
+import ma;
+
+fn main() -> i32 {
+    // CHECK: msg-module-struct.sverd:[[@LINE+1]]:{{[0-9]+}}: error: the module 'ma' exports no struct 'Nope'
+    let n = ma::Nope { x: 1 };
+    return 0;
+}

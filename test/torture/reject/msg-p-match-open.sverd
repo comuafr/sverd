@@ -1,0 +1,7 @@
+// error: expected '{' to open the arms of the match
+// A match without arms.
+fn main() -> i32 {
+    let x = 1;
+    match x 3
+    return 0;
+}

@@ -1,0 +1,12 @@
+// put(&mut vs, b.view()) stores into an element of a fixed array of views.
+fn put(o: &mut [2]View<f64,1>, x: View<f64,1>) { o[0] => x; }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(2);
+  let mut vs: [2]View<f64,1> = [c.view(), c.view()];
+  {
+    let b = Array::<f64,1>::new(2);
+    put(&mut vs, b.view());
+  }
+  return vs[0][0] as i32;
+}
+// error: use of 'vs' after 'b', which it refers to, went out of scope

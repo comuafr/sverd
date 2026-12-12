@@ -1,0 +1,12 @@
+// A closure value passed by value to a generic function stores the view in a captured &mut r.
+fn call<F>(f: F, x: View<f64,1>) where F: fn(View<f64,1>) { f(x); }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut r = a.view();
+  {
+    let b = Array::<f64,1>::new(4);
+    call([&mut r](x: View<f64,1>) { *r => x; }, b.view());
+  }
+  return r[0] as i32;
+}
+// error: use of 'r' after 'b', which it refers to, went out of scope

@@ -1,0 +1,6 @@
+// error: expected 'identifier' after '::'
+// A path member that is not a name.
+fn main() -> i32 {
+    let a = Option::3;
+    return 0;
+}

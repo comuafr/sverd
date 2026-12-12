@@ -1,0 +1,6 @@
+// error: expected a layout
+// a third type argument of Array that is not a name.
+fn main() -> i32 {
+    let a: Array<f64, 2, 3>;
+    return 0;
+}

@@ -1,0 +1,7 @@
+// a pure function that calls a function not marked pure, however harmless it looks
+// error: which is not '[[pure]]'
+fn helper(x: i64) -> i64 { return x + 1; }
+[[pure]] fn f(x: i64) -> i64 { return helper(x); }
+fn main() -> i32 {
+    return f(0) as i32 - 1;
+}

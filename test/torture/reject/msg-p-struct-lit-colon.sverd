@@ -1,0 +1,7 @@
+// error: expected ':' after field name
+// A struct literal field without colon.
+struct S { x: i32 }
+fn main() -> i32 {
+    let s = S { x 1 };
+    return 0;
+}

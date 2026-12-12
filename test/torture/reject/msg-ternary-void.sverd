@@ -1,0 +1,7 @@
+// error: operand of '?:' has no value
+// a void call as a ternary branch.
+fn v() { }
+fn main() -> i32 {
+    let x = true ? v() : v();
+    return 0;
+}

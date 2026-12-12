@@ -1,0 +1,7 @@
+// error: 'm' is not a module imported here
+// a struct literal qualified by an unknown module.
+struct S { x: i32 }
+fn main() -> i32 {
+    let s = m::S { x: 1 };
+    return 0;
+}

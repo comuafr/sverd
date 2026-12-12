@@ -1,0 +1,14 @@
+// A closure stored in a struct field is called by a generic function that gets the view.
+struct W<F> { f: F }
+fn run<F>(w: &W<F>, x: View<f64,1>) where F: fn(View<f64,1>) { (w.f)(x); }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(2);
+  let mut r = c.view();
+  let w = W { f: [&mut r](x: View<f64,1>) { *r => x; } };
+  {
+    let b = Array::<f64,1>::new(2);
+    run(&w, b.view());
+  }
+  return r[0] as i32;
+}
+// error: use of 'r' after 'b', which it refers to, went out of scope

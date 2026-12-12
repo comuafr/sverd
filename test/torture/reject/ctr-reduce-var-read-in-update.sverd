@@ -1,0 +1,12 @@
+// the reduction variable read through a call inside the loop
+// error: is only updated as
+[[noinline]] fn peek(p: &i64) -> i64 { return *p; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    let mut s: i64 = 0;
+    reduce(+: s) for i in 0..8 {
+        s += 1;
+        a[i] = peek(&s);
+    }
+    return 0;
+}

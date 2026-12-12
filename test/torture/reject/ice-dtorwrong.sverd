@@ -1,0 +1,8 @@
+// A broken declaration (dtorwrong) and then a use of it (return 0;): refused with the declaration error, no crash.
+// error: 'drop' is the destructor: it must be declared as 'fn drop(x: &mut T)' for a struct T
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S { a: i32 }
+fn drop(s: S) { }
+const D: S = S::A;
+fn main() -> i32 { return 0; }

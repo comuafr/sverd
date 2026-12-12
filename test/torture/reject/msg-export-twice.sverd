@@ -1,0 +1,5 @@
+// error: is defined twice in the program
+// two functions exported under the same C symbol.
+[[export_name("dup")]] extern "C" fn a() -> i32 { return 1; }
+[[export_name("dup")]] extern "C" fn b() -> i32 { return 2; }
+fn main() -> i32 { return 0; }

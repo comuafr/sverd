@@ -1,0 +1,15 @@
+// error: use of 'w' after 'a', which it refers to, went out of scope
+struct H { v: View<f64,1> }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut h = H { v: c.view() };
+  let f = [&mut h]() -> View<f64,1> { return h.v; };
+  let mut w = c.view();
+  {
+    let mut a = Array::<f64,1>::new(4);
+    a[0] = 7.0;
+    h.v => a.view();
+    w => f();
+  }
+  return w[0] as i32;
+}

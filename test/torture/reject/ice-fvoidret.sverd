@@ -1,0 +1,8 @@
+// A broken declaration (fvoidret) and then a use of it (let s = S::A; let t = gen(s); return 0;): refused with the declaration error, no crash.
+// error: function 'f' does not return a value
+struct S { a: i32 }
+const C: isize = 3;
+fn f(a: i32) -> void { return 1; }
+concept K<T> { fn zero() -> T; }
+fn gen<T>(x: T) -> T where T: K { return T::zero(); }
+fn main() -> i32 { let s = S::A; let t = gen(s); return 0; }

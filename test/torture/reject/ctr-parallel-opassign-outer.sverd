@@ -1,0 +1,9 @@
+// compound assignment to an outer variable in a parallel for (needs reduce)
+// error: cannot write to 'n' in a 'parallel for'
+fn main() -> i32 {
+    let mut n: i64 = 0;
+    parallel for i in 0..8 {
+        n += i as i64;
+    }
+    return n as i32;
+}

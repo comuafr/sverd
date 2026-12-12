@@ -1,0 +1,7 @@
+// A broken declaration (gunused) and then a use of it (let w = W { s: S { a: 1 } }; return w.s.a;): refused with the declaration error, no crash.
+// error: 'S' needs type arguments: 'S<T>'
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S<T> { a: i32 }
+struct W { s: S }
+fn main() -> i32 { let w = W { s: S { a: 1 } }; return w.s.a; }

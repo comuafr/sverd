@@ -1,0 +1,7 @@
+// a pure function cannot take a mutable view
+// error: cannot take a
+[[pure]] fn f(v: View<mut i64, 1>) -> i64 { return v[0]; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(2);
+    return f(a.view_mut()) as i32;
+}

@@ -1,0 +1,4 @@
+// error: expected 'identifier' as the name of the concept
+// A concept without a name.
+concept 3<T> { }
+fn main() -> i32 { return 0; }

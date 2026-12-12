@@ -1,0 +1,7 @@
+// A broken declaration (arrfloat) and then a use of it (return E as i32;): refused with the declaration error, no crash.
+// error: expected 'isize', found 'f64'
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S { a: [2.0]i32 }
+const E: isize = S::A as isize;
+fn main() -> i32 { return E as i32; }

@@ -1,0 +1,5 @@
+// error: expected '}' to close the impl block
+// An impl block cut by the end of the file.
+struct S { x: i32 }
+fn main() -> i32 { return 0; }
+impl S { fn f() { }

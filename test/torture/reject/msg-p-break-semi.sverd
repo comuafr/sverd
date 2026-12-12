@@ -1,0 +1,6 @@
+// error: expected ';' after 'break'
+// Break without semicolon.
+fn main() -> i32 {
+    while true { break }
+    return 0;
+}

@@ -1,0 +1,20 @@
+// RUN: %not %sverdc -I %S/Inputs/msg %s -o %t 2>&1 | %FileCheck %s
+
+// Two imported modules that both export a type of the same name, and a
+// witness function written in a module that is neither that of the type nor
+// that of the concept (plan §3.14).
+
+import ma;
+import mb;
+// CHECK: msg-module-names.sverd:[[@LINE-1]]:1: error: 'Dup' is exported by 'ma' and by 'mb', both imported here
+import cpt;
+import ty;
+import third;
+
+fn main() -> i32 {
+    let s = Sq { s: 1.0 };
+    let a = total(&s);
+    // CHECK: error: 'Sq' does not satisfy 'T: Area', which 'total' requires
+    // CHECK: note: 'area(&Sq) -> f64' is in a module that declares neither the type nor the concept: the function belongs in one of their modules
+    return 0;
+}

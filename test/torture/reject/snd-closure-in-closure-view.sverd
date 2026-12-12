@@ -1,0 +1,13 @@
+// A closure calls another closure that returns a view of a captured array.
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(2);
+  let mut p = c.view();
+  {
+    let a = Array::<f64,1>::new(2);
+    let f = [&a]() -> View<f64,1> { return a.view(); };
+    let g = [f]() -> View<f64,1> { return f(); };
+    p => g();
+  }
+  return p[0] as i32;
+}
+// error: use of 'p' after 'a', which it refers to, went out of scope

@@ -1,0 +1,7 @@
+// The cycle is reported once and nothing recurses through the struct afterwards.
+// error: struct 'S' contains itself
+// struct that contains itself, then an impl of a concept for it
+struct S { s: S }
+concept K<T> { fn zero() -> T; }
+impl K<S> for S { fn zero() -> S { return S { s: 1 }; } }
+fn main() -> i32 { return 0; }

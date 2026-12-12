@@ -1,0 +1,16 @@
+// error: arguments 1 and 3 may overlap: both refer to 'a' and one of them is mutable
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+[[noinline]] fn dec(k: &mut isize) -> i64 { *k -= 3; return 0; }
+[[noinline]] fn two(w: View<i64, 1>, z: i64, v: View<mut i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..w.len() - 1 { s += w[i + 1]; v[i] = 7 + i as i64; s += w[i + 1] * 100; }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    a[..] = 0;
+    let mut k: isize = 4;
+    let r = two(a[..k], dec(&mut k), a[k..]);
+    unsafe { printf("%ld\n", r); }
+    return 0;
+}

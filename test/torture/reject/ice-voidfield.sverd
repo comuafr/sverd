@@ -1,0 +1,7 @@
+// A broken declaration (voidfield) and then a use of it (return E as i32;): refused with the declaration error, no crash.
+// error: 'void' is only allowed as a return type
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S { a: void }
+const E: isize = S::zero();
+fn main() -> i32 { return E as i32; }

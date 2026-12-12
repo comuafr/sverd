@@ -1,0 +1,10 @@
+// a &mut of an outer variable taken inside a parallel for
+// error: in a 'parallel for'
+[[noinline]] fn bump(p: &mut i64) { *p += 1; }
+fn main() -> i32 {
+    let mut n: i64 = 0;
+    parallel for i in 0..8 {
+        bump(&mut n);
+    }
+    return 0;
+}

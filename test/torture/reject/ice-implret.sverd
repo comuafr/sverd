@@ -1,0 +1,7 @@
+// A broken declaration (implret) and then a use of it (let w = W::<f(1)> { a: [0; 3] }; return 0;): refused with the declaration error, no crash.
+// error: function 'f' does not return a value on all paths
+const C: isize = 3;
+struct S { a: i32 }
+impl S { fn f(x: &S) -> i32 { } }
+struct W<N: isize> { a: [N]i32 }
+fn main() -> i32 { let w = W::<f(1)> { a: [0; 3] }; return 0; }

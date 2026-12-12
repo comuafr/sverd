@@ -1,0 +1,7 @@
+// A broken declaration (fgunk) and then a use of it (return 0;): refused with the declaration error, no crash.
+// error: unknown concept 'Nope'
+struct S { a: i32 }
+const C: isize = 3;
+fn f<T>(a: T) -> T where T: Nope { return a; }
+const D: S = S::A;
+fn main() -> i32 { return 0; }

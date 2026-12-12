@@ -1,0 +1,4 @@
+// error: expected '(' after 'fn'
+// A function type without parameter list.
+fn f(g: fn i32) -> i32 { return 0; }
+fn main() -> i32 { return 0; }

@@ -1,0 +1,13 @@
+// Element of a fixed array of views rebound to an inner-scope array.
+struct H { f: fn(f64) -> f64 }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut r = a.view();
+  let mut arr: [2]View<f64,1> = [a.view(), a.view()];
+  {
+    let b = Array::<f64,1>::new(4);
+    arr[1] => b.view();
+  }
+  return arr[1][0] as i32;
+}
+// error: use of 'arr' after 'b', which it refers to, went out of scope

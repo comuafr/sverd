@@ -1,0 +1,16 @@
+// a pure function returns a read view of its parameter: the caller writes the array with the view live, and later pure calls through the view must see the writes
+[[pure]] [[noinline]] fn tail(v: View<i64, 1>) -> View<i64, 1> { return v[1..]; }
+[[pure]] [[noinline]] fn head(v: View<i64, 1>) -> i64 { return v[0] + v[1]; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(4);
+    a[..] = 1;
+    let t = tail(a.view());
+    let x = head(t);
+    a[1] = 10;
+    let y = head(t);
+    a[2] = 20;
+    let z = head(t);
+    if x != 2 || y != 11 || z != 30 { return 1; }
+    if t.len() != 3 { return 2; }
+    return 0;
+}

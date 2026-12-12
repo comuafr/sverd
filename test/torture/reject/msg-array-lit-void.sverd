@@ -1,0 +1,7 @@
+// error: array element has no value
+// a void call in an array literal.
+fn v() { }
+fn main() -> i32 {
+    let a = [v(), v()];
+    return 0;
+}

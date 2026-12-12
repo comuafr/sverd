@@ -1,0 +1,14 @@
+// a closure that captures a copy of a read view of the array and is passed next to a mutable view of it
+// error: may overlap
+[[noinline]] fn run<F>(v: View<mut i64, 1>, f: F) -> i64 where F: fn(isize) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..v.len() { v[i] = 1; s += f(i); v[i] = 2; s += f(i); }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(4);
+    a[..] = 0;
+    let w = a.view();
+    let g = [w](i: isize) -> i64 { return w[i]; };
+    return run(a.view_mut(), g) as i32;
+}

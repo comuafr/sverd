@@ -1,0 +1,7 @@
+// A broken declaration (fdupparam) and then a use of it (let x = S::A; let y = [x]; return 0;): refused with the declaration error, no crash.
+// error: duplicate parameter 'a'
+struct S { a: i32 }
+const C: isize = 3;
+fn f(a: i32, a: i32) -> i32 { return a; }
+fn drop(s: &mut S) { }
+fn main() -> i32 { let x = S::A; let y = [x]; return 0; }

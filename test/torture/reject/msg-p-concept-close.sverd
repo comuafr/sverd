@@ -1,0 +1,4 @@
+// error: expected '}' to close the concept
+// A concept cut by the end of the file.
+fn main() -> i32 { return 0; }
+concept A<T> { fn f(x: T) -> T;

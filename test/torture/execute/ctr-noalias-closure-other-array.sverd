@@ -1,0 +1,20 @@
+// a closure that captured one array by reference called next to a mutable view of another array, and next to a section of the same array it does not touch (3.4: closures carry the roots of their captures)
+[[noinline]] fn run<F>(v: View<mut i64, 1>, f: &F) -> i64 where F: fn(isize) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..v.len() { v[i] = 1; s += f(i); v[i] = 2; s += f(i); }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(4);
+    let mut b = Array::<i64, 1>::new(4);
+    a[..] = 5; b[..] = 0;
+    let g = [&a](i: isize) -> i64 { return a[i]; };
+    let r = run(b.view_mut(), &g);
+    if r != 40 { return 1; }
+    let r2 = run(b.view_mut(), &g);
+    if r2 != 40 { return 2; }
+    a[0] = 100;
+    let r3 = run(b.view_mut(), &g);
+    if r3 != 40 + 190 { return 3; }
+    return 0;
+}

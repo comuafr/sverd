@@ -1,0 +1,6 @@
+// error: expected ';' after variable declaration
+// A let without semicolon.
+fn main() -> i32 {
+    let x = 1
+    return x;
+}

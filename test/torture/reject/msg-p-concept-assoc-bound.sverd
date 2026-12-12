@@ -1,0 +1,4 @@
+// error: expected 'identifier' as the concept the associated type satisfies
+// A bound that is not a name.
+concept A<T> { type R: 3; }
+fn main() -> i32 { return 0; }

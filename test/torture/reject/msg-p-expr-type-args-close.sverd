@@ -1,0 +1,4 @@
+// error: expected '>' after type arguments
+// Explicit type arguments not closed.
+fn f<T>(x: T) -> T where T: Copy { return x; }
+fn main() -> i32 { return f::<i32(3); }

@@ -1,0 +1,6 @@
+// error: expected 'identifier' as the name of the associated type
+// An impl whose associated type has no name.
+concept A<T> { type R; }
+struct S { x: i32 }
+impl A<S> for S { type 3 = i32; }
+fn main() -> i32 { return 0; }

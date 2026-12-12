@@ -1,0 +1,8 @@
+// A broken declaration (refref) and then a use of it (return E as i32;): refused with the declaration error, no crash.
+// error: a field cannot have a reference type
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S { a: &&i32 }
+const fn h(n: isize) -> isize { let s = S::A; return n; }
+const E: isize = h(2);
+fn main() -> i32 { return E as i32; }

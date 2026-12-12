@@ -1,0 +1,2 @@
+pub concept Area<T> { fn area(x: &T) -> f64; }
+pub fn total<T>(x: &T) -> f64 where T: Area { return area(x); }

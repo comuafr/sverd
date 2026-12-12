@@ -1,0 +1,4 @@
+// error: expected module name
+// module followed by a number.
+module 3;
+fn main() -> i32 { return 0; }

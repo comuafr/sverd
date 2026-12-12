@@ -1,0 +1,14 @@
+// A closure returning the view it captured by &mut, then the view rebound while the array lives.
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(2);
+  let mut b = Array::<f64,1>::new(2);
+  a[0] = 5.0; b[0] = 6.0;
+  let mut r = a.view();
+  let f = [&mut r]() -> View<f64,1> { return *r; };
+  let w = f();
+  if w[0] != 5.0 { return 1; }
+  let mut w2 = f();
+  w2 => b.view();
+  if w2[0] != 6.0 || w[0] != 5.0 { return 2; }
+  return 0;
+}

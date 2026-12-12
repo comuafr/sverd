@@ -1,0 +1,13 @@
+// A view rebound to a loop-body array is read on the next iteration.
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut r = c.view();
+  let mut s = 0.0;
+  for i in 0..3 {
+    if i > 0 { s += r[0]; }
+    let b = Array::<f64,1>::new(4);
+    r => b.view();
+  }
+  return s as i32;
+}
+// error: use of 'r' after 'b', which it refers to, went out of scope

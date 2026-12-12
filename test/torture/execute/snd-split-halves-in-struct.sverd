@@ -1,0 +1,12 @@
+// split_at halves held in a struct and rebound from each other.
+struct P { l: View<f64,1>, r: View<f64,1> }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(6);
+  for i in 0..6 { a[i] = i as f64; }
+  let s = a.view().split_at(2);
+  let mut p = P { l: s.left, r: s.right };
+  if p.l.extent(0) != 2 || p.r.extent(0) != 4 { return 1; }
+  p.l => p.r;
+  if p.l[0] != 2.0 { return 2; }
+  return 0;
+}

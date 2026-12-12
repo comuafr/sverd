@@ -1,0 +1,7 @@
+// error: cannot pass 'u8' to a variadic function
+// a u8 in a variadic call.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    unsafe { printf("%d\n", 3u8); }
+    return 0;
+}

@@ -1,0 +1,13 @@
+// a pure lambda that reads a captured array by reference: what it reads changes between calls
+[[noinline]] fn twice<F>(f: &F, i: isize) -> i64 where F: fn(isize) -> i64 { return f(i) + f(i); }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(3);
+    a[..] = 4;
+    let r1 = [&a](i: isize) -> i64 { return a[i]; };
+    let x = twice(&r1, 1);
+    a[1] = 9;
+    let y = twice(&r1, 1);
+    if x != 8 { return 1; }
+    if y != 18 { return 2; }
+    return 0;
+}

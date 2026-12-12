@@ -1,0 +1,4 @@
+// error: expected 'string literal' after 'extern'
+// Extern followed by something else than a string.
+extern fn f();
+fn main() -> i32 { return 0; }

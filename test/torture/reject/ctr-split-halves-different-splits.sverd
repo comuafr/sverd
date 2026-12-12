@@ -1,0 +1,12 @@
+// halves of two different split_at results of the same array
+// error: may overlap
+[[noinline]] fn two(w: View<i64, 1>, v: View<mut i64, 1>) -> i64 {
+    return w[0] + v[0];
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    a[..] = 0;
+    let s = a.split_at(4);
+    let t = a.split_at(1);
+    return two(t.left, s.right) as i32;
+}

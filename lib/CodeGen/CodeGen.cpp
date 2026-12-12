@@ -343,7 +343,9 @@ public:
       ParamTys.push_back(llvm::PointerType::getUnqual(C));
       ParamAttrs.push_back(llvm::AttributeSet::get(C, AB));
       RetTy = llvm::Type::getVoidTy(C);
-    } else if (F->IsExternC) {
+    } else {
+      // On every function, C or not: a call through a function pointer
+      // cannot tell them apart, and the two sides must agree.
       addCExtension(RetAttrs, FT->getResult());
     }
 
@@ -369,8 +371,7 @@ public:
             AB.addAttribute(llvm::Attribute::ReadOnly);
           addReferenceAttrs(AB, R->getPointee());
         }
-        if (F->IsExternC)
-          addCExtension(AB, T);
+        addCExtension(AB, T);
         ParamTys.push_back(convertType(T));
         ParamAttrs.push_back(llvm::AttributeSet::get(C, AB));
         break;
@@ -1522,8 +1523,7 @@ class CodeGenFunction {
       } else if (Kind == ArgKind::Indirect) {
         ParamTys.push_back(B.getPtrTy());
       } else {
-        // The callee may be a C function, which expects small integers
-        // extended; a Sverd one does not mind.
+        // As on the function itself, C or not.
         ParamTys.push_back(CGM.convertType(P));
         ParamAttrs.resize(ParamTys.size() - 1);
         llvm::AttrBuilder AB(CGM.C);
@@ -1535,8 +1535,12 @@ class CodeGenFunction {
     emitCallArgs(E->Args, Kinds, Args);
     llvm::CallInst *Call = B.CreateCall(
         llvm::FunctionType::get(RetTy, ParamTys, false), Callee, Args);
+    llvm::AttrBuilder RetAttrs(CGM.C);
+    if (!FT->getResult()->isAggregate())
+      CGM.addCExtension(RetAttrs, FT->getResult());
     Call->setAttributes(llvm::AttributeList::get(
-        CGM.C, llvm::AttributeSet(), llvm::AttributeSet(), ParamAttrs));
+        CGM.C, llvm::AttributeSet(), llvm::AttributeSet::get(CGM.C, RetAttrs),
+        ParamAttrs));
     Call->setDoesNotThrow();
     return Call->getType()->isVoidTy() ? nullptr : Call;
   }

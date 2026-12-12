@@ -1,0 +1,7 @@
+// A broken declaration (dupfield) and then a use of it (let s = S::A; return s.get();): refused with the declaration error, no crash.
+// error: duplicate field 'a'
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S { a: i32, a: f64 }
+impl S { fn get(s: &S) -> i32 { return s.a; } }
+fn main() -> i32 { let s = S::A; return s.get(); }

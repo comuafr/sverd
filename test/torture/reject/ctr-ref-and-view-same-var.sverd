@@ -1,0 +1,8 @@
+// a mutable reference to the struct that owns an array, next to a view of that array
+// error: may overlap
+struct S { a: Array<i64, 1>, k: i64 }
+[[noinline]] fn f(s: &mut S, v: View<i64, 1>) -> i64 { s.a[0] = 1; let r = v[0]; s.a[0] = 2; return r; }
+fn main() -> i32 {
+    let mut s = S { a: Array::<i64, 1>::new(4), k: 0 };
+    return f(&mut s, s.a.view()) as i32;
+}

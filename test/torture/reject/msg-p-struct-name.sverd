@@ -1,0 +1,4 @@
+// error: expected 'identifier' as struct name
+// A struct without a name.
+struct 3 { x: i32 }
+fn main() -> i32 { return 0; }

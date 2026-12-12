@@ -1,0 +1,23 @@
+// RUN: rm -rf %t.d && mkdir -p %t.d && cp %sverdc %t.d/sverdc
+// RUN: %not %t.d/sverdc %s -o %t.d/prog 2> %t.err
+// RUN: %FileCheck %s --check-prefix=NORT --input-file=%t.err
+// RUN: %not env PATH=/nonexistent %sverdc %s -o %t.d/prog 2> %t.err
+// RUN: %FileCheck %s --check-prefix=NOCC --input-file=%t.err
+// RUN: %not env TMPDIR=/nonexistent %sverdc %s -o %t.d/prog 2> %t.err
+// RUN: %FileCheck %s --check-prefix=NOTMP --input-file=%t.err
+// RUN: bash -c '%sverdc --build-dir %t.d/b --interfaces %t.d/i %s -o %t.d/prog 2> %t.err; test $? -eq 2'
+// RUN: %FileCheck %s --check-prefix=BDINT --input-file=%t.err
+// RUN: bash -c '%sverdc --build-dir %t.d/b --emit-interface %t.d/i %s -o %t.d/prog 2> %t.err; test $? -eq 2'
+// RUN: %FileCheck %s --check-prefix=BDEMIT --input-file=%t.err
+
+// Driver messages of the link step and of option combinations that no other
+// test provokes: no runtime library next to the compiler, no C compiler in
+// PATH, no usable temporary directory, --build-dir with --interfaces.
+
+// NORT: sverdc: error: runtime library libsverd_rt.a not found next to the compiler
+// NOCC: sverdc: error: no C compiler found to link with
+// NOTMP: sverdc: error: cannot create a temporary file: No such file or directory
+// BDINT: sverdc: error: '--build-dir' goes without '--interfaces' and '--emit-interface'
+// BDEMIT: sverdc: error: '--build-dir' goes without '--interfaces' and '--emit-interface'
+
+fn main() -> i32 { return 0; }

@@ -1,0 +1,4 @@
+// error: 'export_name' does not apply
+// export_name on a generic function.
+[[export_name("g")]] fn g<T>(x: T) -> T where T: Copy { return x; }
+fn main() -> i32 { return 0; }

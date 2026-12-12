@@ -1,0 +1,14 @@
+// error: use of 'k' after 'a', which it refers to, went out of scope
+struct H { v: View<f64,1> }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(2);
+  let mut k = H { v: c.view() };
+  let rk = &k;
+  {
+    let mut a = Array::<f64,1>::new(2);
+    k = H { v: a.view() };
+    let w = H { v: rk.v };
+    k = w;
+  }
+  return k.v[0] as i32;
+}

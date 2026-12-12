@@ -1,0 +1,7 @@
+// A broken declaration (implbody) and then a use of it (let s = S::A; let t = gen(&s); return 0;): refused with the declaration error, no crash.
+// error: no field 'zz' in struct 'S'
+const C: isize = 3;
+struct S { a: i32 }
+impl S { fn f(x: &S) -> i32 { return x.zz; } }
+fn gen<T>(x: &T) -> T where T: Clone { return x.clone(); }
+fn main() -> i32 { let s = S::A; let t = gen(&s); return 0; }

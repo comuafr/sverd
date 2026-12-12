@@ -1,0 +1,12 @@
+// A closure that owns an array returns a view of it; the closure dies first.
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(2);
+  let mut p = c.view();
+  {
+    let a = Array::<f64,1>::new(2);
+    let f = [a]() -> View<f64,1> { return a.view(); };
+    p => f();
+  }
+  return p[0] as i32;
+}
+// error: use of 'p' after 'f', which it refers to, went out of scope

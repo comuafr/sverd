@@ -1,0 +1,8 @@
+// error: cannot pass 'f32' to a variadic function
+// f32 needs a cast to f64 in a variadic call.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let x: f32 = 1.5;
+    unsafe { printf("%f\n", x); }
+    return 0;
+}

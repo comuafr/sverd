@@ -1,0 +1,31 @@
+// index arithmetic with negative steps and empty or single-element ranges, including n = 0: n - 1 - i, descending loops with inclusive bounds
+[[noinline]] fn rev(a: View<mut i64, 1>) {
+    let n = a.len();
+    for i in 0..n / 2 { let t = a[i]; a[i] = a[n - 1 - i]; a[n - 1 - i] = t; }
+}
+[[noinline]] fn down(a: View<i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    let mut w: i64 = 1;
+    for i in a.len() - 1..=0 step -1 { s += a[i] * w; w += 1; }
+    return s;
+}
+[[noinline]] fn odd(a: View<i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    for i in a.len() - 1..0 step -2 { s = s * 10 + a[i]; }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(5);
+    for i in 0..5 { a[i] = i as i64 + 1; }
+    if down(a) != 5 + 8 + 9 + 8 + 5 { return 1; }
+    if odd(a) != 53 { return 2; }
+    rev(a.view_mut());
+    if a[0] != 5 || a[4] != 1 || a[2] != 3 { return 3; }
+    let e = Array::<i64, 1>::new(0);
+    if down(e) != 0 { return 4; }
+    let mut o = Array::<i64, 1>::new(1);
+    o[0] = 7;
+    rev(o.view_mut());
+    if down(o) != 7 || odd(o) != 0 { return 5; }
+    return 0;
+}

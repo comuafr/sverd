@@ -1,0 +1,9 @@
+// a fixed array declared outside the loop is a variable, not heap memory: writing its elements is refused
+// error: cannot write to 't' in a 'parallel for'
+fn main() -> i32 {
+    let mut t = [0i64, 0, 0, 0, 0, 0, 0, 0];
+    parallel for i in 0..8 {
+        t[i] = i as i64;
+    }
+    return 0;
+}

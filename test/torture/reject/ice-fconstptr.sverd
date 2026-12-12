@@ -1,0 +1,9 @@
+// A broken declaration (fconstptr) and then a use of it (let t = gen(S::A); return 0;): refused with the declaration error, no crash.
+// error: an 'unsafe' block is not allowed in a const fn
+struct S { a: i32 }
+const C: isize = 3;
+const fn f(a: i32) -> i32 { unsafe { return a; } }
+concept K<T> { fn zero() -> T; }
+impl K<S> for S { fn zero() -> S { return S::A; } }
+fn gen<T>(x: T) -> T where T: K { return T::zero(); }
+fn main() -> i32 { let t = gen(S::A); return 0; }

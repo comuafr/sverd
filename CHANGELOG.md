@@ -972,3 +972,21 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Décision prise seul** : l'extension de la propagation des racines à tout argument qui permet d'écrire une référence ou une vue, et aux captures `&mut` d'une closure appelée. Elle est prudente : elle peut refuser un programme juste où la closure ne range rien.
 - **À trancher, non corrigé** : visibilité des champs entre modules (§13, point 28) ; appel à travers `&closure` (point 29) ; `fma`, `min`, `max`, `pow`, `hypot` sur des tableaux (point 30).
 - **Signalé, non corrigé** : `*r => b.view()` à travers `let r = &mut v` local refusé alors que `b` vit plus longtemps que `v` ; `put(&mut r, a.view())` avec `r` une vue de `a` refusé pour recouvrement ; `Pair::norm(&r)` ne trouve pas une fonction d'un `impl Pair<f64, f64>` (il faut `Pair::<f64, f64>::norm`) ; messages : `try` dans `main`, « cannot move ... out of a field » pour une capture, un `return` final manquant signalé au nom de la fonction, usage après move d'un `T` sans mention de `Copy` ; un enum non `pub` nommé dans un motif depuis un autre module (déjà noté à la troisième vague).
+
+**Suite du tour 45 : sixième vague**
+
+**Fait** :
+- **Quatre agents Sonnet** : seconde chasse aux trous de sûreté (ASan pour juge), promesses faites à LLVM qu'un programme sans `unsafe` peut rompre, diagnostics qu'aucun test n'attendait (85 tests, un message chacun), plantages sur des déclarations à moitié construites après une erreur (340 000 compilations sur un compilateur avec ASan). En plus : l'IR de tous les programmes de la suite passé par `opt -passes=verify,lint`. Le dépôt passe de 1937 à 2160 tests, tous verts.
+- **Bogues trouvés et corrigés**, chacun avec un test `fix-*` :
+  - code faux à `-O2` sans `unsafe`, par `noalias` : `two(a[..k], dec(&mut k), a[k..])` (sections jugées disjointes alors qu'un argument change `k` entre les deux) ; moitié d'un `split_at` gardée d'un tour de boucle et passée avec une moitié du `split_at` du tour suivant ;
+  - sûreté mémoire, sept variantes d'un même trou : une référence vers une vue ou un détenteur (`let rr = &r`, une closure `[&mut r]` qui rend `*r`) gardait les anciennes racines quand la variable était ensuite réaffectée à un tableau de portée plus courte ;
+  - plantage : débordement de pile après « struct 'S' contains itself » dès que `S` servait dans un `impl`, une constante ou un `const fn` ;
+  - IR : `signext`/`zeroext` à l'appel par pointeur de fonction mais pas sur la fonction appelée (LLVM exige l'accord des deux côtés) ; ils sont maintenant sur toutes les fonctions ;
+  - diagnostic : `module m` sans `;` avalait la déclaration suivante.
+- Un test de la deuxième vague (`kern-bignum`) passait trois fois le même tableau à des paramètres `noalias` dans un `unsafe` : comportement indéfini, réécrit.
+- `docs/PLAN.md` : précisions §3.4 (propagation des racines, exception des sections, moitiés d'un `split_at`), §13 point 25.
+
+**Écarts** :
+- **Décisions prises seul** : l'exception des sections à même borne limitée aux appels dont aucun argument n'appelle ni ne déplace (plus strict : `two(a[..k], f(x), a[k..])` demande maintenant `unsafe` ou un `let`) ; la propagation des racines à ce qui se réfère à une variable réaffectée (prudente, peut refuser un programme juste).
+- **Signalé, non corrigé** : la variable d'un `reduce` lue à travers `&s` prise avant la boucle (§13, point 25) ; note de cohérence placée sur l'exigence du concept et non sur la fonction en cause ; `&A` d'une constante nommée dit « temporary value » ; erreur de `m::S { ... }` placée sur `S` ; « must return a 'i32' » ; `'--build-dir' goes without ...` ; un type d'`impl` affiché avec son paramètre non substitué.
+- **Diagnostics que l'agent n'a pas su déclencher** (code mort probable, à revoir) : « expected a type, not a value » (`Sema.cpp:120`), « a variant cannot carry a 'void' », « a range is only allowed as an index », « the clone of an array is not supported in ... », trois `expect` du parseur (constructeur de type, liste de captures), quatre « cannot be evaluated at compile time » de l'interpréteur, « refers to a temporary that no longer exists » de l'élaboration.

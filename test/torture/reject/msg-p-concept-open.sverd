@@ -1,0 +1,4 @@
+// error: expected '{' to open the concept
+// A concept without a body.
+concept A<T> fn f(x: T) -> T;
+fn main() -> i32 { return 0; }

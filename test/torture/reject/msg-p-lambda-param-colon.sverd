@@ -1,0 +1,6 @@
+// error: expected ':' after parameter name
+// A lambda parameter without type.
+fn main() -> i32 {
+    let f = [](x i32) -> i32 { return 1; };
+    return 0;
+}

@@ -1,0 +1,23 @@
+// a read-only reference parameter (readonly) to a variable the caller writes between calls, and a view next to an unrelated mutable view
+[[noinline]] fn rd(p: &i64) -> i64 { return *p * 2; }
+[[noinline]] fn rdv(v: View<i64, 1>) -> i64 { return v[0] + v[1]; }
+[[noinline]] fn wr(o: View<mut i64, 1>, v: View<i64, 1>) { for i in 0..o.len() { o[i] = v[i] + 1; o[i] += v[i]; } }
+fn main() -> i32 {
+    let mut x: i64 = 3;
+    let a = rd(&x);
+    x = 10;
+    let b = rd(&x);
+    let mut arr = Array::<i64, 1>::new(4);
+    let mut brr = Array::<i64, 1>::new(4);
+    for i in 0..4 { arr[i] = i as i64; brr[i] = 100; }
+    let c = rdv(arr);
+    wr(brr.view_mut(), arr);
+    let d = rdv(brr);
+    arr[0] = 50;
+    let e = rdv(arr);
+    if a != 6 || b != 20 { return 1; }
+    if c != 1 { return 2; }
+    if d != 4 { return 3; }
+    if e != 51 { return 4; }
+    return 0;
+}

@@ -1,0 +1,4 @@
+// error: expected ';' after the associated type
+// An associated type without its semicolon.
+concept A<T> { type R: Copy }
+fn main() -> i32 { return 0; }

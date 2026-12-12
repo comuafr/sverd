@@ -492,6 +492,7 @@ void Sema::declareStructs(TranslationUnit &TU) {
   enum State { Unvisited, InProgress, Done };
   std::map<const void *, State> States;
   std::vector<EnumDecl *> Broken, Stack;
+  std::vector<StructDecl *> BrokenStructs, StructStack;
   auto Visit = [&](auto &&Self, StructDecl *S, EnumDecl *E) -> void {
     const void *Key = S ? static_cast<const void *>(S) : E;
     State &St = States[Key];
@@ -503,6 +504,8 @@ void Sema::declareStructs(TranslationUnit &TU) {
       else
         Diags.error(E->Loc, "enum '" + E->Name + "' contains itself");
       Broken.insert(Broken.end(), Stack.begin(), Stack.end());
+      BrokenStructs.insert(BrokenStructs.end(), StructStack.begin(),
+                           StructStack.end());
       return;
     }
     St = InProgress;
@@ -515,8 +518,10 @@ void Sema::declareStructs(TranslationUnit &TU) {
         Self(Self, nullptr, ET->getDecl());
     };
     if (S) {
+      StructStack.push_back(S);
       for (FieldDecl *F : S->Fields)
         Inner(F->Ty);
+      StructStack.pop_back();
     } else {
       Stack.push_back(E);
       for (const EnumDecl::Variant &V : E->Variants)
@@ -536,6 +541,9 @@ void Sema::declareStructs(TranslationUnit &TU) {
   for (EnumDecl *E : Broken)
     for (EnumDecl::Variant &V : E->Variants)
       V.Payload.assign(V.Payload.size(), Ctx.getError());
+  for (StructDecl *S : BrokenStructs)
+    for (FieldDecl *F : S->Fields)
+      F->Ty = Ctx.getError();
 }
 
 Type *Sema::lookupNamedType(llvm::StringRef Name) const {

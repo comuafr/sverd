@@ -1,0 +1,6 @@
+// error: expected 'in' after loop variable
+// A for loop without 'in'.
+fn main() -> i32 {
+    for i 0..3 { }
+    return 0;
+}

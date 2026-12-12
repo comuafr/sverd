@@ -1,0 +1,8 @@
+// A broken declaration (gwhere) and then a use of it (let s = S::A; let t = gen(s); return 0;): refused with the declaration error, no crash.
+// error: a 'where' clause on a struct is not supported yet
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S<N: isize> where N > 0 { a: [N]i32 }
+concept K<T> { fn zero() -> T; }
+fn gen<T>(x: T) -> T where T: K { return T::zero(); }
+fn main() -> i32 { let s = S::A; let t = gen(s); return 0; }

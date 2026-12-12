@@ -1,0 +1,12 @@
+// A closure with a captured &mut r stores its view argument; the array outlives every read.
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(4);
+  let mut b = Array::<f64,1>::new(4);
+  a[0] = 1.0; b[0] = 2.0;
+  let mut r = a.view();
+  let f = [&mut r](x: View<f64,1>) { *r => x; };
+  if r[0] != 1.0 { return 1; }
+  f(b.view());
+  if r[0] != 2.0 { return 2; }
+  return 0;
+}

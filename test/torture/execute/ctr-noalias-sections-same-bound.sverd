@@ -1,0 +1,27 @@
+// v[..k] and v[k..] with a run-time k, one of them mutable, in a callee whose parameters are noalias: store/load forwarding must stay inside each half (3.4 rule 1)
+[[noinline]] fn mix(w: View<i64, 1>, v: View<mut i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..w.len() {
+        s += w[i];
+        v[i] = 100 + i as i64;
+        s += w[i] * 1000;
+    }
+    return s;
+}
+[[noinline]] fn pick(n: isize) -> isize { return n / 2; }
+fn main() -> i32 {
+    let n: isize = 12;
+    let mut a = Array::<i64, 1>::new(n);
+    for i in 0..n { a[i] = i as i64; }
+    let k = pick(n);
+    let r = mix(a[..k], a[k..]);
+    // w = 0..5 untouched; v = a[6..12] becomes 100..105
+    if r != 15 + 15000 { return 1; }
+    for i in 0..k { if a[i] != i as i64 { return 2; } }
+    for i in 0..k { if a[k + i] != 100 + i as i64 { return 3; } }
+    // swap the roles: the written half is the first one
+    let r2 = mix(a[k..], a[..k]);
+    if r2 != 615 + 615000 { return 4; }
+    for i in 0..k { if a[i] != 100 + i as i64 { return 5; } }
+    return 0;
+}

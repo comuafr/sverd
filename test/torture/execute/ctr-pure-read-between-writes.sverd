@@ -1,0 +1,27 @@
+// a pure function that reads through a view is called again after the caller wrote the array: it must not be hoisted or merged (memory(argmem: read))
+[[pure]] [[noinline]] fn at(v: View<i64, 1>, i: isize) -> i64 { return v[i]; }
+[[pure]] [[noinline]] fn sum2(v: View<i64, 1>) -> i64 { return v[0] + v[v.len() - 1]; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(6);
+    a[..] = 1;
+    let mut s: i64 = 0;
+    for i in 0..6 {
+        s += at(a, 3);
+        a[3] = a[3] + 1;
+        s += at(a, 3) * 100;
+        a[i] += 10;
+    }
+    // a[3] before each pass: 1, 12 (after +1 and +10 at i=3, passes 0..2 give 1+1=2...) recomputed below
+    let mut b = [1i64, 1, 1, 1, 1, 1];
+    let mut w: i64 = 0;
+    for i in 0..6 { w += b[3]; b[3] += 1; w += b[3] * 100; b[i] += 10; }
+    if s != w { return 1; }
+    let x = sum2(a);
+    a[0] = 1000;
+    let y = sum2(a);
+    a[5] = 2000;
+    let z = sum2(a);
+    if y - x != 1000 - 11 { return 2; }
+    if z - y != 2000 - 11 { return 3; }
+    return 0;
+}

@@ -18,8 +18,8 @@ pub fn apply(f: fn(f64) -> f64, x: f64) -> f64 { return f(x); }
 
 // Small integers are extended, as a C callee expects.
 pub fn narrow(f: fn(i8, u16, bool) -> i8) -> i8 { return f(1, 2, true); }
-// CHECK-LABEL: define i8 @_Sv11fn_pointers6narrowFctbEc(ptr %f)
-// CHECK: call i8 %{{.*}}(i8 signext 1, i16 zeroext 2, i1 zeroext true)
+// CHECK-LABEL: define signext i8 @_Sv11fn_pointers6narrowFctbEc(ptr %f)
+// CHECK: call signext i8 %{{.*}}(i8 signext 1, i16 zeroext 2, i1 zeroext true)
 
 // Aggregates: expanded when small, through pointers when large, as for a
 // direct call.
@@ -43,3 +43,9 @@ pub fn known(x: f64) -> f64 { return apply(sq, x); }
 // OPT-NEXT: entry:
 // OPT-NEXT:   [[R:%.*]] = fmul contract double %x, %x
 // OPT-NEXT:   ret double [[R]]
+
+// The function a pointer may designate carries the same extensions as the
+// call: LLVM requires both sides to agree.
+[[noinline]] fn low(a: i8, b: u16, c: bool) -> i8 { return a; }
+pub fn pass() -> i8 { return narrow(low); }
+// CHECK: define internal signext i8 @{{.*}}3low{{.*}}(i8 signext %a, i16 zeroext %b, i1 zeroext %c)

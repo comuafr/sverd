@@ -1,0 +1,7 @@
+// A broken declaration (unkfield) and then a use of it (return D.a;): refused with the declaration error, no crash.
+// error: unknown type 'Nope'
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S { a: Nope, b: i32 }
+const D: S = S { a: 1 };
+fn main() -> i32 { return D.a; }

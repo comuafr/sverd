@@ -1,0 +1,7 @@
+// A broken declaration (gvalparam) and then a use of it (let w = W { s: S::A, t: S::A }; let x = w.s; let y = w.s; re): refused with the declaration error, no crash.
+// error: a value parameter that is not an 'isize' is not supported yet
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S<N: f64> { a: [N]i32 }
+struct W { s: S, t: S }
+fn main() -> i32 { let w = W { s: S::A, t: S::A }; let x = w.s; let y = w.s; return 0; }

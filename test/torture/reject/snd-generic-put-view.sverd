@@ -1,0 +1,12 @@
+// put<T>(&mut T, T) instantiated with View stores a view of an inner array.
+fn put<T>(o: &mut T, x: T) { *o = x; }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(2);
+  let mut r = c.view();
+  {
+    let b = Array::<f64,1>::new(2);
+    put(&mut r, b.view());
+  }
+  return r[0] as i32;
+}
+// error: use of 'r' after 'b', which it refers to, went out of scope

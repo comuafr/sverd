@@ -1,0 +1,7 @@
+// A broken declaration (arrunk) and then a use of it (return E as i32;): refused with the declaration error, no crash.
+// error: use of undeclared identifier 'Q'
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S { a: [Q]i32 }
+const E: isize = -S { a: 1 };
+fn main() -> i32 { return E as i32; }

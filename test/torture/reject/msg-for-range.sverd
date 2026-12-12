@@ -1,0 +1,6 @@
+// error: expected '..' or '..=' in loop range
+// a for over a plain integer.
+fn main() -> i32 {
+    for i in 0 { }
+    return 0;
+}

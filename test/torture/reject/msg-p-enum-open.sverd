@@ -1,0 +1,4 @@
+// error: expected '{' after enum name
+// An enum without a body.
+enum E A
+fn main() -> i32 { return 0; }

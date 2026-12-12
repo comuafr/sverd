@@ -1,0 +1,11 @@
+// A closure returns a reference to its own by-copy capture; the closure dies first.
+fn main() -> i32 {
+  let k: i32 = 5;
+  let mut p = &k;
+  {
+    let f = [k]() -> &i32 { return &k; };
+    p = f();
+  }
+  return *p;
+}
+// error: use of 'p' after 'f', which it refers to, went out of scope

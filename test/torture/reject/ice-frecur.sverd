@@ -1,0 +1,7 @@
+// A broken declaration (frecur) and then a use of it (return E as i32;): refused with the declaration error, no crash.
+// error: 'S::A' is not a value
+struct S { a: i32 }
+const C: isize = 3;
+const fn f(a: i32) -> i32 { return f(a); }
+const E: isize = ([S::A, S::A])[1].a;
+fn main() -> i32 { return E as i32; }

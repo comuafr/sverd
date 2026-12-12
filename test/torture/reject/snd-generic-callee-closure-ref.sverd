@@ -1,0 +1,13 @@
+// A generic function receives &closure that stores its view argument into a captured &mut r.
+fn call<F>(f: &F, x: View<f64,1>) where F: fn(View<f64,1>) { f(x); }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut r = a.view();
+  let f = [&mut r](x: View<f64,1>) { *r => x; };
+  {
+    let b = Array::<f64,1>::new(4);
+    call(&f, b.view());
+  }
+  return r[0] as i32;
+}
+// error: use of 'r' after 'b', which it refers to, went out of scope

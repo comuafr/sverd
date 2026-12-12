@@ -1,0 +1,7 @@
+// an Option of a mutable reference in a pure function's parameter
+// error: cannot take a
+[[pure]] fn f(o: Option<&mut i64>) -> i64 { return 0; }
+fn main() -> i32 {
+    let mut x: i64 = 1;
+    return f(Option::Some(&mut x)) as i32;
+}

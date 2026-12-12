@@ -1,0 +1,5 @@
+// The missing ';' is reported where it is missing: the declaration used to
+// swallow everything up to the next ';'.
+// error: fix-module-missing-semicolon.sverd:5:1: error: expected ';' after module declaration
+module m
+fn main() -> i32 { return 0; }

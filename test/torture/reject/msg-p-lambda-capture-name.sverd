@@ -1,0 +1,6 @@
+// error: expected 'identifier' as captured variable
+// A capture that is not a name.
+fn main() -> i32 {
+    let f = [&](x: i32) -> i32 { return x; };
+    return 0;
+}

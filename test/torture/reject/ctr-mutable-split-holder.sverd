@@ -1,0 +1,9 @@
+// the halves of a Split held in a mutable variable are not known apart: the variable may be reassigned between the two uses
+// error: may overlap
+[[noinline]] fn two(w: View<i64, 1>, v: View<mut i64, 1>) -> i64 { return w[0] + v[0]; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    a[..] = 0;
+    let mut s = a.split_at(4);
+    return two(s.left, s.right) as i32;
+}

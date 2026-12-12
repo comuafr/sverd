@@ -1,0 +1,6 @@
+// error: expected '}' to close the match
+// A match cut by the end of the file.
+enum E { A, B }
+fn main() -> i32 {
+    let e = E::A;
+    match e { E::A => { } 

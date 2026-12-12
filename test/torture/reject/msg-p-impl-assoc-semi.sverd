@@ -1,0 +1,6 @@
+// error: expected ';' after the associated type
+// An impl whose associated type has no semicolon.
+concept A<T> { type R; }
+struct S { x: i32 }
+impl A<S> for S { type R = i32 }
+fn main() -> i32 { return 0; }

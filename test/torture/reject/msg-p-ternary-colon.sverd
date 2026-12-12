@@ -1,0 +1,6 @@
+// error: expected ':' in conditional expression
+// A ternary without its colon.
+fn main() -> i32 {
+    let x = true ? 1 2;
+    return 0;
+}

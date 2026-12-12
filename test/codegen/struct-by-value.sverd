@@ -20,7 +20,7 @@ pub fn add(p: Point, q: Point) -> Point {
 // CHECK: define void @_Sv15struct_by_value3add5Point5Point(ptr noalias sret(%struct.Point) align 8 %result, double %p.0, double %p.1, double %q.0, double %q.1)
 
 pub fn flip(f: Flags) -> bool { return !f.on; }
-// CHECK: define i1 @_Sv15struct_by_value4flip5Flags(i1 %f.0, i8 %f.1)
+// CHECK: define zeroext i1 @_Sv15struct_by_value4flip5Flags(i1 %f.0, i8 %f.1)
 
 // A large one is passed by pointer to a copy the caller makes.
 pub fn total(b: Big) -> f64 {

@@ -1,0 +1,9 @@
+// error: belongs to the impl of
+// a qualified call whose type arguments the impl does not match.
+struct W<T> { x: T }
+impl<T> W<Option<T>> { fn get(w: &W<Option<T>>) -> i32 { return 1; } }
+fn main() -> i32 {
+    let w = W::<i32> { x: 1 };
+    let y = W::<i32>::get(&w);
+    return 0;
+}

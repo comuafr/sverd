@@ -1,0 +1,13 @@
+// a closure that captured an array by reference, called with a mutable view of the same array: the closure carries the roots of its captures (3.4 rule 1)
+// error: may overlap
+[[noinline]] fn run<F>(v: View<mut i64, 1>, f: &F) -> i64 where F: fn(isize) -> i64 {
+    let mut s: i64 = 0;
+    for i in 0..v.len() { v[i] = 1; s += f(i); v[i] = 2; s += f(i); }
+    return s;
+}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(4);
+    a[..] = 0;
+    let g = [&a](i: isize) -> i64 { return a[i]; };
+    return run(a.view_mut(), &g) as i32;
+}

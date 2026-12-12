@@ -1,0 +1,5 @@
+// error: expected 'fn' in impl block
+// a struct inside an impl block.
+struct S { x: i32 }
+impl S { struct T { } }
+fn main() -> i32 { return 0; }

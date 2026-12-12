@@ -1,0 +1,20 @@
+// parallel for writing one column of a matrix and reading another, each column its own memory; the multi-index form over a nest
+[[noinline]] fn advance(dst: View<mut f64, 2>, src: View<f64, 2>) {
+    parallel for j in 0..dst.extent(1), i in 0..dst.extent(0) {
+        dst[i, j] = src[i, j] * 2.0 + 1.0;
+    }
+}
+fn main() -> i32 {
+    let m: isize = 7; let n: isize = 5;
+    let mut a = Array::<f64, 2>::new(m, n);
+    let mut b = Array::<f64, 2>::new(m, n);
+    for j in 0..n { for i in 0..m { a[i, j] = (i * 10 + j) as f64; b[i, j] = 0.0; } }
+    advance(b.view_mut(), a.view());
+    for j in 0..n { for i in 0..m { if b[i, j] != (i * 10 + j) as f64 * 2.0 + 1.0 { return 1; } } }
+    // empty extents
+    let e = Array::<f64, 2>::new(0, n);
+    let mut f = Array::<f64, 2>::new(0, n);
+    advance(f.view_mut(), e.view());
+    if f.len() != 0 { return 2; }
+    return 0;
+}

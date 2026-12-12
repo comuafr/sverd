@@ -1,0 +1,7 @@
+// a pure function cannot take a &mut: its memory effects would be promised to LLVM
+// error: cannot take a
+[[pure]] fn f(p: &mut i64) -> i64 { return *p; }
+fn main() -> i32 {
+    let mut x: i64 = 1;
+    return f(&mut x) as i32 - 1;
+}

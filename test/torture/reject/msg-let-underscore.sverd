@@ -1,0 +1,6 @@
+// error: '_' is not a name
+// a let binding named _.
+fn main() -> i32 {
+    let _ = 3;
+    return 0;
+}

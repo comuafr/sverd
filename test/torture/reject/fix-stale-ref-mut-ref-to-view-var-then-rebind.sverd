@@ -1,0 +1,14 @@
+// error: use of 'w' after 'a', which it refers to, went out of scope
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut r = c.view();
+  let rr = &mut r;
+  let mut w = c.view();
+  {
+    let mut a = Array::<f64,1>::new(4);
+    a[0] = 7.0;
+    r => a.view();
+    w => *rr;
+  }
+  return w[0] as i32;
+}

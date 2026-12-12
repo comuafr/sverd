@@ -1,0 +1,6 @@
+// error: expected ';' after 'continue'
+// Continue without semicolon.
+fn main() -> i32 {
+    while true { continue }
+    return 0;
+}

@@ -1,0 +1,7 @@
+// A broken declaration (enumempty) and then a use of it (let w = W::<S> { a: [0; 3] }; return 0;): refused with the declaration error, no crash.
+// error: enum 'S' has no variant
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+enum S { }
+struct W<N: isize> { a: [N]i32 }
+fn main() -> i32 { let w = W::<S> { a: [0; 3] }; return 0; }

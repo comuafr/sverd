@@ -1,0 +1,6 @@
+// error: expected ']' after array size
+// An array type whose size is not closed.
+fn main() -> i32 {
+    let a: [3 i32 = [1, 2, 3];
+    return 0;
+}

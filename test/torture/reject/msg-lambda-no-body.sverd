@@ -1,0 +1,6 @@
+// error: expected the body of the lambda
+// a lambda ended by a semicolon.
+fn main() -> i32 {
+    let f = [](x: i32) -> i32 ;
+    return 0;
+}

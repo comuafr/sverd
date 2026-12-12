@@ -1,0 +1,7 @@
+// A broken declaration (enumrecarr) and then a use of it (return E as i32;): refused with the declaration error, no crash.
+// error: enum 'S' contains itself
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+enum S { A([2]S), B }
+const E: isize = ([S::A, S::A])[1].a;
+fn main() -> i32 { return E as i32; }

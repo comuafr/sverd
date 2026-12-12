@@ -1,0 +1,6 @@
+// error: expected 'identifier' as parameter name
+// A lambda parameter without name.
+fn main() -> i32 {
+    let f = [](3: i32) -> i32 { return 1; };
+    return 0;
+}

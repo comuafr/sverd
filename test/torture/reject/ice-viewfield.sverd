@@ -1,0 +1,9 @@
+// A broken declaration (viewfield) and then a use of it (let s = S { a: 1 }; let t = gen(s); return 0;): refused with the declaration error, no crash.
+// error: a type that holds a reference or a view satisfies no concept
+fn f(a: i32) -> i32 { return a; }
+const C: isize = 3;
+struct S { a: View<f64, 1> }
+concept K<T> { fn zero() -> T; }
+impl K<S> for S { fn zero() -> S { return S { a: 1 }; } }
+fn gen<T>(x: T) -> T where T: K { return T::zero(); }
+fn main() -> i32 { let s = S { a: 1 }; let t = gen(s); return 0; }

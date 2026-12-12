@@ -1,0 +1,2 @@
+import ty;
+pub fn area(x: &Sq) -> f64 { return 2.0; }

@@ -1,0 +1,22 @@
+// operations the language defines as wrapping must carry no nsw/nuw: unsigned add and mul at the limits, narrowing casts, shifts by variable amounts, in loops LLVM would like to widen
+[[noinline]] fn u8loop(n: isize) -> u8 { let mut x: u8 = 250; for i in 0..n { x += 3; } return x; }
+[[noinline]] fn u32mul(a: u32, b: u32) -> u32 { return a * b + 1; }
+[[noinline]] fn cast(x: i64) -> i32 { return (x as i32) + 1 - 1; }
+[[noinline]] fn cmp(a: u32) -> bool { return a + 10 < a; }
+[[noinline]] fn idx(a: View<i64, 1>, i: u32) -> i64 { return a[(i + 2) as isize]; }
+[[noinline]] fn shl(x: u32, s: u32) -> u32 { return (x << s) >> s; }
+fn main() -> i32 {
+    if u8loop(5) != 9 { return 1; }
+    if u32mul(65536, 65537) != 65537 { return 2; }
+    if u32mul(4294967295, 4294967295) != 2 { return 3; }
+    if cast(4294967296 + 5) != 5 { return 4; }
+    if cast(2147483648) != (0 - 2147483647) - 1 { return 5; }
+    if !cmp(4294967290) { return 6; }
+    if cmp(10) { return 7; }
+    let mut a = Array::<i64, 1>::new(8);
+    for i in 0..8 { a[i] = i as i64 * 3; }
+    if idx(a, 4) != 18 { return 8; }
+    if idx(a, 4294967295) != 3 { return 9; }
+    if shl(0xFFFFFFFF, 8) != 0x00FFFFFF { return 10; }
+    return 0;
+}

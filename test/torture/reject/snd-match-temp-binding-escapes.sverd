@@ -1,0 +1,9 @@
+// An array bound by value in a match on a temporary is viewed from outside the arm.
+fn mk() -> Option<Array<f64,1>> { return Option::Some(Array::<f64,1>::new(3)); }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(2);
+  let mut v = c.view();
+  match mk() { Option::Some(a) => { v => a.view(); } Option::None => {} }
+  return v[1] as i32;
+}
+// error: use of 'v' after 'a', which it refers to, went out of scope

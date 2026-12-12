@@ -1,0 +1,4 @@
+// error: expected attribute name
+// an attribute whose name is a number.
+[[3]] fn f() { }
+fn main() -> i32 { return 0; }

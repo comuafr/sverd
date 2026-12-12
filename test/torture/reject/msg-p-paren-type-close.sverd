@@ -1,0 +1,4 @@
+// error: expected ')' after type
+// A parenthesised type not closed.
+fn f(x: (i32 y) -> i32 { return 0; }
+fn main() -> i32 { return 0; }
