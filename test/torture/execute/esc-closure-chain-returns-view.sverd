@@ -1,0 +1,13 @@
+// A closure returning a view of an array it refers to, copied into another closure, called while the array lives.
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(4);
+  a[2] = 9.0;
+  let f = [&a]() -> View<f64,1> { return a.view(); };
+  let g = [f]() -> View<f64,1> { return f(); };
+  let mut p = a.view();
+  p => g();
+  if p[2] != 9.0 { return 1; }
+  let q = g();
+  if q.len() != 4 { return 2; }
+  return 0;
+}

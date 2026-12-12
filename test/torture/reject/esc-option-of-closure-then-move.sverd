@@ -1,0 +1,9 @@
+// An Option holding a closure that refers to the array, the array moved, the closure called.
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let o = Option::Some([&a]() -> f64 { return a[0]; });
+  let h = a;
+  match o { Option::Some(f) => { return f() as i32; } Option::None => {} }
+  return 0;
+}
+// error: use of 'o' after 'a', which it refers to, was moved

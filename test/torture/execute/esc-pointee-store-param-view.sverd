@@ -1,0 +1,17 @@
+// A callee stores a view of one `&` parameter into the memory of a `&mut` parameter: allowed, both belong to the caller.
+struct H { v: View<f64,1> }
+fn put(h: &mut H, x: View<f64,1>) { h.v => x; }
+fn bind(h: &mut H, a: &Array<f64,1>) { put(h, a.view()); }
+fn bind2(h: &mut H, a: &Array<f64,1>) { let f = [h](x: View<f64,1>) { h.v => x; }; f(a[1..]); }
+fn main() -> i32 {
+  let mut c = Array::<f64,1>::new(4);
+  let mut a = Array::<f64,1>::new(4);
+  let mut a2 = Array::<f64,1>::new(4);
+  for i in 0..4 { a[i] = (i + 10) as f64; a2[i] = (i + 20) as f64; c[i] = i as f64; }
+  let mut h = H { v: c.view() };
+  bind(&mut h, &a);
+  if h.v[0] != 10.0 { return 1; }
+  bind2(&mut h, &a2);
+  if h.v[0] != 21.0 || h.v.len() != 3 { return 2; }
+  return 0;
+}

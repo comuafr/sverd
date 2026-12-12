@@ -1,0 +1,10 @@
+// an unrelated call among the arguments voids the proof for a common bound (the bound could change)
+// error: may overlap
+fn tick() -> i64 { return 1; }
+fn three(x: View<mut i64, 1>, n: i64, y: View<i64, 1>) -> i64 { x[0] = n; return y[0]; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12);
+  a[..] = 0;
+  let k: isize = 6;
+  return three(a[..k], tick(), a[k..]) as i32;
+}

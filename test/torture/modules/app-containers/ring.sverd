@@ -1,0 +1,63 @@
+// Generic fixed-capacity ring buffer and stack over an Array.
+pub struct Ring<T> { pub buf: Array<T, 1>, pub head: isize, pub len: isize }
+
+impl<T> Ring<T> {
+    pub fn cap(r: &Ring<T>) -> isize { return r.buf.len(); }
+    pub fn is_full(r: &Ring<T>) -> bool { return r.len == r.buf.len(); }
+
+    // Pushes at the back; when full the oldest element is overwritten and returned.
+    pub fn push(r: &mut Ring<T>, x: T) -> Option<T> where T: Copy {
+        let cap = r.buf.len();
+        if r.len == cap {
+            let old = r.buf[r.head];
+            r.buf[r.head] = x;
+            r.head = (r.head + 1) % cap;
+            return Option::Some(old);
+        }
+        r.buf[(r.head + r.len) % cap] = x;
+        r.len += 1;
+        return Option::None;
+    }
+
+    pub fn pop_front(r: &mut Ring<T>) -> Option<T> where T: Copy {
+        if r.len == 0 { return Option::None; }
+        let x = r.buf[r.head];
+        r.head = (r.head + 1) % r.buf.len();
+        r.len -= 1;
+        return Option::Some(x);
+    }
+
+    pub fn at(r: &Ring<T>, i: isize) -> T where T: Copy { return r.buf[(r.head + i) % r.buf.len()]; }
+}
+
+pub fn make<T>(cap: isize, fill: T) -> Ring<T> where T: Copy {
+    let mut b = Array::<T, 1>::new(cap);
+    for i in 0..cap { b[i] = fill; }
+    return Ring { buf: b, head: 0, len: 0 };
+}
+
+pub struct Stack<T> { pub items: Array<T, 1>, pub top: isize }
+
+pub fn new_stack<T>(cap: isize, fill: T) -> Stack<T> where T: Copy {
+    let mut b = Array::<T, 1>::new(cap);
+    for i in 0..cap { b[i] = fill; }
+    return Stack { items: b, top: 0 };
+}
+
+impl<T> Stack<T> {
+    pub fn push(s: &mut Stack<T>, x: T) -> bool where T: Copy {
+        if s.top == s.items.len() { return false; }
+        s.items[s.top] = x;
+        s.top += 1;
+        return true;
+    }
+    pub fn pop(s: &mut Stack<T>) -> Option<T> where T: Copy {
+        if s.top == 0 { return Option::None; }
+        s.top -= 1;
+        return Option::Some(s.items[s.top]);
+    }
+    pub fn peek(s: &Stack<T>) -> Option<&T> {
+        if s.top == 0 { return Option::None; }
+        return Option::Some(&s.items[s.top - 1]);
+    }
+}

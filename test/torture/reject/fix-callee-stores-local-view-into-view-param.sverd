@@ -1,0 +1,10 @@
+// error: the call may store a view of the local variable 'a' in memory that outlives it, through argument 1
+// Variant of 01 with a bare `&mut View` parameter.
+fn putv(r: &mut View<f64,1>, x: View<f64,1>) { *r => x; }
+fn outer(r: &mut View<f64,1>) { let a = Array::<f64,1>::new(4); putv(r, a.view()); }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut r = c.view();
+  outer(&mut r);
+  return r[0] as i32;
+}

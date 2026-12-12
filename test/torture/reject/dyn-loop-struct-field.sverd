@@ -1,0 +1,17 @@
+// the half of the previous iteration kept in a struct field, against the half of this one
+// error: may overlap
+struct Keep { v: View<mut i64, 1> }
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..x.len() { x[i] = 1; s += y[0]; } return s; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12);
+  let mut b = Array::<i64, 1>::new(12);
+  a[..] = 0; b[..] = 0;
+  let mut keep = Keep { v: b.view_mut() };
+  let mut tot: i64 = 0;
+  for it in 0..2 {
+    let s = a.split_at(6 - 5 * it);
+    tot += w(keep.v, s.right);
+    keep.v => s.left;
+  }
+  return tot as i32;
+}

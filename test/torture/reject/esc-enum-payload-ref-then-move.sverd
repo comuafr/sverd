@@ -1,0 +1,11 @@
+// A reference to the Array payload of an enum kept while the enum is moved.
+enum E { A(Array<f64,1>), B(f64) }
+fn main() -> i32 {
+  let e = E::A(Array::<f64,1>::new(4));
+  match &e {
+    E::A(a) => { let r = &a[0]; let f = e; return *r as i32; }
+    E::B(x) => {}
+  }
+  return 0;
+}
+// error: use of 'r' after 'e', which it refers to, was moved

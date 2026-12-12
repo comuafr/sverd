@@ -1,0 +1,23 @@
+// Normalising a zero column: the integer scale factor computed from its counts divides by zero, and the panic is reported in the checked builds.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn scale_factor(total: i32, parts: i32) -> i32 { return total / parts; }
+
+[[noinline]] fn count_nonzero(v: View<i32, 1>) -> i32 {
+    let mut c: i32 = 0;
+    for i in 0..v.len() { if v[i] != 0 { c += 1; } }
+    return c;
+}
+
+fn main() -> i32 {
+    let mut cols = Array::<i32, 2>::new(4, 3);
+    cols = 0;
+    cols[0, 0] = 5; cols[1, 0] = 6; cols[2, 1] = 7;
+    let mut acc: i32 = 0;
+    for j in 0..3 {
+        acc += scale_factor(100, count_nonzero(cols[.., j]));
+    }
+    unsafe { printf("%d\n", acc); }
+    return 0;
+}
+// panic: division by zero

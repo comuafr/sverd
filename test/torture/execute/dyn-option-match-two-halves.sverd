@@ -1,0 +1,18 @@
+// two views taken out of Option values built from the two halves of one split, used together
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<mut i64, 1>) -> i64 {
+  for i in 0..x.len() { x[i] = 5; }
+  y[0] = x[0] + 1;
+  return x[0] * 10 + y[0];
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(7);
+  a[..] = 0;
+  let s = a.split_at(3);
+  let o = Option::Some(s.left);
+  let p = Option::Some(s.right);
+  let mut r: i64 = 0;
+  match o { Option::Some(x) => { match p { Option::Some(y) => { r = w(x, y); } Option::None => {} } } Option::None => {} }
+  if r != 56 { return 1; }
+  if a[0] != 5 || a[2] != 5 || a[3] != 6 || a[4] != 0 { return 2; }
+  return 0;
+}

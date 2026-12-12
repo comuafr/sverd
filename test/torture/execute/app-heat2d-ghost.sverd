@@ -1,0 +1,55 @@
+// 2D heat equation with a ghost-cell frame: Neumann boundaries by section assignment, the stencil written as one array expression on shifted sections, total heat conserved, centre value against Python.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn boundaries(u: View<mut f64, 2>) {
+    let n = u.extent(0) - 2;
+    u[0, ..] = u[1, ..];
+    u[n + 1, ..] = u[n, ..];
+    u[.., 0] = u[.., 1];
+    u[.., n + 1] = u[.., n];
+}
+
+fn advance(u: View<f64, 2>, un: View<mut f64, 2>, r: f64) {
+    let n = u.extent(0) - 2;
+    un[1..n + 1, 1..n + 1] = u[1..n + 1, 1..n + 1]
+        + r * (u[0..n, 1..n + 1] + u[2..n + 2, 1..n + 1] + u[1..n + 1, 0..n] + u[1..n + 1, 2..n + 2]
+               - 4.0 * u[1..n + 1, 1..n + 1]);
+}
+
+fn total(u: View<f64, 2>) -> f64 {
+    let n = u.extent(0) - 2;
+    let mut s = 0.0;
+    for j in 1..=n, i in 1..=n { s += u[i, j]; }
+    return s;
+}
+
+fn main() -> i32 {
+    let n: isize = 20;
+    let mut u = Array::<f64, 2>::new(n + 2, n + 2);
+    let mut un = Array::<f64, 2>::new(n + 2, n + 2);
+    u = 0.0;
+    un = 0.0;
+    // a hot square in the middle
+    u[8..12, 8..12] = 100.0;
+    let t0 = total(u);
+    if t0 != 1600.0 { return 1; }
+    let r = 0.2;
+    for s in 0..100 {
+        boundaries(u);
+        advance(u, un, r);
+        u = un;
+    }
+    let t1 = total(u);
+    if abs(t1 - t0) > 1.0e-9 { return 2; }
+    // monotone smoothing: maximum decreased, minimum non-negative
+    let mut mx = 0.0;
+    let mut mn = 1.0e9;
+    for j in 1..=n, i in 1..=n { mx = max(mx, u[i, j]); mn = min(mn, u[i, j]); }
+    if mx >= 100.0 || mn < 0.0 { return 3; }
+    if abs(u[10, 10] - 6.356945533669951) > 1.0e-9 { return 4; }
+    if abs(u[1, 1] - 3.4871239042613427) > 1.0e-9 { return 5; }
+    // symmetry about the centre of the square
+    if abs(u[4, 9] - u[9, 4]) > 1.0e-9 { return 6; }
+    if abs(u[3, 7] - u[7, 3]) > 1.0e-9 { return 7; }
+    return 0;
+}

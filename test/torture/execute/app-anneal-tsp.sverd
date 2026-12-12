@@ -1,0 +1,85 @@
+// Simulated annealing for a small travelling salesman instance: hand-written LCG in a struct passed by &mut, tour as an Array<isize>, 2-opt moves by reversing a section in place, cooling schedule in a closure; the run is compared with a Python replica.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Rng { s: u64 }
+
+fn uniform(r: &mut Rng) -> f64 {
+    r.s = r.s * 6364136223846793005u64 + 1442695040888963407u64;
+    return ((r.s >> 11) as f64) / 9007199254740992.0;
+}
+
+fn below(r: &mut Rng, n: isize) -> isize {
+    let u = uniform(r);
+    return (u * (n as f64)) as isize;
+}
+
+fn dist(x: View<f64, 1>, y: View<f64, 1>, a: isize, b: isize) -> f64 {
+    let dx = x[a] - x[b];
+    let dy = y[a] - y[b];
+    return sqrt(dx * dx + dy * dy);
+}
+
+fn tour_len(x: View<f64, 1>, y: View<f64, 1>, t: View<isize, 1>) -> f64 {
+    let n = t.len();
+    let mut s = 0.0;
+    for i in 0..n { s += dist(x, y, t[i], t[(i + 1) % n]); }
+    return s;
+}
+
+fn reverse(t: View<mut isize, 1>) {
+    let n = t.len();
+    for i in 0..n / 2 {
+        let tmp = t[i];
+        t[i] = t[n - 1 - i];
+        t[n - 1 - i] = tmp;
+    }
+}
+
+fn anneal<S>(x: View<f64, 1>, y: View<f64, 1>, t: View<mut isize, 1>, rng: &mut Rng, iters: isize, temp: S) -> isize
+    where S: fn(isize) -> f64
+{
+    let n = t.len();
+    let mut accepted: isize = 0;
+    for it in 0..iters {
+        let mut i = below(rng, n);
+        let mut j = below(rng, n);
+        if i == j { continue; }
+        if i > j { let q = i; i = j; j = q; }
+        // reversing t[i..=j] changes edges (i-1,i) and (j,j+1)
+        let a = t[(i + n - 1) % n];
+        let b = t[i];
+        let c = t[j];
+        let d = t[(j + 1) % n];
+        if a == c || b == d { continue; }
+        let delta = dist(x, y, a, c) + dist(x, y, b, d) - dist(x, y, a, b) - dist(x, y, c, d);
+        if delta < 0.0 || uniform(rng) < exp(-delta / temp(it)) {
+            reverse(t[i..j + 1]);
+            accepted += 1;
+        }
+    }
+    return accepted;
+}
+
+fn main() -> i32 {
+    let n: isize = 30;
+    let mut rng = Rng { s: 2024u64 };
+    let mut x = Array::<f64, 1>::new(n);
+    let mut y = Array::<f64, 1>::new(n);
+    let mut t = Array::<isize, 1>::new(n);
+    for i in 0..n { x[i] = below(&mut rng, 100) as f64; y[i] = below(&mut rng, 100) as f64; t[i] = i; }
+    let l0 = tour_len(x, y, t);
+    let t0 = 0.5;
+    let cooling = [t0](it: isize) -> f64 { return t0 * pow(0.9995, it as f64) + 1.0e-4; };
+    let acc = anneal(x, y, t, &mut rng, 20000, cooling);
+    let l1 = tour_len(x, y, t);
+    // still a permutation
+    let mut seen = Array::<i32, 1>::new(n);
+    seen = 0;
+    for i in 0..n { seen[t[i]] += 1; }
+    for i in 0..n { if seen[i] != 1 { return 1; } }
+    if l1 >= l0 { return 2; }
+    if acc != 153 { return 3; }
+    if abs(l1 - 541.4429229856718) > 1.0e-9 { return 4; }
+    if abs(l0 - 1647.5073524627649) > 1.0e-9 { return 5; }
+    return 0;
+}

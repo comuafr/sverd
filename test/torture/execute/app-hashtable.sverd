@@ -1,0 +1,77 @@
+// Open-addressing hash table of u64 keys to counts with linear probing and growth by rehash, driven by a generated word stream; counts, distinct keys and the heaviest key checked against a Python dict.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Table { keys: Array<u64, 1>, counts: Array<i32, 1>, used: Array<bool, 1>, size: isize }
+
+fn make(cap: isize) -> Table {
+    let mut used = Array::<bool, 1>::new(cap);
+    for i in 0..cap { used[i] = false; }
+    return Table { keys: Array::<u64, 1>::new(cap), counts: Array::<i32, 1>::new(cap), used: used, size: 0 };
+}
+
+fn hash(k: u64) -> u64 {
+    let mut h = k * 0x9E3779B97F4A7C15u64;
+    h ^= h >> 29;
+    h *= 0xBF58476D1CE4E5B9u64;
+    h ^= h >> 32;
+    return h;
+}
+
+fn slot_of(t: &Table, k: u64) -> isize {
+    let cap = t.keys.len();
+    let mut i = (hash(k) % (cap as u64)) as isize;
+    while t.used[i] && t.keys[i] != k { i = (i + 1) % cap; }
+    return i;
+}
+
+fn grow(t: &mut Table) {
+    let mut nt = make(t.keys.len() * 2);
+    for i in 0..t.keys.len() {
+        if t.used[i] {
+            let s = slot_of(&nt, t.keys[i]);
+            nt.used[s] = true;
+            nt.keys[s] = t.keys[i];
+            nt.counts[s] = t.counts[i];
+        }
+    }
+    nt.size = t.size;
+    *t = nt;
+}
+
+fn add(t: &mut Table, k: u64) {
+    if 2 * (t.size + 1) > t.keys.len() { grow(t); }
+    let s = slot_of(t, k);
+    if !t.used[s] { t.used[s] = true; t.keys[s] = k; t.counts[s] = 0; t.size += 1; }
+    t.counts[s] += 1;
+}
+
+fn get(t: &Table, k: u64) -> Option<i32> {
+    let s = slot_of(t, k);
+    if t.used[s] { return Option::Some(t.counts[s]); }
+    return Option::None;
+}
+
+fn main() -> i32 {
+    let mut t = make(4);
+    let mut x: u64 = 88172645463325252u64;
+    for i in 0..5000 {
+        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        add(&mut t, x % 700u64);
+    }
+    if t.size != 700 { return 1; }
+    let mut total: i32 = 0;
+    let mut best: u64 = 0u64;
+    let mut bestc: i32 = 0;
+    for i in 0..t.keys.len() {
+        if t.used[i] {
+            total += t.counts[i];
+            if t.counts[i] > bestc || (t.counts[i] == bestc && t.keys[i] < best) { bestc = t.counts[i]; best = t.keys[i]; }
+        }
+    }
+    if total != 5000 { return 2; }
+    if best != 7u64 || bestc != 15 { return 3; }
+    match get(&t, 17u64) { Option::Some(c) => { if c != 5 { return 4; } } Option::None => { return 5; } }
+    match get(&t, 100000u64) { Option::Some(c) => { return 6; } Option::None => {} }
+    if t.keys.len() != 2048 { return 7; }
+    return 0;
+}

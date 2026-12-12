@@ -1,0 +1,10 @@
+// The halves of an inner array's view returned in a struct; one half kept.
+struct P2 { a: View<f64,1>, b: View<f64,1> }
+fn halves(v: View<f64,1>) -> P2 { let s = v.split_at(2); return P2 { a: s.left, b: s.right }; }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut p = c.view();
+  { let b = Array::<f64,1>::new(4); let h = halves(b.view()); p => h.b; }
+  return p[0] as i32;
+}
+// error: use of 'p' after 'b', which it refers to, went out of scope

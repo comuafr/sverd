@@ -1,0 +1,9 @@
+// a reference to an element of an array against a view of the whole array
+// error: may overlap
+[[noinline]] fn r(p: &mut i64, y: View<i64, 1>) { *p = y[0]; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12);
+  a[..] = 0;
+  r(&mut a[3], a.view());
+  return 0;
+}

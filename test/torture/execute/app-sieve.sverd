@@ -1,0 +1,77 @@
+// Sieve of Eratosthenes with stepped loops and a segmented variant over views of one array; prime counts and a prime sum checked against Python, plus twin primes and gaps.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn sieve(s: View<mut u8, 1>) {
+    let n = s.len();
+    s = 1u8;
+    s[0..2] = 0u8;
+    let mut i: isize = 2;
+    while i * i < n {
+        if s[i] == 1u8 {
+            for j in i * i..n step i { s[j] = 0u8; }
+        }
+        i += 1;
+    }
+}
+
+fn count(s: View<u8, 1>) -> isize {
+    let mut c: isize = 0;
+    reduce(+: c) for i in 0..s.len() { c += s[i] as isize; }
+    return c;
+}
+
+// Marks composites of [lo, lo + seg.len()) using the base primes in `small`.
+fn segment(small: View<u8, 1>, seg: View<mut u8, 1>, lo: isize) {
+    seg = 1u8;
+    let hi = lo + seg.len();
+    for p in 2..small.len() {
+        if small[p] == 0u8 { continue; }
+        if p * p >= hi { break; }
+        let mut first = (lo + p - 1) / p * p;
+        if first < p * p { first = p * p; }
+        for j in first - lo..hi - lo step p { seg[j] = 0u8; }
+    }
+    if lo == 0 { seg[0..2] = 0u8; }
+}
+
+fn main() -> i32 {
+    let n: isize = 100000;
+    let mut s = Array::<u8, 1>::new(n);
+    sieve(s);
+    if count(s) != 9592 { return 1; }
+    let mut sum: isize = 0;
+    for i in 0..10000 { if s[i] == 1u8 { sum += i; } }
+    if sum != 5736396 { return 2; }
+    let mut twins: isize = 0;
+    let mut maxgap: isize = 0;
+    let mut last: isize = 2;
+    for i in 3..n {
+        if s[i] == 1u8 {
+            if i - last == 2 { twins += 1; }
+            maxgap = max(maxgap, i - last);
+            last = i;
+        }
+    }
+    if twins != 1224 { return 3; }
+    if maxgap != 72 { return 4; }
+    // segmented: pieces of 7000, base primes up to 400
+    let mut small = Array::<u8, 1>::new(400);
+    sieve(small);
+    let mut seg = Array::<u8, 1>::new(7000);
+    let mut total: isize = 0;
+    let mut lo: isize = 0;
+    while lo < n {
+        let len = min(7000, n - lo);
+        segment(small, seg[0..len], lo);
+        let mut c: isize = 0;
+        for i in 0..len { c += seg[i] as isize; }
+        total += c;
+        lo += 7000;
+    }
+    if total != 9592 { return 5; }
+    // the stepped section agrees with the table at every 6k +- 1
+    for i in 5..n step 6 {
+        if s[i] == 0u8 && s[i + 2 < n ? i + 2 : i] == 1u8 && i % 3 == 0 { return 6; }
+    }
+    return 0;
+}

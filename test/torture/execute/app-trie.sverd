@@ -1,0 +1,104 @@
+// A trie in a node arena (children are indices in a fixed [26]isize), words from a byte string split on spaces, prefix counts and a lexicographic traversal with an explicit stack; against a Python run.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn strlen(s: *u8) -> usize; }
+
+struct Node { child: [26]isize, passes: i32, ends: i32 }
+
+struct Trie { nodes: Array<Node, 1>, count: isize }
+
+fn blank() -> Node { return Node { child: [-1; 26], passes: 0, ends: 0 }; }
+
+fn new_trie(cap: isize) -> Trie {
+    let mut nodes = Array::<Node, 1>::new(cap);
+    for i in 0..cap { nodes[i] = blank(); }
+    return Trie { nodes: nodes, count: 1 };
+}
+
+fn byte(p: *u8, i: isize) -> i32 { unsafe { return *((p as usize + (i as usize)) as *u8) as i32; } }
+
+fn insert(t: &mut Trie, text: *u8, from: isize, to: isize) {
+    let mut cur: isize = 0;
+    for i in from..to {
+        let c = (byte(text, i) - 97) as isize;
+        if t.nodes[cur].child[c] < 0 {
+            t.nodes[cur].child[c] = t.count;
+            t.count += 1;
+        }
+        cur = t.nodes[cur].child[c];
+        t.nodes[cur].passes += 1;
+    }
+    t.nodes[cur].ends += 1;
+}
+
+fn prefix_count(t: &Trie, text: *u8, from: isize, to: isize) -> i32 {
+    let mut cur: isize = 0;
+    for i in from..to {
+        let c = (byte(text, i) - 97) as isize;
+        let nx = t.nodes[cur].child[c];
+        if nx < 0 { return 0; }
+        cur = nx;
+    }
+    return t.nodes[cur].passes;
+}
+
+// Visits words in lexicographic order and returns a rolling checksum of (word index, length).
+fn walk(t: &Trie) -> isize {
+    let mut stack_node = Array::<isize, 1>::new(64);
+    let mut stack_next = Array::<isize, 1>::new(64);
+    let mut sp: isize = 0;
+    stack_node[0] = 0;
+    stack_next[0] = 0;
+    sp = 1;
+    let mut order: isize = 0;
+    let mut sum: isize = 0;
+    while sp > 0 {
+        let top = sp - 1;
+        let node = stack_node[top];
+        if stack_next[top] == 0 {
+            // first visit: emit the word that ends here (depth = sp - 1)
+            if t.nodes[node].ends > 0 {
+                order += 1;
+                sum += order * 1000 + (sp - 1) * 10 + t.nodes[node].ends as isize;
+            }
+        }
+        let mut c = stack_next[top];
+        let mut pushed = false;
+        while c < 26 && !pushed {
+            let nx = t.nodes[node].child[c];
+            c += 1;
+            if nx >= 0 {
+                stack_next[top] = c;
+                stack_node[sp] = nx;
+                stack_next[sp] = 0;
+                sp += 1;
+                pushed = true;
+            }
+        }
+        if !pushed { sp -= 1; }
+        if pushed && stack_next[top] == 0 { return -1; }
+    }
+    return sum;
+}
+
+fn main() -> i32 {
+    let text: *u8 = "the quick brown fox jumps over the lazy dog then the dog barks and the fox runs over the hill";
+    let mut n: isize = 0;
+    unsafe { n = strlen(text) as isize; }
+    let mut t = new_trie(200);
+    let mut start: isize = 0;
+    let mut words: isize = 0;
+    for i in 0..=n {
+        if i == n || byte(text, i) == 32 {
+            if i > start { insert(&mut t, text, start, i); words += 1; }
+            start = i + 1;
+        }
+    }
+    if words != 20 { return 1; }
+    if t.count != 49 { return 2; }
+    if prefix_count(&t, "the", 0, 3) != 6 { return 3; }
+    if prefix_count(&t, "th", 0, 2) != 6 { return 4; }
+    if prefix_count(&t, "o", 0, 1) != 2 { return 5; }
+    if prefix_count(&t, "z", 0, 1) != 0 { return 6; }
+    if prefix_count(&t, "doge", 0, 4) != 0 { return 7; }
+    if walk(&t) != 91540 { return 8; }
+    return 0;
+}

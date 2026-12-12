@@ -1,0 +1,10 @@
+// a half of the left half, against the left half itself
+// error: may overlap
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..x.len() { x[i] = 1; s += y[0]; } return s; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12);
+  a[..] = 0;
+  let s = a.split_at(6);
+  let t = s.left.split_at(3);
+  return w(t.right, s.left) as i32;
+}

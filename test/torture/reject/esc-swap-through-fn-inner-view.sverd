@@ -1,0 +1,13 @@
+// A function swaps two views through `&mut`; one of them looks at an inner array.
+fn swapv(r: &mut View<f64,1>, x: &mut View<f64,1>) { let t = *r; *r => *x; *x => t; }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut p = c.view();
+  {
+    let b = Array::<f64,1>::new(4);
+    let mut q = b.view();
+    swapv(&mut p, &mut q);
+  }
+  return p[0] as i32;
+}
+// error: use of 'p' after 'b', which it refers to, went out of scope

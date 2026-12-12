@@ -1,0 +1,13 @@
+// A generic fold with a callable constraint: the accumulator and the element may hold a mutable reference to the same root, so the call is refused (D29: only concepts exclude view-holding types).
+fn fold<T, F>(src: View<T, 1>, init: T, f: F) -> T where F: fn(T, T) -> T, T: Copy {
+    let mut acc = init;
+    for i in 0..src.len() { acc = f(acc, src[i]); }
+    return acc;
+}
+fn main() -> i32 {
+    let mut b = Array::<f64, 1>::new(5);
+    b = 4.0;
+    let s = fold(b, 0.0, [](acc: f64, x: f64) -> f64 { return acc + x; });
+    return 0;
+}
+// error: one of them has a generic type, which may hold a mutable reference

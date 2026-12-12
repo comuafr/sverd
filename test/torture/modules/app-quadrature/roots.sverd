@@ -1,0 +1,37 @@
+// Root finding with Result and try: bisection and Newton with a numerical derivative, generic over the function.
+pub enum RootError { NoBracket, NotConverged(isize) }
+
+pub fn bisect<F>(f: F, lo: f64, hi: f64, tol: f64) -> Result<f64, RootError> where F: fn(f64) -> f64, F: Copy {
+    let mut a = lo;
+    let mut b = hi;
+    let mut fa = f(a);
+    let fb = f(b);
+    if fa * fb > 0.0 { return Result::Err(RootError::NoBracket); }
+    for it in 0..200 {
+        let m = 0.5 * (a + b);
+        let fm = f(m);
+        if fm == 0.0 || 0.5 * (b - a) < tol { return Result::Ok(m); }
+        if fa * fm < 0.0 { b = m; } else { a = m; fa = fm; }
+    }
+    return Result::Err(RootError::NotConverged(200));
+}
+
+pub fn newton<F>(f: F, x0: f64, tol: f64) -> Result<f64, RootError> where F: fn(f64) -> f64, F: Copy {
+    let mut x = x0;
+    for it in 0..50 {
+        let h = 1.0e-6;
+        let d = (f(x + h) - f(x - h)) / (2.0 * h);
+        if d == 0.0 { return Result::Err(RootError::NotConverged(it)); }
+        let dx = f(x) / d;
+        x -= dx;
+        if abs(dx) < tol { return Result::Ok(x); }
+    }
+    return Result::Err(RootError::NotConverged(50));
+}
+
+// Polishes a bisection result with Newton; the error of either stage is returned as is.
+pub fn polished<F>(f: F, lo: f64, hi: f64) -> Result<f64, RootError> where F: fn(f64) -> f64, F: Copy {
+    let rough = try bisect(f, lo, hi, 1.0e-3);
+    let fine = try newton(f, rough, 1.0e-13);
+    return Result::Ok(fine);
+}

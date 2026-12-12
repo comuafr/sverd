@@ -1,0 +1,13 @@
+// A Result<View,i32> built by a function taking two arrays, matched; the view kept past the inner array.
+fn mkr(a: &Array<f64,1>, b: &Array<f64,1>) -> Result<View<f64,1>, i32> {
+  if a[0] > 5.0 { return Result::Err(1); }
+  return Result::Ok(b.view());
+}
+fn g(a: &Array<f64,1>, b: &Array<f64,1>) -> Result<View<f64,1>, i32> { let x = try mkr(a, b); return Result::Ok(x); }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut p = c.view();
+  { let b = Array::<f64,1>::new(4); match g(&c, &b) { Result::Ok(v) => { p => v; } Result::Err(e) => {} } }
+  return p[0] as i32;
+}
+// error: use of 'p' after 'b', which it refers to, went out of scope

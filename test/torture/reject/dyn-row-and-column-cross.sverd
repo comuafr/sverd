@@ -1,0 +1,10 @@
+// a row and a column of a matrix share their crossing element
+// error: may overlap
+[[noinline]] fn s(x: View<mut i64, 1, Strided>, y: View<i64, 1, Strided>) { x[0] = y[0]; }
+fn main() -> i32 {
+  let mut m = Array::<i64, 2>::new(4, 4);
+  m[.., ..] = 0;
+  let k: isize = 2;
+  s(m[k, ..], m[.., k]);
+  return 0;
+}

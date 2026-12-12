@@ -1,0 +1,8 @@
+// a view stored in a fixed array through a &mut to the array, then used against an overlapping section
+// error: may overlap
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..x.len() { x[i] = 1; s += y[0]; } return s; }
+fn put(o: &mut [2]View<mut i64, 1>, v: View<mut i64, 1>) { o[1] => v; }
+fn main() -> i32 { let mut a = Array::<i64, 1>::new(12); let mut b = Array::<i64, 1>::new(12); a[..] = 0; b[..] = 0;
+  let mut o: [2]View<mut i64, 1> = [b.view_mut(), b.view_mut()];
+  put(&mut o, a[..4]);
+  return w(o[1], a[2..]) as i32; }

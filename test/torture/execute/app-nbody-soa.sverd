@@ -1,0 +1,109 @@
+// N-body with kick-drift-kick leapfrog, struct of arrays, accelerations written through &mut to the struct, energy and momentum conservation checked, final state against a Python run.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Bodies {
+    n: isize,
+    x: Array<f64, 1>, y: Array<f64, 1>, z: Array<f64, 1>,
+    vx: Array<f64, 1>, vy: Array<f64, 1>, vz: Array<f64, 1>,
+    ax: Array<f64, 1>, ay: Array<f64, 1>, az: Array<f64, 1>,
+    m: Array<f64, 1>,
+}
+
+fn make(n: isize) -> Bodies {
+    return Bodies {
+        n: n,
+        x: Array::<f64, 1>::new(n), y: Array::<f64, 1>::new(n), z: Array::<f64, 1>::new(n),
+        vx: Array::<f64, 1>::new(n), vy: Array::<f64, 1>::new(n), vz: Array::<f64, 1>::new(n),
+        ax: Array::<f64, 1>::new(n), ay: Array::<f64, 1>::new(n), az: Array::<f64, 1>::new(n),
+        m: Array::<f64, 1>::new(n),
+    };
+}
+
+fn accel(b: &mut Bodies) {
+    let soft = 1.0e-3;
+    b.ax = 0.0; b.ay = 0.0; b.az = 0.0;
+    for i in 0..b.n {
+        for j in 0..b.n {
+            if i == j { continue; }
+            let dx = b.x[j] - b.x[i];
+            let dy = b.y[j] - b.y[i];
+            let dz = b.z[j] - b.z[i];
+            let r2 = dx * dx + dy * dy + dz * dz + soft;
+            let inv = 1.0 / (r2 * sqrt(r2));
+            b.ax[i] += b.m[j] * dx * inv;
+            b.ay[i] += b.m[j] * dy * inv;
+            b.az[i] += b.m[j] * dz * inv;
+        }
+    }
+}
+
+fn kick(b: &mut Bodies, h: f64) {
+    for i in 0..b.n {
+        b.vx[i] += h * b.ax[i];
+        b.vy[i] += h * b.ay[i];
+        b.vz[i] += h * b.az[i];
+    }
+}
+
+fn drift(b: &mut Bodies, h: f64) {
+    for i in 0..b.n {
+        b.x[i] += h * b.vx[i];
+        b.y[i] += h * b.vy[i];
+        b.z[i] += h * b.vz[i];
+    }
+}
+
+fn energy(b: &Bodies) -> f64 {
+    let mut e = 0.0;
+    for i in 0..b.n {
+        e += 0.5 * b.m[i] * (b.vx[i] * b.vx[i] + b.vy[i] * b.vy[i] + b.vz[i] * b.vz[i]);
+        for j in i + 1..b.n {
+            let dx = b.x[j] - b.x[i];
+            let dy = b.y[j] - b.y[i];
+            let dz = b.z[j] - b.z[i];
+            e -= b.m[i] * b.m[j] / sqrt(dx * dx + dy * dy + dz * dz + 1.0e-3);
+        }
+    }
+    return e;
+}
+
+fn momentum(b: &Bodies) -> f64 {
+    let mut px = 0.0; let mut py = 0.0; let mut pz = 0.0;
+    for i in 0..b.n { px += b.m[i] * b.vx[i]; py += b.m[i] * b.vy[i]; pz += b.m[i] * b.vz[i]; }
+    return sqrt(px * px + py * py + pz * pz);
+}
+
+fn main() -> i32 {
+    let n: isize = 5;
+    let mut b = make(n);
+    for i in 0..n {
+        let t = i as f64;
+        b.x[i] = cos(1.3 * t) * (1.0 + 0.3 * t);
+        b.y[i] = sin(1.3 * t) * (1.0 + 0.3 * t);
+        b.z[i] = 0.1 * t;
+        b.vx[i] = -0.4 * sin(1.3 * t);
+        b.vy[i] = 0.4 * cos(1.3 * t);
+        b.vz[i] = 0.0;
+        b.m[i] = 1.0 / (1.0 + t);
+    }
+    // remove net momentum
+    let mut tm = 0.0; let mut mx = 0.0; let mut my = 0.0;
+    for i in 0..n { tm += b.m[i]; mx += b.m[i] * b.vx[i]; my += b.m[i] * b.vy[i]; }
+    for i in 0..n { b.vx[i] -= mx / tm; b.vy[i] -= my / tm; }
+    let e0 = energy(&b);
+    let h = 0.001;
+    accel(&mut b);
+    for s in 0..2000 {
+        kick(&mut b, 0.5 * h);
+        drift(&mut b, h);
+        accel(&mut b);
+        kick(&mut b, 0.5 * h);
+    }
+    let e1 = energy(&b);
+    if abs((e1 - e0) / e0) > 1.0e-5 { return 1; }
+    if momentum(&b) > 1.0e-12 { return 2; }
+    if abs(b.x[0] - 0.3181255951598783) > 1.0e-8 { return 3; }
+    if abs(b.y[3] - (-1.7279172283746764)) > 1.0e-8 { return 4; }
+    if abs(b.vz[4] - (-0.08879577867436994)) > 1.0e-8 { return 5; }
+    return 0;
+}

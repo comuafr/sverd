@@ -1,0 +1,138 @@
+// RAII workspaces in numerical code: a guard with a destructor logs its id into a C-allocated log, and the order of destruction is checked through early returns, `try`, loops with break, moves into containers, match by value and reassignment.
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn calloc(n: usize, sz: usize) -> *mut void;
+    fn free(p: *mut void);
+}
+
+struct Log { ids: *mut i64, n: *mut i64 }
+
+struct Guard { log: Log, id: i64, work: Array<f64, 1> }
+
+fn drop(g: &mut Guard) {
+    unsafe {
+        let k = *g.log.n;
+        *((g.log.ids as usize + (k as usize) * 8) as *mut i64) = g.id;
+        *g.log.n = k + 1;
+    }
+}
+
+fn guard(log: &Log, id: i64) -> Guard {
+    return Guard { log: Log { ids: log.ids, n: log.n }, id: id, work: Array::<f64, 1>::new(8) };
+}
+
+fn upto(log: &Log, stop: i64) -> Result<f64, i64> {
+    let a = guard(log, 10i64);
+    let b = guard(log, 11i64);
+    if stop == 1i64 { return Result::Err(1i64); }
+    let c = guard(log, 12i64);
+    if stop == 2i64 { return Result::Err(2i64); }
+    return Result::Ok(1.5);
+}
+
+fn chain(log: &Log, stop: i64) -> Result<f64, i64> {
+    let g = guard(log, 20i64);
+    let x = try upto(log, stop);
+    let h = guard(log, 21i64);
+    return Result::Ok(x + 1.0);
+}
+
+fn consume(g: Guard) -> i64 { return g.id; }
+
+fn looped(log: &Log) -> i64 {
+    let mut s: i64 = 0i64;
+    for i in 0..4 {
+        let g = guard(log, 30i64 + i as i64);
+        if i == 2 { break; }
+        s += consume(guard(log, 40i64 + i as i64));
+    }
+    return s;
+}
+
+enum Slot { Empty, Full(Guard), Pair(Guard, Guard) }
+
+fn slots(log: &Log) {
+    let a = Slot::Full(guard(log, 50i64));
+    let b = Slot::Pair(guard(log, 51i64), guard(log, 52i64));
+    let mut c = Slot::Empty;
+    match a {
+        Slot::Full(g) => { c = Slot::Full(g); }
+        _ => {}
+    }
+    let d = guard(log, 53i64);
+    c = Slot::Empty;
+}
+
+fn replace(log: &Log) {
+    let mut g = guard(log, 60i64);
+    g = guard(log, 61i64);
+    let mut arr = [guard(log, 62i64), guard(log, 63i64)];
+    arr[0] = guard(log, 64i64);
+}
+
+fn expect(log: &Log, from: i64, ids: View<i64, 1>) -> bool {
+    unsafe {
+        if *log.n - from != ids.len() as i64 { return false; }
+        for i in 0..ids.len() {
+            let v = *((log.ids as usize + ((from + i as i64) as usize) * 8) as *i64);
+            if v != ids[i] { return false; }
+        }
+    }
+    return true;
+}
+
+fn seq(a: i64, b: i64, c: i64, d: i64, e: i64, n: isize) -> Array<i64, 1> {
+    let mut r = Array::<i64, 1>::new(n);
+    if n > 0 { r[0] = a; }
+    if n > 1 { r[1] = b; }
+    if n > 2 { r[2] = c; }
+    if n > 3 { r[3] = d; }
+    if n > 4 { r[4] = e; }
+    return r;
+}
+
+fn main() -> i32 {
+    unsafe {
+        let log = Log { ids: calloc(256, 8) as *mut i64, n: calloc(1, 8) as *mut i64 };
+        let mut at: i64 = 0i64;
+        match upto(&log, 1i64) { Result::Ok(v) => { return 1; } Result::Err(e) => { if e != 1i64 { return 2; } } }
+        { let q = seq(11i64, 10i64, 0i64, 0i64, 0i64, 2); if !expect(&log, at, q) { return 3; } }
+        at = *log.n;
+        match upto(&log, 2i64) { Result::Ok(v) => { return 4; } Result::Err(e) => {} }
+        { let q = seq(12i64, 11i64, 10i64, 0i64, 0i64, 3); if !expect(&log, at, q) { return 5; } }
+        at = *log.n;
+        match upto(&log, 0i64) { Result::Ok(v) => { if v != 1.5 { return 6; } } Result::Err(e) => { return 7; } }
+        { let q = seq(12i64, 11i64, 10i64, 0i64, 0i64, 3); if !expect(&log, at, q) { return 8; } }
+        at = *log.n;
+        match chain(&log, 1i64) { Result::Ok(v) => { return 9; } Result::Err(e) => {} }
+        { let q = seq(11i64, 10i64, 20i64, 0i64, 0i64, 3); if !expect(&log, at, q) { return 10; } }
+        at = *log.n;
+        match chain(&log, 0i64) { Result::Ok(v) => { if v != 2.5 { return 11; } } Result::Err(e) => { return 12; } }
+        // upto's three, then h, then g
+        { let q = seq(12i64, 11i64, 10i64, 21i64, 20i64, 5); if !expect(&log, at, q) { return 13; } }
+        at = *log.n;
+        if looped(&log) != 40i64 + 41i64 { return 14; }
+        // i=0: g30 created, 40 consumed (dropped inside consume) , g30 dropped; i=1: 41 then 31; i=2: g32 created, break, 32 dropped
+        let lp = [40i64, 30i64, 41i64, 31i64, 32i64];
+        let mut lpa = Array::<i64, 1>::new(5);
+        for i in 0..5 { lpa[i] = lp[i]; }
+        if !expect(&log, at, lpa) { return 15; }
+        at = *log.n;
+        slots(&log);
+        // c = Empty drops 50 (moved there from a); d(53) goes first at scope end, then c(Empty), b(51,52), a(moved-from)
+        let sl = [50i64, 53i64, 51i64, 52i64];
+        let mut sla = Array::<i64, 1>::new(4);
+        for i in 0..4 { sla[i] = sl[i]; }
+        if !expect(&log, at, sla) { return 16; }
+        at = *log.n;
+        replace(&log);
+        // g=61 replaces 60 (60 dropped), arr[0]=64 replaces 62, scope end: arr (64, 63), then g (61)
+        let rp = [60i64, 62i64, 64i64, 63i64, 61i64];
+        let mut rpa = Array::<i64, 1>::new(5);
+        for i in 0..5 { rpa[i] = rp[i]; }
+        if !expect(&log, at, rpa) { return 17; }
+        free(log.ids as *mut void);
+        free(log.n as *mut void);
+    }
+    return 0;
+}

@@ -1,0 +1,74 @@
+// Conjugate gradient on the 2D Poisson matrix, matrix-free: the operator is a closure capturing the grid size, passed to a generic solver.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn dot(a: View<f64, 1>, b: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    reduce(+: s) for i in 0..a.len() { s += a[i] * b[i]; }
+    return s;
+}
+
+fn axpy(alpha: f64, x: View<f64, 1>, y: View<mut f64, 1>) {
+    for i in 0..x.len() { y[i] += alpha * x[i]; }
+}
+
+struct Report { iters: isize, resid: f64 }
+
+fn cg<F>(op: F, b: View<f64, 1>, x: View<mut f64, 1>, tol: f64, maxit: isize) -> Report
+    where F: fn(View<f64, 1>, View<mut f64, 1>)
+{
+    let n = b.len();
+    let mut r = Array::<f64, 1>::new(n);
+    let mut p = Array::<f64, 1>::new(n);
+    let mut ap = Array::<f64, 1>::new(n);
+    x = 0.0;
+    r = b;
+    p = r;
+    let mut rs = dot(r, r);
+    let mut it: isize = 0;
+    while rs > tol * tol && it < maxit {
+        op(p, ap);
+        let alpha = rs / dot(p, ap);
+        axpy(alpha, p, x);
+        axpy(-alpha, ap, r);
+        let rn = dot(r, r);
+        let beta = rn / rs;
+        for i in 0..n { p[i] = r[i] + beta * p[i]; }
+        rs = rn;
+        it += 1;
+    }
+    return Report { iters: it, resid: sqrt(rs) };
+}
+
+fn main() -> i32 {
+    let n: isize = 12;
+    let nn = n * n;
+    let stencil = [n](u: View<f64, 1>, y: View<mut f64, 1>) {
+        for j in 0..n, i in 0..n {
+            let k = i + n * j;
+            let mut s = 4.0 * u[k];
+            if i > 0 { s -= u[k - 1]; }
+            if i < n - 1 { s -= u[k + 1]; }
+            if j > 0 { s -= u[k - n]; }
+            if j < n - 1 { s -= u[k + n]; }
+            y[k] = s;
+        }
+    };
+    let mut b = Array::<f64, 1>::new(nn);
+    let mut x = Array::<f64, 1>::new(nn);
+    b = 1.0;
+    let rep = cg(stencil, b, x, 1.0e-12, 500);
+    if rep.iters < 19 || rep.iters > 24 { return 1; }
+    if rep.resid > 1.0e-11 { return 2; }
+    let mut sx = 0.0;
+    for k in 0..nn { sx += x[k]; }
+    if abs(sx - 984.745603489667) > 1.0e-6 { return 3; }
+    if abs(x[n / 2 + n * (n / 2)] - 12.268659067170363) > 1.0e-8 { return 4; }
+    if abs(x[0] - 1.449373080626494) > 1.0e-8 { return 5; }
+    // independent residual check
+    let mut ax = Array::<f64, 1>::new(nn);
+    stencil(x, ax);
+    let mut worst = 0.0;
+    for k in 0..nn { worst = max(worst, abs(ax[k] - b[k])); }
+    if worst > 1.0e-9 { return 6; }
+    return 0;
+}

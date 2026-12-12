@@ -1,0 +1,16 @@
+// error: cannot store in 'g' a view of 'g' itself
+// A function returns a struct that owns an Array and holds a view of it (g.v => g.arr.view();
+// `return g` is accepted: the move kills the root 'g'). In the caller the roots of `g` are only
+// those of the argument, so a copy of g.v is not tied to g's lifetime: g dies, v dangles.
+struct G { arr: Array<f64,1>, v: View<f64,1> }
+fn mk(d: View<f64,1>) -> G {
+  let mut g = G { arr: Array::<f64,1>::new(4), v: d };
+  g.v => g.arr.view();
+  return g;
+}
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut v = c.view();
+  { let g = mk(c.view()); v => g.v; }
+  return v[0] as i32;
+}

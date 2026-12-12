@@ -1,0 +1,8 @@
+// A closure that captures a view and then moves the array it views.
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let v = a.view();
+  let f = [v, a]() -> f64 { return v[0]; };
+  return f() as i32;
+}
+// error: cannot move 'a' here: a reference or a view made earlier in the same expression refers to it

@@ -1,0 +1,88 @@
+// Householder QR of a tall matrix: reflectors stored in a struct, applied to column sections a[k.., j]; Q rebuilt by applying them in reverse to identity columns; checks Q R = A and orthogonality.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Reflectors { vs: Array<f64, 2>, betas: Array<f64, 1> }
+
+fn dot(x: View<f64, 1>, y: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..x.len() { s += x[i] * y[i]; }
+    return s;
+}
+
+// y -= beta * (v . y) * v
+fn reflect(v: View<f64, 1>, beta: f64, y: View<mut f64, 1>) {
+    let w = beta * dot(v, y);
+    for i in 0..y.len() { y[i] -= w * v[i]; }
+}
+
+fn factor(a: View<mut f64, 2>) -> Reflectors {
+    let m = a.extent(0);
+    let n = a.extent(1);
+    let mut vs = Array::<f64, 2>::new(m, n);
+    vs = 0.0;
+    let mut betas = Array::<f64, 1>::new(n);
+    for k in 0..n {
+        let len = m - k;
+        let nx = sqrt(dot(a[k.., k], a[k.., k]));
+        let alpha = a[k, k] > 0.0 ? -nx : nx;
+        let mut v = Array::<f64, 1>::new(len);
+        v = a[k.., k];
+        v[0] -= alpha;
+        let vv = dot(v, v);
+        let beta = vv == 0.0 ? 0.0 : 2.0 / vv;
+        vs[k.., k] = v;
+        betas[k] = beta;
+        for j in k..n {
+            reflect(v, beta, a[k.., j]);
+        }
+    }
+    return Reflectors { vs: vs, betas: betas };
+}
+
+fn apply_q(r: &Reflectors, y: View<mut f64, 1>) {
+    let n = r.betas.len();
+    for k in n - 1..=0 step -1 {
+        reflect(r.vs[k.., k], r.betas[k], y[k..]);
+    }
+}
+
+fn main() -> i32 {
+    let m: isize = 8;
+    let n: isize = 5;
+    let mut a = Array::<f64, 2>::new(m, n);
+    let mut orig = Array::<f64, 2>::new(m, n);
+    for j in 0..n, i in 0..m { orig[i, j] = 1.0 / ((i + j + 1) as f64) + (i == j ? 1.0 : 0.0); }
+    a = orig;
+    let refl = factor(a);
+    // R is the upper triangle of a; below it everything is ~0
+    for j in 0..n, i in j + 1..m {
+        if abs(a[i, j]) > 1.0e-13 { return 1; }
+    }
+    if abs(abs(a[0, 0]) - 2.127773966415182) > 1.0e-10 { return 2; }
+    if abs(abs(a[1, 1]) - 1.1909532974675952) > 1.0e-10 { return 3; }
+    if abs(abs(a[4, 4]) - 1.0579574453060208) > 1.0e-10 { return 4; }
+    // Q R = A, column by column
+    let mut col = Array::<f64, 1>::new(m);
+    for j in 0..n {
+        col = 0.0;
+        for i in 0..=j { col[i] = a[i, j]; }
+        apply_q(&refl, col);
+        for i in 0..m {
+            if abs(col[i] - orig[i, j]) > 1.0e-12 { return 5; }
+        }
+    }
+    // Q columns are orthonormal
+    let mut q = Array::<f64, 2>::new(m, m);
+    for j in 0..m {
+        col = 0.0;
+        col[j] = 1.0;
+        apply_q(&refl, col);
+        q[.., j] = col;
+    }
+    for j in 0..m, i in 0..m {
+        let d = dot(q[.., i], q[.., j]);
+        let want = i == j ? 1.0 : 0.0;
+        if abs(d - want) > 1.0e-12 { return 6; }
+    }
+    return 0;
+}

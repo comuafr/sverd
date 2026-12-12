@@ -1,0 +1,9 @@
+// A closure holding a reference to an array is copied by a second closure; the array is moved.
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let f = [&a]() -> f64 { return a[0]; };
+  let g = [f]() -> f64 { return f(); };
+  let h = a;
+  return g() as i32;
+}
+// error: use of 'g' after 'a', which it refers to, was moved

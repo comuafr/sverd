@@ -1,0 +1,10 @@
+// A section of an inner array stored into a field of an element of an Array of structs.
+struct P2 { a: View<f64,1>, b: View<f64,1> }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut hs = Array::<P2,1>::new(1);
+  hs[0] = P2 { a: c.view(), b: c.view() };
+  { let b = Array::<f64,1>::new(4); hs[0].a => b[1..]; }
+  return hs[0].a[0] as i32;
+}
+// error: use of 'hs' after 'b', which it refers to, went out of scope

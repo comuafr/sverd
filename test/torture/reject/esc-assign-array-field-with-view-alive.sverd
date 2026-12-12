@@ -1,0 +1,9 @@
+// A view of a field array, then the field replaced.
+struct S { a: Array<f64,1>, b: Array<f64,1> }
+fn main() -> i32 {
+  let mut s = S { a: Array::<f64,1>::new(4), b: Array::<f64,1>::new(4) };
+  let v = s.a.view();
+  s.a = Array::<f64,1>::new(4);
+  return v[0] as i32;
+}
+// error: use of 'v' after 's', which it refers to, was assigned

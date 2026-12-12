@@ -1,0 +1,15 @@
+// A holder copied into another, then its field rebound to a loop-local array; the copy is read on the next pass.
+struct H { v: View<f64,1> }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut h = H { v: c.view() };
+  let mut g = H { v: c.view() };
+  for k in 0..3 {
+    let a = Array::<f64,1>::new(4);
+    let x = g.v[0];
+    g = h;
+    h.v => a.view();
+  }
+  return 0;
+}
+// error: use of 'g' after 'a', which it refers to, went out of scope

@@ -1,0 +1,15 @@
+// halves that went through a generic identity function and a section keep their disjointness (roots follow call results)
+fn id<T>(x: T) -> T { return x; }
+[[noinline]] fn axpy(alpha: i64, x: View<i64, 1>, y: View<mut i64, 1>) {
+  for i in 0..y.len() { y[i] += alpha * x[i]; }
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(16);
+  for i in 0..16 { a[i] = i as i64; }
+  let s = a.split_at(8);
+  axpy(3, id(s.left), id(s.right)[..]);
+  for i in 0..8 { if a[i] != i as i64 { return 1; } if a[8 + i] != 8 + i as i64 + 3 * i as i64 { return 2; } }
+  let t = s.right.split_at(4);
+  axpy(2, id(t.left)[1..3], id(s.left)[..2]);
+  return 0;
+}

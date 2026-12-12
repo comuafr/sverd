@@ -1,0 +1,8 @@
+// a closure holding &mut k called through a reference, next to &mut k
+// error: may overlap
+[[noinline]] fn q<F>(p: &mut isize, f: &F) -> isize where F: fn(isize) -> isize { *p = 3; return f(0); }
+fn main() -> i32 {
+  let mut k: isize = 1;
+  let c = [&mut k](i: isize) -> isize { *k += 1; return *k; };
+  return q(&mut k, &c) as i32;
+}

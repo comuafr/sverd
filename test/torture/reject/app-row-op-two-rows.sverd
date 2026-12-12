@@ -1,0 +1,13 @@
+// Two rows of one matrix, one of them written, passed to a function: refused, and rows cannot be split (split_at cuts the last dimension).
+fn row_axpy(alpha: f64, x: View<f64, 1, Strided>, y: View<mut f64, 1, Strided>) {
+    for j in 0..x.len() { y[j] -= alpha * x[j]; }
+}
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(4, 4);
+    a = 1.0;
+    let k: isize = 0;
+    let i: isize = 2;
+    row_axpy(0.5, a[k, ..], a[i, ..]);
+    return 0;
+}
+// error: may overlap

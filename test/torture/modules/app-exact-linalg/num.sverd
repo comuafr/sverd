@@ -1,0 +1,16 @@
+// The numeric concept shared by the other modules, with its impl for f64.
+pub concept Field<T> requires Copy<T> {
+    fn zero() -> T;
+    fn one() -> T;
+    fn is_zero(a: T) -> bool;
+    fn operator+(a: T, b: T) -> T;
+    fn operator-(a: T, b: T) -> T;
+    fn operator*(a: T, b: T) -> T;
+    fn operator/(a: T, b: T) -> T;
+}
+
+impl Field<f64> for f64 {
+    fn zero() -> f64 { return 0.0; }
+    fn one() -> f64 { return 1.0; }
+    fn is_zero(a: f64) -> bool { return abs(a) < 1.0e-14; }
+}

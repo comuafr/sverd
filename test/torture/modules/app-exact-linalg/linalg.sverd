@@ -1,0 +1,31 @@
+// Generic Gaussian elimination over any Field, with a Result for a singular matrix.
+import num;
+
+pub enum SolveError { Singular(isize), Shape }
+
+pub fn solve<T>(a: View<mut T, 2>, b: View<mut T, 1>) -> Result<isize, SolveError> where T: Field {
+    let n = a.extent(0);
+    if a.extent(1) != n || b.len() != n { return Result::Err(SolveError::Shape); }
+    let mut swaps: isize = 0;
+    for k in 0..n {
+        let mut p = k;
+        while p < n && is_zero(a[p, k]) { p += 1; }
+        if p == n { return Result::Err(SolveError::Singular(k)); }
+        if p != k {
+            for j in 0..n { let t = a[k, j]; a[k, j] = a[p, j]; a[p, j] = t; }
+            let t = b[k]; b[k] = b[p]; b[p] = t;
+            swaps += 1;
+        }
+        for i in k + 1..n {
+            let m = a[i, k] / a[k, k];
+            for j in k..n { a[i, j] = a[i, j] - m * a[k, j]; }
+            b[i] = b[i] - m * b[k];
+        }
+    }
+    for i in n - 1..=0 step -1 {
+        let mut s = b[i];
+        for j in i + 1..n { s = s - a[i, j] * b[j]; }
+        b[i] = s / a[i, i];
+    }
+    return Result::Ok(swaps);
+}

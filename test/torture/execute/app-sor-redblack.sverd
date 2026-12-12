@@ -1,0 +1,52 @@
+// Red-black SOR for the 2D Laplace equation with a hot top edge: the two colours are parallel loops, the update is in place through a View<mut, 2>, with a reduction for the change per sweep.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn sweep(u: View<mut f64, 2>, omega: f64, color: isize) -> f64 {
+    let n = u.extent(0);
+    let mut change = 0.0;
+    parallel reduce(max: change) for j in 1..n - 1 {
+        let start = 1 + (j + color) % 2;
+        for i in start..n - 1 step 2 {
+            let gs = 0.25 * (u[i - 1, j] + u[i + 1, j] + u[i, j - 1] + u[i, j + 1]);
+            let nv = u[i, j] + omega * (gs - u[i, j]);
+            change = max(change, abs(nv - u[i, j]));
+            u[i, j] = nv;
+        }
+    }
+    return change;
+}
+
+fn solve(u: View<mut f64, 2>, omega: f64, tol: f64) -> isize {
+    let mut it: isize = 0;
+    let mut ch = 1.0;
+    while ch > tol && it < 2000 {
+        let c0 = sweep(u, omega, 0);
+        let c1 = sweep(u, omega, 1);
+        ch = max(c0, c1);
+        it += 1;
+    }
+    return it;
+}
+
+fn main() -> i32 {
+    let n: isize = 24;
+    let mut u = Array::<f64, 2>::new(n, n);
+    u = 0.0;
+    u[.., n - 1] = 100.0;           // top edge (column index n-1 is "top")
+    let it = solve(u, 1.8, 1.0e-10);
+    if it < 20 || it > 200 { return 1; }
+    // symmetry about the vertical mid-line
+    for j in 0..n, i in 0..n / 2 {
+        if abs(u[i, j] - u[n - 1 - i, j]) > 1.0e-7 { return 2; }
+    }
+    // discrete mean-value property at interior points
+    for j in 1..n - 1, i in 1..n - 1 {
+        let avg = 0.25 * (u[i - 1, j] + u[i + 1, j] + u[i, j - 1] + u[i, j + 1]);
+        if abs(avg - u[i, j]) > 1.0e-7 { return 3; }
+    }
+    let mut s = 0.0;
+    for j in 0..n, i in 0..n { s += u[i, j]; }
+    if abs(s - 14499.999999978148) > 1.0e-5 { return 4; }
+    if abs(u[n / 2, n - 2] - 91.21897558385282) > 1.0e-6 { return 5; }
+    return 0;
+}

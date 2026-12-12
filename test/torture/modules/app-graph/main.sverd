@@ -1,0 +1,64 @@
+// A random sparse graph through three modules (heap, CSR graph with BFS and Dijkstra, union-find), checked against Bellman-Ford and against a Python run.
+import graph;
+import uf;
+
+fn lcg(s: &mut u64) -> u64 {
+    *s = *s * 6364136223846793005u64 + 1442695040888963407u64;
+    return *s >> 33;
+}
+
+fn bellman_ford(n: isize, src: View<isize, 1>, dst: View<isize, 1>, w: View<f64, 1>, root: isize, d: View<mut f64, 1>) {
+    d = 1.0e300;
+    d[root] = 0.0;
+    for round in 0..n {
+        let mut changed = false;
+        for e in 0..src.len() {
+            if d[src[e]] < 1.0e299 && d[src[e]] + w[e] < d[dst[e]] {
+                d[dst[e]] = d[src[e]] + w[e];
+                changed = true;
+            }
+        }
+        if !changed { break; }
+    }
+}
+
+fn main() -> i32 {
+    let n: isize = 200;
+    let m: isize = 420;
+    let mut st: u64 = 7u64;
+    let mut src = Array::<isize, 1>::new(m);
+    let mut dst = Array::<isize, 1>::new(m);
+    let mut w = Array::<f64, 1>::new(m);
+    for e in 0..m {
+        src[e] = (lcg(&mut st) % 200u64) as isize;
+        dst[e] = (lcg(&mut st) % 200u64) as isize;
+        w[e] = 1.0 + ((lcg(&mut st) % 90u64) as f64) / 4.0;
+    }
+    let g = graph::from_edges(n, src, dst, w);
+    let mut dist = Array::<f64, 1>::new(n);
+    let mut ref_d = Array::<f64, 1>::new(n);
+    graph::dijkstra(&g, 0, dist);
+    bellman_ford(n, src, dst, w, 0, ref_d);
+    let mut reach: isize = 0;
+    let mut total = 0.0;
+    for i in 0..n {
+        if dist[i] != ref_d[i] { return 1; }
+        if dist[i] < 1.0e299 { reach += 1; total += dist[i]; }
+    }
+    if reach != 165 { return 2; }
+    if total != 15940.0 { return 3; }
+    let mut level = Array::<isize, 1>::new(n);
+    let visited = graph::bfs(&g, 0, level);
+    if visited != reach { return 4; }
+    let mut maxl: isize = 0;
+    for i in 0..n { maxl = max(maxl, level[i]); }
+    if maxl != 13 { return 5; }
+    // undirected components
+    let mut s = uf::new(n);
+    for e in 0..m { uf::union(&mut s, src[e], dst[e]); }
+    if s.count != 4 { return 6; }
+    let mut big: isize = 0;
+    for i in 0..n { if s.parent[i] == i { big = max(big, s.size[i]); } }
+    if big != 197 { return 7; }
+    return 0;
+}

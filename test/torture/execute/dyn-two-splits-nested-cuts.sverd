@@ -1,0 +1,17 @@
+// three disjoint pieces from nested splits of one array, written together
+[[noinline]] fn three(x: View<mut i64, 1>, y: View<mut i64, 1>, z: View<mut i64, 1>) {
+  for i in 0..x.len() { x[i] = 1; }
+  for i in 0..y.len() { y[i] = 2; }
+  for i in 0..z.len() { z[i] = 3; }
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(10);
+  a[..] = 0;
+  let k: isize = 3;
+  let s = a.split_at(k);
+  let t = s.right.split_at(4);
+  three(s.left, t.left, t.right);
+  let want: [10]i64 = [1, 1, 1, 2, 2, 2, 2, 3, 3, 3];
+  for i in 0..10 { if a[i] != want[i] { return 1 + i as i32; } }
+  return 0;
+}

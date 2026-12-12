@@ -1,0 +1,15 @@
+// error: the call may store a view of the local variable 'a' in memory that outlives it, through argument 1
+// Variant of 01 through a generic helper, and a View<f64> out-param.
+struct H { v: View<f64,1> }
+fn gput<T>(t: T, x: View<f64,1>) where T: fn(View<f64,1>) { t(x); }
+fn outer(h: &mut H) {
+  let a = Array::<f64,1>::new(4);
+  let f = [h](x: View<f64,1>) { h.v => x; };
+  gput(f, a.view());
+}
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut h = H { v: c.view() };
+  outer(&mut h);
+  return h.v[0] as i32;
+}

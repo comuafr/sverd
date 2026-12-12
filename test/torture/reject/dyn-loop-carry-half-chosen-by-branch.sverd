@@ -1,0 +1,12 @@
+// the carried view is rebound to the left or to the right half depending on the iteration
+// error: may overlap
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..x.len() { x[i] = 1; s += y[0]; } return s; }
+fn main() -> i32 { let mut a = Array::<i64, 1>::new(12); let mut b = Array::<i64, 1>::new(12); a[..] = 0; b[..] = 0;
+  let mut prev = b.view_mut();
+  let mut tot: i64 = 0;
+  for it in 0..3 {
+    let s = a.split_at(2 + it);
+    tot += w(prev, s.right);
+    if it % 2 == 0 { prev => s.left; } else { prev => s.right; }
+  }
+  return tot as i32; }

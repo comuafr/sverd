@@ -1,0 +1,81 @@
+// 1D multigrid V-cycle for -u'' = f with Dirichlet ends: recursive, coarse levels allocated inside, views passed down.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn residual(u: View<f64, 1>, f: View<f64, 1>, h: f64, r: View<mut f64, 1>) {
+    let n = u.len();
+    let ih2 = 1.0 / (h * h);
+    for i in 0..n {
+        let l = i > 0 ? u[i - 1] : 0.0;
+        let rr = i < n - 1 ? u[i + 1] : 0.0;
+        r[i] = f[i] - ih2 * (2.0 * u[i] - l - rr);
+    }
+}
+
+fn smooth(u: View<mut f64, 1>, f: View<f64, 1>, h: f64, sweeps: isize) {
+    let n = u.len();
+    let mut t = Array::<f64, 1>::new(n);
+    for s in 0..sweeps {
+        for i in 0..n {
+            let l = i > 0 ? u[i - 1] : 0.0;
+            let r = i < n - 1 ? u[i + 1] : 0.0;
+            t[i] = 0.5 * (l + r + h * h * f[i]);
+        }
+        for i in 0..n { u[i] = u[i] + (2.0 / 3.0) * (t[i] - u[i]); }
+    }
+}
+
+fn vcycle(u: View<mut f64, 1>, f: View<f64, 1>, h: f64) {
+    let n = u.len();
+    if n == 1 {
+        u[0] = 0.5 * h * h * f[0];
+        return;
+    }
+    smooth(u, f, h, 2);
+    let mut r = Array::<f64, 1>::new(n);
+    residual(u, f, h, r);
+    let nc = (n - 1) / 2;
+    let mut fc = Array::<f64, 1>::new(nc);
+    let mut ec = Array::<f64, 1>::new(nc);
+    for i in 0..nc { fc[i] = 0.25 * r[2 * i] + 0.5 * r[2 * i + 1] + 0.25 * r[2 * i + 2]; }
+    ec = 0.0;
+    vcycle(ec, fc, 2.0 * h);
+    for i in 0..nc {
+        u[2 * i + 1] += ec[i];
+        u[2 * i] += 0.5 * ec[i];
+        u[2 * i + 2] += 0.5 * ec[i];
+    }
+    smooth(u, f, h, 2);
+}
+
+fn norm(v: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..v.len() { s += v[i] * v[i]; }
+    return sqrt(s);
+}
+
+fn main() -> i32 {
+    let n: isize = 127;
+    let h = 1.0 / ((n + 1) as f64);
+    let mut f = Array::<f64, 1>::new(n);
+    let mut u = Array::<f64, 1>::new(n);
+    let mut r = Array::<f64, 1>::new(n);
+    for i in 0..n {
+        let x = ((i + 1) as f64) * h;
+        f[i] = x * (1.0 - x) + 1.0;
+    }
+    u = 0.0;
+    residual(u, f, h, r);
+    let mut prev = norm(r);
+    for c in 0..4 {
+        vcycle(u, f, h);
+        residual(u, f, h, r);
+        let now = norm(r);
+        if now > 0.2 * prev { return 1 + c as i32; }
+        prev = now;
+    }
+    let mut s = 0.0;
+    for i in 0..n { s += u[i]; }
+    if abs(s - 12.798678902330334) > 1.0e-9 { return 10; }
+    if abs(u[63] - 0.1510352717801453) > 1.0e-10 { return 11; }
+    return 0;
+}

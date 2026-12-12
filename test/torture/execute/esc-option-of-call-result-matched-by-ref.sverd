@@ -1,0 +1,7 @@
+// An Option holding an Array built by a call, matched by reference: the temporary is bound to a variable first.
+fn mk() -> Array<f64,1> { let mut a = Array::<f64,1>::new(4); a[3] = 4.0; return a; }
+fn main() -> i32 {
+  let o = Option::Some(mk());
+  match &o { Option::Some(a) => { let v = a.view(); if v[3] != 4.0 { return 1; } } Option::None => { return 2; } }
+  return 0;
+}

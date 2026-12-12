@@ -1,0 +1,19 @@
+// An Option<&mut View> parameter storing a view of an outer array: through Some, then None (no effect).
+fn put(o: Option<&mut View<f64,1>>, x: View<f64,1>) {
+  match o { Option::Some(r) => { *r => x; } Option::None => {} }
+}
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(3);
+  let mut b = Array::<f64,1>::new(3);
+  let d = Array::<f64,1>::new(3);
+  a[0] = 1.0; b[0] = 2.0;
+  let mut r = d.view();
+  put(Option::Some(&mut r), b.view());
+  if r[0] != 2.0 { return 1; }
+  put(Option::None, a.view());
+  if r[0] != 2.0 { return 2; }
+  let mut k = 0;
+  while k < 2 { k = k + 1; }
+  if k != 2 { return 3; }
+  return 0;
+}

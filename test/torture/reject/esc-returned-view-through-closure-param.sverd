@@ -1,0 +1,12 @@
+// A closure returning its view parameter, called with a view of an inner array.
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut p = c.view();
+  {
+    let b = Array::<f64,1>::new(4);
+    let f = [](x: View<f64,1>) -> View<f64,1> { return x; };
+    p => f(b.view());
+  }
+  return p[0] as i32;
+}
+// error: use of 'p' after 'b', which it refers to, went out of scope

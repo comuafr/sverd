@@ -1,0 +1,14 @@
+// error: cannot store in 'h' a view of 'h' itself
+// same hole, the reassignment is on the second pass of a loop.
+struct H2 { arr: Array<f64,1>, v: View<f64,1> }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut h = H2 { arr: Array::<f64,1>::new(4), v: c.view() };
+  let mut i = 0;
+  while i < 2 {
+    h.v => h.arr.view();
+    if i == 1 { h.arr = Array::<f64,1>::new(4); }
+    i = i + 1;
+  }
+  return h.v[0] as i32;
+}

@@ -1,0 +1,10 @@
+// error: cannot store in 'h' a view of 'h' itself
+// struct with Option<Array> and a view of the payload; the Option is set to None.
+struct O { o: Option<Array<f64,1>>, v: View<f64,1> }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut h = O { o: Option::Some(Array::<f64,1>::new(4)), v: c.view() };
+  match &h.o { Option::Some(a) => { h.v => a.view(); } Option::None => {} }
+  h.o = Option::None;
+  return h.v[0] as i32;
+}

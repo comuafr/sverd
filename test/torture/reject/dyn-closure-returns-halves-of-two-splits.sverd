@@ -1,0 +1,7 @@
+// a closure that cuts its captured view anew at each call: its two results are not known to be apart
+// error: may overlap
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..x.len() { x[i] = 1; s += y[0]; } return s; }
+fn main() -> i32 { let mut a = Array::<i64, 1>::new(12); let mut b = Array::<i64, 1>::new(12); a[..] = 0; b[..] = 0;
+  let v = a.view_mut();
+  let mk = [v](cut: isize) -> View<mut i64, 1> { let s = v.split_at(cut); return s.left; };
+  return w(mk(3), mk(5)) as i32; }

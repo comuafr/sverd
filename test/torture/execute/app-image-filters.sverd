@@ -1,0 +1,82 @@
+// Image filters on u8 data with i32 and f32 intermediates: box blur through sections, Sobel gradient magnitude, histogram equalisation tables, clamping conversions; checksums against a Python model.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn clamp8(v: i32) -> u8 {
+    if v < 0 { return 0u8; }
+    if v > 255 { return 255u8; }
+    return v as u8;
+}
+
+fn synth(img: View<mut u8, 2>) {
+    let w = img.extent(0);
+    let h = img.extent(1);
+    for y in 0..h, x in 0..w {
+        let v = ((x * 7 + y * 13) % 64) as i32 * 4 + (((x / 8 + y / 8) % 2) as i32) * 40;
+        img[x, y] = clamp8(v);
+    }
+}
+
+fn blur3(src: View<u8, 2>, dst: View<mut u8, 2>) {
+    let w = src.extent(0);
+    let h = src.extent(1);
+    for y in 1..h - 1, x in 1..w - 1 {
+        let mut s: i32 = 0;
+        for dy in -1..=1, dx in -1..=1 { s += src[x + dx, y + dy] as i32; }
+        dst[x, y] = ((s + 4) / 9) as u8;
+    }
+}
+
+fn sobel(src: View<u8, 2>, dst: View<mut u8, 2>) {
+    let w = src.extent(0);
+    let h = src.extent(1);
+    for y in 1..h - 1, x in 1..w - 1 {
+        let gx = (src[x + 1, y - 1] as i32) + 2 * (src[x + 1, y] as i32) + (src[x + 1, y + 1] as i32)
+               - (src[x - 1, y - 1] as i32) - 2 * (src[x - 1, y] as i32) - (src[x - 1, y + 1] as i32);
+        let gy = (src[x - 1, y + 1] as i32) + 2 * (src[x, y + 1] as i32) + (src[x + 1, y + 1] as i32)
+               - (src[x - 1, y - 1] as i32) - 2 * (src[x, y - 1] as i32) - (src[x + 1, y - 1] as i32);
+        let m = sqrt((gx * gx + gy * gy) as f32);
+        dst[x, y] = clamp8(m as i32 / 2);
+    }
+}
+
+fn equalise(img: View<mut u8, 2>) {
+    let mut hist = Array::<i32, 1>::new(256);
+    hist = 0;
+    for y in 0..img.extent(1), x in 0..img.extent(0) { hist[img[x, y] as isize] += 1; }
+    let mut cdf = Array::<i32, 1>::new(256);
+    let mut run: i32 = 0;
+    for i in 0..256 { run += hist[i]; cdf[i] = run; }
+    let total = run;
+    let mut first: i32 = 0;
+    for i in 0..256 { if cdf[i] > 0 { first = cdf[i]; break; } }
+    let mut lut = Array::<u8, 1>::new(256);
+    for i in 0..256 {
+        let num = (cdf[i] - first) as i64 * 255i64;
+        lut[i] = total == first ? 0u8 : (num / ((total - first) as i64)) as u8;
+    }
+    for y in 0..img.extent(1), x in 0..img.extent(0) { img[x, y] = lut[img[x, y] as isize]; }
+}
+
+fn checksum(img: View<u8, 2>) -> i64 {
+    let mut s: i64 = 0i64;
+    for y in 0..img.extent(1), x in 0..img.extent(0) { s = (s * 31i64 + (img[x, y] as i64)) % 1000000007i64; }
+    return s;
+}
+
+fn main() -> i32 {
+    let w: isize = 40;
+    let h: isize = 30;
+    let mut a = Array::<u8, 2>::new(w, h);
+    let mut b = Array::<u8, 2>::new(w, h);
+    let mut c = Array::<u8, 2>::new(w, h);
+    a = 0u8; b = 0u8; c = 0u8;
+    synth(a);
+    if checksum(a) != 173048619i64 { return 1; }
+    blur3(a, b);
+    if checksum(b) != 919907964i64 { return 2; }
+    sobel(b, c);
+    if checksum(c) != 571052390i64 { return 3; }
+    equalise(c);
+    if checksum(c) != 455921431i64 { return 4; }
+    return 0;
+}

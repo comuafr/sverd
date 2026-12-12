@@ -1,0 +1,130 @@
+// Generic sorting on views: merge sort and quicksort with split_at, heap sort with index arithmetic, binary search returning Option; instantiated for i32, f64 and a struct with its own operator<.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Ordered<T> requires Copy<T> {
+    fn operator<(a: T, b: T) -> bool;
+}
+
+struct Rec { key: i32, tag: i32 }
+fn operator<(a: Rec, b: Rec) -> bool { return a.key < b.key; }
+
+fn msort<T>(v: View<mut T, 1>, tmp: View<mut T, 1>) where T: Ordered {
+    let n = v.len();
+    if n < 2 { return; }
+    let h = n / 2;
+    let sv = v.split_at(h);
+    let st = tmp.split_at(h);
+    msort(sv.left, st.left);
+    msort(sv.right, st.right);
+    let mut i: isize = 0;
+    let mut j: isize = 0;
+    let mut k: isize = 0;
+    while i < h && j < n - h {
+        if sv.right[j] < sv.left[i] { tmp[k] = sv.right[j]; j += 1; }
+        else { tmp[k] = sv.left[i]; i += 1; }
+        k += 1;
+    }
+    while i < h { tmp[k] = sv.left[i]; i += 1; k += 1; }
+    while j < n - h { tmp[k] = sv.right[j]; j += 1; k += 1; }
+    for t in 0..n { v[t] = tmp[t]; }
+}
+
+fn swap<T>(v: View<mut T, 1>, i: isize, j: isize) where T: Copy {
+    let t = v[i];
+    v[i] = v[j];
+    v[j] = t;
+}
+
+fn qsort<T>(v: View<mut T, 1>) where T: Ordered {
+    let n = v.len();
+    if n < 2 { return; }
+    swap(v, n / 2, n - 1);
+    let pivot = v[n - 1];
+    let mut store: isize = 0;
+    for i in 0..n - 1 {
+        if v[i] < pivot { swap(v, i, store); store += 1; }
+    }
+    swap(v, store, n - 1);
+    let s = v.split_at(store);
+    qsort(s.left);
+    qsort(s.right[1..]);
+}
+
+fn sift<T>(v: View<mut T, 1>, start: isize, end: isize) where T: Ordered {
+    let mut root = start;
+    while 2 * root + 1 < end {
+        let mut child = 2 * root + 1;
+        if child + 1 < end && v[child] < v[child + 1] { child += 1; }
+        if v[root] < v[child] { swap(v, root, child); root = child; } else { return; }
+    }
+}
+
+fn hsort<T>(v: View<mut T, 1>) where T: Ordered {
+    let n = v.len();
+    for s in n / 2 - 1..=0 step -1 { sift(v, s, n); }
+    for e in n - 1..=1 step -1 {
+        swap(v, 0, e);
+        sift(v, 0, e);
+    }
+}
+
+fn lower_bound<T>(v: View<T, 1>, x: T) -> isize where T: Ordered {
+    let mut lo: isize = 0;
+    let mut hi = v.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if v[mid] < x { lo = mid + 1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn find(v: View<i32, 1>, x: i32) -> Option<isize> {
+    let p = lower_bound(v, x);
+    if p < v.len() && v[p] == x { return Option::Some(p); }
+    return Option::None;
+}
+
+fn sorted<T>(v: View<T, 1>) -> bool where T: Ordered {
+    for i in 1..v.len() { if v[i] < v[i - 1] { return false; } }
+    return true;
+}
+
+fn main() -> i32 {
+    let n: isize = 301;
+    let mut a = Array::<i32, 1>::new(n);
+    let mut b = Array::<i32, 1>::new(n);
+    let mut c = Array::<i32, 1>::new(n);
+    let mut tmp = Array::<i32, 1>::new(n);
+    let mut x: u32 = 2463534242u32;
+    for i in 0..n {
+        x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+        a[i] = (x % 1000u32) as i32;
+    }
+    b = a; c = a;
+    msort(a, tmp);
+    qsort(b);
+    hsort(c);
+    if !sorted(a) || !sorted(b) || !sorted(c) { return 1; }
+    for i in 0..n { if a[i] != b[i] || a[i] != c[i] { return 2; } }
+    let mut sum: isize = 0;
+    for i in 0..n { sum += (a[i] as isize) * (i + 1); }
+    if sum != 31278123 { return 3; }
+    // search
+    match find(a, a[100]) { Option::Some(p) => { if a[p] != a[100] || p > 100 { return 4; } } Option::None => { return 5; } }
+    match find(a, 1000) { Option::Some(p) => { return 6; } Option::None => {} }
+    // f64 and a struct
+    let mut f = Array::<f64, 1>::new(33);
+    let mut ft = Array::<f64, 1>::new(33);
+    for i in 0..33 { f[i] = (((i * 17) % 33) as f64) * 0.25 - 3.0; }
+    msort(f, ft);
+    if !sorted(f) || f[0] != -3.0 || f[32] != 5.0 { return 7; }
+    let mut r = Array::<Rec, 1>::new(20);
+    for i in 0..20 { r[i] = Rec { key: ((i * 7) % 20) as i32, tag: i as i32 }; }
+    qsort(r);
+    for i in 0..20 { if r[i].key != i as i32 || r[i].tag != ((i * 3) % 20) as i32 { return 8; } }
+    // empty and singleton
+    let mut z = Array::<i32, 1>::new(0);
+    let mut zt = Array::<i32, 1>::new(0);
+    msort(z, zt); qsort(z); hsort(z);
+    return 0;
+}

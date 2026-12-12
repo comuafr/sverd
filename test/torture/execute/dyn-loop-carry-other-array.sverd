@@ -1,0 +1,25 @@
+// a view carried across iterations is rebound to a half of a split each time, but only ever used against halves of the same iteration or of another array
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<mut i64, 1>, t: i64) -> i64 {
+  let mut s: i64 = 0;
+  for i in 0..x.len() { x[i] += t; s += x[i]; y[0] += 1; }
+  return s;
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12);
+  let mut b = Array::<i64, 1>::new(12);
+  a[..] = 0; b[..] = 0;
+  let mut carry = b.view_mut();
+  let mut tot: i64 = 0;
+  for it in 0..4 {
+    let s = a.split_at(3 + it);
+    tot += w(s.left, s.right, 1 + it as i64);
+    tot += w(carry, s.right, 10);
+    carry => s.left;
+    carry => b.view_mut();
+  }
+  // b[0..12] got +10 four times from the carry
+  for i in 0..12 { if b[i] != 40 { return 1; } }
+  if a[0] != 1 + 2 + 3 + 4 { return 2; }
+  if tot != 1384 { return 3; }
+  return 0;
+}

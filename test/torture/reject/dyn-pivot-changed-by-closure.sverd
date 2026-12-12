@@ -1,0 +1,10 @@
+// the common bound changed by a closure called as a sibling argument
+// error: may overlap
+fn three(x: View<mut i64, 1>, n: i64, y: View<i64, 1>) -> i64 { x[0] = n; return y[0]; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12);
+  a[..] = 0;
+  let mut k: isize = 6;
+  let dec = [&mut k]() -> i64 { *k = *k - 3; return 1; };
+  return three(a[..k], dec(), a[k..]) as i32;
+}

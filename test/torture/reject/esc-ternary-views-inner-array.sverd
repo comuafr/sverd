@@ -1,0 +1,12 @@
+// A ternary choosing between a view of an inner array and an outer one, kept by an outer view.
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut p = c.view();
+  {
+    let b = Array::<f64,1>::new(4);
+    let k = c[0] > 1.0;
+    p => k ? b.view() : c.view();
+  }
+  return p[0] as i32;
+}
+// error: use of 'p' after 'b', which it refers to, went out of scope

@@ -1,0 +1,14 @@
+// The array is moved on the first pass; the view is read on the second.
+fn take(a: Array<f64,1>) {}
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let mut i = 0;
+  let v = a.view();
+  while i < 2 {
+    if i == 1 { let x = v[0]; }
+    if i == 0 { take(a); }
+    i = i + 1;
+  }
+  return 0;
+}
+// error: use of 'v' after 'a', which it refers to, was moved

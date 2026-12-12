@@ -1,0 +1,10 @@
+// a section passed through an identity function loses the proof that it is apart from its sibling
+// error: may overlap
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..x.len() { x[i] = 1; s += y[0]; } return s; }
+fn id<T>(x: T) -> T { return x; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12);
+  a[..] = 0;
+  let k: isize = 4;
+  return w(id(a[..k]), a[k..]) as i32;
+}

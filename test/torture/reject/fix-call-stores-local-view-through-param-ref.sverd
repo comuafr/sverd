@@ -1,0 +1,15 @@
+// error: the call may store a view of the local variable 'a' in memory that outlives it, through argument 1
+// A function stores a view of its own local array into the caller's memory by passing
+// its `&mut H` parameter to a helper that stores. Direct `h.v => a.view()` is refused.
+struct H { v: View<f64,1> }
+fn put(h: &mut H, x: View<f64,1>) { h.v => x; }
+fn outer(h: &mut H) {
+  let a = Array::<f64,1>::new(4);
+  put(h, a.view());
+}
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut h = H { v: c.view() };
+  outer(&mut h);
+  return h.v[0] as i32;
+}

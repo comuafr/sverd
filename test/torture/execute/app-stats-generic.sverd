@@ -1,0 +1,105 @@
+// Running statistics generic over a floating type with a user concept (zero, from_isize, arithmetic): mean, variance by Welford and by two-pass reduce, min/max by reduce, for f64 and f32 and for a tiny dual-number type; Option for the empty case.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Field<T> requires Copy<T> {
+    fn zero() -> T;
+    fn from_isize(n: isize) -> T;
+    fn operator+(a: T, b: T) -> T;
+    fn operator-(a: T, b: T) -> T;
+    fn operator*(a: T, b: T) -> T;
+    fn operator/(a: T, b: T) -> T;
+}
+
+impl f64 { fn zero() -> f64 { return 0.0; } fn from_isize(n: isize) -> f64 { return n as f64; } }
+impl f32 { fn zero() -> f32 { return 0.0f32; } fn from_isize(n: isize) -> f32 { return n as f32; } }
+
+struct Dual { v: f64, d: f64 }
+fn operator+(a: Dual, b: Dual) -> Dual { return Dual { v: a.v + b.v, d: a.d + b.d }; }
+fn operator-(a: Dual, b: Dual) -> Dual { return Dual { v: a.v - b.v, d: a.d - b.d }; }
+fn operator*(a: Dual, b: Dual) -> Dual { return Dual { v: a.v * b.v, d: a.v * b.d + a.d * b.v }; }
+fn operator/(a: Dual, b: Dual) -> Dual { return Dual { v: a.v / b.v, d: (a.d * b.v - a.v * b.d) / (b.v * b.v) }; }
+impl Dual {
+    fn zero() -> Dual { return Dual { v: 0.0, d: 0.0 }; }
+    fn from_isize(n: isize) -> Dual { return Dual { v: n as f64, d: 0.0 }; }
+}
+
+struct Summary<T> { n: isize, mean: T, var: T }
+
+fn summarize<T>(x: View<T, 1>) -> Option<Summary<T>> where T: Field {
+    let n = x.len();
+    if n == 0 { return Option::None; }
+    let mut s = T::zero();
+    for i in 0..n { s = s + x[i]; }
+    let mean = s / T::from_isize(n);
+    let mut ss = T::zero();
+    for i in 0..n {
+        let d = x[i] - mean;
+        ss = ss + d * d;
+    }
+    let denom = n > 1 ? T::from_isize(n - 1) : T::from_isize(1);
+    return Option::Some(Summary { n: n, mean: mean, var: ss / denom });
+}
+
+fn welford(x: View<f64, 1>) -> f64 {
+    let mut mean = 0.0;
+    let mut m2 = 0.0;
+    for i in 0..x.len() {
+        let k = (i + 1) as f64;
+        let d = x[i] - mean;
+        mean += d / k;
+        m2 += d * (x[i] - mean);
+    }
+    return m2 / ((x.len() - 1) as f64);
+}
+
+fn extremes(x: View<f64, 1>) -> f64 {
+    let mut lo = x[0];
+    let mut hi = x[0];
+    let mut pos: isize = 0;
+    reduce(min: lo) for i in 0..x.len() { lo = min(lo, x[i]); }
+    reduce(max: hi) for i in 0..x.len() { hi = max(hi, x[i]); }
+    reduce(+: pos) for i in 0..x.len() { if x[i] > 0.0 { pos += 1; } }
+    return hi - lo + (pos as f64);
+}
+
+fn main() -> i32 {
+    let n: isize = 1000;
+    let mut x = Array::<f64, 1>::new(n);
+    let mut f = Array::<f32, 1>::new(n);
+    let mut d = Array::<Dual, 1>::new(n);
+    let mut s: u32 = 1u32;
+    for i in 0..n {
+        s = s * 1664525u32 + 1013904223u32;
+        x[i] = ((s >> 8) % 2001u32) as f64 / 100.0 - 10.0;
+        f[i] = x[i] as f32;
+        d[i] = Dual { v: x[i], d: 1.0 };
+    }
+    match summarize(x) {
+        Option::Some(r) => {
+            if r.n != 1000 { return 1; }
+            if abs(r.mean - (-0.0615)) > 1.0e-12 { return 2; }
+            if abs(r.var - 33.849985735735736) > 1.0e-9 { return 3; }
+            if abs(r.var - welford(x)) > 1.0e-9 { return 4; }
+        }
+        Option::None => { return 5; }
+    }
+    match summarize(f) {
+        Option::Some(r) => { if abs((r.mean as f64) - (-0.0615)) > 1.0e-3 || abs((r.var as f64) - 33.849985735735736) > 0.05 { return 6; } }
+        Option::None => { return 7; }
+    }
+    match summarize(d) {
+        Option::Some(r) => {
+            // mean of (v_i) with derivative 1 each: d(mean)/dt = 1; variance derivative 0 when all shift together
+            if abs(r.mean.v - (-0.0615)) > 1.0e-12 || abs(r.mean.d - 1.0) > 1.0e-12 { return 8; }
+            if abs(r.var.v - 33.849985735735736) > 1.0e-9 || abs(r.var.d) > 1.0e-9 { return 9; }
+        }
+        Option::None => { return 10; }
+    }
+    match summarize(x[0..0]) { Option::Some(r) => { return 11; } Option::None => {} }
+    match summarize(x[5..6]) {
+        Option::Some(r) => { if r.var != 0.0 || r.mean != x[5] { return 12; } }
+        Option::None => { return 13; }
+    }
+    if abs(extremes(x) - 517.95) > 1.0e-12 { return 14; }
+    return 0;
+}

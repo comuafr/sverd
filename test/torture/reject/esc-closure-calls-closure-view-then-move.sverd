@@ -1,0 +1,9 @@
+// A view obtained through a closure that captured the array by reference, then the array moved.
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let f = [&a]() -> View<f64,1> { return a.view(); };
+  let v = f();
+  let g = a;
+  return v[0] as i32;
+}
+// error: use of 'v' after 'a', which it refers to, was moved

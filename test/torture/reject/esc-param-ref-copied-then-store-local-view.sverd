@@ -1,0 +1,9 @@
+// A `&mut` parameter copied into a local, then a field stored from a local array.
+struct H { v: View<f64,1> }
+fn outer(h: &mut H) {
+  let a = Array::<f64,1>::new(4);
+  let g = h;
+  g.v => a.view();
+}
+fn main() -> i32 { return 0; }
+// error: cannot store a view of the local variable 'a' in memory that outlives it

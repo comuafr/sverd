@@ -1,0 +1,11 @@
+// the pivot is a field of a struct that a sibling argument changes
+// error: may overlap
+struct Cut { k: isize }
+fn bump(c: &mut Cut) -> i64 { c.k = c.k - 3; return 1; }
+fn three(x: View<mut i64, 1>, n: i64, y: View<i64, 1>) -> i64 { x[0] = n; return y[0]; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12);
+  a[..] = 0;
+  let mut c = Cut { k: 6 };
+  return three(a[..c.k], bump(&mut c), a[c.k..]) as i32;
+}

@@ -1,0 +1,17 @@
+// a view rebound with => to the halves of a fresh split in each iteration of a while loop, each call using only the current halves
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<mut i64, 1>, t: i64) { for i in 0..x.len() { x[i] += t; } y[0] += 1; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(9);
+  a[..] = 0;
+  let mut cur = a.view_mut();
+  let mut it: isize = 0;
+  while it < 2 {
+    let s = cur.split_at(3);
+    w(s.left, s.right, 1 + it as i64);
+    cur => s.right;
+    it += 1;
+  }
+  // it 0: a[0..3] += 1, a[3] += 1; it 1: a[3..6] += 2, a[6] += 1
+  if a[0] != 1 || a[3] != 3 || a[5] != 2 || a[6] != 1 || a[8] != 0 { return 1; }
+  return 0;
+}

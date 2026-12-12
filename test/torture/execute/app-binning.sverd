@@ -1,0 +1,104 @@
+// Particle binning by counting sort: histogram, exclusive prefix sum in place on a section, scatter, then per-cell neighbour counting through sections of the sorted index array.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Grid { ncell: isize, start: Array<isize, 1>, order: Array<isize, 1> }
+
+fn lcg(s: &mut u64) -> f64 {
+    *s = *s * 6364136223846793005u64 + 1442695040888963407u64;
+    return ((*s >> 11) as f64) / 9007199254740992.0;
+}
+
+fn cell_of(x: f64, y: f64, nc: isize) -> isize {
+    let mut cx = (x * (nc as f64)) as isize;
+    let mut cy = (y * (nc as f64)) as isize;
+    if cx >= nc { cx = nc - 1; }
+    if cy >= nc { cy = nc - 1; }
+    return cx + nc * cy;
+}
+
+fn prefix(a: View<mut isize, 1>) {
+    let mut run: isize = 0;
+    for i in 0..a.len() {
+        let c = a[i];
+        a[i] = run;
+        run += c;
+    }
+}
+
+fn bin(x: View<f64, 1>, y: View<f64, 1>, nc: isize) -> Grid {
+    let n = x.len();
+    let ncell = nc * nc;
+    let mut start = Array::<isize, 1>::new(ncell + 1);
+    start = 0;
+    for p in 0..n { start[cell_of(x[p], y[p], nc) + 1] += 1; }
+    // inclusive counts -> start offsets
+    for c in 0..ncell { start[c + 1] += start[c]; }
+    let mut fill = Array::<isize, 1>::new(ncell);
+    for c in 0..ncell { fill[c] = start[c]; }
+    let mut order = Array::<isize, 1>::new(n);
+    for p in 0..n {
+        let c = cell_of(x[p], y[p], nc);
+        order[fill[c]] = p;
+        fill[c] += 1;
+    }
+    return Grid { ncell: ncell, start: start, order: order };
+}
+
+fn main() -> i32 {
+    let n: isize = 500;
+    let nc: isize = 8;
+    let mut x = Array::<f64, 1>::new(n);
+    let mut y = Array::<f64, 1>::new(n);
+    let mut st: u64 = 42u64;
+    for p in 0..n { x[p] = lcg(&mut st); y[p] = lcg(&mut st); }
+    let g = bin(x, y, nc);
+    if g.start[g.ncell] != n { return 1; }
+    // every particle appears once, in the right cell
+    let mut seen = Array::<i32, 1>::new(n);
+    seen = 0;
+    for c in 0..g.ncell {
+        for k in g.start[c]..g.start[c + 1] {
+            let p = g.order[k];
+            seen[p] += 1;
+            if cell_of(x[p], y[p], nc) != c { return 2; }
+            if k > g.start[c] && g.order[k - 1] >= p { return 3; }
+        }
+    }
+    for p in 0..n { if seen[p] != 1 { return 4; } }
+    // pairs within distance 0.05 using the 3x3 neighbourhood, against brute force
+    let r2 = 0.05 * 0.05;
+    let mut fast: isize = 0;
+    for cy in 0..nc, cx in 0..nc {
+        let c = cx + nc * cy;
+        for ny in max(cy - 1, 0)..=min(cy + 1, nc - 1) {
+            for nx in max(cx - 1, 0)..=min(cx + 1, nc - 1) {
+                let d = nx + nc * ny;
+                let mine = g.order[g.start[c]..g.start[c + 1]];
+                let theirs = g.order[g.start[d]..g.start[d + 1]];
+                for a in 0..mine.len(), b in 0..theirs.len() {
+                    let p = mine[a];
+                    let q = theirs[b];
+                    if p < q {
+                        let dx = x[p] - x[q];
+                        let dy = y[p] - y[q];
+                        if dx * dx + dy * dy < r2 { fast += 1; }
+                    }
+                }
+            }
+        }
+    }
+    let mut brute: isize = 0;
+    for p in 0..n, q in p + 1..n {
+        let dx = x[p] - x[q];
+        let dy = y[p] - y[q];
+        if dx * dx + dy * dy < r2 { brute += 1; }
+    }
+    if fast != brute { return 5; }
+    if brute != 933 { return 6; }
+    // prefix helper on a section
+    let mut cnt = Array::<isize, 1>::new(10);
+    for i in 0..10 { cnt[i] = i + 1; }
+    prefix(cnt[2..8]);
+    if cnt[2] != 0 || cnt[3] != 3 || cnt[7] != 25 || cnt[8] != 9 { return 7; }
+    return 0;
+}

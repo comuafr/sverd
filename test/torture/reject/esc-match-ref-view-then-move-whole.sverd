@@ -1,0 +1,10 @@
+// Inside a by-reference `match`, a view of the payload, then the whole Option moved.
+fn main() -> i32 {
+  let o = Option::Some(Array::<f64,1>::new(4));
+  match &o {
+    Option::Some(a) => { let v = a.view(); let p = o; return v[0] as i32; }
+    Option::None => {}
+  }
+  return 0;
+}
+// error: use of 'v' after 'o', which it refers to, was moved

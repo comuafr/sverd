@@ -1,0 +1,11 @@
+// A reference to the Array payload of a move-only enum kept while the enum takes another variant.
+enum E { A(Array<f64,1>), B(f64) }
+fn main() -> i32 {
+  let mut e = E::A(Array::<f64,1>::new(4));
+  match &e {
+    E::A(a) => { let r = &a[0]; e = E::B(1.0); return *r as i32; }
+    E::B(x) => {}
+  }
+  return 0;
+}
+// error: use of 'r' after 'e', which it refers to, was assigned

@@ -1,0 +1,14 @@
+// A `while` condition reads a view rebound to an inner array at the end of the previous pass.
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut q = c.view();
+  let mut i = 0;
+  while q[0] < 10.0 {
+    let a = Array::<f64,1>::new(4);
+    q => a.view();
+    i = i + 1;
+    if i > 2 { break; }
+  }
+  return 0;
+}
+// error: use of 'q' after 'a', which it refers to, went out of scope

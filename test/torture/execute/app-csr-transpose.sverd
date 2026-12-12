@@ -1,0 +1,104 @@
+// Sparse matrix in CSR: construction from triplets with a counting sort, matvec, transpose; checked by <A x, y> == <x, A^T y>.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Csr {
+    nrows: isize,
+    ncols: isize,
+    rowptr: Array<isize, 1>,
+    col: Array<isize, 1>,
+    val: Array<f64, 1>,
+}
+
+fn nnz(a: &Csr) -> isize { return a.rowptr[a.nrows]; }
+
+fn matvec(a: &Csr, x: View<f64, 1>, y: View<mut f64, 1>) {
+    for i in 0..a.nrows {
+        let mut s = 0.0;
+        for k in a.rowptr[i]..a.rowptr[i + 1] {
+            s += a.val[k] * x[a.col[k]];
+        }
+        y[i] = s;
+    }
+}
+
+// Pseudo-random generator, deterministic.
+fn next(s: &mut u64) -> u64 {
+    *s = *s * 6364136223846793005u64 + 1442695040888963407u64;
+    return *s >> 33;
+}
+
+fn build(m: isize, n: isize, seed: u64) -> Csr {
+    let mut st = seed;
+    // Each row gets 1..4 entries at distinct increasing columns.
+    let mut rowptr = Array::<isize, 1>::new(m + 1);
+    let mut cnt: isize = 0;
+    rowptr[0] = 0;
+    let mut col = Array::<isize, 1>::new(4 * m);
+    let mut val = Array::<f64, 1>::new(4 * m);
+    for i in 0..m {
+        let k = 1 + (next(&mut st) % 4) as isize;
+        let mut c: isize = (next(&mut st) % 3) as isize;
+        for t in 0..k {
+            if c >= n { break; }
+            col[cnt] = c;
+            val[cnt] = ((next(&mut st) % 19) as f64) - 9.0;
+            cnt += 1;
+            c += 1 + (next(&mut st) % 3) as isize;
+        }
+        rowptr[i + 1] = cnt;
+    }
+    return Csr { nrows: m, ncols: n, rowptr: rowptr, col: col, val: val };
+}
+
+fn transpose(a: &Csr) -> Csr {
+    let nz = nnz(a);
+    let mut rp = Array::<isize, 1>::new(a.ncols + 1);
+    rp = 0;
+    for k in 0..nz { rp[a.col[k] + 1] += 1; }
+    for j in 0..a.ncols { rp[j + 1] += rp[j]; }
+    let mut next_slot = Array::<isize, 1>::new(a.ncols);
+    for j in 0..a.ncols { next_slot[j] = rp[j]; }
+    let mut col = Array::<isize, 1>::new(nz);
+    let mut val = Array::<f64, 1>::new(nz);
+    for i in 0..a.nrows {
+        for k in a.rowptr[i]..a.rowptr[i + 1] {
+            let j = a.col[k];
+            let p = next_slot[j];
+            col[p] = i;
+            val[p] = a.val[k];
+            next_slot[j] = p + 1;
+        }
+    }
+    return Csr { nrows: a.ncols, ncols: a.nrows, rowptr: rp, col: col, val: val };
+}
+
+fn dot(a: View<f64, 1>, b: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..a.len() { s += a[i] * b[i]; }
+    return s;
+}
+
+fn main() -> i32 {
+    let a = build(37, 23, 12345u64);
+    let at = transpose(&a);
+    let att = transpose(&at);
+    if nnz(&a) != nnz(&at) { return 1; }
+    if nnz(&a) != 90 { return 2; }
+    for k in 0..nnz(&a) {
+        if att.col[k] != a.col[k] || att.val[k] != a.val[k] { return 3; }
+    }
+    let mut x = Array::<f64, 1>::new(23);
+    let mut y = Array::<f64, 1>::new(37);
+    for i in 0..23 { x[i] = (i % 5) as f64 - 2.0; }
+    for i in 0..37 { y[i] = (i % 7) as f64 * 0.5; }
+    let mut ax = Array::<f64, 1>::new(37);
+    let mut aty = Array::<f64, 1>::new(23);
+    matvec(&a, x, ax);
+    matvec(&at, y, aty);
+    let l = dot(ax, y);
+    let r = dot(x, aty);
+    if l != r { return 4; }
+    if l != -118.5 { return 5; }
+    if dot(ax, ax) != 5815.0 { return 6; }
+    return 0;
+}

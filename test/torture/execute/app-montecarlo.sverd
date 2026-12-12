@@ -1,0 +1,68 @@
+// Monte Carlo with a counter-based hash RNG (no shared state), so every iteration of a `parallel for` is independent: pi by quarter-circle sampling with reduce, a random-walk end-point table written per iteration, a closure-based estimator, results checked against Python's integer replay.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn mix(x: u64) -> u64 {
+    let mut z = x + 0x9E3779B97F4A7C15u64;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9u64;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBu64;
+    return z ^ (z >> 31);
+}
+
+fn unit(seed: u64, i: isize, k: u64) -> f64 {
+    let h = mix(seed ^ mix((i as u64) * 4u64 + k));
+    return ((h >> 11) as f64) / 9007199254740992.0;
+}
+
+fn count_inside(seed: u64, n: isize) -> isize {
+    let mut c: isize = 0;
+    parallel reduce(+: c) for i in 0..n {
+        let x = unit(seed, i, 0u64);
+        let y = unit(seed, i, 1u64);
+        if x * x + y * y < 1.0 { c += 1; }
+    }
+    return c;
+}
+
+fn walks(seed: u64, steps: isize, ends: View<mut isize, 1>, maxes: View<mut isize, 1>) {
+    parallel for w in 0..ends.len() {
+        let mut pos: isize = 0;
+        let mut hi: isize = 0;
+        for s in 0..steps {
+            let h = mix(seed ^ mix((w as u64) * 100000u64 + (s as u64)));
+            pos += (h & 1u64) == 1u64 ? 1 : -1;
+            hi = max(hi, pos);
+        }
+        ends[w] = pos;
+        maxes[w] = hi;
+    }
+}
+
+fn estimate<F>(f: F, seed: u64, n: isize) -> f64 where F: fn(f64) -> f64 {
+    let mut s = 0.0;
+    reduce(+: s) for i in 0..n { s += f(unit(seed, i, 2u64)); }
+    return s / (n as f64);
+}
+
+fn main() -> i32 {
+    let n: isize = 20000;
+    let c = count_inside(12345u64, n);
+    if c != 15782 { return 1; }
+    let mut ends = Array::<isize, 1>::new(50);
+    let mut maxes = Array::<isize, 1>::new(50);
+    walks(777u64, 100, ends, maxes);
+    let mut se: isize = 0;
+    let mut sm: isize = 0;
+    let mut parity_bad = 0;
+    for w in 0..50 {
+        se += ends[w];
+        sm += maxes[w];
+        if (ends[w] + 100) % 2 != 0 { parity_bad += 1; }
+        if maxes[w] < 0 || maxes[w] < ends[w] { parity_bad += 1; }
+    }
+    if parity_bad != 0 { return 2; }
+    if se != 114 || sm != 414 { return 3; }
+    let a = 2.5;
+    let m = estimate([a](x: f64) -> f64 { return a * x * x; }, 99u64, 5000);
+    if abs(m - 0.824351716981193) > 1.0e-9 { return 4; }
+    return 0;
+}

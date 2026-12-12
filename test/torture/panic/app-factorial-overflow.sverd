@@ -1,0 +1,11 @@
+// A table of factorials in i32 overflows at 13!: the checked builds stop with the overflow panic instead of wrapping.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn main() -> i32 {
+    let mut f = Array::<i32, 1>::new(15);
+    f[0] = 1;
+    for i in 1..15 { f[i] = f[i - 1] * (i as i32); }
+    unsafe { printf("%d\n", f[14]); }
+    return 0;
+}
+// panic: overflow

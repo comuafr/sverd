@@ -1,0 +1,14 @@
+// Every element of a fixed array of views rebound in a loop to an inner array.
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut vs = [c.view(), c.view()];
+  let mut p = c.view();
+  {
+    let b = Array::<f64,1>::new(4);
+    let mut i = 0;
+    while i < 2 { vs[i] => b.view(); i = i + 1; }
+  }
+  p => vs[1];
+  return p[0] as i32;
+}
+// error: use of 'vs' after 'b', which it refers to, went out of scope

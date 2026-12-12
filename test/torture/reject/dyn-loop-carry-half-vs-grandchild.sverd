@@ -1,0 +1,13 @@
+// the previous left half against a quarter of the right half of the next split
+// error: may overlap
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..x.len() { x[i] = 1; s += y[0]; } return s; }
+fn main() -> i32 { let mut a = Array::<i64, 1>::new(12); let mut b = Array::<i64, 1>::new(12); a[..] = 0; b[..] = 0;
+  let mut prev = b.view_mut();
+  let mut tot: i64 = 0;
+  for it in 0..3 {
+    let s = a.split_at(2 + it);
+    let t = s.right.split_at(1);
+    tot += w(prev, t.left);
+    prev => s.left;
+  }
+  return tot as i32; }

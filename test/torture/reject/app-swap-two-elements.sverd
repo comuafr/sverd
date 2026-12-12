@@ -1,0 +1,11 @@
+// The classic swap through two references into one array is refused: both arguments root in `v` and one is mutable (rule 1, plan 3.4).
+fn swap(a: &mut f64, b: &mut f64) { let t = *a; *a = *b; *b = t; }
+fn main() -> i32 {
+    let mut v = Array::<f64, 1>::new(4);
+    for i in 0..4 { v[i] = i as f64; }
+    let i: isize = 1;
+    let j: isize = 2;
+    swap(&mut v[i], &mut v[j]);
+    return 0;
+}
+// error: may overlap

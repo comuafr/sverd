@@ -1,0 +1,17 @@
+// recursive halving: the two halves of each split_at are disjoint, at every depth, against a shared accumulator array
+[[noinline]] fn rec(v: View<mut i64, 1>, base: i64) -> i64 {
+  if v.len() == 1 { v[0] = base; return base; }
+  let s = v.split_at(v.len() / 2);
+  let l = rec(s.left, base * 2);
+  let r = rec(s.right, base * 2 + 1);
+  return l + r;
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(8);
+  a[..] = 0;
+  let t = rec(a.view_mut(), 1);
+  // leaves of a depth-3 tree: heap numbers 8..15
+  for i in 0..8 { if a[i] != 8 + i as i64 { return 1; } }
+  if t != 92 { return 2; }
+  return 0;
+}

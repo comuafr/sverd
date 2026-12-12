@@ -1,0 +1,26 @@
+// a loop over the left half reading and writing the right half: the optimiser may vectorise and reorder because the halves are noalias, the result must still be exact
+[[noinline]] fn mix(x: View<mut i64, 1>, y: View<mut i64, 1>, n: isize) {
+  for r in 0..n {
+    for i in 0..x.len() {
+      x[i] = x[i] + y[i] * 3;
+      y[i] = y[i] ^ (x[i] & 255);
+    }
+  }
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(64);
+  for i in 0..64 { a[i] = (i * 37 % 101) as i64; }
+  let s = a.split_at(32);
+  mix(s.left, s.right, 5);
+  // reference model with plain indices
+  let mut b = Array::<i64, 1>::new(64);
+  for i in 0..64 { b[i] = (i * 37 % 101) as i64; }
+  for r in 0..5 {
+    for i in 0..32 {
+      b[i] = b[i] + b[32 + i] * 3;
+      b[32 + i] = b[32 + i] ^ (b[i] & 255);
+    }
+  }
+  for i in 0..64 { if a[i] != b[i] { return 1 + i as i32; } }
+  return 0;
+}

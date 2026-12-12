@@ -1,0 +1,28 @@
+// Exact rational numbers on i64 with gcd normalisation, a Field.
+import num;
+
+pub struct Rat { pub n: i64, pub d: i64 }
+
+fn gcd(a: i64, b: i64) -> i64 {
+    let mut x = a < 0i64 ? -a : a;
+    let mut y = b < 0i64 ? -b : b;
+    while y != 0i64 { let t = x % y; x = y; y = t; }
+    return x;
+}
+
+pub fn make(n: i64, d: i64) -> Rat {
+    let g = gcd(n, d);
+    let s = d < 0i64 ? -1i64 : 1i64;
+    return Rat { n: s * n / g, d: s * d / g };
+}
+
+pub fn operator+(a: Rat, b: Rat) -> Rat { return make(a.n * b.d + b.n * a.d, a.d * b.d); }
+pub fn operator-(a: Rat, b: Rat) -> Rat { return make(a.n * b.d - b.n * a.d, a.d * b.d); }
+pub fn operator*(a: Rat, b: Rat) -> Rat { return make(a.n * b.n, a.d * b.d); }
+pub fn operator/(a: Rat, b: Rat) -> Rat { return make(a.n * b.d, a.d * b.n); }
+
+impl Field<Rat> for Rat {
+    fn zero() -> Rat { return Rat { n: 0i64, d: 1i64 }; }
+    fn one() -> Rat { return Rat { n: 1i64, d: 1i64 }; }
+    fn is_zero(a: Rat) -> bool { return a.n == 0i64; }
+}

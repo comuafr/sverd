@@ -1,0 +1,8 @@
+// An array captured by move in a closure while a view of it is alive.
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let v = a.view();
+  let f = [a]() -> f64 { return a[0]; };
+  return v[0] as i32 + f() as i32;
+}
+// error: use of 'v' after 'a', which it refers to, was moved

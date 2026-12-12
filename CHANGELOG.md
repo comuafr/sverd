@@ -990,3 +990,20 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - **Décisions prises seul** : l'exception des sections à même borne limitée aux appels dont aucun argument n'appelle ni ne déplace (plus strict : `two(a[..k], f(x), a[k..])` demande maintenant `unsafe` ou un `let`) ; la propagation des racines à ce qui se réfère à une variable réaffectée (prudente, peut refuser un programme juste).
 - **Signalé, non corrigé** : la variable d'un `reduce` lue à travers `&s` prise avant la boucle (§13, point 25) ; note de cohérence placée sur l'exigence du concept et non sur la fonction en cause ; `&A` d'une constante nommée dit « temporary value » ; erreur de `m::S { ... }` placée sur `S` ; « must return a 'i32' » ; `'--build-dir' goes without ...` ; un type d'`impl` affiché avec son paramètre non substitué.
 - **Diagnostics que l'agent n'a pas su déclencher** (code mort probable, à revoir) : « expected a type, not a value » (`Sema.cpp:120`), « a variant cannot carry a 'void' », « a range is only allowed as an index », « the clone of an array is not supported in ... », trois `expect` du parseur (constructeur de type, liste de captures), quatre « cannot be evaluated at compile time » de l'interpréteur, « refers to a temporary that no longer exists » de l'élaboration.
+
+**Suite du tour 45 : septième vague**
+
+**Fait** :
+- **Trois agents Sonnet** : le garde-fou dynamique `-fcheck-alias` pris pour juge du garde-fou statique (40 000 programmes générés, 6 000 acceptés, aucun panic d'alias ; 7 000 programmes `unsafe` contre un modèle Python du contrôle) ; 35 programmes réalistes de 100 à 250 lignes, vérifiés contre une référence Python ou C ; troisième chasse aux lectures de mémoire libérée sans `unsafe`.
+- **Bogues trouvés et corrigés**, chacun avec un test `fix-*` :
+  - sûreté mémoire : un appel qui range la vue d'un tableau local dans la mémoire d'un paramètre `&mut` (`put(h, a.view())`, aussi par une closure, un générique, `&mut View`, `&mut [2]View`), alors que l'écriture directe `h.v => a.view()` était refusée ;
+  - sûreté mémoire : un struct qui tient un tableau et une vue de ce tableau (`h.v => h.arr.view()` puis `h.arr = ...`, ou rendu par une fonction puis détruit) ; c'est maintenant refusé à la construction.
+- Aucun bogue de compilateur dans les 35 programmes réalistes, et aucun d'eux n'est refusé par les garde-fous resserrés cette nuit.
+- `docs/PLAN.md` : deux règles en §3.4, §13 points 23 (complété), 31 et 32.
+
+**Écarts** :
+- **Décisions prises seul, à relire en priorité** : la règle 2 à travers un appel (plus stricte : `helper(s, tmp.view())` est refusé hors `unsafe` dès que `s` est un paramètre qui peut tenir une vue) ; l'interdiction d'une valeur qui tient une vue d'elle-même.
+- **Trous signalés, non corrigés** (§13, point 23) : les deux variantes où c'est la fonction appelée qui range puis remplace, ou qui fabrique le détenteur de lui-même à travers `&mut`. Sans annotation sur les signatures, l'appelant ne peut pas le voir : c'est la question de modèle déjà posée.
+- **Frictions** (§13, point 31) : la liste classée de ce que du code naturel se voit refuser, avec le contournement. La plus gênante est le double tampon par échange de vues.
+- **Signalé, non corrigé** : `-fcheck-alias` ne voit pas une référence dans une vue à pas (point 32) ; messages : « use of 'f' after it was moved » pour un rappel générique sans dire `F: Copy`, `fn step(...)` sans dire que `step` est réservé, noms qualifiés dans un `where` ou un `impl` (`num::Field`), `T::is_zero(x)` refusé alors que `is_zero(x)` marche, « use of 'h' after 'c' ... was assigned » qui nomme la mauvaise variable ; diffusion d'un scalaire dans un tableau non supportée pour `bool`, un struct ou un `T` générique.
+- Pas de test `panic/` pour `-fcheck-alias` : le format n'a pas de jeu d'options avec ce drapeau.

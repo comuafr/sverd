@@ -841,17 +841,43 @@ class Elaborator {
       // What the argument designates, and what that designates in turn: a
       // reference to a closure reaches the variables it captured.
       std::vector<Local *> Targets;
-      for (const Root &X : Roots[I])
+      // Memory of the caller of this function: nothing follows what is
+      // stored there.
+      bool Outside = false;
+      for (const Root &X : Roots[I]) {
         if (X.K == Root::Storage)
           Targets.push_back(X.L);
+        Outside |= X.K == Root::Pointee;
+      }
       for (size_t T = 0; T != Targets.size(); ++T) {
         auto It = S.Roots.find(Targets[T]);
         if (It == S.Roots.end())
           continue;
-        for (const Root &X : It->second)
+        for (const Root &X : It->second) {
           if (X.K == Root::Storage && !llvm::is_contained(Targets, X.L))
             Targets.push_back(X.L);
+          Outside |= X.K == Root::Pointee;
+        }
       }
+      // Rule 2 through a call: `put(h, a.view())` with `h` a parameter and
+      // `a` a local.
+      if (Outside && !InUnsafe)
+        for (size_t J = 0; J != Args.size(); ++J)
+          if (J != I)
+            for (const Root &Y : Roots[J])
+              if (Y.K == Root::Storage || Y.K == Root::Temp) {
+                error(Args[J]->Loc,
+                      llvm::Twine("the call may store ") + refers(Args[J]->Ty) +
+                          (Y.K == Root::Temp
+                               ? "a temporary"
+                               : ((Y.L->IsParam ? "the parameter '"
+                                                : "the local variable '") +
+                                  Y.L->Name + "'")
+                                     .str()) +
+                          " in memory that outlives it, through argument " +
+                          llvm::Twine(I + 1));
+                break;
+              }
       for (Local *L : Targets) {
         auto It = S.Roots.find(L);
         if (It == S.Roots.end())
@@ -1242,6 +1268,15 @@ class Elaborator {
     }
     if (!A->Value->Ty->hasBorrow())
       return;
+    // A value that holds a view of itself: nothing would tell that view
+    // when the part it looks at is assigned, or the whole moved.
+    for (const Root &X : Where)
+      if (X.K == Root::Storage && New.count({X.L, Root::Storage})) {
+        error(A->Value->Loc, llvm::Twine("cannot store in '") + X.L->Name +
+                                 "' " + refers(A->Value->Ty) + "'" + X.L->Name +
+                                 "' itself");
+        return;
+      }
     if (auto *LE = dyn_cast<LocalExpr>(A->Place)) {
       S.Roots[LE->L] = New;
       spreadRoots(LE->L, New);

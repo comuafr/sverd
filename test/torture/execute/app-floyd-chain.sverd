@@ -1,0 +1,81 @@
+// Two dynamic programs on 2D arrays: Floyd-Warshall with a parallel row loop and a hand-written infinity, and the matrix-chain order DP with a split table walked back recursively into a parenthesisation cost.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn floyd(d: View<mut f64, 2>) {
+    let n = d.extent(0);
+    for k in 0..n {
+        parallel for i in 0..n {
+            let dik = d[i, k];
+            for j in 0..n {
+                let alt = dik + d[k, j];
+                if alt < d[i, j] { d[i, j] = alt; }
+            }
+        }
+    }
+}
+
+fn chain(p: View<isize, 1>, cost: View<mut isize, 2>, split: View<mut isize, 2>) {
+    let n = p.len() - 1;
+    cost = 0;
+    split = 0;
+    for len in 2..=n {
+        for i in 0..=n - len {
+            let j = i + len - 1;
+            cost[i, j] = 9223372036854775807;
+            for k in i..j {
+                let c = cost[i, k] + cost[k + 1, j] + p[i] * p[k + 1] * p[j + 1];
+                if c < cost[i, j] { cost[i, j] = c; split[i, j] = k; }
+            }
+        }
+    }
+}
+
+// Counts the scalar multiplications along the stored parenthesisation, independently of `cost`.
+fn replay(p: View<isize, 1>, split: View<isize, 2>, i: isize, j: isize) -> isize {
+    if i == j { return 0; }
+    let k = split[i, j];
+    return replay(p, split, i, k) + replay(p, split, k + 1, j) + p[i] * p[k + 1] * p[j + 1];
+}
+
+fn main() -> i32 {
+    let n: isize = 14;
+    let inf = 1.0e18;
+    let mut d = Array::<f64, 2>::new(n, n);
+    d = inf;
+    for i in 0..n { d[i, i] = 0.0; }
+    let mut s: u32 = 31337u32;
+    for e in 0..40 {
+        s = s * 1103515245u32 + 12345u32;
+        let a = ((s >> 16) % 14u32) as isize;
+        s = s * 1103515245u32 + 12345u32;
+        let b = ((s >> 16) % 14u32) as isize;
+        s = s * 1103515245u32 + 12345u32;
+        let w = 1.0 + ((s >> 16) % 20u32) as f64;
+        if w < d[a, b] { d[a, b] = w; }
+    }
+    floyd(d);
+    let mut sum = 0.0;
+    let mut unreachable: isize = 0;
+    for j in 0..n, i in 0..n {
+        if d[i, j] >= inf { unreachable += 1; } else { sum += d[i, j]; }
+    }
+    // triangle inequality holds on the closure
+    for k in 0..n, j in 0..n, i in 0..n {
+        if d[i, k] < inf && d[k, j] < inf && d[i, j] > d[i, k] + d[k, j] { return 1; }
+    }
+    if unreachable != 13 { return 2; }
+    if sum != 3793.0 { return 3; }
+
+    let dims: [8]isize = [30, 35, 15, 5, 10, 20, 25, 7];
+    let mut p = Array::<isize, 1>::new(8);
+    for i in 0..8 { p[i] = dims[i]; }
+    let mut cost = Array::<isize, 2>::new(7, 7);
+    let mut split = Array::<isize, 2>::new(7, 7);
+    chain(p, cost, split);
+    if cost[0, 6] != 13300 { return 4; }
+    if replay(p, split, 0, 6) != cost[0, 6] { return 5; }
+    // the classic textbook instance: 30x35, 35x15, 15x5, 5x10, 10x20, 20x25 costs 15125
+    chain(p[0..7], cost[0..6, 0..6], split[0..6, 0..6]);
+    if cost[0, 5] != 15125 { return 6; }
+    return 0;
+}

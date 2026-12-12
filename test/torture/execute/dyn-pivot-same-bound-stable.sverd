@@ -1,0 +1,19 @@
+// v[..k] and v[k..] with a pivot that no argument can change, at every k including both ends
+[[noinline]] fn copy(x: View<mut i64, 1>, y: View<i64, 1>) -> i64 {
+  let mut s: i64 = 0;
+  for i in 0..x.len() { x[i] = 7; }
+  for i in 0..y.len() { s += y[i]; }
+  return s;
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(6);
+  for k in 0..7 {
+    a[..] = 1;
+    let r = copy(a[..k], a[k..]);
+    if r != 6 - k as i64 { return 1 + k as i32; }
+    let mut sum: i64 = 0;
+    for i in 0..6 { sum += a[i]; }
+    if sum != 7 * k as i64 + (6 - k as i64) { return 10 + k as i32; }
+  }
+  return 0;
+}

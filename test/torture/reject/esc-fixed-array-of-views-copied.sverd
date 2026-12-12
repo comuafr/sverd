@@ -1,0 +1,9 @@
+// A fixed array of views copied into another after an element was rebound to an inner array.
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut vs = [c.view(), c.view()];
+  let mut ws = [c.view(), c.view()];
+  { let b = Array::<f64,1>::new(4); vs[0] => b.view(); ws = vs; }
+  return ws[0][0] as i32;
+}
+// error: use of 'ws' after 'b', which it refers to, went out of scope

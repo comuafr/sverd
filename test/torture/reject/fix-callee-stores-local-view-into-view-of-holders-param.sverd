@@ -1,0 +1,10 @@
+// error: the call may store a view of the local variable 'a' in memory that outlives it, through argument 1
+struct H { v: View<f64,1> }
+fn put(h: &mut H, x: View<f64,1>) { h.v => x; }
+fn outer(hs: View<mut H,1>) { let a = Array::<f64,1>::new(4); put(&mut hs[0], a.view()); }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut hs = Array::<H,1>::new(1); hs[0] = H { v: c.view() };
+  outer(hs.view_mut());
+  return hs[0].v[0] as i32;
+}

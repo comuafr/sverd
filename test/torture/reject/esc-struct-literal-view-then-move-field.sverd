@@ -1,0 +1,8 @@
+// A struct literal whose first field is a view of an array and the second the array itself.
+struct G { v: View<f64,1>, a: Array<f64,1> }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let g = G { v: a.view(), a: a };
+  return g.v[0] as i32;
+}
+// error: cannot move 'a' here: a reference or a view made earlier in the same expression refers to it

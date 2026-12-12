@@ -1,0 +1,16 @@
+// A ternary choosing between views and references of arrays that live long enough, inside nested scopes.
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(2);
+  let mut c = Array::<f64,1>::new(2);
+  a[0] = 1.0; c[0] = 2.0;
+  let mut p = a.view();
+  let mut r = &a[0];
+  let mut i = 0;
+  while i < 3 {
+    let k = i % 2 == 0;
+    { let t = k ? c.view() : a.view(); p => t; r = k ? &c[0] : &a[0]; }
+    i = i + 1;
+  }
+  if p[0] != 2.0 || *r != 2.0 { return 1; }
+  return 0;
+}

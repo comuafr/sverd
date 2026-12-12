@@ -1,0 +1,6 @@
+// a call through a function pointer is checked like a direct call
+// error: may overlap
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..x.len() { x[i] = 1; s += y[0]; } return s; }
+fn main() -> i32 { let mut a = Array::<i64, 1>::new(12); let mut b = Array::<i64, 1>::new(12); a[..] = 0; b[..] = 0;
+  let fp: fn(View<mut i64, 1>, View<i64, 1>) -> i64 = w;
+  return fp(a[..4], a[2..]) as i32; }

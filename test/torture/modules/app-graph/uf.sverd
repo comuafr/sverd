@@ -1,0 +1,29 @@
+// Union-find with path halving and union by size; counts components.
+pub struct Sets { pub parent: Array<isize, 1>, pub size: Array<isize, 1>, pub count: isize }
+
+pub fn new(n: isize) -> Sets {
+    let mut p = Array::<isize, 1>::new(n);
+    let mut s = Array::<isize, 1>::new(n);
+    for i in 0..n { p[i] = i; s[i] = 1; }
+    return Sets { parent: p, size: s, count: n };
+}
+
+pub fn find(s: &mut Sets, x: isize) -> isize {
+    let mut i = x;
+    while s.parent[i] != i {
+        s.parent[i] = s.parent[s.parent[i]];
+        i = s.parent[i];
+    }
+    return i;
+}
+
+pub fn union(s: &mut Sets, a: isize, b: isize) -> bool {
+    let mut ra = find(s, a);
+    let mut rb = find(s, b);
+    if ra == rb { return false; }
+    if s.size[ra] < s.size[rb] { let t = ra; ra = rb; rb = t; }
+    s.parent[rb] = ra;
+    s.size[ra] += s.size[rb];
+    s.count -= 1;
+    return true;
+}

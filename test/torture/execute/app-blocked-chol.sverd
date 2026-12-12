@@ -1,0 +1,104 @@
+// Blocked matrix multiply on tile sections (rank-2 views of three arrays), against the naive triple loop; then Cholesky of M M^T + n I in place on the lower triangle with column sections, and a solve checked by its residual.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn gemm_tile(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+    for j in 0..c.extent(1), k in 0..a.extent(1), i in 0..c.extent(0) {
+        c[i, j] += a[i, k] * b[k, j];
+    }
+}
+
+fn matmul_blocked(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>, bs: isize) {
+    let n = a.extent(0);
+    let m = b.extent(1);
+    let kk = a.extent(1);
+    c = 0.0;
+    for jb in 0..m step bs {
+        let je = min(jb + bs, m);
+        for kb in 0..kk step bs {
+            let ke = min(kb + bs, kk);
+            for ib in 0..n step bs {
+                let ie = min(ib + bs, n);
+                gemm_tile(a[ib..ie, kb..ke], b[kb..ke, jb..je], c[ib..ie, jb..je]);
+            }
+        }
+    }
+}
+
+fn matmul_naive(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+    for j in 0..b.extent(1), i in 0..a.extent(0) {
+        let mut s = 0.0;
+        for k in 0..a.extent(1) { s += a[i, k] * b[k, j]; }
+        c[i, j] = s;
+    }
+}
+
+fn cholesky(a: View<mut f64, 2>) -> bool {
+    let n = a.extent(0);
+    for j in 0..n {
+        let mut d = a[j, j];
+        for k in 0..j { d -= a[j, k] * a[j, k]; }
+        if d <= 0.0 { return false; }
+        let l = sqrt(d);
+        a[j, j] = l;
+        for i in j + 1..n {
+            let mut s = a[i, j];
+            for k in 0..j { s -= a[i, k] * a[j, k]; }
+            a[i, j] = s / l;
+        }
+    }
+    return true;
+}
+
+fn chol_solve(l: View<f64, 2>, b: View<mut f64, 1>) {
+    let n = l.extent(0);
+    for i in 0..n {
+        let mut s = b[i];
+        for k in 0..i { s -= l[i, k] * b[k]; }
+        b[i] = s / l[i, i];
+    }
+    for i in n - 1..=0 step -1 {
+        let mut s = b[i];
+        for k in i + 1..n { s -= l[k, i] * b[k]; }
+        b[i] = s / l[i, i];
+    }
+}
+
+fn main() -> i32 {
+    let n: isize = 23;
+    let mut m = Array::<f64, 2>::new(n, n);
+    for j in 0..n, i in 0..n { m[i, j] = (((i * 3 + j * 5 + i * j) % 7) as f64 - 3.0) / 4.0; }
+    let mut mt = Array::<f64, 2>::new(n, n);
+    for j in 0..n, i in 0..n { mt[i, j] = m[j, i]; }
+    let mut c1 = Array::<f64, 2>::new(n, n);
+    let mut c2 = Array::<f64, 2>::new(n, n);
+    matmul_naive(m, mt, c1);
+    for bs in 1..=9 {
+        matmul_blocked(m, mt, c2, bs);
+        for j in 0..n, i in 0..n {
+            if abs(c1[i, j] - c2[i, j]) > 1.0e-12 { return 1 + bs as i32; }
+        }
+    }
+    // c1 = M M^T is symmetric; add n I and factor
+    let mut tr = 0.0;
+    for i in 0..n { c1[i, i] += n as f64; tr += c1[i, i]; }
+    if abs(tr - 680.8125) > 1.0e-9 { return 20; }
+    let mut a = Array::<f64, 2>::new(n, n);
+    a = c1;
+    if !cholesky(a) { return 21; }
+    let mut x = Array::<f64, 1>::new(n);
+    let mut b = Array::<f64, 1>::new(n);
+    for i in 0..n { b[i] = (i % 4) as f64 - 1.5; }
+    x = b;
+    chol_solve(a, x);
+    for i in 0..n {
+        let mut r = -b[i];
+        for j in 0..n { r += c1[i, j] * x[j]; }
+        if abs(r) > 1.0e-10 { return 22; }
+    }
+    if abs(x[0] - (-0.06399915915743501)) > 1.0e-10 { return 23; }
+    // not positive definite
+    let mut bad = Array::<f64, 2>::new(2, 2);
+    bad[0, 0] = 1.0; bad[1, 0] = 2.0; bad[0, 1] = 2.0; bad[1, 1] = 1.0;
+    if cholesky(bad) { return 24; }
+    return 0;
+}

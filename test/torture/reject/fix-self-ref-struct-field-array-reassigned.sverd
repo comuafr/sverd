@@ -1,0 +1,10 @@
+// error: cannot store in 'h' a view of 'h' itself
+// A struct holds an Array and a view of it; the Array field is replaced; the view dangles.
+struct H2 { arr: Array<f64,1>, v: View<f64,1> }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut h = H2 { arr: Array::<f64,1>::new(4), v: c.view() };
+  h.v => h.arr.view();
+  h.arr = Array::<f64,1>::new(4);
+  return h.v[0] as i32;
+}

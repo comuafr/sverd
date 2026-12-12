@@ -1,0 +1,66 @@
+// 3D diffusion step on a rank-3 array with a parallel loop nest, plane and line sections, an axis permutation by sections, and conservation with periodic wrap done by section copies; centre value from Python.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn wrap(u: View<mut f64, 3>) {
+    let n = u.extent(0) - 2;
+    u[0, .., ..] = u[n, .., ..];
+    u[n + 1, .., ..] = u[1, .., ..];
+    u[.., 0, ..] = u[.., n, ..];
+    u[.., n + 1, ..] = u[.., 1, ..];
+    u[.., .., 0] = u[.., .., n];
+    u[.., .., n + 1] = u[.., .., 1];
+}
+
+fn diffuse(u: View<f64, 3>, v: View<mut f64, 3>, k: f64) {
+    let n = u.extent(0) - 2;
+    parallel for z in 1..n + 1 {
+        for y in 1..n + 1, x in 1..n + 1 {
+            let lap = u[x - 1, y, z] + u[x + 1, y, z] + u[x, y - 1, z] + u[x, y + 1, z]
+                    + u[x, y, z - 1] + u[x, y, z + 1] - 6.0 * u[x, y, z];
+            v[x, y, z] = u[x, y, z] + k * lap;
+        }
+    }
+}
+
+fn interior_sum(u: View<f64, 3>) -> f64 {
+    let n = u.extent(0) - 2;
+    let mut s = 0.0;
+    reduce(+: s) for z in 1..n + 1 {
+        for y in 1..n + 1, x in 1..n + 1 { s += u[x, y, z]; }
+    }
+    return s;
+}
+
+fn main() -> i32 {
+    let n: isize = 8;
+    let mut u = Array::<f64, 3>::new(n + 2, n + 2, n + 2);
+    let mut v = Array::<f64, 3>::new(n + 2, n + 2, n + 2);
+    u = 0.0;
+    v = 0.0;
+    u[3, 4, 5] = 64.0;
+    u[6, 2, 1] = -32.0;
+    let s0 = interior_sum(u);
+    for it in 0..25 {
+        wrap(u);
+        diffuse(u, v, 0.1);
+        u = v;
+    }
+    if abs(interior_sum(u) - s0) > 1.0e-10 { return 1; }
+    if abs(u[3, 4, 5] - 0.3468620176956327) > 1.0e-12 { return 2; }
+    if abs(u[1, 1, 1] - (-0.03650504596321376)) > 1.0e-12 { return 3; }
+    // a transposed copy through line sections: w[z, y, x] = u[x, y, z]
+    let mut w = Array::<f64, 3>::new(n + 2, n + 2, n + 2);
+    for z in 0..n + 2, y in 0..n + 2 { w[z, y, ..] = u[.., y, z]; }
+    for z in 0..n + 2, y in 0..n + 2, x in 0..n + 2 {
+        if w[z, y, x] != u[x, y, z] { return 4; }
+    }
+    // a plane section sums to the same as a loop
+    let mut sp = 0.0;
+    for y in 1..=n, x in 1..=n { sp += u[x, y, 4]; }
+    let mut sq = 0.0;
+    let pl = u[1..n + 1, 1..n + 1, 4];
+    for y in 0..n, x in 0..n { sq += pl[x, y]; }
+    if sp != sq { return 5; }
+    if abs(sp - 7.751791949051864) > 1.0e-12 { return 6; }
+    return 0;
+}

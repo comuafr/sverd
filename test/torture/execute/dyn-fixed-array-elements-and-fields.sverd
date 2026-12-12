@@ -1,0 +1,17 @@
+// references to constant distinct positions of a fixed array, to two fields, and to a field against an element
+struct P { f: i64, g: i64 }
+[[noinline]] fn m(x: &mut i64, y: &mut i64, z: &i64) { *x += *z; *y += 10 * *z; }
+fn main() -> i32 {
+  let mut t: [4]i64 = [1, 2, 3, 4];
+  let mut p = P { f: 5, g: 6 };
+  let mut u: [3]P = [P { f: 1, g: 2 }, P { f: 3, g: 4 }, P { f: 5, g: 6 }];
+  m(&mut t[0], &mut t[3], &t[1]);
+  if t[0] != 3 || t[3] != 24 { return 1; }
+  m(&mut p.f, &mut p.g, &t[2]);
+  if p.f != 8 || p.g != 36 { return 2; }
+  m(&mut u[1].f, &mut u[1].g, &u[2].g);
+  if u[1].f != 9 || u[1].g != 64 { return 3; }
+  m(&mut u[0].f, &mut u[2].f, &u[1].g);
+  if u[0].f != 65 || u[2].f != 645 { return 4; }
+  return 0;
+}

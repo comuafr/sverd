@@ -1,0 +1,42 @@
+// Quadrature routines generic over the integrand: composite Simpson and recursive adaptive Simpson with an evaluation counter.
+pub struct Quad { pub value: f64, pub evals: isize, pub depth: isize }
+
+pub fn simpson<F>(f: F, a: f64, b: f64, n: isize) -> f64 where F: fn(f64) -> f64, F: Copy {
+    let h = (b - a) / (n as f64);
+    let mut s = f(a) + f(b);
+    for i in 1..n {
+        let x = a + (i as f64) * h;
+        s += (i % 2 == 1 ? 4.0 : 2.0) * f(x);
+    }
+    return s * h / 3.0;
+}
+
+fn rec<F>(f: F, a: f64, b: f64, fa: f64, fm: f64, fb: f64, whole: f64, tol: f64, depth: isize, q: &mut Quad) -> f64
+    where F: fn(f64) -> f64, F: Copy
+{
+    let m = 0.5 * (a + b);
+    let lm = 0.5 * (a + m);
+    let rm = 0.5 * (m + b);
+    let flm = f(lm);
+    let frm = f(rm);
+    q.evals += 2;
+    if depth > q.depth { q.depth = depth; }
+    let left = (m - a) / 6.0 * (fa + 4.0 * flm + fm);
+    let right = (b - m) / 6.0 * (fm + 4.0 * frm + fb);
+    if depth >= 40 || abs(left + right - whole) <= 15.0 * tol {
+        return left + right + (left + right - whole) / 15.0;
+    }
+    return rec(f, a, m, fa, flm, fm, left, 0.5 * tol, depth + 1, q)
+         + rec(f, m, b, fm, frm, fb, right, 0.5 * tol, depth + 1, q);
+}
+
+pub fn adaptive<F>(f: F, a: f64, b: f64, tol: f64) -> Quad where F: fn(f64) -> f64, F: Copy {
+    let fa = f(a);
+    let fb = f(b);
+    let fm = f(0.5 * (a + b));
+    let whole = (b - a) / 6.0 * (fa + 4.0 * fm + fb);
+    let mut q = Quad { value: 0.0, evals: 3, depth: 0 };
+    let v = rec(f, a, b, fa, fm, fb, whole, tol, 0, &mut q);
+    q.value = v;
+    return q;
+}

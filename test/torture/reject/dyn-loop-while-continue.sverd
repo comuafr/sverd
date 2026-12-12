@@ -1,0 +1,19 @@
+// split halves of two iterations of a while loop, the carried half kept by a continue path
+// error: may overlap
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<i64, 1>) -> i64 { let mut s: i64 = 0; for i in 0..x.len() { x[i] = 1; s += y[0]; } return s; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12);
+  let mut b = Array::<i64, 1>::new(12);
+  a[..] = 0; b[..] = 0;
+  let mut prev = b.view_mut();
+  let mut it: isize = 0;
+  let mut tot: i64 = 0;
+  while it < 3 {
+    let s = a.split_at(6 - 5 * (it % 2));
+    tot += w(prev, s.right);
+    prev => s.left;
+    it += 1;
+    if it == 1 { continue; }
+  }
+  return tot as i32;
+}

@@ -1,0 +1,8 @@
+// A view and the move of its array in the arguments of one call.
+fn take(a: Array<f64,1>) -> i32 { return 0; }
+fn two(v: View<f64,1>, x: i32) -> i32 { return x + v[0] as i32; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  return two(a.view(), take(a));
+}
+// error: cannot move 'a' here: a reference or a view made earlier in the same expression refers to it

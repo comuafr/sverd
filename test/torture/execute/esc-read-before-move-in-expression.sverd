@@ -1,0 +1,10 @@
+// A view read in an earlier operand of an expression whose later operand moves the array: the view itself is not kept.
+fn take(a: Array<f64,1>) -> f64 { return a[0] + 1.0; }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(4);
+  a[0] = 2.0;
+  let v = a.view();
+  let r = v[0] + take(a);
+  if r != 5.0 { return 1; }
+  return 0;
+}

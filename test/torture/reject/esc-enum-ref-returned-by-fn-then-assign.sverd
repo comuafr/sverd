@@ -1,0 +1,12 @@
+// A function returns a reference into a payload of its `&mut` enum parameter; the enum is replaced.
+enum E { A(Array<f64,1>), B(f64) }
+fn f(e: &mut E) -> &f64 {
+  match e { E::A(a) => { return &a[0]; } E::B(x) => { return x; } }
+}
+fn main() -> i32 {
+  let mut e = E::A(Array::<f64,1>::new(4));
+  let r = f(&mut e);
+  e = E::B(2.0);
+  return *r as i32;
+}
+// error: use of 'r' after 'e', which it refers to, was assigned

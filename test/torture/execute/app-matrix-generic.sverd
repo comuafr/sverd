@@ -1,0 +1,124 @@
+// Fixed-size Matrix<T, M, N> with value parameters, operator* between conformant shapes, transpose, trace, power by repeated squaring on a square instance, Gauss-Jordan inverse on Matrix<f64, 4, 4>; instantiated for f64, i64 and a complex struct; Fibonacci through the matrix power and an inverse from Python.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Ring<T> requires Copy<T> {
+    fn zero() -> T;
+    fn one() -> T;
+    fn operator+(a: T, b: T) -> T;
+    fn operator*(a: T, b: T) -> T;
+}
+
+impl f64 { fn zero() -> f64 { return 0.0; } fn one() -> f64 { return 1.0; } }
+impl i64 { fn zero() -> i64 { return 0i64; } fn one() -> i64 { return 1i64; } }
+
+struct Cx { re: f64, im: f64 }
+fn operator+(a: Cx, b: Cx) -> Cx { return Cx { re: a.re + b.re, im: a.im + b.im }; }
+fn operator*(a: Cx, b: Cx) -> Cx { return Cx { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }; }
+impl Cx { fn zero() -> Cx { return Cx { re: 0.0, im: 0.0 }; } fn one() -> Cx { return Cx { re: 1.0, im: 0.0 }; } }
+
+struct Matrix<T, M: isize, N: isize> { a: [M * N]T }
+
+fn zeros<T, M: isize, N: isize>() -> Matrix<T, M, N> where T: Ring {
+    return Matrix { a: [T::zero(); M * N] };
+}
+
+fn identity<T, N: isize>() -> Matrix<T, N, N> where T: Ring {
+    let mut r = zeros::<T, N, N>();
+    for i in 0..N { r.a[i + i * N] = T::one(); }
+    return r;
+}
+
+fn at<T, M: isize, N: isize>(m: &Matrix<T, M, N>, i: isize, j: isize) -> T where T: Ring { return m.a[i + j * M]; }
+fn put<T, M: isize, N: isize>(m: &mut Matrix<T, M, N>, i: isize, j: isize, v: T) where T: Ring { m.a[i + j * M] = v; }
+
+fn mul<T, M: isize, K: isize, N: isize>(x: &Matrix<T, M, K>, y: &Matrix<T, K, N>) -> Matrix<T, M, N> where T: Ring {
+    let mut r = zeros::<T, M, N>();
+    for j in 0..N, k in 0..K, i in 0..M {
+        r.a[i + j * M] = r.a[i + j * M] + x.a[i + k * M] * y.a[k + j * K];
+    }
+    return r;
+}
+
+fn transpose<T, M: isize, N: isize>(x: &Matrix<T, M, N>) -> Matrix<T, N, M> where T: Ring {
+    let mut r = zeros::<T, N, M>();
+    for j in 0..N, i in 0..M { r.a[j + i * N] = x.a[i + j * M]; }
+    return r;
+}
+
+fn power<T, N: isize>(x: &Matrix<T, N, N>, e: isize) -> Matrix<T, N, N> where T: Ring {
+    let mut result = identity::<T, N>();
+    let id0 = identity::<T, N>();
+    let mut base = mul(&id0, x);
+    let mut k = e;
+    while k > 0 {
+        if k % 2 == 1 { result = mul(&result, &base); }
+        base = mul(&base, &base);
+        k /= 2;
+    }
+    return result;
+}
+
+fn inverse4(x: &Matrix<f64, 4, 4>) -> Option<Matrix<f64, 4, 4>> {
+    let id0 = identity::<f64, 4>();
+    let mut m = mul(&id0, x);
+    let mut inv = identity::<f64, 4>();
+    for c in 0..4 {
+        let mut p = c;
+        for r in c + 1..4 { if abs(m.a[r + c * 4]) > abs(m.a[p + c * 4]) { p = r; } }
+        if abs(m.a[p + c * 4]) < 1.0e-12 { return Option::None; }
+        for j in 0..4 {
+            let t = m.a[c + j * 4]; m.a[c + j * 4] = m.a[p + j * 4]; m.a[p + j * 4] = t;
+            let u = inv.a[c + j * 4]; inv.a[c + j * 4] = inv.a[p + j * 4]; inv.a[p + j * 4] = u;
+        }
+        let d = m.a[c + c * 4];
+        for j in 0..4 { m.a[c + j * 4] /= d; inv.a[c + j * 4] /= d; }
+        for r in 0..4 {
+            if r == c { continue; }
+            let f = m.a[r + c * 4];
+            for j in 0..4 { m.a[r + j * 4] -= f * m.a[c + j * 4]; inv.a[r + j * 4] -= f * inv.a[c + j * 4]; }
+        }
+    }
+    return Option::Some(inv);
+}
+
+fn main() -> i32 {
+    // Fibonacci by [[1,1],[1,0]]^n
+    let mut f = zeros::<i64, 2, 2>();
+    put(&mut f, 0, 0, 1i64); put(&mut f, 0, 1, 1i64); put(&mut f, 1, 0, 1i64);
+    let p = power(&f, 60);
+    if at(&p, 0, 1) != 1548008755920i64 { return 1; }
+    // rectangular product and transpose: (A B)^T = B^T A^T
+    let mut a = zeros::<f64, 2, 3>();
+    let mut b = zeros::<f64, 3, 4>();
+    for j in 0..3, i in 0..2 { put(&mut a, i, j, (i * 3 + j + 1) as f64); }
+    for j in 0..4, i in 0..3 { put(&mut b, i, j, (i - j) as f64); }
+    let ab = mul(&a, &b);
+    let bt = transpose(&b);
+    let at_ = transpose(&a);
+    let btat = mul(&bt, &at_);
+    let abt = transpose(&ab);
+    for k in 0..8 { if abt.a[k] != btat.a[k] { return 2; } }
+    // row 1 of A = [4, 5, 6]; column 3 of B = [-3, -2, -1]
+    if at(&ab, 1, 3) != 4.0 * -3.0 + 5.0 * -2.0 + 6.0 * -1.0 { return 3; }
+    // complex: (1+i)^8 = 16
+    let mut z = zeros::<Cx, 1, 1>();
+    put(&mut z, 0, 0, Cx { re: 1.0, im: 1.0 });
+    let z8 = power(&z, 8);
+    if at(&z8, 0, 0).re != 16.0 || at(&z8, 0, 0).im != 0.0 { return 4; }
+    // inverse
+    let mut m = zeros::<f64, 4, 4>();
+    for j in 0..4, i in 0..4 { put(&mut m, i, j, ((i * 5 + j * 3 + i * j) % 7) as f64 + (i == j ? 2.0 : 0.0)); }
+    match inverse4(&m) {
+        Option::Some(inv) => {
+            let id = mul(&m, &inv);
+            for j in 0..4, i in 0..4 {
+                if abs(at(&id, i, j) - (i == j ? 1.0 : 0.0)) > 1.0e-12 { return 5; }
+            }
+            if abs(inv.a[1 + 2 * 4] - (-0.4)) > 1.0e-12 { return 6; }
+        }
+        Option::None => { return 7; }
+    }
+    let sing = zeros::<f64, 4, 4>();
+    match inverse4(&sing) { Option::Some(x) => { return 8; } Option::None => {} }
+    return 0;
+}

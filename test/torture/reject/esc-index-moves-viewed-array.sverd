@@ -1,0 +1,9 @@
+// The index expression moves the array a view of which is the base.
+fn take(a: Array<f64,1>) -> i32 { return 0; }
+fn main() -> i32 {
+  let a = Array::<f64,1>::new(4);
+  let v = a.view();
+  let k = v[take(a) as isize];
+  return 0;
+}
+// error: use of 'v' after 'a', which it refers to, was moved

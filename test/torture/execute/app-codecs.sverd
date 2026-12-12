@@ -1,0 +1,163 @@
+// Byte-level codecs on Array<u8>: CRC-32 with a table built at start-up, base64 encode and decode with error positions as Result, run-length encoding round trip; the CRC of "123456789" is the standard check value 0xCBF43926.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn strlen(s: *u8) -> usize; }
+
+enum DecodeError { BadChar(isize), BadLength }
+
+fn load(s: *u8) -> Array<u8, 1> {
+    let mut n: isize = 0;
+    unsafe { n = strlen(s) as isize; }
+    let mut a = Array::<u8, 1>::new(n);
+    for i in 0..n { unsafe { a[i] = *((s as usize + (i as usize)) as *u8); } }
+    return a;
+}
+
+fn crc_table(t: View<mut u32, 1>) {
+    for i in 0..256 {
+        let mut c = i as u32;
+        for k in 0..8 {
+            if c & 1u32 == 1u32 { c = 0xEDB88320u32 ^ (c >> 1); } else { c = c >> 1; }
+        }
+        t[i] = c;
+    }
+}
+
+fn crc32(t: View<u32, 1>, data: View<u8, 1>) -> u32 {
+    let mut c: u32 = 0xFFFFFFFFu32;
+    for i in 0..data.len() {
+        c = t[((c ^ (data[i] as u32)) & 0xFFu32) as isize] ^ (c >> 8);
+    }
+    return c ^ 0xFFFFFFFFu32;
+}
+
+fn alphabet(i: u32) -> u8 {
+    if i < 26u32 { return (65u32 + i) as u8; }
+    if i < 52u32 { return (97u32 + i - 26u32) as u8; }
+    if i < 62u32 { return (48u32 + i - 52u32) as u8; }
+    if i == 62u32 { return 43u8; }
+    return 47u8;
+}
+
+fn encode(data: View<u8, 1>) -> Array<u8, 1> {
+    let n = data.len();
+    let groups = (n + 2) / 3;
+    let mut out = Array::<u8, 1>::new(groups * 4);
+    for g in 0..groups {
+        let b0 = data[g * 3] as u32;
+        let b1 = g * 3 + 1 < n ? data[g * 3 + 1] as u32 : 0u32;
+        let b2 = g * 3 + 2 < n ? data[g * 3 + 2] as u32 : 0u32;
+        let w = (b0 << 16) | (b1 << 8) | b2;
+        out[g * 4] = alphabet((w >> 18) & 63u32);
+        out[g * 4 + 1] = alphabet((w >> 12) & 63u32);
+        out[g * 4 + 2] = g * 3 + 1 < n ? alphabet((w >> 6) & 63u32) : 61u8;
+        out[g * 4 + 3] = g * 3 + 2 < n ? alphabet(w & 63u32) : 61u8;
+    }
+    return out;
+}
+
+fn value_of(c: u8) -> i32 {
+    if c >= 65u8 && c <= 90u8 { return (c - 65u8) as i32; }
+    if c >= 97u8 && c <= 122u8 { return (c - 97u8) as i32 + 26; }
+    if c >= 48u8 && c <= 57u8 { return (c - 48u8) as i32 + 52; }
+    if c == 43u8 { return 62; }
+    if c == 47u8 { return 63; }
+    return -1;
+}
+
+fn decode(text: View<u8, 1>) -> Result<Array<u8, 1>, DecodeError> {
+    let n = text.len();
+    if n % 4 != 0 { return Result::Err(DecodeError::BadLength); }
+    let mut pad: isize = 0;
+    if n > 0 && text[n - 1] == 61u8 { pad = 1; }
+    if n > 1 && text[n - 2] == 61u8 { pad = 2; }
+    let mut out = Array::<u8, 1>::new(n / 4 * 3 - pad);
+    for g in 0..n / 4 {
+        let mut w: u32 = 0u32;
+        for k in 0..4 {
+            let c = text[g * 4 + k];
+            let is_pad = c == 61u8 && g == n / 4 - 1 && k >= 4 - pad;
+            let v = is_pad ? 0 : value_of(c);
+            if v < 0 { return Result::Err(DecodeError::BadChar(g * 4 + k)); }
+            w = (w << 6) | (v as u32);
+        }
+        for k in 0..3 {
+            if g * 3 + k < out.len() { out[g * 3 + k] = ((w >> (16u32 - 8u32 * (k as u32))) & 255u32) as u8; }
+        }
+    }
+    return Result::Ok(out);
+}
+
+fn rle(data: View<u8, 1>) -> Array<u8, 1> {
+    let mut tmp = Array::<u8, 1>::new(2 * data.len() + 1);
+    let mut o: isize = 0;
+    let mut i: isize = 0;
+    while i < data.len() {
+        let mut run: isize = 1;
+        while i + run < data.len() && data[i + run] == data[i] && run < 255 { run += 1; }
+        tmp[o] = run as u8;
+        tmp[o + 1] = data[i];
+        o += 2;
+        i += run;
+    }
+    let mut out = Array::<u8, 1>::new(o);
+    out = tmp[0..o];
+    return out;
+}
+
+fn unrle(code: View<u8, 1>, total: isize) -> Array<u8, 1> {
+    let mut out = Array::<u8, 1>::new(total);
+    let mut o: isize = 0;
+    for p in 0..code.len() / 2 {
+        for r in 0..code[2 * p] as isize { out[o] = code[2 * p + 1]; o += 1; }
+    }
+    return out;
+}
+
+fn same(a: View<u8, 1>, b: View<u8, 1>) -> bool {
+    if a.len() != b.len() { return false; }
+    for i in 0..a.len() { if a[i] != b[i] { return false; } }
+    return true;
+}
+
+fn main() -> i32 {
+    let mut table = Array::<u32, 1>::new(256);
+    crc_table(table);
+    if table[1] != 0x77073096u32 || table[255] != 0x2D02EF8Du32 { return 1; }
+    let check = load("123456789");
+    if crc32(table, check) != 0xCBF43926u32 { return 2; }
+    if crc32(table, check[0..0]) != 0u32 { return 3; }
+    let fox = load("The quick brown fox jumps over the lazy dog");
+    if crc32(table, fox) != 0x414FA339u32 { return 4; }
+    // base64 against known vectors
+    let man = load("Man");
+    let e1 = encode(man);
+    let w1 = load("TWFu");
+    if !same(e1, w1) { return 5; }
+    let ma = load("Ma");
+    let e2 = encode(ma);
+    let w2 = load("TWE=");
+    if !same(e2, w2) { return 6; }
+    let m1 = load("M");
+    let e3 = encode(m1);
+    let w3 = load("TQ==");
+    if !same(e3, w3) { return 7; }
+    let e4 = encode(fox);
+    let w4 = load("VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZw==");
+    if !same(e4, w4) { return 8; }
+    match decode(e4) { Result::Ok(d) => { if !same(d, fox) { return 9; } } Result::Err(e) => { return 10; } }
+    let bad = load("TW#u");
+    match decode(bad) { Result::Ok(d) => { return 11; } Result::Err(e) => { match e { DecodeError::BadChar(p) => { if p != 2 { return 12; } } _ => { return 13; } } } }
+    let short = load("TWF");
+    match decode(short) { Result::Ok(d) => { return 14; } Result::Err(e) => { match e { DecodeError::BadLength => {} _ => { return 15; } } } }
+    // a binary payload with every byte value
+    let mut all = Array::<u8, 1>::new(256);
+    for i in 0..256 { all[i] = i as u8; }
+    let enc = encode(all);
+    match decode(enc) { Result::Ok(d) => { if !same(d, all) { return 16; } if crc32(table, d) != crc32(table, all) { return 17; } } Result::Err(e) => { return 18; } }
+    // rle
+    let rl = load("aaaabbbcccccccd");
+    let z = rle(rl);
+    if z.len() != 8 || z[0] != 4u8 || z[1] != 97u8 || z[6] != 1u8 { return 19; }
+    let back = unrle(z, rl.len());
+    if !same(back, rl) { return 20; }
+    return 0;
+}

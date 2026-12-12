@@ -1,0 +1,92 @@
+// A packet-assembler state machine: states carry an owned buffer that moves from state to state through `match` by value, events are enums with payloads, errors flow through Result and try; checked against a Python model of the same transitions.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+enum Event { Byte(i32), Sync, Reset, End }
+enum State { Idle, Header(isize), Body(Array<i32, 1>, isize, isize), Done(Array<i32, 1>, isize) }
+enum Fault { BadLength(isize), Overrun, Unexpected(i32) }
+
+fn advance(s: State, e: Event) -> Result<State, Fault> {
+    match s {
+        State::Idle => {
+            match e {
+                Event::Sync => { return Result::Ok(State::Header(0)); }
+                Event::Byte(b) => { return Result::Err(Fault::Unexpected(b)); }
+                _ => { return Result::Ok(State::Idle); }
+            }
+        }
+        State::Header(k) => {
+            match e {
+                Event::Byte(b) => {
+                    if b < 0 || b > 6 { return Result::Err(Fault::BadLength(b as isize)); }
+                    if b == 0 { return Result::Ok(State::Idle); }
+                    let buf = Array::<i32, 1>::new(b as isize);
+                    return Result::Ok(State::Body(buf, 0, 0));
+                }
+                Event::Reset => { return Result::Ok(State::Idle); }
+                _ => { return Result::Err(Fault::Unexpected(-1)); }
+            }
+        }
+        State::Body(buf, filled, sum) => {
+            match e {
+                Event::Byte(b) => {
+                    if filled == buf.len() { return Result::Err(Fault::Overrun); }
+                    let mut buf2 = buf;
+                    buf2[filled] = b;
+                    if filled + 1 == buf2.len() { return Result::Ok(State::Done(buf2, sum + b as isize)); }
+                    return Result::Ok(State::Body(buf2, filled + 1, sum + b as isize));
+                }
+                Event::Reset => { return Result::Ok(State::Idle); }
+                _ => { return Result::Err(Fault::Unexpected(-2)); }
+            }
+        }
+        State::Done(buf, sum) => {
+            match e {
+                Event::End => { return Result::Ok(State::Idle); }
+                _ => { return Result::Err(Fault::Unexpected(-3)); }
+            }
+        }
+    }
+}
+
+fn code(f: Fault) -> isize {
+    match f {
+        Fault::BadLength(b) => { return 100 + b; }
+        Fault::Overrun => { return 200; }
+        Fault::Unexpected(c) => { return 300 + c as isize; }
+    }
+}
+
+// Feeds a stream; on a fault, records it and restarts from Idle. Returns the checksum of completed packets.
+fn run(stream: View<i32, 1>, faults: View<mut isize, 1>, nf: &mut isize) -> isize {
+    let mut st = State::Idle;
+    let mut total: isize = 0;
+    for i in 0..stream.len() {
+        let v = stream[i];
+        // -1 sync, -2 reset, -3 end, else byte
+        let ev = v == -1 ? Event::Sync : (v == -2 ? Event::Reset : (v == -3 ? Event::End : Event::Byte(v)));
+        let mut done = false;
+        match &st {
+            State::Done(b, s) => { total += *s * (b.len() as isize); done = true; }
+            _ => {}
+        }
+        match advance(st, ev) {
+            Result::Ok(next) => { st = next; }
+            Result::Err(f) => { faults[*nf] = code(f); *nf += 1; st = State::Idle; }
+        }
+    }
+    return total;
+}
+
+fn main() -> i32 {
+    let data: [30]i32 = [5, -1, 3, 10, 20, 30, -3, -1, 2, 7, -2, -1, 9, -1, 0, -1, 4, 1, 2, 3, 4, 5, -3,
+                         -1, 2, 1, 1, -3, -1, 1];
+    let mut s = Array::<i32, 1>::new(30);
+    for i in 0..30 { s[i] = data[i]; }
+    let mut faults = Array::<isize, 1>::new(30);
+    let mut nf: isize = 0;
+    let total = run(s, faults, &mut nf);
+    if nf != 3 { return 1; }
+    if total != 224 { return 2; }
+    if faults[0] != 305 || faults[1] != 109 || faults[2] != 297 { return 3; }
+    return 0;
+}

@@ -1,0 +1,16 @@
+// split_at halves stored in views that live outside the loop, narrowed at each pass.
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(8);
+  for i in 0..8 { a[i] = i as f64; }
+  let mut p = a.view();
+  let mut q = a.view();
+  let mut i = 0;
+  while i < 3 {
+    let s = p.split_at(p.len() / 2);
+    q => s.right;
+    p => s.left;
+    i = i + 1;
+  }
+  if p.len() != 1 || q[0] != 1.0 { return 1; }
+  return 0;
+}

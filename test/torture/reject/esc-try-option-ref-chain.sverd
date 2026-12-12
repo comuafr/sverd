@@ -1,0 +1,15 @@
+// An Option<&f64> through two `try`s of a function taking two arrays, one of them inner.
+fn f(a: &Array<f64,1>) -> Option<&f64> { let x = try Option::Some(&a[0]); return Option::Some(x); }
+fn g(a: &Array<f64,1>, b: &Array<f64,1>) -> Option<&f64> {
+  let x = try f(a);
+  let y = try f(b);
+  return Option::Some(y);
+}
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut o: Option<&f64> = Option::None;
+  { let b = Array::<f64,1>::new(4); o = g(&c, &b); }
+  match o { Option::Some(x) => { return *x as i32; } Option::None => {} }
+  return 0;
+}
+// error: use of 'o' after 'b', which it refers to, went out of scope

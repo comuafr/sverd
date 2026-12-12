@@ -1,0 +1,11 @@
+// An Option<&f64> into a struct's array; the struct replaced.
+struct B { a: Array<f64,1> }
+fn first(b: &B) -> Option<&f64> { return Option::Some(&b.a[0]); }
+fn main() -> i32 {
+  let mut b = B { a: Array::<f64,1>::new(4) };
+  let r = first(&b);
+  b = B { a: Array::<f64,1>::new(4) };
+  match r { Option::Some(x) => { return *x as i32; } Option::None => {} }
+  return 0;
+}
+// error: use of 'r' after 'b', which it refers to, was assigned

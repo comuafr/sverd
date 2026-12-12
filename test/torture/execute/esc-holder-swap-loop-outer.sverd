@@ -1,0 +1,17 @@
+// Holders of views swapped by value in a loop, all over arrays declared outside the loop.
+struct H { v: View<f64,1> }
+fn main() -> i32 {
+  let mut a = Array::<f64,1>::new(2);
+  let mut b = Array::<f64,1>::new(2);
+  a[0] = 1.0; b[0] = 2.0;
+  let mut h = H { v: a.view() };
+  let mut g = H { v: b.view() };
+  for k in 0..3 {
+    let t = h;
+    h = g;
+    g = t;
+    h.v => k % 2 == 0 ? a.view() : b.view();
+  }
+  if h.v[0] != 1.0 || g.v[0] != 2.0 { return 1; }
+  return 0;
+}

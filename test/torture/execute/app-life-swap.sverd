@@ -1,0 +1,64 @@
+// Game of Life on a torus with double buffering: two owned arrays, two mutable views swapped with `=>` after each generation; glider translation and a random soup against a Python run.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn generation(cur: View<i32, 2>, nxt: View<mut i32, 2>) {
+    let n = cur.extent(0);
+    let m = cur.extent(1);
+    for j in 0..m, i in 0..n {
+        let mut c: i32 = 0;
+        for dj in -1..=1, di in -1..=1 {
+            if di == 0 && dj == 0 { continue; }
+            c += cur[(i + di + n) % n, (j + dj + m) % m];
+        }
+        let alive = cur[i, j] == 1;
+        nxt[i, j] = (c == 3 || (alive && c == 2)) ? 1 : 0;
+    }
+}
+
+fn population(g: View<i32, 2>) -> i32 {
+    let mut s: i32 = 0;
+    for j in 0..g.extent(1), i in 0..g.extent(0) { s += g[i, j]; }
+    return s;
+}
+
+fn run(a: View<mut i32, 2>, b: View<mut i32, 2>, gens: isize) -> i32 {
+    let mut front: View<mut i32, 2> = a;
+    let mut back: View<mut i32, 2> = b;
+    for g in 0..gens {
+        unsafe { generation(front, back); }
+        let tmp: View<mut i32, 2> = front;
+        front => back;
+        back => tmp;
+    }
+    // the answer sits in `front`: copy it where the caller expects it
+    a = front;
+    return population(front);
+}
+
+fn main() -> i32 {
+    let n: isize = 16;
+    let mut a = Array::<i32, 2>::new(n, n);
+    let mut b = Array::<i32, 2>::new(n, n);
+    a = 0; b = 0;
+    // glider
+    a[1, 0] = 1; a[2, 1] = 1; a[0, 2] = 1; a[1, 2] = 1; a[2, 2] = 1;
+    let p = run(a, b, 40);
+    if p != 5 { return 1; }
+    // 40 generations = 10 periods, 10 cells down-right: (1,0)->(11,10) etc.
+    if a[11, 10] != 1 || a[12, 11] != 1 || a[10, 12] != 1 || a[11, 12] != 1 || a[12, 12] != 1 { return 2; }
+    // soup
+    let mut s: u32 = 987654321u32;
+    for j in 0..n, i in 0..n {
+        s = s * 1664525u32 + 1013904223u32;
+        a[i, j] = ((s >> 24) & 1u32) as i32;
+    }
+    let p0 = population(a);
+    if p0 != 116 { return 3; }
+    let p1 = run(a, b, 30);
+    if p1 != 51 { return 4; }
+    if population(a) != p1 { return 5; }
+    // odd number of generations: the result is in the other buffer
+    let p2 = run(a, b, 7);
+    if p2 != 25 { return 6; }
+    return 0;
+}

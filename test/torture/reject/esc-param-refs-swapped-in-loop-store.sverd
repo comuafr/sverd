@@ -1,0 +1,12 @@
+// Two `&mut` parameters swapped between locals in a loop, then a store of a local view.
+struct H { v: View<f64,1> }
+fn outer(h: &mut H, k: &mut H) {
+  let a = Array::<f64,1>::new(4);
+  let mut p = h;
+  let mut q = k;
+  let mut i = 0;
+  while i < 3 { let t = p; p = q; q = t; i = i + 1; }
+  p.v => a.view();
+}
+fn main() -> i32 { return 0; }
+// error: cannot store a view of the local variable 'a' in memory that outlives it

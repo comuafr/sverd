@@ -1,0 +1,12 @@
+// A ternary choosing between references into an inner and an outer array.
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut r = &c[0];
+  {
+    let b = Array::<f64,1>::new(4);
+    let k = c[0] > 1.0;
+    r = k ? &c[1] : &b[0];
+  }
+  return *r as i32;
+}
+// error: use of 'r' after 'b', which it refers to, went out of scope

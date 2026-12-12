@@ -1,0 +1,14 @@
+// A function returns a struct of two views built from two arguments; one field kept past the inner array.
+struct P2 { a: View<f64,1>, b: View<f64,1> }
+fn mk(a: View<f64,1>, b: View<f64,1>) -> P2 { return P2 { a: a, b: b }; }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut p = c.view();
+  {
+    let b = Array::<f64,1>::new(4);
+    let s = mk(c.view(), b.view());
+    p => s.a;
+  }
+  return p[0] as i32;
+}
+// error: use of 'p' after 'b', which it refers to, went out of scope

@@ -1,0 +1,19 @@
+// the four quadrants of a matrix, taken with constant bounds, pairwise passed to a function: all disjoint, written by each in turn
+[[noinline]] fn fill(x: View<mut i64, 2, Strided>, y: View<mut i64, 2, Strided>, v: i64) {
+  for j in 0..x.extent(1) { for i in 0..x.extent(0) { x[i, j] = v; } }
+  for j in 0..y.extent(1) { for i in 0..y.extent(0) { y[i, j] = v + 1; } }
+}
+fn main() -> i32 {
+  let mut m = Array::<i64, 2>::new(4, 4);
+  m[.., ..] = 0;
+  fill(m[..2, ..2], m[2.., 2..], 10);
+  fill(m[..2, 2..], m[2.., ..2], 20);
+  for j in 0..4 { for i in 0..4 {
+    let mut want: i64 = 21;
+    if i < 2 && j < 2 { want = 10; }
+    if i >= 2 && j >= 2 { want = 11; }
+    if i < 2 && j >= 2 { want = 20; }
+    if m[i, j] != want { return 1 + (i + 4 * j) as i32; }
+  } }
+  return 0;
+}

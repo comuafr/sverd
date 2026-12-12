@@ -1,0 +1,10 @@
+// error: cannot store in 'g' a view of 'g' itself
+struct G { arr: Array<f64,1>, v: View<f64,1> }
+fn mk(d: View<f64,1>) -> G { let mut g = G { arr: Array::<f64,1>::new(4), v: d }; g.v => g.arr.view(); return g; }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut g = mk(c.view());
+  let w = g.v;
+  g = mk(c.view());
+  return w[0] as i32;
+}

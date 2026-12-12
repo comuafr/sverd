@@ -1,0 +1,18 @@
+// Three views rotated at the end of a loop body, the newest bound to an inner array: the oldest is read on the next pass.
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut p = c.view();
+  let mut q = c.view();
+  let mut r = c.view();
+  let mut i = 0;
+  while i < 4 {
+    let a = Array::<f64,1>::new(4);
+    let x = r[0];
+    r => q;
+    q => p;
+    p => a.view();
+    i = i + 1;
+  }
+  return 0;
+}
+// error: use of 'r' after 'a', which it refers to, went out of scope

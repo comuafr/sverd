@@ -1,0 +1,168 @@
+// Tokenizer over a byte array, recursive-descent parser building an enum tree stored in an Array<Node> (indices instead of pointers), evaluator with match; errors as Result with try.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn strlen(s: *u8) -> usize; }
+
+enum Node { Num(f64), Var(isize), Neg(isize), Bin(u8, isize, isize) }
+enum Tok { End, Number(f64), Ident(isize), Op(u8), LParen, RParen }
+enum ParseError { BadChar(isize), Unexpected(isize), Unbalanced }
+
+struct Parser { toks: Array<Tok, 1>, ntoks: isize, pos: isize, nodes: Array<Node, 1>, nn: isize }
+
+fn byte(p: *u8, i: isize) -> u8 { unsafe { return *((p as usize + (i as usize)) as *u8); } }
+
+fn lex(src: *u8) -> Result<Parser, ParseError> {
+    let mut n: isize = 0;
+    unsafe { n = strlen(src) as isize; }
+    let mut toks = Array::<Tok, 1>::new(n + 1);
+    let mut k: isize = 0;
+    let mut i: isize = 0;
+    while i < n {
+        let c = byte(src, i);
+        if c == 32u8 { i += 1; continue; }
+        if c >= 48u8 && c <= 57u8 {
+            let mut v = 0.0;
+            while i < n && byte(src, i) >= 48u8 && byte(src, i) <= 57u8 {
+                v = v * 10.0 + ((byte(src, i) - 48u8) as f64);
+                i += 1;
+            }
+            if i < n && byte(src, i) == 46u8 {
+                i += 1;
+                let mut scale = 0.1;
+                while i < n && byte(src, i) >= 48u8 && byte(src, i) <= 57u8 {
+                    v += scale * ((byte(src, i) - 48u8) as f64);
+                    scale *= 0.1;
+                    i += 1;
+                }
+            }
+            toks[k] = Tok::Number(v);
+        } else if c >= 97u8 && c <= 122u8 {
+            toks[k] = Tok::Ident((c - 97u8) as isize);
+            i += 1;
+        } else if c == 40u8 { toks[k] = Tok::LParen; i += 1; }
+        else if c == 41u8 { toks[k] = Tok::RParen; i += 1; }
+        else if c == 43u8 || c == 45u8 || c == 42u8 || c == 47u8 || c == 94u8 { toks[k] = Tok::Op(c); i += 1; }
+        else { return Result::Err(ParseError::BadChar(i)); }
+        k += 1;
+    }
+    toks[k] = Tok::End;
+    return Result::Ok(Parser { toks: toks, ntoks: k + 1, pos: 0, nodes: Array::<Node, 1>::new(2 * n + 2), nn: 0 });
+}
+
+fn push(p: &mut Parser, n: Node) -> isize {
+    p.nodes[p.nn] = n;
+    p.nn += 1;
+    return p.nn - 1;
+}
+
+fn prec(op: u8) -> i32 {
+    if op == 43u8 || op == 45u8 { return 1; }
+    if op == 42u8 || op == 47u8 { return 2; }
+    return 3;
+}
+
+fn primary(p: &mut Parser) -> Result<isize, ParseError> {
+    let at = p.pos;
+    p.pos += 1;
+    match p.toks[at] {
+        Tok::Number(v) => { return Result::Ok(push(p, Node::Num(v))); }
+        Tok::Ident(k) => { return Result::Ok(push(p, Node::Var(k))); }
+        Tok::Op(c) => {
+            if c == 45u8 {
+                let e = try primary(p);
+                return Result::Ok(push(p, Node::Neg(e)));
+            }
+            return Result::Err(ParseError::Unexpected(at));
+        }
+        Tok::LParen => {
+            let e = try expr(p, 1);
+            match p.toks[p.pos] {
+                Tok::RParen => { p.pos += 1; return Result::Ok(e); }
+                _ => { return Result::Err(ParseError::Unbalanced); }
+            }
+        }
+        _ => { return Result::Err(ParseError::Unexpected(at)); }
+    }
+}
+
+fn expr(p: &mut Parser, minp: i32) -> Result<isize, ParseError> {
+    let mut lhs = try primary(p);
+    while true {
+        let mut op: u8 = 0u8;
+        match p.toks[p.pos] { Tok::Op(c) => { op = c; } _ => {} }
+        if op == 0u8 || prec(op) < minp { break; }
+        p.pos += 1;
+        // ^ is right associative
+        let next = op == 94u8 ? prec(op) : prec(op) + 1;
+        let rhs = try expr(p, next);
+        lhs = push(p, Node::Bin(op, lhs, rhs));
+    }
+    return Result::Ok(lhs);
+}
+
+fn eval(nodes: View<Node, 1>, root: isize, env: View<f64, 1>) -> f64 {
+    match nodes[root] {
+        Node::Num(v) => { return v; }
+        Node::Var(k) => { return env[k]; }
+        Node::Neg(e) => { return -eval(nodes, e, env); }
+        Node::Bin(op, a, b) => {
+            let x = eval(nodes, a, env);
+            let y = eval(nodes, b, env);
+            if op == 43u8 { return x + y; }
+            if op == 45u8 { return x - y; }
+            if op == 42u8 { return x * y; }
+            if op == 47u8 { return x / y; }
+            return pow(x, y);
+        }
+    }
+}
+
+fn run(src: *u8, env: View<f64, 1>) -> Result<f64, ParseError> {
+    let mut p = try lex(src);
+    let root = try expr(&mut p, 1);
+    match p.toks[p.pos] {
+        Tok::End => {}
+        _ => { return Result::Err(ParseError::Unexpected(p.pos)); }
+    }
+    return Result::Ok(eval(p.nodes, root, env));
+}
+
+fn check(src: *u8, env: View<f64, 1>, want: f64) -> bool {
+    match run(src, env) {
+        Result::Ok(v) => { return abs(v - want) < 1.0e-9; }
+        Result::Err(e) => { return false; }
+    }
+}
+
+fn err_code(src: *u8, env: View<f64, 1>) -> isize {
+    match run(src, env) {
+        Result::Ok(v) => { return -1; }
+        Result::Err(e) => {
+            match e {
+                ParseError::BadChar(i) => { return 100 + i; }
+                ParseError::Unexpected(i) => { return 200 + i; }
+                ParseError::Unbalanced => { return 300; }
+            }
+        }
+    }
+}
+
+fn main() -> i32 {
+    let mut env = Array::<f64, 1>::new(26);
+    env = 0.0;
+    env[0] = 3.0;    // a
+    env[1] = 4.0;    // b
+    env[23] = 0.5;   // x
+    if !check("1 + 2 * 3", env, 7.0) { return 1; }
+    if !check("(1 + 2) * 3", env, 9.0) { return 2; }
+    if !check("a*a + b*b", env, 25.0) { return 3; }
+    if !check("2 ^ 3 ^ 2", env, 512.0) { return 4; }
+    if !check("-a - -b", env, 1.0) { return 5; }
+    if !check("10 / 4 - x", env, 2.0) { return 6; }
+    if !check("1.25 * 8 + 0.5", env, 10.5) { return 7; }
+    if !check("((((a))))", env, 3.0) { return 8; }
+    if err_code("1 + $", env) != 104 { return 9; }
+    if err_code("(1 + 2", env) != 300 { return 10; }
+    if err_code("1 + * 2", env) != 202 { return 11; }
+    if err_code("1 2", env) != 201 { return 12; }
+    if err_code("", env) != 200 { return 13; }
+    return 0;
+}

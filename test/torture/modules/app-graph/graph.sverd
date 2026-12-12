@@ -1,0 +1,68 @@
+// Weighted directed graph in CSR form, BFS levels and Dijkstra using the heap module.
+import heap;
+
+pub struct Graph { pub n: isize, pub rowptr: Array<isize, 1>, pub dst: Array<isize, 1>, pub w: Array<f64, 1> }
+
+pub fn from_edges(n: isize, src: View<isize, 1>, dst: View<isize, 1>, w: View<f64, 1>) -> Graph {
+    let m = src.len();
+    let mut rowptr = Array::<isize, 1>::new(n + 1);
+    rowptr = 0;
+    for e in 0..m { rowptr[src[e] + 1] += 1; }
+    for i in 0..n { rowptr[i + 1] += rowptr[i]; }
+    let mut slot = Array::<isize, 1>::new(n);
+    for i in 0..n { slot[i] = rowptr[i]; }
+    let mut d = Array::<isize, 1>::new(m);
+    let mut ww = Array::<f64, 1>::new(m);
+    for e in 0..m {
+        let p = slot[src[e]];
+        d[p] = dst[e];
+        ww[p] = w[e];
+        slot[src[e]] = p + 1;
+    }
+    return Graph { n: n, rowptr: rowptr, dst: d, w: ww };
+}
+
+pub fn bfs(g: &Graph, root: isize, level: View<mut isize, 1>) -> isize {
+    level = -1;
+    let mut queue = Array::<isize, 1>::new(g.n);
+    let mut head: isize = 0;
+    let mut tail: isize = 0;
+    queue[tail] = root; tail += 1;
+    level[root] = 0;
+    while head < tail {
+        let u = queue[head];
+        head += 1;
+        for k in g.rowptr[u]..g.rowptr[u + 1] {
+            let v = g.dst[k];
+            if level[v] < 0 {
+                level[v] = level[u] + 1;
+                queue[tail] = v;
+                tail += 1;
+            }
+        }
+    }
+    return tail;
+}
+
+pub fn dijkstra(g: &Graph, root: isize, dist: View<mut f64, 1>) {
+    dist = 1.0e300;
+    let mut h = heap::new(g.rowptr[g.n] + 1);
+    dist[root] = 0.0;
+    heap::push(&mut h, 0.0, root);
+    while h.size > 0 {
+        match heap::pop(&mut h) {
+            Option::Some(e) => {
+                if e.key > dist[e.item] { continue; }
+                for k in g.rowptr[e.item]..g.rowptr[e.item + 1] {
+                    let v = g.dst[k];
+                    let nd = e.key + g.w[k];
+                    if nd < dist[v] {
+                        dist[v] = nd;
+                        heap::push(&mut h, nd, v);
+                    }
+                }
+            }
+            Option::None => { break; }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+// m[k, ..] against m[k + 1.., ..] (a scalar index and the range just after it), and a column against the columns before it
+[[noinline]] fn put(x: View<mut i64, 1, Strided>, y: View<i64, 2, Strided>) -> i64 {
+  let mut s: i64 = 0;
+  for j in 0..y.extent(1) { for i in 0..y.extent(0) { s += y[i, j]; } }
+  for i in 0..x.extent(0) { x[i] = s; }
+  return s;
+}
+fn main() -> i32 {
+  let mut m = Array::<i64, 2>::new(4, 3);
+  for j in 0..3 { for i in 0..4 { m[i, j] = (i + 4 * j) as i64; } }
+  let k: isize = 1;
+  let r = put(m[k, ..], m[k + 1.., ..]);
+  // rows 2 and 3: 2 + 6 + 10 + 3 + 7 + 11
+  if r != 39 { return 1; }
+  for j in 0..3 { if m[1, j] != 39 { return 2; } if m[0, j] != (4 * j) as i64 { return 3; } }
+  let c = put(m[.., 2], m[.., ..2]);
+  if m[0, 2] != c || m[3, 2] != c { return 4; }
+  return 0;
+}

@@ -1,0 +1,10 @@
+// a closure that captured the whole array and a section of the same array, both mutable
+// error: may overlap
+[[noinline]] fn run<F>(x: View<mut i64, 1>, f: &F) -> i64 where F: fn(isize) -> i64 { x[0] = 1; return f(0); }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12);
+  a[..] = 0;
+  let v = a[6..];
+  let g = [v](i: isize) -> i64 { return v[i]; };
+  return run(a[..8], &g) as i32;
+}

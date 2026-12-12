@@ -1,0 +1,18 @@
+// a closure over a view of b called together with a mutable half of a: neither half of the split shares memory with the closure's capture
+[[noinline]] fn run<F>(x: View<mut i64, 1>, y: View<mut i64, 1>, f: &F) -> i64 where F: fn(isize) -> i64 {
+  let mut s: i64 = 0;
+  for i in 0..x.len() { x[i] = 1; s += f(i % 4); y[0] += 1; s += f(i % 4); }
+  return s;
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(8);
+  let mut b = Array::<i64, 1>::new(8);
+  a[..] = 0; b[..] = 3;
+  let v = b[2..6];
+  let c = [v](i: isize) -> i64 { return v[i]; };
+  let s = a.split_at(5);
+  let r = run(s.left, s.right, &c);
+  if r != 5 * 2 * 3 { return 1; }
+  if a[7] != 0 || a[5] != 5 || a[0] != 1 { return 2; }
+  return 0;
+}

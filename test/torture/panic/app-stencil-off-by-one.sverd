@@ -1,0 +1,21 @@
+// A heat-equation sweep written with the loop one cell too long: the access u[i + 1] on the last interior point is out of bounds and must be reported, not silently read.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn sweep(u: View<f64, 1>, v: View<mut f64, 1>, r: f64) {
+    let n = u.len();
+    for i in 1..n {
+        v[i] = u[i] + r * (u[i - 1] - 2.0 * u[i] + u[i + 1]);
+    }
+}
+
+fn main() -> i32 {
+    let mut u = Array::<f64, 1>::new(16);
+    let mut v = Array::<f64, 1>::new(16);
+    u = 0.0;
+    v = 0.0;
+    u[8] = 1.0;
+    for s in 0..5 { sweep(u, v, 0.25); u = v; }
+    unsafe { printf("%g\n", u[8]); }
+    return 0;
+}
+// panic: out of bounds

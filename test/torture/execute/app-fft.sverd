@@ -1,0 +1,125 @@
+// FFT three ways: recursive on split_at halves (struct of two Split values), iterative in place with bit reversal, and the O(n^2) DFT as the reference; plus inverse round trip.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+const PI: f64 = 3.141592653589793;
+
+fn fft_rec(re: View<mut f64, 1>, im: View<mut f64, 1>, sign: f64) {
+    let n = re.len();
+    if n == 1 { return; }
+    let h = n / 2;
+    // de-interleave through a scratch copy
+    let mut tr = Array::<f64, 1>::new(n);
+    let mut ti = Array::<f64, 1>::new(n);
+    for i in 0..h {
+        tr[i] = re[2 * i];
+        tr[h + i] = re[2 * i + 1];
+        ti[i] = im[2 * i];
+        ti[h + i] = im[2 * i + 1];
+    }
+    re = tr;
+    im = ti;
+    let sr = re.split_at(h);
+    let si = im.split_at(h);
+    fft_rec(sr.left, si.left, sign);
+    fft_rec(sr.right, si.right, sign);
+    for k in 0..h {
+        let ang = sign * 2.0 * PI * (k as f64) / (n as f64);
+        let wr = cos(ang);
+        let wi = sin(ang);
+        let xr = sr.right[k] * wr - si.right[k] * wi;
+        let xi = sr.right[k] * wi + si.right[k] * wr;
+        let ur = sr.left[k];
+        let ui = si.left[k];
+        sr.left[k] = ur + xr;
+        si.left[k] = ui + xi;
+        sr.right[k] = ur - xr;
+        si.right[k] = ui - xi;
+    }
+}
+
+fn fft_iter(re: View<mut f64, 1>, im: View<mut f64, 1>, sign: f64) {
+    let n = re.len();
+    let mut j: isize = 0;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while j & bit != 0 { j ^= bit; bit >>= 1; }
+        j ^= bit;
+        if i < j {
+            let t = re[i]; re[i] = re[j]; re[j] = t;
+            let u = im[i]; im[i] = im[j]; im[j] = u;
+        }
+    }
+    let mut len: isize = 2;
+    while len <= n {
+        let half = len / 2;
+        for start in 0..n step len {
+            for k in 0..half {
+                let ang = sign * 2.0 * PI * (k as f64) / (len as f64);
+                let wr = cos(ang);
+                let wi = sin(ang);
+                let a = start + k;
+                let b = a + half;
+                let xr = re[b] * wr - im[b] * wi;
+                let xi = re[b] * wi + im[b] * wr;
+                re[b] = re[a] - xr;
+                im[b] = im[a] - xi;
+                re[a] = re[a] + xr;
+                im[a] = im[a] + xi;
+            }
+        }
+        len *= 2;
+    }
+}
+
+fn dft(re: View<f64, 1>, im: View<f64, 1>, ore: View<mut f64, 1>, oim: View<mut f64, 1>) {
+    let n = re.len();
+    for k in 0..n {
+        let mut sr = 0.0;
+        let mut si = 0.0;
+        for t in 0..n {
+            let ang = -2.0 * PI * ((k * t) % n) as f64 / (n as f64);
+            sr += re[t] * cos(ang) - im[t] * sin(ang);
+            si += re[t] * sin(ang) + im[t] * cos(ang);
+        }
+        ore[k] = sr;
+        oim[k] = si;
+    }
+}
+
+fn main() -> i32 {
+    let n: isize = 64;
+    let mut re = Array::<f64, 1>::new(n);
+    let mut im = Array::<f64, 1>::new(n);
+    for i in 0..n {
+        re[i] = ((i * i) % 13) as f64 - 6.0;
+        im[i] = ((i * 5) % 7) as f64 * 0.5;
+    }
+    let mut r1 = Array::<f64, 1>::new(n);
+    let mut i1 = Array::<f64, 1>::new(n);
+    let mut r2 = Array::<f64, 1>::new(n);
+    let mut i2 = Array::<f64, 1>::new(n);
+    let mut r3 = Array::<f64, 1>::new(n);
+    let mut i3 = Array::<f64, 1>::new(n);
+    r1 = re; i1 = im; r2 = re; i2 = im;
+    fft_rec(r1, i1, -1.0);
+    fft_iter(r2, i2, -1.0);
+    dft(re, im, r3, i3);
+    for k in 0..n {
+        if abs(r1[k] - r3[k]) > 1.0e-9 || abs(i1[k] - i3[k]) > 1.0e-9 { return 1; }
+        if abs(r2[k] - r3[k]) > 1.0e-9 || abs(i2[k] - i3[k]) > 1.0e-9 { return 2; }
+    }
+    if abs(r1[0] - 5.0) > 1.0e-9 { return 3; }
+    if abs(r1[5] - (-144.518825766744)) > 1.0e-9 || abs(i1[5] - 34.4048818266943) > 1.0e-9 { return 4; }
+    // round trip
+    fft_rec(r1, i1, 1.0);
+    for k in 0..n {
+        if abs(r1[k] / (n as f64) - re[k]) > 1.0e-12 { return 5; }
+        if abs(i1[k] / (n as f64) - im[k]) > 1.0e-12 { return 6; }
+    }
+    // Parseval
+    let mut e1 = 0.0;
+    let mut e2 = 0.0;
+    for k in 0..n { e1 += re[k] * re[k] + im[k] * im[k]; e2 += r2[k] * r2[k] + i2[k] * i2[k]; }
+    if abs(e2 / (n as f64) - e1) > 1.0e-9 { return 7; }
+    return 0;
+}

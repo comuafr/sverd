@@ -1,0 +1,102 @@
+// LU with partial pivoting, in place on a View<mut, 2>: row operations through strided row views of the same matrix, pivot vector, solve, determinant; Result for singular input.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+enum LuError { Singular(isize) }
+
+fn row_axpy(alpha: f64, x: View<f64, 1, Strided>, y: View<mut f64, 1, Strided>) {
+    for j in 0..x.len() { y[j] -= alpha * x[j]; }
+}
+
+fn swap_rows(a: View<mut f64, 2>, i: isize, j: isize) {
+    if i == j { return; }
+    for c in 0..a.extent(1) {
+        let t = a[i, c];
+        a[i, c] = a[j, c];
+        a[j, c] = t;
+    }
+}
+
+// Returns the sign of the permutation, or an error.
+fn lu(a: View<mut f64, 2>, piv: View<mut isize, 1>) -> Result<f64, LuError> {
+    let n = a.extent(0);
+    let mut sign = 1.0;
+    for k in 0..n {
+        let mut p = k;
+        let mut best = abs(a[k, k]);
+        for i in k + 1..n {
+            if abs(a[i, k]) > best { best = abs(a[i, k]); p = i; }
+        }
+        if best == 0.0 { return Result::Err(LuError::Singular(k)); }
+        piv[k] = p;
+        if p != k { swap_rows(a, k, p); sign = -sign; }
+        for i in k + 1..n {
+            let m = a[i, k] / a[k, k];
+            a[i, k] = m;
+            unsafe { row_axpy(m, a[k, k + 1..], a[i, k + 1..]); }
+        }
+    }
+    return Result::Ok(sign);
+}
+
+fn solve(a: View<f64, 2>, piv: View<isize, 1>, b: View<mut f64, 1>) {
+    let n = a.extent(0);
+    for k in 0..n {
+        let p = piv[k];
+        let t = b[k]; b[k] = b[p]; b[p] = t;
+    }
+    for i in 1..n { for j in 0..i { b[i] -= a[i, j] * b[j]; } }
+    for i in n - 1..=0 step -1 {
+        for j in i + 1..n { b[i] -= a[i, j] * b[j]; }
+        b[i] /= a[i, i];
+    }
+}
+
+fn fill(a: View<mut f64, 2>) {
+    let n = a.extent(0);
+    for j in 0..n, i in 0..n {
+        // deterministic, non-symmetric, with a small leading entry to force pivoting
+        a[i, j] = ((i * 7 + j * 13 + i * j) % 11) as f64 - 4.0 + (i == j ? 0.25 : 0.0);
+    }
+    a[0, 0] = 1.0e-3;
+}
+
+fn main() -> i32 {
+    let n: isize = 9;
+    let mut a = Array::<f64, 2>::new(n, n);
+    let mut orig = Array::<f64, 2>::new(n, n);
+    fill(orig);
+    a = orig;
+    let mut piv = Array::<isize, 1>::new(n);
+    let mut det = 1.0;
+    match lu(a, piv) {
+        Result::Ok(s) => { det = s; }
+        Result::Err(e) => { return 1; }
+    }
+    for k in 0..n { det *= a[k, k]; }
+    if abs(det - 1516929.0610972443) > 1.0e-6 * abs(1516929.0610972443) { return 2; }
+    let mut b = Array::<f64, 1>::new(n);
+    let mut x = Array::<f64, 1>::new(n);
+    for i in 0..n { b[i] = (i + 1) as f64; }
+    x = b;
+    solve(a, piv, x);
+    if abs(x[0] - (-0.29406548795379067)) > 1.0e-8 * 0.29406548795379067 + 1.0e-10 { return 3; }
+    if abs(x[n - 1] - (-0.8719992761741716)) > 1.0e-8 * 0.8719992761741716 + 1.0e-10 { return 4; }
+    for i in 0..n {
+        let mut r = -b[i];
+        for j in 0..n { r += orig[i, j] * x[j]; }
+        if abs(r) > 1.0e-9 { return 5; }
+    }
+    // singular: two equal rows
+    let mut s = Array::<f64, 2>::new(3, 3);
+    s[0, 0] = 1.0; s[0, 1] = 2.0; s[0, 2] = 3.0;
+    s[1, 0] = 2.0; s[1, 1] = 4.0; s[1, 2] = 6.0;
+    s[2, 0] = 1.0; s[2, 1] = 0.0; s[2, 2] = 1.0;
+    let mut sp = Array::<isize, 1>::new(3);
+    match lu(s, sp) {
+        Result::Ok(v) => { return 6; }
+        Result::Err(e) => {
+            match e { LuError::Singular(k) => { if k != 2 { return 7; } } }
+        }
+    }
+    return 0;
+}

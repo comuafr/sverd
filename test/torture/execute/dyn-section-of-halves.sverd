@@ -1,0 +1,17 @@
+// sections of the two halves of one split, with a bound that is the same expression
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<mut i64, 1>) -> i64 {
+  let mut s: i64 = 0;
+  for i in 0..x.len() { x[i] = 1; s += i as i64; }
+  for i in 0..y.len() { y[i] += 2; }
+  return s;
+}
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(12);
+  a[..] = 0;
+  let k: isize = 3;
+  let s = a.split_at(6);
+  let r = w(s.left[k..], s.right[..k]);
+  if r != 0 + 1 + 2 { return 1; }
+  if a[2] != 0 || a[3] != 1 || a[5] != 1 || a[6] != 2 || a[8] != 2 || a[9] != 0 { return 2; }
+  return 0;
+}

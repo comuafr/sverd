@@ -1,0 +1,102 @@
+// Preconditioned conjugate gradient on a CSR matrix (2D Laplacian plus a varying diagonal), Jacobi preconditioner as a closure that captures the inverse diagonal by reference; the solution is checked by a residual and a Python run.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Csr { n: isize, rowptr: Array<isize, 1>, col: Array<isize, 1>, val: Array<f64, 1> }
+
+fn assemble(m: isize) -> Csr {
+    let n = m * m;
+    let mut rowptr = Array::<isize, 1>::new(n + 1);
+    let mut col = Array::<isize, 1>::new(5 * n);
+    let mut val = Array::<f64, 1>::new(5 * n);
+    let mut nz: isize = 0;
+    for j in 0..m, i in 0..m {
+        let r = i + m * j;
+        rowptr[r] = nz;
+        if j > 0 { col[nz] = r - m; val[nz] = -1.0; nz += 1; }
+        if i > 0 { col[nz] = r - 1; val[nz] = -1.0; nz += 1; }
+        col[nz] = r; val[nz] = 4.0 + 0.01 * ((r % 17) as f64); nz += 1;
+        if i < m - 1 { col[nz] = r + 1; val[nz] = -1.0; nz += 1; }
+        if j < m - 1 { col[nz] = r + m; val[nz] = -1.0; nz += 1; }
+    }
+    rowptr[n] = nz;
+    return Csr { n: n, rowptr: rowptr, col: col, val: val };
+}
+
+fn spmv(a: &Csr, x: View<f64, 1>, y: View<mut f64, 1>) {
+    parallel for i in 0..a.n {
+        let mut s = 0.0;
+        for k in a.rowptr[i]..a.rowptr[i + 1] { s += a.val[k] * x[a.col[k]]; }
+        y[i] = s;
+    }
+}
+
+fn diag(a: &Csr, d: View<mut f64, 1>) {
+    for i in 0..a.n {
+        for k in a.rowptr[i]..a.rowptr[i + 1] {
+            if a.col[k] == i { d[i] = a.val[k]; }
+        }
+    }
+}
+
+fn dot(x: View<f64, 1>, y: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    reduce(+: s) for i in 0..x.len() { s += x[i] * y[i]; }
+    return s;
+}
+
+fn pcg<P>(a: &Csr, b: View<f64, 1>, x: View<mut f64, 1>, prec: P, tol: f64) -> isize
+    where P: fn(View<f64, 1>, View<mut f64, 1>)
+{
+    let n = a.n;
+    let mut r = Array::<f64, 1>::new(n);
+    let mut z = Array::<f64, 1>::new(n);
+    let mut p = Array::<f64, 1>::new(n);
+    let mut q = Array::<f64, 1>::new(n);
+    x = 0.0;
+    r = b;
+    prec(r, z);
+    p = z;
+    let mut rz = dot(r, z);
+    let bn = sqrt(dot(b, b));
+    let mut it: isize = 0;
+    while sqrt(dot(r, r)) > tol * bn && it < 1000 {
+        spmv(a, p, q);
+        let alpha = rz / dot(p, q);
+        for i in 0..n { x[i] += alpha * p[i]; r[i] -= alpha * q[i]; }
+        prec(r, z);
+        let rz2 = dot(r, z);
+        let beta = rz2 / rz;
+        rz = rz2;
+        for i in 0..n { p[i] = z[i] + beta * p[i]; }
+        it += 1;
+    }
+    return it;
+}
+
+fn main() -> i32 {
+    let m: isize = 20;
+    let a = assemble(m);
+    let n = a.n;
+    let mut d = Array::<f64, 1>::new(n);
+    diag(&a, d);
+    let mut inv = Array::<f64, 1>::new(n);
+    for i in 0..n { inv[i] = 1.0 / d[i]; }
+    let jac = [&inv](r: View<f64, 1>, z: View<mut f64, 1>) {
+        for i in 0..r.len() { z[i] = inv[i] * r[i]; }
+    };
+    let ident = [](r: View<f64, 1>, z: View<mut f64, 1>) { z = r; };
+    let mut b = Array::<f64, 1>::new(n);
+    for i in 0..n { b[i] = 1.0 + ((i % 5) as f64); }
+    let mut x = Array::<f64, 1>::new(n);
+    let it1 = pcg(&a, b, x, jac, 1.0e-10);
+    let mut chk = Array::<f64, 1>::new(n);
+    spmv(&a, x, chk);
+    for i in 0..n { if abs(chk[i] - b[i]) > 1.0e-7 { return 1; } }
+    let mut x2 = Array::<f64, 1>::new(n);
+    let it2 = pcg(&a, b, x2, ident, 1.0e-10);
+    for i in 0..n { if abs(x[i] - x2[i]) > 1.0e-7 { return 2; } }
+    if it1 > it2 { return 3; }
+    if abs(dot(x, b) - 23891.569510633082) > 1.0e-6 { return 4; }
+    if it1 < 5 || it2 > 200 { return 5; }
+    return 0;
+}

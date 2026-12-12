@@ -1,0 +1,41 @@
+// Generic quadrature and root finding from two modules, called with closures that capture parameters; known integrals, a counted adaptive run and error paths.
+import quad;
+import roots;
+
+fn main() -> i32 {
+    let pi = 3.141592653589793;
+    if abs(quad::simpson([](x: f64) -> f64 { return sin(x); }, 0.0, pi, 100) - 2.0) > 1.0e-7 { return 1; }
+    let k = 3.0;
+    let osc = [k](x: f64) -> f64 { return sin(k * x) * exp(-x); };
+    // integral of sin(kx) e^-x on [0, 2 pi] = k (1 - e^{-2 pi}) / (1 + k^2) for integer k
+    let exact = k * (1.0 - exp(-2.0 * pi)) / (1.0 + k * k);
+    let q = quad::adaptive(osc, 0.0, 2.0 * pi, 1.0e-10);
+    if abs(q.value - exact) > 1.0e-9 { return 2; }
+    if q.evals != 1717 || q.depth != 10 { return 3; }
+    let sharp = [](x: f64) -> f64 { return sqrt(abs(x - 0.3)); };
+    let q2 = quad::adaptive(sharp, 0.0, 1.0, 1.0e-8);
+    // integral of sqrt|x - 0.3| on [0,1] = 2/3 (0.3^1.5 + 0.7^1.5)
+    if abs(q2.value - 2.0 / 3.0 * (pow(0.3, 1.5) + pow(0.7, 1.5))) > 1.0e-6 { return 4; }
+    if q2.depth <= q.depth - 3 { return 5; }
+    // roots
+    let cubic = [](x: f64) -> f64 { return x * x * x - 2.0 * x - 5.0; };
+    match roots::polished(cubic, 2.0, 3.0) {
+        Result::Ok(r) => { if abs(r - 2.0945514815423265) > 1.0e-12 { return 6; } }
+        Result::Err(e) => { return 7; }
+    }
+    match roots::bisect(cubic, 3.0, 4.0, 1.0e-9) {
+        Result::Ok(r) => { return 8; }
+        Result::Err(e) => { match e { RootError::NoBracket => {} _ => { return 9; } } }
+    }
+    let flat = [](x: f64) -> f64 { return 1.0; };
+    match roots::newton(flat, 0.0, 1.0e-9) {
+        Result::Ok(r) => { return 10; }
+        Result::Err(e) => { match e { RootError::NotConverged(n) => { if n != 0 { return 11; } } _ => { return 12; } } }
+    }
+    let target = 0.739085133215161;
+    match roots::polished([](x: f64) -> f64 { return cos(x) - x; }, 0.0, 1.0) {
+        Result::Ok(r) => { if abs(r - target) > 1.0e-12 { return 13; } }
+        Result::Err(e) => { return 14; }
+    }
+    return 0;
+}

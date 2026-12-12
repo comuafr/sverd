@@ -1,0 +1,81 @@
+// Generic Ring<T> and Stack<T> from a module used with f64, i32 and a struct: moving average, eviction, wrap-around, reverse polish evaluation on a Stack<f64>.
+import ring;
+
+struct Sample { t: i32, v: f64 }
+
+fn rpn(tokens: View<i32, 1>, vals: View<f64, 1>) -> Option<f64> {
+    // token >= 0 : push vals[token]; -1 add, -2 mul, -3 sub
+    let mut st = ring::new_stack(16, 0.0);
+    for i in 0..tokens.len() {
+        let t = tokens[i];
+        if t >= 0 {
+            if !Stack::push(&mut st, vals[t as isize]) { return Option::None; }
+        } else {
+            let b = Stack::pop(&mut st);
+            let a = Stack::pop(&mut st);
+            match a {
+                Option::Some(x) => {
+                    match b {
+                        Option::Some(y) => {
+                            let r = t == -1 ? x + y : (t == -2 ? x * y : x - y);
+                            Stack::push(&mut st, r);
+                        }
+                        Option::None => { return Option::None; }
+                    }
+                }
+                Option::None => { return Option::None; }
+            }
+        }
+    }
+    return Stack::pop(&mut st);
+}
+
+fn main() -> i32 {
+    let mut r = ring::make(4, 0.0);
+    let mut evicted = 0.0;
+    let mut window = 0.0;
+    for i in 0..10 {
+        let x = (i * i) as f64;
+        match Ring::push(&mut r, x) {
+            Option::Some(old) => { evicted += old; }
+            Option::None => {}
+        }
+    }
+    for i in 0..Ring::cap(&r) { window += Ring::at(&r, i); }
+    if evicted != 0.0 + 1.0 + 4.0 + 9.0 + 16.0 + 25.0 { return 1; }
+    if window != 36.0 + 49.0 + 64.0 + 81.0 { return 2; }
+    if r.head != 2 { return 3; }
+    match Ring::pop_front(&mut r) { Option::Some(x) => { if x != 36.0 { return 4; } } Option::None => { return 5; } }
+    if r.len != 3 { return 6; }
+    // ring of structs
+    let mut rs = ring::make(2, Sample { t: 0, v: 0.0 });
+    Ring::push(&mut rs, Sample { t: 1, v: 1.5 });
+    Ring::push(&mut rs, Sample { t: 2, v: 2.5 });
+    let old = Ring::push(&mut rs, Sample { t: 3, v: 3.5 });
+    match old { Option::Some(s) => { if s.t != 1 || s.v != 1.5 { return 7; } } Option::None => { return 8; } }
+    if Ring::at(&rs, 0).t != 2 || Ring::at(&rs, 1).v != 3.5 { return 9; }
+    // ring of ints, drained
+    let mut ri = ring::make(3, 0i32);
+    for i in 0..3 { Ring::push(&mut ri, 10 + i as i32); }
+    let mut drained: i32 = 0;
+    while true {
+        match Ring::pop_front(&mut ri) { Option::Some(x) => { drained = drained * 100 + x; } Option::None => { break; } }
+    }
+    if drained != 101112 { return 10; }
+    // stack
+    let vals = [2.0, 3.0, 4.0];
+    let mut v = Array::<f64, 1>::new(3);
+    for i in 0..3 { v[i] = vals[i]; }
+    let prog: [5]i32 = [0, 1, -1, 2, -2];     // (2 + 3) * 4
+    let mut tk = Array::<i32, 1>::new(5);
+    for i in 0..5 { tk[i] = prog[i]; }
+    match rpn(tk, v) { Option::Some(x) => { if x != 20.0 { return 11; } } Option::None => { return 12; } }
+    match rpn(tk[0..3], v) { Option::Some(x) => { if x != 5.0 { return 13; } } Option::None => { return 14; } }
+    match rpn(tk[1..], v) { Option::Some(x) => { return 15; } Option::None => {} }
+    let mut s2 = ring::new_stack(2, 0);
+    Stack::push(&mut s2, 7);
+    match Stack::peek(&s2) { Option::Some(p) => { if *p != 7 { return 16; } } Option::None => { return 17; } }
+    Stack::push(&mut s2, 8);
+    if Stack::push(&mut s2, 9) { return 18; }
+    return 0;
+}

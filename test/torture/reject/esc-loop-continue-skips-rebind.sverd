@@ -1,0 +1,16 @@
+// `continue` skips the line that would rebind; the view of the inner array leaves through the normal path.
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut p = c.view();
+  let mut q = c.view();
+  let mut i = 0;
+  while i < 3 {
+    let a = Array::<f64,1>::new(4);
+    if i > 0 { i = i + 1; continue; }
+    q => a.view();
+    p => q;
+    i = i + 1;
+  }
+  return p[0] as i32;
+}
+// error: use of 'p' after 'a', which it refers to, went out of scope

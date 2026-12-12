@@ -1,0 +1,117 @@
+// Big-number arithmetic in base 10^9 on owned arrays inside a struct: multiply by a small number, schoolbook product, addition (Fibonacci), decimal digit sums against Python.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+const BASE: u64 = 1000000000u64;
+
+struct Big { limbs: Array<u64, 1>, n: isize }
+
+fn from_small(x: u64, cap: isize) -> Big {
+    let mut l = Array::<u64, 1>::new(cap);
+    l = 0u64;
+    l[0] = x;
+    return Big { limbs: l, n: 1 };
+}
+
+fn mul_small(a: &mut Big, k: u64) {
+    let mut carry: u64 = 0u64;
+    for i in 0..a.n {
+        let t = a.limbs[i] * k + carry;
+        a.limbs[i] = t % BASE;
+        carry = t / BASE;
+    }
+    while carry > 0u64 {
+        a.limbs[a.n] = carry % BASE;
+        carry /= BASE;
+        a.n += 1;
+    }
+}
+
+fn mul(a: &Big, b: &Big) -> Big {
+    let cap = a.n + b.n + 1;
+    let mut r = from_small(0u64, cap);
+    r.n = a.n + b.n;
+    for i in 0..a.n {
+        let mut carry: u64 = 0u64;
+        for j in 0..b.n {
+            let t = r.limbs[i + j] + a.limbs[i] * b.limbs[j] + carry;
+            r.limbs[i + j] = t % BASE;
+            carry = t / BASE;
+        }
+        let mut k = i + b.n;
+        while carry > 0u64 {
+            let t = r.limbs[k] + carry;
+            r.limbs[k] = t % BASE;
+            carry = t / BASE;
+            k += 1;
+        }
+    }
+    while r.n > 1 && r.limbs[r.n - 1] == 0u64 { r.n -= 1; }
+    return r;
+}
+
+fn add(a: &Big, b: &Big) -> Big {
+    let cap = max(a.n, b.n) + 1;
+    let mut r = from_small(0u64, cap);
+    let mut carry: u64 = 0u64;
+    for i in 0..cap {
+        let x = i < a.n ? a.limbs[i] : 0u64;
+        let y = i < b.n ? b.limbs[i] : 0u64;
+        let t = x + y + carry;
+        r.limbs[i] = t % BASE;
+        carry = t / BASE;
+    }
+    r.n = cap;
+    while r.n > 1 && r.limbs[r.n - 1] == 0u64 { r.n -= 1; }
+    return r;
+}
+
+fn digit_sum(a: &Big) -> u64 {
+    let mut s: u64 = 0u64;
+    for i in 0..a.n {
+        let mut x = a.limbs[i];
+        while x > 0u64 { s += x % 10u64; x /= 10u64; }
+    }
+    return s;
+}
+
+fn digits(a: &Big) -> isize {
+    let mut d = (a.n - 1) * 9;
+    let mut x = a.limbs[a.n - 1];
+    while x > 0u64 { d += 1; x /= 10u64; }
+    return d;
+}
+
+fn power(base: u64, e: isize) -> Big {
+    let mut r = from_small(1u64, 80);
+    for i in 0..e { mul_small(&mut r, base); }
+    return r;
+}
+
+fn main() -> i32 {
+    let p2 = power(2u64, 1000);
+    if digit_sum(&p2) != 1366u64 { return 1; }
+    if digits(&p2) != 302 { return 2; }
+    let mut f = from_small(1u64, 80);
+    for i in 2..=100 { mul_small(&mut f, i as u64); }
+    if digit_sum(&f) != 648u64 { return 3; }
+    // Fibonacci(1000) by addition
+    let mut a = from_small(0u64, 40);
+    let mut b = from_small(1u64, 40);
+    for i in 0..1000 {
+        let c = add(&a, &b);
+        a = b;
+        b = c;
+    }
+    if digits(&a) != 209 { return 4; }
+    if digit_sum(&a) != 1005u64 { return 5; }
+    // (2^300)(3^200) by the schoolbook product agrees with repeated small multiplication
+    let x = power(2u64, 300);
+    let y = power(3u64, 200);
+    let z = mul(&x, &y);
+    let mut w = power(2u64, 300);
+    for i in 0..200 { mul_small(&mut w, 3u64); }
+    if z.n != w.n { return 6; }
+    for i in 0..z.n { if z.limbs[i] != w.limbs[i] { return 7; } }
+    if digit_sum(&z) != 810u64 { return 8; }
+    return 0;
+}

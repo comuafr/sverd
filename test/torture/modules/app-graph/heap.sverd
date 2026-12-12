@@ -1,0 +1,46 @@
+// Binary min-heap of (key, item) pairs in two arrays.
+pub struct Heap { pub keys: Array<f64, 1>, pub items: Array<isize, 1>, pub size: isize }
+
+pub struct Entry { pub key: f64, pub item: isize }
+
+pub fn new(cap: isize) -> Heap {
+    return Heap { keys: Array::<f64, 1>::new(cap), items: Array::<isize, 1>::new(cap), size: 0 };
+}
+
+fn swap(h: &mut Heap, i: isize, j: isize) {
+    let k = h.keys[i]; h.keys[i] = h.keys[j]; h.keys[j] = k;
+    let t = h.items[i]; h.items[i] = h.items[j]; h.items[j] = t;
+}
+
+pub fn push(h: &mut Heap, key: f64, item: isize) {
+    let mut i = h.size;
+    h.size += 1;
+    h.keys[i] = key;
+    h.items[i] = item;
+    while i > 0 {
+        let p = (i - 1) / 2;
+        if h.keys[p] <= h.keys[i] { break; }
+        swap(h, p, i);
+        i = p;
+    }
+}
+
+pub fn pop(h: &mut Heap) -> Option<Entry> {
+    if h.size == 0 { return Option::None; }
+    let top = Entry { key: h.keys[0], item: h.items[0] };
+    h.size -= 1;
+    h.keys[0] = h.keys[h.size];
+    h.items[0] = h.items[h.size];
+    let mut i: isize = 0;
+    while true {
+        let l = 2 * i + 1;
+        let r = l + 1;
+        let mut m = i;
+        if l < h.size && h.keys[l] < h.keys[m] { m = l; }
+        if r < h.size && h.keys[r] < h.keys[m] { m = r; }
+        if m == i { break; }
+        swap(h, i, m);
+        i = m;
+    }
+    return Option::Some(top);
+}

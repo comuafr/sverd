@@ -1,0 +1,94 @@
+// Dormand-Prince RK45 with adaptive step size: the right-hand side is a closure (capturing parameters by copy or by reference to count evaluations), stage vectors are views of one 2D work array, result checked against the exact solution and a Python run.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct Stats { accepted: isize, rejected: isize, evals: isize }
+
+fn rk45<F>(f: F, y: View<mut f64, 1>, t0: f64, t1: f64, tol: f64) -> Stats
+    where F: fn(f64, View<f64, 1>, View<mut f64, 1>)
+{
+    let n = y.len();
+    let mut k = Array::<f64, 2>::new(n, 7);
+    let mut tmp = Array::<f64, 1>::new(n);
+    let mut y5 = Array::<f64, 1>::new(n);
+    let mut t = t0;
+    let mut h = 0.1;
+    let mut st = Stats { accepted: 0, rejected: 0, evals: 0 };
+    while t < t1 {
+        if t + h > t1 { h = t1 - t; }
+        f(t, y, k[.., 0]);
+        for i in 0..n { tmp[i] = y[i] + h * (1.0 / 5.0) * k[i, 0]; }
+        f(t + h / 5.0, tmp, k[.., 1]);
+        for i in 0..n { tmp[i] = y[i] + h * (3.0 / 40.0 * k[i, 0] + 9.0 / 40.0 * k[i, 1]); }
+        f(t + 3.0 * h / 10.0, tmp, k[.., 2]);
+        for i in 0..n { tmp[i] = y[i] + h * (44.0 / 45.0 * k[i, 0] - 56.0 / 15.0 * k[i, 1] + 32.0 / 9.0 * k[i, 2]); }
+        f(t + 4.0 * h / 5.0, tmp, k[.., 3]);
+        for i in 0..n {
+            tmp[i] = y[i] + h * (19372.0 / 6561.0 * k[i, 0] - 25360.0 / 2187.0 * k[i, 1]
+                               + 64448.0 / 6561.0 * k[i, 2] - 212.0 / 729.0 * k[i, 3]);
+        }
+        f(t + 8.0 * h / 9.0, tmp, k[.., 4]);
+        for i in 0..n {
+            tmp[i] = y[i] + h * (9017.0 / 3168.0 * k[i, 0] - 355.0 / 33.0 * k[i, 1] + 46732.0 / 5247.0 * k[i, 2]
+                               + 49.0 / 176.0 * k[i, 3] - 5103.0 / 18656.0 * k[i, 4]);
+        }
+        f(t + h, tmp, k[.., 5]);
+        for i in 0..n {
+            y5[i] = y[i] + h * (35.0 / 384.0 * k[i, 0] + 500.0 / 1113.0 * k[i, 2] + 125.0 / 192.0 * k[i, 3]
+                              - 2187.0 / 6784.0 * k[i, 4] + 11.0 / 84.0 * k[i, 5]);
+        }
+        f(t + h, y5, k[.., 6]);
+        let mut err = 0.0;
+        for i in 0..n {
+            let e = h * (71.0 / 57600.0 * k[i, 0] - 71.0 / 16695.0 * k[i, 2] + 71.0 / 1920.0 * k[i, 3]
+                       - 17253.0 / 339200.0 * k[i, 4] + 22.0 / 525.0 * k[i, 5] - 1.0 / 40.0 * k[i, 6]);
+            err = max(err, abs(e));
+        }
+        st.evals += 7;
+        if err <= tol {
+            t += h;
+            y = y5;
+            st.accepted += 1;
+        } else {
+            st.rejected += 1;
+        }
+        let fac = 0.9 * pow(tol / max(err, 1.0e-300), 0.2);
+        h *= min(5.0, max(0.2, fac));
+    }
+    return st;
+}
+
+fn main() -> i32 {
+    // harmonic oscillator with frequency w: y0 = cos(w t), y1 = -w sin(w t)
+    let w = 2.0;
+    let mut calls: isize = 0;
+    let osc = [w, &mut calls](t: f64, y: View<f64, 1>, dy: View<mut f64, 1>) {
+        *calls += 1;
+        dy[0] = y[1];
+        dy[1] = -w * w * y[0];
+    };
+    let mut y = Array::<f64, 1>::new(2);
+    y[0] = 1.0;
+    y[1] = 0.0;
+    let st = rk45(osc, y, 0.0, 10.0, 1.0e-9);
+    if abs(y[0] - cos(20.0)) > 1.0e-6 { return 1; }
+    if abs(y[1] + 2.0 * sin(20.0)) > 1.0e-6 { return 2; }
+    if calls != st.evals { return 3; }
+    if st.accepted < 20 || st.accepted > 400 { return 4; }
+    if st.accepted != 361 { return 5; }
+    if abs(y[0] - 0.4080820602939528) > 1.0e-10 { return 6; }
+    // Lotka-Volterra: the invariant V = d x - c ln x + b y - a ln y is conserved
+    let pa = 1.5; let pb = 1.0; let pc = 3.0; let pd = 1.0;
+    let lv = [pa, pb, pc, pd](t: f64, y: View<f64, 1>, dy: View<mut f64, 1>) {
+        dy[0] = pa * y[0] - pb * y[0] * y[1];
+        dy[1] = pd * y[0] * y[1] - pc * y[1];
+    };
+    y[0] = 10.0;
+    y[1] = 5.0;
+    let inv0 = pd * y[0] - pc * log(y[0]) + pb * y[1] - pa * log(y[1]);
+    let st2 = rk45(lv, y, 0.0, 6.0, 1.0e-10);
+    let inv1 = pd * y[0] - pc * log(y[0]) + pb * y[1] - pa * log(y[1]);
+    if abs(inv1 - inv0) > 1.0e-6 { return 7; }
+    if st2.accepted != 581 { return 8; }
+    if abs(y[0] - 0.4089987696608899) > 1.0e-6 { return 9; }
+    return 0;
+}

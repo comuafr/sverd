@@ -1,0 +1,19 @@
+// each branch of an if cuts the array its own way and uses its own halves
+[[noinline]] fn w(x: View<mut i64, 1>, y: View<mut i64, 1>, t: i64) { x[0] = t; y[0] = t + 1; }
+fn main() -> i32 {
+  let mut a = Array::<i64, 1>::new(10);
+  a[..] = 0;
+  for it in 0..4 {
+    if it % 2 == 0 {
+      let s = a.split_at(2 + it);
+      w(s.left, s.right, 10 * it as i64);
+    } else {
+      let s = a.split_at(7);
+      let t = s.left.split_at(1 + it);
+      w(t.right, s.right, 10 * it as i64);
+    }
+  }
+  // it=0: a[0]=0,a[2]=1; it=1: a[2]=10 (t.right starts at 2), a[7]=11; it=2: a[0]=20,a[4]=21; it=3: a[4]=30, a[7]=31
+  if a[0] != 20 || a[2] != 10 || a[4] != 30 || a[7] != 31 { return 1; }
+  return 0;
+}
