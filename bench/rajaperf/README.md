@@ -43,4 +43,18 @@ Six kernels, 1 000 000 d'éléments, un cœur, clang++-23 `-O3 -march=native` co
 
 Cinq de ces kernels sont bornés par la bande passante mémoire : les trois variantes y sont à égalité, aux écarts de mesure près (`DAXPY` a varié de plus de 10 % d'une exécution à l'autre). Sur `DOT`, `reduce(+: s)` autorise la réassociation, donc une réduction vectorisée sur plusieurs accumulateurs, que le C++ sans `-ffast-math` n'a pas ; la somme de Sverd est d'ailleurs celle des variantes compensées (`kahan`, `cascade`) de la suite.
 
-Ce n'est qu'un point de départ : six kernels sur une centaine, les plus simples, une seule machine, ni Fortran ni variantes parallèles.
+## Comparer l'assembleur plutôt que les temps
+
+La machine de développement est un petit VPS : d'une exécution à l'autre un même kernel varie de 10 à 20 %, et les temps ci-dessus ne valent que comme ordre de grandeur. La comparaison se fait donc sur le code généré, les objets étant dans `build/src/<groupe>/` (`KERNEL.sverd.o` et `CMakeFiles/<groupe>.dir/KERNEL-Seq.cpp.o`) :
+
+```bash
+llvm-objdump-23 -d --no-show-raw-insn bench/rajaperf/build/src/lcals/FIRST_DIFF.sverd.o
+```
+
+Dix kernels `Lcals` sont portés (`DIFF_PREDICT`, `EOS`, `FIRST_DIFF`, `FIRST_MIN`, `FIRST_SUM`, `GEN_LIN_RECUR`, `HYDRO_1D`, `INT_PREDICT`, `PLANCKIAN`, `TRIDIAG_ELIM`), sommes de contrôle identiques. Ce que la lecture de leur assembleur a donné :
+
+- `FIRST_DIFF`, `FIRST_SUM`, `HYDRO_1D`, `EOS` : `sverdc` gardait `y[i + 1]` d'une itération pour la suivante au lieu de relire `y[i]`, ce qui coûtait deux mélanges (`vperm2f128`, `vshufpd`) par vecteur, absents du C++. Corrigé dans `sverdc` (load PRE coupé dans les boucles, `test/codegen/stencil-no-recurrence.sverd`) : la boucle est maintenant celle du C++, instruction pour instruction.
+- `PLANCKIAN` : `sverdc` vectorise la division mais appelle `exp` quatre fois par vecteur, le C++ reste scalaire. Avec `-fveclib=libmvec` dans `SVERD_FLAGS`, `exp` serait vectorisé ; le C++ aurait alors droit à la même option.
+- `FIRST_MIN` n'est vectorisé ni en Sverd ni en C++. Les cinq autres sont vectorisés des deux côtés, sans mélange côté Sverd ; leurs boucles n'ont pas encore été comparées instruction par instruction.
+
+Ce n'est qu'un point de départ : seize kernels sur une centaine, les plus simples, une seule machine, ni Fortran ni variantes parallèles.

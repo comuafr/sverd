@@ -1092,3 +1092,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Critères d'acceptation de M5 : `cblas_ddot` par `import c "cblas.h"` n'est pas vérifié (pas de CBLAS sur la machine) ; les thunks ne sont vérifiés que sur x86-64.
 - Une fonction variadique à struct par valeur, ou qui rend un struct contenant un pointeur de fonction (pas de valeur nulle pour l'initialiser), n'est pas importée.
 - Le résultat d'un struct passe par une variable initialisée à zéro avant l'appel du thunk : une écriture de trop, que l'optimiseur retire.
+
+### Tour 51
+
+**Demandé** : (pendant le tour) « cette machine est un minuscule VPS. Ne runne pas. Regarde l'assembleur ».
+
+**Fait** :
+- Dix kernels `Lcals` portés en Sverd dans le clone du fork (branche `sverd`, commit local) et branchés dans la variante `Sverd_Seq` ; les 31 sommes de contrôle passent.
+- Comparaison par l'assembleur des objets Sverd et C++. Un écart réel trouvé : sur `x[i] = y[i + 1] - y[i]` (`FIRST_DIFF`, `FIRST_SUM`, `HYDRO_1D`, `EOS`), GVN remplaçait la seconde lecture par une récurrence, et le vectoriseur ajoutait deux mélanges par vecteur. `sverdc` coupe maintenant `enable-load-in-loop-pre` ; la boucle est celle du C++. Test `codegen/stencil-no-recurrence`.
+- `bench/rajaperf/README.md` : méthode par l'assembleur et constats ; `CLAUDE.md`.
+
+**Écarts** :
+- Deux exécutions de la suite (dix kernels, puis trois) étaient parties avant la consigne ; aucune depuis. Leurs temps ne sont pas reportés dans le README.
+- Couper le load PRE dans les boucles vaut pour tout le code : une boucle non vectorisée relit une valeur qu'elle aurait gardée en registre. Effet vérifié seulement sur l'assembleur des seize kernels (quatre changent, en mieux), pas mesuré.
+- `PIN` désigne encore le commit du fork avec six kernels : la branche avec les dix nouveaux n'est pas poussée.
+- Constat non traité : `PLANCKIAN` appelle `exp` scalaire faute de `-fveclib` dans les options de la suite.

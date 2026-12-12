@@ -1,0 +1,26 @@
+// `x[i] = y[i + 1] - y[i]` loads `y` twice in each vector iteration. GVN
+// would keep `y[i + 1]` for the next iteration instead (nothing writes `y`),
+// and the vectorizer would turn that into a recurrence: two shuffles for
+// each vector. `sverdc` turns load PRE off inside loops.
+//
+// RUN: %sverdc -O3 %s --emit-llvm -o - | %FileCheck %s
+
+fn first_diff(y: View<f64, 1>, x: View<mut f64, 1>) {
+    parallel for i in 0..x.len() {
+        x[i] = y[i + 1] - y[i];
+    }
+}
+
+pub extern "C" fn stencil(n: isize, y: *f64, x: *mut f64) {
+    unsafe {
+        first_diff(View::<f64, 1>::from_raw(y, n + 1), View::<mut f64, 1>::from_raw(x, n));
+    }
+}
+
+// CHECK-LABEL: @stencil(
+// CHECK: vector.body:
+// CHECK-NOT: vector.recur
+// CHECK-NOT: shufflevector
+// CHECK: fsub contract <{{[0-9]+}} x double>
+// CHECK-NOT: shufflevector
+// CHECK: ret void

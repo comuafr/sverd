@@ -18,6 +18,7 @@
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Passes/PassBuilder.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -632,6 +633,16 @@ std::unique_ptr<llvm::TargetMachine> createTargetMachine(Options &O) {
 
 void optimize(llvm::Module &M, llvm::TargetMachine &TM, unsigned OptLevel,
               llvm::VectorLibrary VecLib) {
+  // GVN replaces the load of `y[i]` by the value `y[i + 1]` had one
+  // iteration earlier whenever nothing in the loop writes `y`, which the
+  // views of Sverd nearly always prove. The vectorizer then keeps a
+  // recurrence, two shuffles for each vector, where it had a second load.
+  // The default pipeline builds its own GVN: only the option reaches it.
+  auto &Registered = llvm::cl::getRegisteredOptions();
+  if (auto It = Registered.find("enable-load-in-loop-pre");
+      It != Registered.end())
+    It->second->addOccurrence(0, "enable-load-in-loop-pre", "false");
+
   llvm::PassBuilder PB(&TM);
   llvm::LoopAnalysisManager LAM;
   llvm::FunctionAnalysisManager FAM;
