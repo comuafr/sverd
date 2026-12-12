@@ -20,7 +20,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      # The repository uses SHA-256 object names, which actions/checkout
+      # does not fetch: clone by hand (git finds the format out).
+      - name: Checkout
+        run: |
+          git clone -q --depth=1 "https://github.com/${{ github.repository }}.git" .
+          git fetch -q --depth=1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
 
       - name: Install LLVM ${{ env.LLVM }}
         run: |
@@ -64,7 +71,7 @@ jobs:
         if: always() && hashFiles('results.xml') != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
           cd report
-          git init -q -b ci-report
+          git init -q -b ci-report --object-format=sha256
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add .
