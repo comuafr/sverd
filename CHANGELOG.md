@@ -1154,3 +1154,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Deux threads qui paniquent en même temps écrivent chacun leur message.
 - Aucune mesure de l'accélération (pas de benchmark sur cette machine). Le débogueur que j'ai voulu lancer a été refusé ; la cause du plantage a été trouvée par réduction du cas.
 - La CI installe maintenant `libomp` ; non vérifiée avant le push.
+
+### Tour 55
+
+**Demandé** : « go pour les trois. Tu as la nuit pour le faire et mesurer ça contre raja fortran. En assembleur, la machine ne vaut rien au runtime. Cible avx512 » — les trois : répartir `parallel reduce` sur les threads ; porter `REDUCE_STRUCT`, `Polybench` et `Apps` de RAJAPerf ; comprendre pourquoi somme, minimum et maximum de flottants ne sont pas vectorisés ensemble.
+
+**Fait** (compilateur) :
+- `-fthreads` répartit maintenant un `parallel reduce(...) for` : chaque thread réduit dans sa variable, partie du neutre de l'opération, et laisse son résultat dans sa case d'un tableau ; les cases sont combinées après la région dans l'ordre des threads. Le résultat dépend donc du nombre de threads, pas de celui qui finit le premier. Toutes les opérations de `reduce` sur les nombres et les `bool` ; plusieurs clauses ; nids. `hir::ForStmt::Reductions` porte les variables jusqu'à CodeGen.
+- Tests : `exec/threads-reduce` (cinq variantes, 1 à 4 threads, boucle vide, moins d'itérations que de threads, région dans une boucle), `codegen/threads`. Hors suite : les 81 programmes de test qui ont un `parallel for` ou un `reduce` donnent la même sortie avec `-fthreads -fthreads-min=2` sur 4 threads, à `-O0` et `-O3` (hormis `exec/threads`, qui affiche la répartition).
+- Somme + minimum + maximum : ce n'est pas le modèle de coût. LLVM 23 ne vectorise une réduction `llvm.minnum` sans `nnan` que si toutes les réductions de la boucle sont de cette sorte (il sort de la boucle vectorielle au premier NaN). Inscrit au plan comme point ouvert (§13, point 36), avec ce que donneraient `llvm.minimum` et `nnan`, mesuré sur l'IR.
+
+**Écarts** (compilateur) :
+- Une réduction par un opérateur du programme (`operator+` sur un struct) reste sur un thread : pas de neutre connu.
+- Le point 3 est compris, pas corrigé : `minnum` est tranché (§13, point 7), le changer revient à l'auteur.
+- Les boucles sur les cases des threads sont déroulées par LLVM comme n'importe quelle boucle : quelques dizaines d'instructions de trop autour de la région.

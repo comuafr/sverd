@@ -1,0 +1,62 @@
+// `-fthreads` and `reduce` (plan §3.13, D49): each thread reduces into a
+// variable of its own, and the parts are combined in the order of the
+// threads. Integer results are those of one thread; the float sums here
+// are exact.
+//
+// RUN: %sverdc -fthreads %s -o %t && env OMP_NUM_THREADS=4 %t | %FileCheck %s
+// RUN: %sverdc -O0 -fthreads -fthreads-min=2 %s -o %t.0 && env OMP_NUM_THREADS=4 %t.0 | %FileCheck %s
+// RUN: %sverdc -O3 -g -fthreads %s -o %t.3 && env OMP_NUM_THREADS=3 %t.3 | %FileCheck %s
+// RUN: %sverdc -fthreads %s -o %t.1 && env OMP_NUM_THREADS=1 %t.1 | %FileCheck %s
+// RUN: %sverdc %s -o %t.n && %t.n | %FileCheck %s
+
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let n: isize = 100000;
+    let mut a = Array::<f64, 1>::new(n);
+    for i in 0..n { a[i] = (i % 97) as f64 * 0.5 - 3.0; }
+    let mut s = 10.0;
+    let mut lo = 1.0e30;
+    let mut hi = -1.0e30;
+    let mut c: i64 = 7;
+    let mut x: u32 = 0xffff;
+    let mut all = true;
+    let mut any = false;
+    parallel reduce(+: s, c) reduce(min: lo) reduce(max: hi) reduce(&: x) reduce(&&: all) reduce(||: any) for i in 0..n {
+        s += a[i];
+        c += i as i64;
+        lo = min(lo, a[i]);
+        hi = max(a[i], hi);
+        x &= (i as u32) | 0xff00;
+        all = all && a[i] > -4.0;
+        any = any || a[i] > 44.9;
+    }
+    unsafe { printf("%.3f %ld %g %g %x %d %d\n", s, c, lo, hi, x, all as i32, any as i32); }
+    // CHECK: 2099852.500 4999950007 -3 45 ff00 1 1
+
+    // A nest: the first loop is shared out. A subtraction, a product.
+    let mut d: i64 = 1000;
+    let mut q: u64 = 1;
+    parallel reduce(+: d) reduce(*: q) for i in 0..3000, j in 0..3 {
+        d -= (i * j) as i64;
+        q *= 3;
+    }
+    unsafe { printf("%ld %lu\n", d, q); }
+    // CHECK: -13494500 11792837403189494817
+
+    // Fewer iterations than threads, and none at all: the variable keeps
+    // what it had.
+    let mut few: i32 = 5;
+    parallel reduce(+: few) for i in 0..2 { few += 1; }
+    parallel reduce(max: few) for i in 0..0 { few = max(few, 100); }
+    unsafe { printf("%d\n", few); }
+    // CHECK: 7
+
+    // In a loop: the slots of the threads do not pile up on the stack.
+    let mut total: i64 = 0;
+    for r in 0..20000 {
+        parallel reduce(+: total) for i in 0..4 { total += i as i64; }
+    }
+    unsafe { printf("%ld\n", total); }
+    // CHECK: 120000
+    return 0;
+}

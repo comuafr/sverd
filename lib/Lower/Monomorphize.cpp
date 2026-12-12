@@ -414,6 +414,8 @@ class Cloner {
       N->CheckRange = F->CheckRange;
       N->Parallel = F->Parallel;
       N->HasReduce = F->HasReduce;
+      for (const hir::ForStmt::Reduction &R : F->Reductions)
+        N->Reductions.push_back({Locals.at(R.Var), R.Op, R.Checked});
       return N;
     }
     case hir::Stmt::SK_Break:

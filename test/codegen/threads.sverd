@@ -45,15 +45,38 @@ pub extern "C" fn grid(m: isize, n: isize, p: *mut f64) {
 // CHECK-LABEL: define internal void @grid..omp_par(
 // CHECK-NOT: __kmpc_fork_call
 
-// A reduction is not shared out yet.
-// CHECK-LABEL: define double @total(
-// CHECK-NOT: __kmpc
-// CHECK: ret double
-pub extern "C" fn total(n: isize, x: *f64) -> f64 {
+// `reduce`: each thread has its own sum, vectorized as the loop of one
+// thread is, left in its slot; the slots are added in the order of the
+// threads after the region.
+// CHECK-LABEL: define double @dot(
+// CHECK: call i32 @omp_get_max_threads()
+// CHECK: alloca double, i64 %
+// CHECK: @__kmpc_fork_call_if(ptr {{.*}}, ptr nonnull @dot..omp_par,
+// CHECK-LABEL: define internal void @dot..omp_par(
+// CHECK: load <{{[0-9]+}} x double>
+// CHECK: call i32 @omp_get_thread_num()
+pub extern "C" fn dot(n: isize, x: *f64, y: *f64) -> f64 {
     let mut s = 0.0;
     unsafe {
         let xv = View::<f64, 1>::from_raw(x, n);
-        parallel reduce(+: s) for i in 0..n { s += xv[i]; }
+        let yv = View::<f64, 1>::from_raw(y, n);
+        parallel reduce(+: s) for i in 0..n { s += xv[i] * yv[i]; }
     }
     return s;
+}
+
+// A reduction by an operator of the program has no neutral value the
+// compiler knows: the loop stays on one thread.
+struct V2 { x: f64, y: f64 }
+fn operator+(a: V2, b: V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; }
+// CHECK-LABEL: define double @sum2(
+// CHECK-NOT: __kmpc
+// CHECK: ret double
+pub extern "C" fn sum2(n: isize, x: *f64) -> f64 {
+    let mut s = V2 { x: 0.0, y: 0.0 };
+    unsafe {
+        let xv = View::<f64, 1>::from_raw(x, n);
+        parallel reduce(+: s) for i in 0..n { s += V2 { x: xv[i], y: 1.0 }; }
+    }
+    return s.x + s.y;
 }

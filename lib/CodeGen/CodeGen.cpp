@@ -1994,7 +1994,7 @@ class CodeGenFunction {
       Count = B.CreateSelect(B.CreateICmpSGT(Dist, Zero), Q, Zero, "for.count");
     }
 
-    if (S->Parallel && CGM.OMP && !RegionAllocaBB && !S->HasReduce) {
+    if (S->Parallel && CGM.OMP && !RegionAllocaBB && sharesOut(S)) {
       emitThreadedFor(S, Lo, Step, Count);
       return;
     }
@@ -2092,6 +2092,109 @@ class CodeGenFunction {
     return false;
   }
 
+  /// Whether the threads can each have their own of every reduction
+  /// variable of \p S: a number or a `bool`, which has a neutral value. An
+  /// operator of the program has none that the compiler knows.
+  bool sharesOut(const hir::ForStmt *S) {
+    if (S->HasReduce && S->Reductions.empty())
+      return false;
+    return llvm::all_of(S->Reductions, [&](const hir::ForStmt::Reduction &R) {
+      return (R.Var->Ty->isNumeric() || R.Var->Ty->isBool()) &&
+             Locals.count(R.Var);
+    });
+  }
+
+  /// The value that changes nothing in a reduction by \p Op.
+  llvm::Constant *neutral(ReduceOp Op, const Type *T) {
+    llvm::Type *LT = CGM.convertTypeForMem(T);
+    if (T->isFloat()) {
+      switch (Op) {
+      case ReduceOp::Mul:
+        return llvm::ConstantFP::get(LT, 1.0);
+      case ReduceOp::Min:
+        return llvm::ConstantFP::getInfinity(LT);
+      case ReduceOp::Max:
+        return llvm::ConstantFP::getInfinity(LT, true);
+      default:
+        // `-0.0 + x` is `x`, whatever the sign of a zero `x`.
+        return llvm::ConstantFP::getNegativeZero(LT);
+      }
+    }
+    unsigned Bits = LT->getIntegerBitWidth();
+    bool Signed = T->isSignedInteger();
+    switch (Op) {
+    case ReduceOp::Mul:
+    case ReduceOp::LogAnd:
+      return llvm::ConstantInt::get(LT, 1);
+    case ReduceOp::Min:
+      return llvm::ConstantInt::get(
+          LT, Signed ? llvm::APInt::getSignedMaxValue(Bits)
+                     : llvm::APInt::getMaxValue(Bits));
+    case ReduceOp::Max:
+      return llvm::ConstantInt::get(
+          LT, Signed ? llvm::APInt::getSignedMinValue(Bits)
+                     : llvm::APInt::getMinValue(Bits));
+    case ReduceOp::And:
+      return llvm::Constant::getAllOnesValue(LT);
+    default:
+      return llvm::Constant::getNullValue(LT);
+    }
+  }
+
+  /// \p L and \p R, two parts of a reduction by \p R.Op, made one.
+  llvm::Value *combine(const hir::ForStmt::Reduction &R, llvm::Value *L,
+                       llvm::Value *V, SourceLoc Loc) {
+    const Type *T = R.Var->Ty;
+    switch (R.Op) {
+    case ReduceOp::Add:
+      return emitBinaryOp(BinaryOp::Add, L, V, T, R.Checked, Loc);
+    case ReduceOp::Mul:
+      return emitBinaryOp(BinaryOp::Mul, L, V, T, R.Checked, Loc);
+    case ReduceOp::Min:
+      return B.CreateBinaryIntrinsic(T->isFloat() ? llvm::Intrinsic::minnum
+                                     : T->isSignedInteger()
+                                         ? llvm::Intrinsic::smin
+                                         : llvm::Intrinsic::umin,
+                                     L, V);
+    case ReduceOp::Max:
+      return B.CreateBinaryIntrinsic(T->isFloat() ? llvm::Intrinsic::maxnum
+                                     : T->isSignedInteger()
+                                         ? llvm::Intrinsic::smax
+                                         : llvm::Intrinsic::umax,
+                                     L, V);
+    case ReduceOp::And:
+    case ReduceOp::LogAnd:
+      return B.CreateAnd(L, V);
+    case ReduceOp::Or:
+    case ReduceOp::LogOr:
+      return B.CreateOr(L, V);
+    case ReduceOp::Xor:
+      return B.CreateXor(L, V);
+    }
+    llvm_unreachable("unknown reduction");
+  }
+
+  /// A loop from 0 to \p N, of which \p Body writes one turn.
+  void emitCountedLoop(llvm::Value *N,
+                       llvm::function_ref<void(llvm::Value *)> Body) {
+    llvm::Type *Ty = N->getType();
+    llvm::BasicBlock *Pre = B.GetInsertBlock();
+    llvm::BasicBlock *HeadBB = newBlock("slots.head");
+    llvm::BasicBlock *BodyBB = newBlock("slots.body");
+    llvm::BasicBlock *ExitBB = newBlock("slots.exit");
+    B.CreateBr(HeadBB);
+    B.SetInsertPoint(HeadBB);
+    llvm::PHINode *K = B.CreatePHI(Ty, 2, "slot");
+    K->addIncoming(llvm::ConstantInt::get(Ty, 0), Pre);
+    B.CreateCondBr(B.CreateICmpULT(K, N), BodyBB, ExitBB);
+    B.SetInsertPoint(BodyBB);
+    Body(K);
+    K->addIncoming(B.CreateAdd(K, llvm::ConstantInt::get(Ty, 1)),
+                   B.GetInsertBlock());
+    B.CreateBr(HeadBB);
+    B.SetInsertPoint(ExitBB);
+  }
+
   /// `parallel for` with `-fthreads` (plan §3.13, D49): the loop is a
   /// region that the OpenMP runtime runs on its threads, each taking a
   /// contiguous share of the \p Count iterations. `finalize` makes the
@@ -2121,10 +2224,49 @@ class CodeGenFunction {
     };
     llvm::DebugLoc DbgLoc = B.getCurrentDebugLocation();
 
+    // Reductions: each thread reduces into a variable of its own, which
+    // starts at the neutral value, and leaves the result in its slot of an
+    // array. The slots are combined after the region in the order of the
+    // threads, that of the iterations: the result depends on the number of
+    // threads, not on which one ends first.
+    struct Slot {
+      const hir::ForStmt::Reduction *R;
+      llvm::Type *Ty;
+      llvm::Constant *Neutral;
+      llvm::Value *Array;
+      Address Shared;
+    };
+    std::vector<Slot> Slots;
+    llvm::Value *Stack = nullptr, *MaxThreads = nullptr;
+    llvm::Type *I32 = B.getInt32Ty();
+    if (!S->Reductions.empty()) {
+      Stack = B.CreateStackSave();
+      MaxThreads = B.CreateCall(
+          CGM.Mod->getOrInsertFunction("omp_get_max_threads", I32), {});
+      for (const hir::ForStmt::Reduction &R : S->Reductions) {
+        llvm::Constant *Zero = neutral(R.Op, R.Var->Ty);
+        llvm::Type *Ty = Zero->getType();
+        Slots.push_back({&R, Ty, Zero,
+                         B.CreateAlloca(Ty, MaxThreads, R.Var->Name + ".slots"),
+                         Locals.at(R.Var)});
+      }
+      emitCountedLoop(MaxThreads, [&](llvm::Value *K) {
+        for (const Slot &Sl : Slots)
+          B.CreateStore(Sl.Neutral, B.CreateInBoundsGEP(Sl.Ty, Sl.Array, K));
+      });
+    }
+
     auto Region = [&](IP AllocaIP, IP CodeGenIP,
                       llvm::ArrayRef<llvm::BasicBlock *>) -> llvm::Error {
       RegionAllocaBB = AllocaIP.getBlock();
       llvm::BasicBlock *Rest = Open(CodeGenIP);
+      std::vector<Address> Own;
+      for (const Slot &Sl : Slots) {
+        Address A = createAlloca(Sl.R->Var->Ty, Sl.R->Var->Name);
+        B.CreateStore(Sl.Neutral, A.Ptr);
+        Own.push_back(A);
+        Locals.insert_or_assign(Sl.R->Var, A);
+      }
       llvm::MDNode *Group = llvm::MDNode::getDistinct(CGM.C, {});
       auto Body = [&](IP BodyIP, llvm::Value *K) -> llvm::Error {
         llvm::BasicBlock *BodyBB = BodyIP.getBlock();
@@ -2171,6 +2313,16 @@ class CodeGenFunction {
       if (!After)
         return After.takeError();
       B.restoreIP(*After);
+      if (!Slots.empty()) {
+        llvm::Value *Me = B.CreateCall(
+            CGM.Mod->getOrInsertFunction("omp_get_thread_num", I32), {});
+        for (size_t K = 0; K != Slots.size(); ++K) {
+          const Slot &Sl = Slots[K];
+          B.CreateStore(B.CreateLoad(Sl.Ty, Own[K].Ptr),
+                        B.CreateInBoundsGEP(Sl.Ty, Sl.Array, Me));
+          Locals.insert_or_assign(Sl.R->Var, Sl.Shared);
+        }
+      }
       if (Rest)
         B.CreateBr(Rest);
       return llvm::Error::success();
@@ -2201,6 +2353,17 @@ class CodeGenFunction {
     if (!After)
       Fatal(After.takeError());
     B.restoreIP(*After);
+    if (Slots.empty())
+      return;
+    emitCountedLoop(MaxThreads, [&](llvm::Value *K) {
+      for (const Slot &Sl : Slots) {
+        llvm::Value *Part =
+            B.CreateLoad(Sl.Ty, B.CreateInBoundsGEP(Sl.Ty, Sl.Array, K));
+        llvm::Value *All = B.CreateLoad(Sl.Ty, Sl.Shared.Ptr);
+        B.CreateStore(combine(*Sl.R, All, Part, S->Loc), Sl.Shared.Ptr);
+      }
+    });
+    B.CreateStackRestore(Stack);
   }
 
   /// What is emitted from here on comes from the source at \p Loc.

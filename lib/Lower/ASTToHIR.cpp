@@ -1099,6 +1099,14 @@ class Lowering {
           !(It.Inclusive && HiLit->Value == uint64_t(INT64_MAX)));
     For->Parallel = F->IsParallel;
     For->HasReduce = F->HasReduce;
+    if (Index == 0)
+      for (const ForStmt::Reduction &R : F->Reductions) {
+        BinaryOp Op = R.Op == ReduceOp::Mul ? BinaryOp::Mul : BinaryOp::Add;
+        bool Arith = R.Op == ReduceOp::Add || R.Op == ReduceOp::Mul;
+        For->Reductions.push_back(
+            {Locals.at(R.Var), R.Op,
+             Opts.Checks && Arith && isCheckedOp(Op, R.Var->Ty)});
+      }
     return For;
   }
 

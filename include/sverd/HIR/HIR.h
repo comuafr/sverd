@@ -659,8 +659,17 @@ public:
   /// A loop of a `parallel for`: its iterations are independent.
   bool Parallel = false;
   /// The loop came with `reduce(...)`: its variables are written by every
-  /// iteration, which `-fthreads` does not share out yet.
+  /// iteration.
   bool HasReduce = false;
+  /// One variable of the `reduce` clauses, on the first loop of the nest:
+  /// with `-fthreads` each thread has its own, combined after the loop.
+  struct Reduction {
+    Local *Var;
+    ReduceOp Op;
+    /// The combination has the debug check of the operation.
+    bool Checked = false;
+  };
+  std::vector<Reduction> Reductions;
   BlockStmt *Body;
   ForStmt(Local *Var, Expr *Lo, Expr *Hi, Expr *Step, bool Inclusive,
           BlockStmt *Body, SourceLoc Loc)
