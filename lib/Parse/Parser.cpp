@@ -810,11 +810,59 @@ EnumDecl *Parser::parseEnum() {
                           "parentheses: '" +
                               VName.Text + "'");
     }
+    // `Red = 4`: the value of the variant, as in C.
+    V.Value = E->Variants.empty() ? 0 : E->Variants.back().Value + 1;
+    if (at(TK::Eq)) {
+      SourceLoc EqLoc = consume().Loc;
+      bool Negative = tryConsume(TK::Minus);
+      Token Lit = tok();
+      auto *IL = at(TK::IntLiteral) ? llvm::dyn_cast<IntLitExpr>(parsePrimary())
+                                    : nullptr;
+      if (!IL || !IL->Suffix.empty()) {
+        Diags.error(Lit.Loc, "the value of a variant is an integer literal");
+        skipToItem();
+        return nullptr;
+      }
+      if (IL->Value > (Negative ? 2147483648ull : 2147483647ull))
+        Diags.error(Lit.Loc, "the value of a variant must fit in 'i32'");
+      else
+        V.Value = Negative ? -int64_t(IL->Value) : int64_t(IL->Value);
+      V.HasValue = true;
+      if (!V.PayloadReprs.empty())
+        Diags.error(EqLoc, "a value for a variant with a payload is not "
+                           "supported yet");
+    } else if (V.Value > 2147483647) {
+      Diags.error(VName.Loc, "the value of the variant '" + VName.Text +
+                                 "' does not fit in 'i32'");
+      V.Value = 0;
+    }
+    for (const EnumDecl::Variant &Other : E->Variants) {
+      if (Other.Value != V.Value || !(V.HasValue || Other.HasValue))
+        continue;
+      Diags.error(VName.Loc, "the variants '" + Other.Name + "' and '" +
+                                 VName.Text + "' have the same value " +
+                                 llvm::Twine(V.Value));
+      break;
+    }
     E->Variants.push_back(std::move(V));
     if (!tryConsume(TK::Comma))
       break;
   }
   expect(TK::RBrace, "to close the enum");
+  // The tag of an enum with payloads is the rank of the variant.
+  bool Sum = false, Valued = false;
+  for (const EnumDecl::Variant &V : E->Variants) {
+    Sum |= !V.PayloadReprs.empty();
+    Valued |= V.HasValue;
+  }
+  if (Sum && Valued) {
+    for (const EnumDecl::Variant &V : E->Variants)
+      if (V.HasValue && V.PayloadReprs.empty()) {
+        Diags.error(V.Loc, "a value for a variant of an enum with payloads "
+                           "is not supported yet");
+        break;
+      }
+  }
   return E;
 }
 

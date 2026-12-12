@@ -285,6 +285,9 @@ class Evaluator {
     if (!eval(E->Sub, V))
       return false;
     const Type *From = E->Sub->Ty, *To = E->Ty;
+    // An enum is its variant's rank here, its value as an integer.
+    if (From->isEnum())
+      V.Int = uint64_t(cast<EnumType>(From)->getDecl()->Variants[V.Int].Value);
     if (isIntLike(From) && isIntLike(To)) {
       Out = ConstValue::getInt(normalize(V.Int, intInfo(To)));
       return true;

@@ -1047,3 +1047,19 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - `test/torture/reject/ctr-runtime-positions.sverd` testait `&mut u[i]` contre `&u[i + 1]`, maintenant prouvés distincts : il utilise deux variables `i` et `j`.
 - Le seuil de 1 MiB (point 27) et le nom `[[replaces]]` sont mes choix, non discutés avec l'auteur. `split_at` avec trois arguments dit encore « expects 1 argument ».
 - Points 8, 11, 12, 13, 14 : inchangés, toujours ouverts.
+
+### Tour 48
+
+**Demandé** : « oui » (pousser les deux commits), puis « je préfererais un enum sverd. Une fois que c'est fait et que tout est vert, on peut commencer à intégrer le fork des benchmark nasa en submodule et se comparer sérieusement aux langages de référence ».
+
+**Fait** :
+- `d3f3ac5` et `d68025d` poussés sur `origin/main` ; la CI passe avec les paquets Clang.
+- Valeur des variantes (D47) : `enum Color { Red, Green = 5, Blue }`, pour un enum sans charge. Littéral entier dans `i32`, valeurs distinctes, suite de un en un comme en C. `c as i32`, la mémoire, les constantes et `match` suivent la valeur. Refusé dans un enum à charges.
+- `import c` : un enum C nommé de 32 bits est un enum Sverd aux valeurs de C ; chaque énumérateur est aussi une constante de ce type (`CIMP_GREEN`), un second nom d'une même valeur seulement une constante. L'écart signalé au tour 47 est levé.
+- Tests : `torture/execute/feat-enum-values`, six `torture/reject/enum-value-*`, `exec/import-c` étendu. Plan (§3.12, §3.15, table §2), `CLAUDE.md`, `README.md`.
+
+**Écarts** :
+- Un enum C sans nom (`enum { A, B };`) ou qui n'a pas 32 bits reste un type entier et des constantes entières.
+- La valeur d'une variante est un littéral, pas une expression constante.
+- Le cast d'un entier vers un enum n'existe toujours pas ; une valeur rendue par C qui n'est aucune variante n'est pas détectée.
+- L'intégration des benchmarks en sous-module n'est pas commencée : le dépôt à utiliser est à préciser par l'auteur (voir la réponse).

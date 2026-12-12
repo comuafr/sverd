@@ -10,7 +10,9 @@
 //   float, double      f32, f64
 //   T *, const T *     *mut T, *T (`*mut void` for a type not expressed)
 //   struct             struct, when all its fields are expressed
-//   enum               its integer type; each enumerator is a constant
+//   enum               enum with the values of C, and a constant for each
+//                      enumerator, C naming them without the type; its
+//                      integer type when it has no name or is not 32 bits
 //   function pointer   fn(...) -> R
 //   #define N 42       const N: i32 = 42;
 //
@@ -87,6 +89,8 @@ class Writer {
   /// The structs written or being written, and those that cannot be.
   std::map<const clang::RecordDecl *, std::string> Structs;
   std::set<const clang::RecordDecl *> Opaque;
+  /// The enums written, and those that are their integer type.
+  std::map<const clang::EnumDecl *, std::string> Enums;
   std::string Consts, Types, Functions;
 
   static std::string intType(unsigned Bits, bool Signed) {
@@ -224,6 +228,9 @@ class Writer {
       return false;
     }
     if (const auto *ET = T->getAs<clang::EnumType>()) {
+      Out = enumName(ET->getDecl());
+      if (!Out.empty())
+        return true;
       clang::QualType Under = ET->getDecl()->getIntegerType();
       if (Under.isNull()) {
         Why = "an incomplete enum";
@@ -356,9 +363,54 @@ public:
     Consts += "pub const " + Name + ": " + Ty + " = " + Value + ";\n";
   }
 
-  void enumDecl(const clang::EnumDecl *ED) {
+  /// The Sverd enum of \p ED, written once; empty when the C enum is only
+  /// its integer type: no name, not 32 bits, or no enumerator.
+  std::string enumName(const clang::EnumDecl *ED) {
     ED = ED->getDefinition();
     if (!ED)
+      return "";
+    if (auto It = Enums.find(ED); It != Enums.end())
+      return It->second;
+    std::string &Name = Enums[ED];
+    std::string N = ED->getIdentifier() ? ED->getName().str() : "";
+    if (N.empty())
+      if (const clang::TypedefNameDecl *TD = ED->getTypedefNameForAnonDecl())
+        N = TD->getName().str();
+    if (N.empty() || isSverdWord(N) || llvm::StringRef(N).starts_with("__") ||
+        C.getTypeSize(ED->getIntegerType()) != 32 || ED->enumerators().empty())
+      return "";
+    // Declared by an earlier header: the same type.
+    if (Known.count("struct " + N))
+      return Name = N;
+    // A variant per value; a second name of a value is a constant.
+    std::string Body, Aliases;
+    std::map<int32_t, std::string> ByValue;
+    for (const clang::EnumConstantDecl *E : ED->enumerators()) {
+      std::string EName = E->getName().str();
+      if (isSverdWord(EName))
+        return "";
+      int32_t V = int32_t(E->getInitVal().getZExtValue());
+      auto [It, New] = ByValue.emplace(V, EName);
+      if (New)
+        Body += (Body.empty() ? "" : ", ") + EName + " = " + std::to_string(V);
+      Aliases += "pub const " + EName + ": " + N + " = " + N +
+                 "::" + It->second + ";\n";
+    }
+    for (const clang::EnumConstantDecl *E : ED->enumerators())
+      if (Known.count(E->getName().str()))
+        return "";
+    for (const clang::EnumConstantDecl *E : ED->enumerators()) {
+      Known.insert(E->getName().str());
+      Skipped.erase(E->getName().str());
+    }
+    Known.insert("struct " + N);
+    Types += "pub enum " + N + " { " + Body + " }\n" + Aliases;
+    return Name = N;
+  }
+
+  void enumDecl(const clang::EnumDecl *ED) {
+    ED = ED->getDefinition();
+    if (!ED || !enumName(ED).empty())
       return;
     std::string T, Why;
     if (!type(ED->getIntegerType(), T, Why, false))

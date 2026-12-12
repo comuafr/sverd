@@ -176,6 +176,7 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D43 | Taille des variables locales | Avertissement localisé pour une variable locale de plus de 1 MiB ; pas d'erreur | DÉCIDÉ |
 | D44 | Visibilité des champs | Un champ est privé au module de son struct, sauf `pub` : ni lecture, ni écriture, ni littéral depuis un autre module | DÉCIDÉ |
 | D45 | Sorties des garde-fous | `swap(&mut u, &mut v)` du prélude échange deux vues et ce que le compilateur en sait ; `x.split_at(k, d)` coupe le long de la dimension `d` (moitiés `Strided` si ce n'est pas la dernière) ; deux indices ou sections sont disjoints quand ils sont la même expression à des constantes près (`a[..k]` et `a[k + 1..]`, colonnes `j` et `j + 1`) | DÉCIDÉ |
+| D47 | Valeur des variantes | Une variante d'un enum sans charge peut donner sa valeur (`Green = 5`), les suivantes continuent de un en un ; `i32`, valeurs distinctes. Un enum C nommé de 32 bits s'importe en enum Sverd, ses énumérateurs aussi en constantes | DÉCIDÉ |
 | D46 | Flottants, précisions | IEEE strict hors `reduce` ; la contraction FMA traverse les instructions (flag `contract` par opération, comme gfortran) ; le signe du zéro de `min(0.0, -0.0)` n'est pas spécifié ; les non signés bouclent | DÉCIDÉ |
 
 ---
@@ -458,7 +459,7 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
 
 - Aucune exception. Les fonctions faillibles retournent `Result<T, E>` ou `Option<T>`, qui sont des **enums**.
 - **Enums** en deux temps :
-  - sans charge utile (`enum Status { Ok, Singular }`) dès M1 : représentation entière, comparaison par `==`. Ils servent aussi à `import c` ;
+  - sans charge utile (`enum Status { Ok, Singular }`) dès M1 : représentation entière, comparaison par `==`. Ils servent aussi à `import c` ; une variante peut donner sa valeur, comme en C (`enum Color { Red, Green = 5, Blue }` : 0, 5, 6 ; D47) : un littéral entier qui tient dans un `i32`, deux variantes n'ayant jamais la même valeur. C'est la valeur que rend `c as i32` et celle en mémoire. Refusé (« not supported yet ») dans un enum à charges ;
   - à charge utile (`enum Option<T> { None, Some(T) }`), `match`, `Option`, `Result` en M3b, juste après les génériques. Entre-temps, la bibliothèque utilise des codes de retour.
 - **Types somme** (D32 ; tranché le 2026-12-11) :
   1. **Variantes** : charges positionnelles seulement, `Circle(f64)`, `Rect(f64, f64)`. Pas de champs nommés : une variante qui en a besoin porte un struct.
@@ -563,7 +564,7 @@ pub extern "C" fn sverd_axpy(n: usize, a: f64, x: *f64, y: *mut f64) { ... }  //
   - **Précisions de l'implémentation** (M5, morceau 3 ; PROPOSITION) :
     - `import c "h";` cherche le header à côté du fichier qui l'importe, dans les dossiers `-I`, puis comme le compilateur C. Clang (C17 GNU) le lit, et `sverdc` écrit ce qu'il déclare en source Sverd, qu'il analyse comme un module. Tous les headers importés par le programme forment **un seul module `c`** : un type que deux headers partagent est un seul type. Un module voit les noms de C dès qu'il a un `import c`.
     - Mappage réalisé : entiers selon leur largeur sur la cible (`char` est `u8`, le type des éléments d'un littéral chaîne), `size_t`/`uintptr_t` → `usize`, `ptrdiff_t`/`ssize_t`/`intptr_t` → `isize`, `float`/`double`, `T*` → `*mut T`, `const T*` → `*T`, pointeur vers un type non exprimé → `*mut void`, struct → struct à champs `pub` (nom de l'étiquette, ou du `typedef` d'un struct anonyme), tableau dans un struct → `[N]T`, pointeur de fonction → `fn(...)`, macro d'un littéral numérique (parenthèses et signe compris) → `const`.
-    - **Écart au mappage annoncé** : un `enum` C devient son type entier, et chaque énumérateur une constante (`const CIMP_GREEN: u32 = 5;`), parce qu'un enum C a des valeurs choisies et se combine par `|`, ce qu'un enum Sverd ne fait pas. À confirmer par l'auteur.
+    - Un `enum` C nommé (par son étiquette ou par le `typedef` d'un enum anonyme) de 32 bits devient un enum Sverd aux mêmes valeurs (D47). C nommant ses énumérateurs sans le type, chacun est aussi une constante : `CIMP_GREEN` vaut `cimp_color::CIMP_GREEN`. Un second nom pour une même valeur (`CIMP_DEFAULT = 1` après `CIMP_ON = 1`) n'est que cette constante. Un enum sans nom, ou d'une autre largeur, reste son type entier et des constantes entières. Une valeur reçue de C qui n'est aucune variante n'est attrapée par aucun bras d'un `match`.
     - Laissé de côté, avec la raison dite quand le nom est utilisé (« an imported C header declares 'f', but ... ») : unions, champs de bits, `long double`, complexes, entiers de 128 bits, structs à attributs, fonctions qui prennent ou rendent un struct par valeur (morceau 4), fonctions `inline`, noms qui sont des mots de Sverd (`match`, `step`, `type`...), macros-fonctions et macros de chaînes, noms commençant par `__`.
     - Les fonctions importées sont des `extern "C"` : les appeler demande `unsafe`.
     - Compilation séparée : ce qu'un header déclare entre dans la clé du module qui l'importe ; le header est relu par Clang à chaque construction.

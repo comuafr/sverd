@@ -1,0 +1,4 @@
+// a variant without a value is one more than the previous one, which may meet a later one
+// error: the variants 'Y' and 'Z' have the same value 3
+enum B { X = 2, Y, Z = 3 }
+fn main() -> i32 { return 0; }

@@ -15,10 +15,21 @@ fn by_tag(a: *void, b: *void) -> i32 {
     }
 }
 
+fn shade(c: cimp_color) -> i32 {
+    match c {
+        cimp_color::CIMP_RED => { return 10; }
+        cimp_color::CIMP_GREEN => { return 50; }
+        cimp_color::CIMP_BLUE => { return 60; }
+    }
+}
+
 fn main() -> i32 {
     let mut pts = [cimp_point { x: 3.0, y: 4.0, tag: 2, rgb: [1u8, 2, 3] },
                    cimp_point { x: 6.0, y: 8.0, tag: 1, rgb: [4u8, 5, 6] }];
-    let color: u32 = CIMP_GREEN;
+    // A C enum is an enum, with the values of C; its enumerators are also
+    // constants, as C names them.
+    let color: cimp_color = CIMP_GREEN;
+    let sw: cimp_switch = CIMP_DEFAULT;
     let big: i64 = CIMP_BIG;
     let half: f32 = CIMP_HALF;
     unsafe {
@@ -30,7 +41,11 @@ fn main() -> i32 {
         // CHECK: 4 255 5000000000 -2.5 0.5
         printf("%d %u %ld %g %g\n", CIMP_COUNT, CIMP_MASK, big, CIMP_SCALE, half as f64);
         // CHECK: 0 5 6 4 7
-        printf("%u %u %u %d %d\n", CIMP_RED, color, CIMP_BLUE, strlen("cimp") as i32, abs(-7));
+        printf("%d %d %d %d %d\n", cimp_color::CIMP_RED as i32, color as i32, CIMP_BLUE as i32,
+               strlen("cimp") as i32, abs(-7));
+        // CHECK: 50 -1 1 1 7 8
+        printf("%d %d %d %d %d %d\n", shade(color), CIMP_OFF as i32, sw as i32,
+               (sw == cimp_switch::CIMP_ON) as i32, CIMP_ANON_A, CIMP_ANON_B);
         memset(&mut pts[0].rgb[0] as *mut u8 as *mut void, 9, 3);
         // CHECK: 9 9 9
         printf("%d %d %d\n", pts[0].rgb[0] as i32, pts[0].rgb[1] as i32, pts[0].rgb[2] as i32);

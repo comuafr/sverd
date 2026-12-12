@@ -1,0 +1,4 @@
+// two variants of one enum cannot have the same value
+// error: the variants 'X' and 'Y' have the same value 1
+enum A { X = 1, Y = 1 }
+fn main() -> i32 { return 0; }

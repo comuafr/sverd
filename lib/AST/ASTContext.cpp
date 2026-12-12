@@ -234,6 +234,8 @@ void ASTContext::completeInstance(EnumDecl *D) {
   ++InstanceDepth;
   for (const EnumDecl::Variant &V : G->Variants) {
     EnumDecl::Variant N{V.Loc, V.Name, V.PayloadReprs, {}};
+    N.Value = V.Value;
+    N.HasValue = V.HasValue;
     for (Type *P : V.Payload) {
       N.Payload.push_back(D->Endless ? getError() : substitute(P, Map));
       D->IsMoveOnly |= N.Payload.back()->isMoveOnly();

@@ -1,0 +1,4 @@
+// an enum is an i32
+// error: the value of a variant must fit in 'i32'
+enum C { X = 3000000000 }
+fn main() -> i32 { return 0; }

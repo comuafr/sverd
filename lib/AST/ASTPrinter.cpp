@@ -611,6 +611,8 @@ void sverd::printAST(const TranslationUnit &TU, raw_ostream &OS) {
       }
       if (!V.PayloadReprs.empty())
         OS << ')';
+      if (V.HasValue)
+        OS << '=' << V.Value;
     }
     OS << ")\n";
   }

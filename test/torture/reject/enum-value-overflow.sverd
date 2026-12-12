@@ -1,0 +1,3 @@
+// error: the value of the variant 'Y' does not fit in 'i32'
+enum F { X = 2147483647, Y }
+fn main() -> i32 { return 0; }

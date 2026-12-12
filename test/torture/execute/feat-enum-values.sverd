@@ -1,0 +1,20 @@
+// a variant without payload may give its value, as in C: casts, constants, match and comparisons follow it
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+enum Color { Red, Green = 5, Blue, Neg = -3 }
+const G: Color = Color::Green;
+const GV: i64 = Color::Neg as i64;
+const BV: i32 = Color::Blue as i32;
+fn name(c: Color) -> i32 {
+    match c {
+        Color::Red => { return 10; }
+        Color::Green => { return 20; }
+        Color::Blue => { return 30; }
+        Color::Neg => { return 40; }
+    }
+}
+fn main() -> i32 {
+    let c = Color::Blue;
+    let n = Color::Neg;
+    unsafe { printf("%d %d %ld %d %d %ld %d %d %d\n", c as i32, G as i32, n as i64, name(G), name(n), GV, BV, name(Color::Red), (c == Color::Blue) as i32); }
+    return 0;
+}

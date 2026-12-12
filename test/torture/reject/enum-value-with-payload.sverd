@@ -1,0 +1,4 @@
+// the tag of an enum with payloads is not chosen
+// error: a value for a variant of an enum with payloads is not supported yet
+enum D { X = 1, Y(i32) }
+fn main() -> i32 { return 0; }

@@ -1425,8 +1425,11 @@ class CodeGenFunction {
       return B.CreatePtrToInt(V, ToTy);
     if (To->isPointer())
       return B.CreateIntToPtr(V, ToTy);
-    if (From->isBool() || From->isEnum())
+    if (From->isBool())
       return B.CreateZExtOrTrunc(V, ToTy);
+    // The value of a variant may be negative.
+    if (From->isEnum())
+      return B.CreateSExtOrTrunc(V, ToTy);
     if (From->isInteger() && To->isInteger())
       return B.CreateIntCast(V, ToTy, From->isSignedInteger());
     if (From->isInteger())
@@ -1631,8 +1634,13 @@ class CodeGenFunction {
     case hir::Expr::EK_Cast:
       return emitCast(cast<hir::CastExpr>(E));
     case hir::Expr::EK_EnumLit:
-      return llvm::ConstantInt::get(CGM.convertType(E->Ty),
-                                    cast<hir::EnumLitExpr>(E)->Variant);
+      // The value of the variant, its rank unless the enum says otherwise.
+      return llvm::ConstantInt::getSigned(
+          CGM.convertType(E->Ty),
+          cast<EnumType>(E->Ty)
+              ->getDecl()
+              ->Variants[cast<hir::EnumLitExpr>(E)->Variant]
+              .Value);
     case hir::Expr::EK_BoundsCheck:
       return emitBoundsCheck(cast<hir::BoundsCheckExpr>(E));
     case hir::Expr::EK_Math:

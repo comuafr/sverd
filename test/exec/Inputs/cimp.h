@@ -12,6 +12,9 @@
 #define CIMP_NAME "cimp"
 
 enum cimp_color { CIMP_RED, CIMP_GREEN = 5, CIMP_BLUE };
+typedef enum { CIMP_OFF = -1, CIMP_ON = 1, CIMP_DEFAULT = 1 } cimp_switch;
+enum { CIMP_ANON_A = 7, CIMP_ANON_B };
+enum cimp_color cimp_unused_color(enum cimp_color c, cimp_switch s);
 
 struct cimp_point {
   double x, y;

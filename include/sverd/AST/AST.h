@@ -916,7 +916,8 @@ public:
 };
 
 /// `enum E { A, B(f64, i32) }`: variants are numbered from 0 in declaration
-/// order. A variant may carry values, its payload (plan §3.12).
+/// order. A variant may carry values, its payload (plan §3.12). Without
+/// payloads a variant may give its value, `enum E { A = 1, B = 4 }`.
 class EnumDecl {
 public:
   struct Variant {
@@ -925,6 +926,10 @@ public:
     std::vector<TypeRepr *> PayloadReprs;
     /// Set by Sema: the types of the payload.
     std::vector<Type *> Payload;
+    /// What a variant without payload is in memory and as an integer:
+    /// written (`Red = 4`), or one more than the previous one, from 0.
+    int64_t Value = 0;
+    bool HasValue = false;
   };
   SourceLoc Loc;
   llvm::StringRef Name;
