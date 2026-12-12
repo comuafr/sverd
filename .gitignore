@@ -75,3 +75,7 @@ bench/build/
 
 # Python caches of the test formats
 __pycache__/
+bench/rajaperf/src/
+bench/rajaperf/build*/
+bench/rajaperf/*.log
+bench/rajaperf/run*/

@@ -1063,3 +1063,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - La valeur d'une variante est un littéral, pas une expression constante.
 - Le cast d'un entier vers un enum n'existe toujours pas ; une valeur rendue par C qui n'est aucune variante n'est pas détectée.
 - L'intégration des benchmarks en sous-module n'est pas commencée : le dépôt à utiliser est à préciser par l'auteur (voir la réponse).
+
+### Tour 49
+
+**Demandé** : « comuafr/RAJAperf; oui commit et pousse ».
+
+**Fait** :
+- `baa1450` poussé sur `origin/main`.
+- `bench/rajaperf/` : `PIN` (URL et commit du fork), `fetch.sh` (clone à ce commit dans `src/`, ignoré par git), `README.md` (mode d'emploi, premiers résultats).
+- Dans le clone du fork, branche locale `sverd` (commit `24f0dd0`) : variante `Sverd_Seq` de la suite (options CMake `ENABLE_SVERD`, `SVERDC`, `SVERD_FLAGS`), et six kernels écrits en Sverd : `Stream_ADD`, `COPY`, `DOT`, `MUL`, `TRIAD`, `Basic_DAXPY`.
+- Suite compilée avec clang++-23 `-O3 -march=native`, séquentielle ; les six kernels mesurés en `Base_Seq`, `RAJA_Seq`, `Sverd_Seq` : sommes de contrôle identiques, égalité sur les cinq kernels bornés par la mémoire, `DOT` 1,5 à 1,9 fois plus rapide en Sverd (réassociation de `reduce`).
+
+**Écarts** :
+- Pas de sous-module : git refuse un sous-module SHA-1 dans un dépôt SHA-256. Remplacé par `PIN` et `fetch.sh`.
+- La branche `sverd` du fork n'est pas poussée : `PIN` désigne encore le commit d'origine du fork, sans la variante Sverd. À mettre à jour après le push.
+- Six kernels sur une centaine, les plus simples ; peu de passes ; pas de Fortran, pas d'OpenMP, ni dans la CI ni dans `bench/run.py`.
