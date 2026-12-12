@@ -22,6 +22,12 @@ struct CodeGenOptions {
   /// `-g`: line tables, so that a debugger or a profiler finds the source
   /// (plan §6.5). Types and variables come in M2.
   bool DebugInfo = false;
+  /// `-fthreads` (plan §3.13, D49): the iterations of a `parallel for` are
+  /// shared out between threads by the OpenMP runtime.
+  bool Threads = false;
+  /// `-fthreads-min=`: a loop of fewer iterations stays on one thread. A
+  /// loop whose body has a loop of its own is shared out from two.
+  uint64_t ThreadsMin = 1000;
 };
 
 /// Lowers a verified HIR module to LLVM IR, following plan §7.

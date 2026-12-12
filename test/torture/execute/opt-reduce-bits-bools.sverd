@@ -9,8 +9,7 @@
     reduce(&&: all) for i in 0..v.len() { all = all && v[i] != 0; }
     reduce(||: any) for i in 0..v.len() { any = any || v[i] == 1000; }
     reduce(+: cnt, sm) for i in 0..v.len() {
-        if v[i] % 2 == 0 { continue; }
-        cnt += 1; sm += v[i] as i64;
+        if v[i] % 2 != 0 { cnt += 1; sm += v[i] as i64; }
     }
     return (a as u64) * 3 + (o as u64) * 5 + (x as u64) * 7 + (all ? 1000000007 : 0) + (any ? 31 : 0) + (cnt as u64) * 11 + (sm as u64) * 13;
 }

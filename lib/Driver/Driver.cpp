@@ -138,6 +138,10 @@ const char *const Usage =
     "  -march=<cpu>        target CPU; 'native' for this machine (default:\n"
     "                      the generic baseline of the target)\n"
     "  -ffp-contract=on|off  allow fused multiply-add (default: on)\n"
+    "  -fthreads           run the iterations of 'parallel for' on threads\n"
+    "                      (OpenMP runtime; OMP_NUM_THREADS sets how many)\n"
+    "  -fthreads-min=<n>   fewest iterations that are worth threads, for a\n"
+    "                      loop without a loop inside (default: 1000)\n"
     "  -fveclib=<lib>      vector math library, so that a loop calling exp,\n"
     "                      log, sin... vectorises: none (default), libmvec,\n"
     "                      SVML, AMDLIBM, SLEEF, ArmPL, MASSV, Accelerate,\n"
@@ -223,6 +227,11 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.CG.FPContract = A.ends_with("on");
     } else if (A == "-g") {
       O.CG.DebugInfo = true;
+    } else if (A == "-fthreads" || A == "-fno-threads") {
+      O.CG.Threads = A == "-fthreads";
+    } else if (A.consume_front("-fthreads-min=")) {
+      if (A.getAsInteger(10, O.CG.ThreadsMin) || O.CG.ThreadsMin == 0)
+        return Fail("-fthreads-min= takes a positive number");
     } else if (A == "-fno-noalias") {
       O.CG.NoAlias = false;
     } else if (A == "-fchecks" || A == "-fno-checks") {
@@ -725,7 +734,7 @@ std::string findRuntime(const char *Argv0) {
 }
 
 int link(const std::vector<std::string> &Objects, StringRef Output,
-         const char *Argv0, llvm::VectorLibrary VecLib) {
+         const char *Argv0, llvm::VectorLibrary VecLib, bool Threads) {
   std::string Runtime = findRuntime(Argv0);
   if (Runtime.empty()) {
     llvm::errs() << "sverdc: error: runtime library libsverd_rt.a not found "
@@ -751,6 +760,14 @@ int link(const std::vector<std::string> &Objects, StringRef Output,
   if (VecLib == llvm::VectorLibrary::LIBMVEC)
     Args.push_back("-lmvec");
   Args.push_back("-lm");
+#ifdef SVERD_OMP_DIR
+  if (Threads)
+    Args.insert(Args.end(),
+                {"-L" SVERD_OMP_DIR, "-lomp", "-Wl,-rpath," SVERD_OMP_DIR});
+#else
+  if (Threads)
+    Args.push_back("-lomp");
+#endif
   std::string Error;
   int RC =
       llvm::sys::ExecuteAndWait(Linker, Args, std::nullopt, {}, 0, 0, &Error);
@@ -1076,7 +1093,7 @@ int compile(Options O, const char *Argv0) {
     int RC = 1;
     if (emitFile(*M, *TM, Object, llvm::CodeGenFileType::ObjectFile, O.VecLib))
       RC = link({std::string(Object)}, O.Output.empty() ? "a.out" : O.Output,
-                Argv0, O.VecLib);
+                Argv0, O.VecLib, O.CG.Threads);
     llvm::sys::fs::remove(Object);
     return RC;
   }
@@ -1294,7 +1311,8 @@ public:
        << O.OptLevel << ' ' << O.March << ' ' << int(O.VecLib) << ' '
        << O.Prelude << O.WarnTemporary << O.WarnArrayCopy << O.Lower.Checks
        << O.Lower.CheckAlias << O.Lower.Asserts << O.CG.FPContract
-       << O.CG.DebugInfo << O.CG.NoAlias << '\n';
+       << O.CG.DebugInfo << O.CG.NoAlias << O.CG.Threads << ' '
+       << O.CG.ThreadsMin << '\n';
   }
 
   int run() {
@@ -1326,8 +1344,8 @@ public:
     for (const Unit &U : Units)
       if (&U != Root)
         Objects.push_back(U.Object);
-    return link(Objects, O.Output.empty() ? "a.out" : O.Output, Argv0,
-                O.VecLib);
+    return link(Objects, O.Output.empty() ? "a.out" : O.Output, Argv0, O.VecLib,
+                O.CG.Threads);
   }
 };
 

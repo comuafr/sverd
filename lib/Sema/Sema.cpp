@@ -1388,6 +1388,7 @@ struct Sema::FreshContext {
   unsigned LoopDepth, UnsafeDepth, ConstExprDepth;
   bool ConstTypeReported, SawErrorType;
   std::vector<ParallelFrame> ParallelFrames;
+  std::vector<std::pair<unsigned, const char *>> WholeLoops;
 
   explicit FreshContext(Sema &S)
       : S(S), Scopes(std::move(S.Scopes)), Hidden(std::move(S.Hidden)),
@@ -1395,8 +1396,10 @@ struct Sema::FreshContext {
         LoopDepth(S.LoopDepth), UnsafeDepth(S.UnsafeDepth),
         ConstExprDepth(S.ConstExprDepth),
         ConstTypeReported(S.ConstTypeReported), SawErrorType(S.SawErrorType),
-        ParallelFrames(std::move(S.ParallelFrames)) {
+        ParallelFrames(std::move(S.ParallelFrames)),
+        WholeLoops(std::move(S.WholeLoops)) {
     S.ParallelFrames.clear();
+    S.WholeLoops.clear();
     S.Scopes.clear();
     S.Hidden.clear();
     S.TypeScope.clear();
@@ -1415,6 +1418,7 @@ struct Sema::FreshContext {
     S.ConstTypeReported = ConstTypeReported;
     S.SawErrorType = SawErrorType;
     S.ParallelFrames = std::move(ParallelFrames);
+    S.WholeLoops = std::move(WholeLoops);
   }
 };
 
@@ -2006,9 +2010,11 @@ void Sema::checkStmt(Stmt *S) {
       Diags.error(S->Loc, Twine("'") +
                               (isa<BreakStmt>(S) ? "break" : "continue") +
                               "' outside of a loop");
-    else if (isa<BreakStmt>(S) && !ParallelFrames.empty() &&
-             ParallelFrames.back().Depth == LoopDepth)
-      Diags.error(S->Loc, "'break' is not allowed in a 'parallel for'");
+    else if (!WholeLoops.empty() && WholeLoops.back().first == LoopDepth)
+      Diags.error(S->Loc,
+                  Twine("'") + (isa<BreakStmt>(S) ? "break" : "continue") +
+                      "' is not allowed in a '" + WholeLoops.back().second +
+                      "': the loop runs every iteration to its end");
     return;
   case Stmt::SK_If: {
     auto *I = cast<IfStmt>(S);
@@ -2391,7 +2397,12 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
           Frame.Reductions.insert(R.Var);
       ParallelFrames.push_back(std::move(Frame));
     }
+    if (F->IsParallel || F->HasReduce)
+      WholeLoops.push_back(
+          {LoopDepth, F->IsParallel ? "parallel for" : "reduce(...) for"});
     checkBlock(F->Body);
+    if (F->IsParallel || F->HasReduce)
+      WholeLoops.pop_back();
     if (F->IsParallel)
       ParallelFrames.pop_back();
     --LoopDepth;

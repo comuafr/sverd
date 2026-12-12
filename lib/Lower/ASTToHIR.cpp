@@ -1098,6 +1098,7 @@ class Lowering {
         !(isa<hir::IntLitExpr>(Lo) && HiLit && isa<hir::IntLitExpr>(Step) &&
           !(It.Inclusive && HiLit->Value == uint64_t(INT64_MAX)));
     For->Parallel = F->IsParallel;
+    For->HasReduce = F->HasReduce;
     return For;
   }
 

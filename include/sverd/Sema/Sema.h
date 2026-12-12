@@ -231,6 +231,10 @@ class Sema {
     unsigned Depth;
   };
   std::vector<ParallelFrame> ParallelFrames;
+  /// The `parallel for` and `reduce(...) for` loops around the statement
+  /// checked, by loop depth and kind: each runs all its iterations whole,
+  /// `break` and `continue` are refused there (D50).
+  std::vector<std::pair<unsigned, const char *>> WholeLoops;
   /// In a `parallel for`, a variable declared outside the loop is only
   /// read: reports a write to the place \p E, or a `&mut` borrow of it.
   void checkParallelWrite(const Expr *E, bool IsAssignment);

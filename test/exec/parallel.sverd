@@ -15,8 +15,7 @@ fn permute(idx: View<isize, 1>, x: View<f64, 1>, y: View<mut f64, 1>) {
 fn square(a: View<mut f64, 2>, b: View<f64, 2>) {
     parallel for j in 0..a.extent(1), i in 0..a.extent(0) {
         let t: f64 = b[i, j];
-        if t < 0.0 { continue; }
-        a[i, j] = t * t;
+        if t >= 0.0 { a[i, j] = t * t; }
     }
 }
 

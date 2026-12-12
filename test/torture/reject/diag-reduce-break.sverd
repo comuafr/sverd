@@ -1,0 +1,7 @@
+// error: 'break' is not allowed in a 'reduce(...) for': the loop runs every iteration to its end
+// break in a reduction loop (D50).
+fn main() -> i32 {
+    let mut s = 0;
+    reduce(+: s) for i in 0..10 { if i == 3 { break; } s += i; }
+    return s;
+}

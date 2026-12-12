@@ -1,14 +1,14 @@
 // parallel for with steps (positive, negative, large), continue, conditional stores (masked), inclusive ranges, counts around vector widths
 [[noinline]] fn run(a: View<mut i64, 1>, lo: isize, hi: isize, st: isize) {
     parallel for i in lo..hi step st {
-        if i % 5 == 0 { continue; }
-        if i % 3 == 0 { a[i] = -i as i64; } else { a[i] = 2 * i as i64; }
+        if i % 5 != 0 {
+            if i % 3 == 0 { a[i] = -i as i64; } else { a[i] = 2 * i as i64; }
+        }
     }
 }
 [[noinline]] fn runi(a: View<mut i64, 1>, lo: isize, hi: isize, st: isize) {
     parallel for i in lo..=hi step st {
-        if i % 5 == 0 { continue; }
-        a[i] += i as i64 + 1;
+        if i % 5 != 0 { a[i] += i as i64 + 1; }
     }
 }
 fn ref_run(a: View<mut i64, 1>, lo: isize, hi: isize, st: isize, incl: bool) {

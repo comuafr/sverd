@@ -1,0 +1,59 @@
+// `-fthreads` (plan §3.13, D49): a `parallel for` is a region handed to the
+// OpenMP runtime, with a static share of the iterations for each thread.
+//
+// RUN: %sverdc -O2 -fthreads %s --emit-llvm -o - | %FileCheck %s
+// RUN: %sverdc -O2 -fthreads -fthreads-min=64 %s --emit-llvm -o - | %FileCheck %s --check-prefix=MIN
+// RUN: %sverdc -O2 %s --emit-llvm -o - | %FileCheck %s --check-prefix=OFF
+// RUN: not %sverdc -fthreads-min=0 %s -o %t 2>&1 | %FileCheck %s --check-prefix=BAD
+
+// OFF-NOT: __kmpc
+// BAD: -fthreads-min= takes a positive number
+
+// Fewer than 1000 iterations stay on the thread that is here.
+// CHECK-LABEL: define void @axpy(
+// CHECK: icmp sgt i64 %n, 999
+// CHECK: call void @__kmpc_fork_call_if(ptr {{.*}}, i32 1, ptr nonnull @axpy..omp_par,
+// MIN-LABEL: define void @axpy(
+// MIN: icmp sgt i64 %n, 63
+pub extern "C" fn axpy(n: isize, a: f64, x: *f64, y: *mut f64) {
+    unsafe {
+        let xv = View::<f64, 1>::from_raw(x, n);
+        let yv = View::<mut f64, 1>::from_raw(y, n);
+        parallel for i in 0..n { yv[i] += a * xv[i]; }
+    }
+}
+
+// The region: its share of the iterations from the runtime, and a loop
+// the vectorizer still knows to be free of dependences.
+// CHECK-LABEL: define internal void @axpy..omp_par(
+// CHECK: call void @__kmpc_for_static_init_8u(
+// CHECK: <{{[0-9]+}} x double>
+// CHECK: call void @__kmpc_for_static_fini(
+
+// A loop with a loop inside is shared out from two iterations; only the
+// first loop of the nest is.
+// CHECK-LABEL: define void @grid(
+// CHECK: icmp sgt i64 %n, 1
+// CHECK: @__kmpc_fork_call_if(ptr {{.*}}, i32 1, ptr nonnull @grid..omp_par,
+pub extern "C" fn grid(m: isize, n: isize, p: *mut f64) {
+    unsafe {
+        let g = View::<mut f64, 2>::from_raw(p, m, n);
+        parallel for j in 0..n, i in 0..m { g[i, j] = (i + j) as f64; }
+    }
+}
+
+// CHECK-LABEL: define internal void @grid..omp_par(
+// CHECK-NOT: __kmpc_fork_call
+
+// A reduction is not shared out yet.
+// CHECK-LABEL: define double @total(
+// CHECK-NOT: __kmpc
+// CHECK: ret double
+pub extern "C" fn total(n: isize, x: *f64) -> f64 {
+    let mut s = 0.0;
+    unsafe {
+        let xv = View::<f64, 1>::from_raw(x, n);
+        parallel reduce(+: s) for i in 0..n { s += xv[i]; }
+    }
+    return s;
+}

@@ -1,8 +1,7 @@
 // multi-index parallel for with a negative inner step, an inclusive outer range and continue
 [[noinline]] fn run(a: View<mut i64, 2>) {
     parallel for j in 0..=a.extent(1) - 1, i in a.extent(0) - 1..=0 step -1 {
-        if (i + j) % 5 == 0 { continue; }
-        a[i, j] = (i * 100 + j) as i64;
+        if (i + j) % 5 != 0 { a[i, j] = (i * 100 + j) as i64; }
     }
 }
 fn main() -> i32 {

@@ -658,6 +658,9 @@ public:
   bool CheckRange = false;
   /// A loop of a `parallel for`: its iterations are independent.
   bool Parallel = false;
+  /// The loop came with `reduce(...)`: its variables are written by every
+  /// iteration, which `-fthreads` does not share out yet.
+  bool HasReduce = false;
   BlockStmt *Body;
   ForStmt(Local *Var, Expr *Lo, Expr *Hi, Expr *Step, bool Inclusive,
           BlockStmt *Body, SourceLoc Loc)

@@ -179,6 +179,7 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D47 | Valeur des variantes | Une variante d'un enum sans charge peut donner sa valeur (`Green = 5`), les suivantes continuent de un en un ; `i32`, valeurs distinctes. Un enum C nommé de 32 bits s'importe en enum Sverd, ses énumérateurs aussi en constantes | DÉCIDÉ |
 | D48 | Plusieurs réductions | Plusieurs clauses `reduce(op: ...)` devant un même `for`, une opération par clause (§3.13 ; §13, point 33) | DÉCIDÉ (2026-12-12) |
 | D49 | Threads de `parallel for` | Option `-fthreads`, éteinte par défaut ; `llvm::OpenMPIRBuilder` et `libomp` ; seuil simple sur le nombre d'itérations (§3.13 ; §13, point 34) | DÉCIDÉ (2026-12-12) |
+| D50 | Sorties de boucle | `break` et `continue` refusés dans un `parallel for` et dans un `reduce(...) for` : toutes les itérations vont au bout (§3.13 ; §13, point 35) | DÉCIDÉ (2026-12-12) |
 | D46 | Flottants, précisions | IEEE strict hors `reduce` ; la contraction FMA traverse les instructions (flag `contract` par opération, comme gfortran) ; le signe du zéro de `min(0.0, -0.0)` n'est pas spécifié ; les non signés bouclent | DÉCIDÉ |
 
 ---
@@ -505,12 +506,13 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
 - **`parallel for`** (D20) : sémantique de `DO CONCURRENT`. Le programmeur affirme que les itérations sont indépendantes et exécutables dans n'importe quel ordre. Le compilateur choisit la mise en œuvre : vectorisation en v1, threads en M7 au-delà d'un seuil de coût.
   - Sur un nid, utiliser la forme multi-indice : l'indépendance porte alors sur tout l'espace d'indices. LLVM ne vectorise que la boucle interne, et une annotation posée sur la seule boucle externe ne lui sert pas.
   - **Localité** : dans le corps, une variable déclarée hors de la boucle est en lecture seule, sauf les variables de `reduce`. Une variable de dehors dont le type contient une `&mut` (une référence, une closure qui a capturé en `&mut`) n'y est pas utilisable du tout, parce qu'un appel écrirait à travers elle depuis chaque itération (D42) ; seule une `&mut` vers un tableau l'est, pour en écrire les éléments. Les écritures passent par des éléments de tableaux ou de vues, ou par des variables déclarées dans le corps. Vérifié statiquement.
-  - `continue` est permis ; `break`, `return` et `try` sont interdits (comme `EXIT` dans un `DO CONCURRENT`).
+  - `break`, `continue`, `return` et `try` sont interdits (D50) : la boucle fait toutes ses itérations, chacune jusqu'au bout. Au programmeur de découper son corps avec `if`. Il en va de même dans un `reduce(...) for`. Une boucle ordinaire écrite dans le corps garde son `break` et son `continue`.
+  - **Threads** (D49) : avec `-fthreads`, la première boucle d'un `parallel for` est partagée entre les threads du runtime OpenMP de LLVM (`libomp`, partage statique en parts contiguës, `OMP_NUM_THREADS`). Le corps devient une fonction ; ce qu'il utilise de dehors est partagé, ce que la règle de localité rend sûr. En dessous de `-fthreads-min=` itérations (1000 par défaut ; 2 quand le corps contient une boucle) la boucle reste sur un thread. Pas encore partagés : une boucle qui porte un `reduce`, et un `parallel for` écrit dans le corps d'un autre.
   - Lowering v1 : métadonnées `llvm.loop.parallel_accesses` et `llvm.access.group` sur chaque boucle du nid, pour que le vectorizer saute l'analyse de dépendances.
   - **Précisions** (mises en œuvre) :
     - **Ce qui compte pour une écriture** hors du corps (D35) : une affectation dont la place part d'une variable déclarée hors de la boucle (`k = i`, `s.n = i`, `t[0] = 1.0` sur un tableau `[N]T`, `*p = x`, `v = w` entre deux vues), un emprunt `&mut` d'une telle variable, sa capture `[&mut k]` par une lambda. Un élément d'un `Array` ou d'une `View` (`y[i] = ...`), une section (`a[.., i] = ...`) et une affectation de tableaux sont permis.
     - **Boucles imbriquées** : une variable du corps d'un `parallel for` est hors d'un `parallel for` écrit dans ce corps. Un `reduce` intérieur ne peut pas porter sur une variable déclarée hors du `parallel for` qui l'entoure.
-    - `break` reste permis dans une boucle ordinaire écrite dans le corps.
+    - `break` et `continue` restent permis dans une boucle ordinaire écrite dans le corps.
     - **Ce que le compilateur ne vérifie pas** : que deux itérations n'écrivent pas le même élément (`y[idx[i]] += x[i]`), ni que les fonctions appelées sont sans effet. C'est l'affirmation du programmeur, comme pour `DO CONCURRENT`.
     - **Métadonnées** : un groupe d'accès par boucle du nid ; les lectures, écritures et appels du corps portent ceux de toutes les boucles `parallel` qui les entourent.
 - **`reduce(op: v1, v2) for ...`** (`op` ∈ `+ * min max & | ^ && ||`) : réduction avec réassociation autorisée sur ces seules variables. Se combine avec `parallel`. Plusieurs clauses se suivent quand les opérations diffèrent (D48) : `reduce(+: s) reduce(min: lo) reduce(max: hi) for ...` ; une variable n'est nommée qu'une fois.
@@ -1166,7 +1168,7 @@ Prévoir dès maintenant dans la structure : `TypeParam`, `ConstraintEnv`, `Link
 ### M7 — Parallélisme et MLIR (ouvert)
 
 - *Unroll-and-jam* des nids parfaits (deux passes de la boucle du milieu fondues dans la boucle interne) : c'est ce qui sépare `sverdc` de gfortran sur `dgemm` (`bench/ANALYSE.md`). Premier essai par la passe de LLVM (`llvm.loop.unroll_and_jam.count`), avant MLIR.
-- Threads pour `parallel for` via `llvm::OpenMPIRBuilder`, avec seuil de coût. Étude puis introduction d'un dialecte MLIR (ou `affine`/`linalg`) alimenté depuis le HIR, pour tiling, interchange, fusion des nids de boucles N-dim.
+- Threads pour `parallel for` via `llvm::OpenMPIRBuilder`, avec seuil de coût (**fait** pour les boucles sans `reduce`, option `-fthreads`, D49 ; reste : réductions, seuil fondé sur le coût du corps). Étude puis introduction d'un dialecte MLIR (ou `affine`/`linalg`) alimenté depuis le HIR, pour tiling, interchange, fusion des nids de boucles N-dim.
 - Possible : interfaces `.sverdi` stabilisées, spécialisation par contraintes (explicite).
 
 ### M8 — GPU (ouvert)
@@ -1272,6 +1274,7 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 32. **`-fcheck-alias` et référence contre vue à pas** : **tranché le 2026-12-12 : (a), le test exact vaut aussi entre une référence et une vue de rang 1.** Question posée : `f(m[0, ..], &mut m[0, 2])` dans `unsafe` n'est pas signalé (une référence est comparée par plage d'octets, le test exact ne vaut qu'entre deux vues de rang 1). (a) étendre le test exact ; (b) documenter.
 33. **Plusieurs opérations de réduction sur une boucle** (rencontré en portant `REDUCE_STRUCT` de RAJAPerf) : **tranché le 2026-12-12 : plusieurs clauses `reduce(...)` devant le `for`** (D48).
 34. **Threads de `parallel for`** : **tranché le 2026-12-12 : option `-fthreads` éteinte par défaut, `OpenMPIRBuilder`, seuil sur le nombre d'itérations** (D49). Reste ouvert dans M7 : le choix de MLIR (point 14).
+35. **`continue` dans un `parallel for`** (il faisait planter l'extraction de la région sous `-fthreads`) : **tranché le 2026-12-12 : refusé, comme `break`, dans un `parallel for` et dans un `reduce(...) for`** (D50).
 
 ---
 

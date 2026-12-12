@@ -22,7 +22,10 @@ fn f(x: View<f64, 1>, k: View<i32, 1>, fixed: f64) {
   reduce(+: s) for i in 0..x.len() { s = s + x[i]; } // expected-error {{in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...'}}
   reduce(+: s) for i in 0..x.len() { t += s; } // expected-error {{in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...': its value is not known before the end of the loop}}
   reduce(+: s) for i in 0..x.len() { s += s; } // expected-error {{in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...': its value is not known before the end of the loop}}
-  reduce(+: s) for i in 0..x.len() { if s > 1.0 { break; } s += x[i]; } // expected-error {{in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...': its value is not known before the end of the loop}}
+  reduce(+: s) for i in 0..x.len() { if x[i] > 1.0 { break; } s += x[i]; } // expected-error {{'break' is not allowed in a 'reduce(...) for': the loop runs every iteration to its end}}
+  reduce(+: s) for i in 0..x.len() { if x[i] > 1.0 { continue; } s += x[i]; } // expected-error {{'continue' is not allowed in a 'reduce(...) for': the loop runs every iteration to its end}}
+  reduce(+: s) for i in 0..x.len() { for j in 0..3 { if j == 1 { continue; } if j == 2 { break; } } s += x[i]; }
+  reduce(+: s) for i in 0..x.len() { if s > 1.0 { s += 1.0; } s += x[i]; } // expected-error {{in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...': its value is not known before the end of the loop}}
   reduce(*: s) for i in 0..x.len() { s += x[i]; } // expected-error {{in a loop that reduces it with '*', 's' is only updated as 's *= ...'}}
   reduce(min: s) for i in 0..x.len() { s = min(s, s); } // expected-error {{in a loop that reduces it with 'min', 's' is only updated as 's = min(s, ...)'}}
   reduce(min: s) for i in 0..x.len() { s = max(s, x[i]); } // expected-error {{in a loop that reduces it with 'min', 's' is only updated as 's = min(s, ...)'}}

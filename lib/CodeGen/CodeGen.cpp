@@ -6,12 +6,15 @@
 //
 //===----------------------------------------------------------------------===//
 #include "sverd/CodeGen/CodeGen.h"
+#include "llvm/Frontend/OpenMP/OMPIRBuilder.h"
+#include "llvm/IR/CFG.h"
 #include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/SaveAndRestore.h"
+#include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include <cmath>
 #include <functional>
 #include <map>
@@ -51,6 +54,8 @@ public:
   std::unique_ptr<llvm::Module> Mod;
   const llvm::DataLayout &DL;
   const CodeGenOptions &Opts;
+  /// With `-fthreads`: builds the calls to the OpenMP runtime.
+  std::unique_ptr<llvm::OpenMPIRBuilder> OMP;
   const SourceManager &SM;
   const hir::Module &HIR;
 
@@ -73,6 +78,12 @@ public:
     Mod->setTargetTriple(TM.getTargetTriple());
     Mod->setDataLayout(TM.createDataLayout());
     Mod->setSourceFileName(SM.getFilename());
+    if (Opts.Threads) {
+      OMP = std::make_unique<llvm::OpenMPIRBuilder>(*Mod);
+      OMP->setConfig(llvm::OpenMPIRBuilderConfig(false, false, false, false,
+                                                 false, false, false));
+      OMP->initialize();
+    }
     if (Opts.DebugInfo) {
       DIB = std::make_unique<llvm::DIBuilder>(*Mod);
       llvm::SmallString<256> Dir;
@@ -518,6 +529,10 @@ class CodeGenFunction {
   /// The value of the update of a reduction variable being emitted.
   const hir::Expr *ReduceValue = nullptr;
   llvm::BasicBlock *EntryBB = nullptr;
+  /// Inside a `parallel for` run by threads: the block of the variables of
+  /// the region, which becomes a function of its own.
+  llvm::BasicBlock *RegionAllocaBB = nullptr;
+  bool UsesThreads = false;
   llvm::Value *SRetPtr = nullptr;
   std::map<const hir::Local *, Address> Locals;
 
@@ -533,7 +548,11 @@ class CodeGenFunction {
 
   /// Allocas go to the entry block, whatever the current position.
   Address createAlloca(const Type *T, const llvm::Twine &Name) {
-    llvm::IRBuilder<> EB(EntryBB);
+    // In a region run by several threads, each has its own variables.
+    llvm::BasicBlock *BB = RegionAllocaBB ? RegionAllocaBB : EntryBB;
+    llvm::IRBuilder<> EB(BB);
+    if (llvm::Instruction *Term = BB->getTerminatorOrNull())
+      EB.SetInsertPoint(Term);
     llvm::AllocaInst *A =
         EB.CreateAlloca(CGM.convertTypeForMem(T), nullptr, Name);
     A->setAlignment(CGM.alignOf(T));
@@ -1975,6 +1994,11 @@ class CodeGenFunction {
       Count = B.CreateSelect(B.CreateICmpSGT(Dist, Zero), Q, Zero, "for.count");
     }
 
+    if (S->Parallel && CGM.OMP && !RegionAllocaBB && !S->HasReduce) {
+      emitThreadedFor(S, Lo, Step, Count);
+      return;
+    }
+
     Address Var = createAlloca(S->Var->Ty, S->Var->Name);
     Locals[S->Var] = Var;
 
@@ -2004,39 +2028,48 @@ class CodeGenFunction {
     llvm::MDNode *Group = nullptr;
     if (S->Parallel) {
       Group = llvm::MDNode::getDistinct(CGM.C, {});
-      auto Mark = [&](llvm::BasicBlock &BB) {
-        for (llvm::Instruction &In : BB) {
-          if (!isa<llvm::LoadInst>(In) && !isa<llvm::StoreInst>(In) &&
-              !isa<llvm::CallBase>(In))
-            continue;
-          // In a loop of the nest already: one group for each.
-          llvm::MDNode *Old =
-              In.getMetadata(llvm::LLVMContext::MD_access_group);
-          if (!Old) {
-            In.setMetadata(llvm::LLVMContext::MD_access_group, Group);
-            continue;
-          }
-          std::vector<llvm::Metadata *> Groups;
-          if (Old->getNumOperands() == 0)
-            Groups.push_back(Old);
-          else
-            for (const llvm::MDOperand &Op : Old->operands())
-              Groups.push_back(Op);
-          Groups.push_back(Group);
-          In.setMetadata(llvm::LLVMContext::MD_access_group,
-                         llvm::MDNode::get(CGM.C, Groups));
-        }
-      };
-      Mark(*BodyBB);
+      markAccesses(*BodyBB, Group);
       for (auto It = std::next(ExitBB->getIterator()); It != Fn->end(); ++It)
-        Mark(*It);
+        markAccesses(*It, Group);
     }
 
     B.SetInsertPoint(LatchBB);
     llvm::Value *Next = B.CreateAdd(K, One, "for.k.next", true, true);
     K->addIncoming(Next, LatchBB);
     llvm::Instruction *Back = B.CreateBr(HeadBB);
-    // A `for` loop is finite by construction: only it carries mustprogress.
+    Back->setMetadata(llvm::LLVMContext::MD_loop, loopID(Group));
+
+    B.SetInsertPoint(ExitBB);
+  }
+
+  /// Puts the loads, stores and calls of \p BB in the access group of a
+  /// `parallel for`.
+  void markAccesses(llvm::BasicBlock &BB, llvm::MDNode *Group) {
+    for (llvm::Instruction &In : BB) {
+      if (!isa<llvm::LoadInst>(In) && !isa<llvm::StoreInst>(In) &&
+          !isa<llvm::CallBase>(In))
+        continue;
+      // In a loop of the nest already: one group for each.
+      llvm::MDNode *Old = In.getMetadata(llvm::LLVMContext::MD_access_group);
+      if (!Old) {
+        In.setMetadata(llvm::LLVMContext::MD_access_group, Group);
+        continue;
+      }
+      std::vector<llvm::Metadata *> Groups;
+      if (Old->getNumOperands() == 0)
+        Groups.push_back(Old);
+      else
+        for (const llvm::MDOperand &Op : Old->operands())
+          Groups.push_back(Op);
+      Groups.push_back(Group);
+      In.setMetadata(llvm::LLVMContext::MD_access_group,
+                     llvm::MDNode::get(CGM.C, Groups));
+    }
+  }
+
+  /// The `llvm.loop` of a `for`, which is finite by construction: only it
+  /// carries mustprogress. \p Group is the access group of a `parallel for`.
+  llvm::MDNode *loopID(llvm::MDNode *Group) {
     llvm::Metadata *MustProgress = llvm::MDNode::get(
         CGM.C, llvm::MDString::get(CGM.C, "llvm.loop.mustprogress"));
     std::vector<llvm::Metadata *> LoopMD = {nullptr, MustProgress};
@@ -2046,9 +2079,128 @@ class CodeGenFunction {
           {llvm::MDString::get(CGM.C, "llvm.loop.parallel_accesses"), Group}));
     llvm::MDNode *LoopID = llvm::MDNode::getDistinct(CGM.C, LoopMD);
     LoopID->replaceOperandWith(0, LoopID);
-    Back->setMetadata(llvm::LLVMContext::MD_loop, LoopID);
+    return LoopID;
+  }
 
-    B.SetInsertPoint(ExitBB);
+  static bool hasLoop(const hir::Stmt *S) {
+    if (isa<hir::ForStmt>(S) || isa<hir::WhileStmt>(S))
+      return true;
+    if (const auto *Blk = dyn_cast<hir::BlockStmt>(S))
+      return llvm::any_of(Blk->Stmts, hasLoop);
+    if (const auto *If = dyn_cast<hir::IfStmt>(S))
+      return hasLoop(If->Then) || (If->Else && hasLoop(If->Else));
+    return false;
+  }
+
+  /// `parallel for` with `-fthreads` (plan §3.13, D49): the loop is a
+  /// region that the OpenMP runtime runs on its threads, each taking a
+  /// contiguous share of the \p Count iterations. `finalize` makes the
+  /// region a function, to which what it uses of this one is passed by
+  /// address.
+  void emitThreadedFor(const hir::ForStmt *S, llvm::Value *Lo,
+                       llvm::Value *Step, llvm::Value *Count) {
+    using IP = llvm::OpenMPIRBuilder::InsertPointTy;
+    llvm::OpenMPIRBuilder &OMP = *CGM.OMP;
+    UsesThreads = true;
+    // The builder gives a point in a block that ends already: the code goes
+    // before the end, in blocks of its own, and joins the rest.
+    auto Open = [&](IP At) -> llvm::BasicBlock * {
+      llvm::BasicBlock *BB = At.getBlock();
+      if (At.getPoint() == BB->end()) {
+        B.SetInsertPoint(BB);
+        return nullptr;
+      }
+      llvm::BasicBlock *Tail = BB->splitBasicBlock(At.getPoint(), "omp.rest");
+      BB->getTerminator()->eraseFromParent();
+      B.SetInsertPoint(BB);
+      return Tail;
+    };
+    auto Fatal = [](llvm::Error E) {
+      llvm::report_fatal_error(llvm::Twine("OpenMP IR builder: ") +
+                               llvm::toString(std::move(E)));
+    };
+    llvm::DebugLoc DbgLoc = B.getCurrentDebugLocation();
+
+    auto Region = [&](IP AllocaIP, IP CodeGenIP,
+                      llvm::ArrayRef<llvm::BasicBlock *>) -> llvm::Error {
+      RegionAllocaBB = AllocaIP.getBlock();
+      llvm::BasicBlock *Rest = Open(CodeGenIP);
+      llvm::MDNode *Group = llvm::MDNode::getDistinct(CGM.C, {});
+      auto Body = [&](IP BodyIP, llvm::Value *K) -> llvm::Error {
+        llvm::BasicBlock *BodyBB = BodyIP.getBlock();
+        llvm::BasicBlock *Latch = Open(BodyIP);
+        size_t Before = Fn->size();
+        Address Var = createAlloca(S->Var->Ty, S->Var->Name);
+        Locals[S->Var] = Var;
+        llvm::Value *I = B.CreateNSWAdd(Lo, B.CreateNSWMul(K, Step));
+        storeScalar(I, Var, S->Var->Ty);
+        // `break` is refused in a `parallel for`.
+        Loops.push_back({Latch, Latch});
+        emitBlock(S->Body);
+        Loops.pop_back();
+        B.CreateBr(Latch);
+        // A block nothing reaches (after the `break` of a loop of the
+        // body) may still jump into the region, and the builder, which
+        // looks at once for what the region uses, takes it for a second
+        // entry.
+        for (bool Changed = true; Changed;) {
+          Changed = false;
+          size_t N = 0;
+          for (llvm::BasicBlock &BB : llvm::make_early_inc_range(*Fn))
+            if (N++ >= Before && &BB != Latch && llvm::pred_empty(&BB)) {
+              llvm::DeleteDeadBlock(&BB);
+              Changed = true;
+              break;
+            }
+        }
+        markAccesses(*BodyBB, Group);
+        size_t N = 0;
+        for (llvm::BasicBlock &BB : *Fn)
+          if (N++ >= Before)
+            markAccesses(BB, Group);
+        return llvm::Error::success();
+      };
+      llvm::OpenMPIRBuilder::LocationDescription Loc(B.saveIP(), DbgLoc);
+      auto CLI = OMP.createCanonicalLoop(Loc, Body, Count, "for");
+      if (!CLI)
+        return CLI.takeError();
+      (*CLI)->getLatch()->getTerminator()->setMetadata(
+          llvm::LLVMContext::MD_loop, loopID(Group));
+      auto After = OMP.applyWorkshareLoop(DbgLoc, *CLI, AllocaIP, false,
+                                          llvm::omp::OMP_SCHEDULE_Static);
+      if (!After)
+        return After.takeError();
+      B.restoreIP(*After);
+      if (Rest)
+        B.CreateBr(Rest);
+      return llvm::Error::success();
+    };
+    // What the region uses of the function is shared, as the rule of
+    // locality has it: the body writes nothing of it but array elements.
+    auto Share =
+        [&](IP, IP CodeGenIP, llvm::Value &, llvm::Value &Inner,
+            llvm::Value *&Repl) -> llvm::OpenMPIRBuilder::InsertPointOrErrorTy {
+      Repl = &Inner;
+      return CodeGenIP;
+    };
+    auto Fini = [](IP) { return llvm::Error::success(); };
+
+    // Too few iterations to pay for the threads: the region runs on the
+    // one that is here.
+    uint64_t Min = hasLoop(S->Body) ? 2 : CGM.Opts.ThreadsMin;
+    llvm::Value *Enough =
+        B.CreateICmpUGE(Count, llvm::ConstantInt::get(B.getInt64Ty(), Min));
+    llvm::Instruction *EntryEnd = EntryBB->getTerminatorOrNull();
+    IP OuterAlloca(EntryBB,
+                   EntryEnd ? EntryEnd->getIterator() : EntryBB->end());
+    llvm::OpenMPIRBuilder::LocationDescription Loc(B.saveIP(), DbgLoc);
+    auto After =
+        OMP.createParallel(Loc, OuterAlloca, {}, Region, Share, Fini, Enough,
+                           nullptr, llvm::omp::OMP_PROC_BIND_default, false);
+    RegionAllocaBB = nullptr;
+    if (!After)
+      Fatal(After.takeError());
+    B.restoreIP(*After);
   }
 
   /// What is emitted from here on comes from the source at \p Loc.
@@ -2238,6 +2390,9 @@ public:
         B.CreateUnreachable();
     }
     llvm::IRBuilder<>(EntryBB).CreateBr(StartBB);
+    // The regions of the `parallel for` become functions.
+    if (UsesThreads)
+      CGM.OMP->finalize(Fn);
   }
 };
 

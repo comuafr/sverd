@@ -413,6 +413,7 @@ class Cloner {
       N->CheckStep = F->CheckStep;
       N->CheckRange = F->CheckRange;
       N->Parallel = F->Parallel;
+      N->HasReduce = F->HasReduce;
       return N;
     }
     case hir::Stmt::SK_Break:

@@ -69,11 +69,18 @@ endif()
 target_compile_definitions(sverd PRIVATE
   SVERD_CLANG_RESOURCE_DIR="${LLVM_LIBRARY_DIR}/clang/${LLVM_VERSION_MAJOR}")
 target_link_libraries(sverd PUBLIC ${SVERD_CLANG_CPP})
+# -fthreads links the programs with the OpenMP runtime of LLVM.
+find_library(SVERD_OMP_LIB omp HINTS ${LLVM_LIBRARY_DIR})
+if(SVERD_OMP_LIB)
+  get_filename_component(SVERD_OMP_DIR ${SVERD_OMP_LIB} DIRECTORY)
+  target_compile_definitions(sverd PRIVATE SVERD_OMP_DIR="${SVERD_OMP_DIR}")
+endif()
 if(LLVM_LINK_LLVM_DYLIB)
   target_link_libraries(sverd PUBLIC LLVM)
 else()
   llvm_map_components_to_libnames(SVERD_LLVM_LIBS
-    core support passes target targetparser analysis native linker)
+    core support passes target targetparser analysis native linker
+    frontendopenmp)
   target_link_libraries(sverd PUBLIC ${SVERD_LLVM_LIBS})
 endif()
 

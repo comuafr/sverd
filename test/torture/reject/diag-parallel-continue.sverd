@@ -1,0 +1,6 @@
+// error: 'continue' is not allowed in a 'parallel for': the loop runs every iteration to its end
+// continue in a parallel loop (D50).
+fn main() -> i32 {
+    parallel for i in 0..10 { if i == 3 { continue; } }
+    return 0;
+}

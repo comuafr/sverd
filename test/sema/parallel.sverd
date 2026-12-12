@@ -20,8 +20,7 @@ fn good(x: View<f64, 1>, y: View<mut f64, 1>, a: View<mut f64, 2>, acc: &Acc) ->
         y[i] = t + acc.n as f64;
         let p: &mut f64 = &mut t;
         let f = [&mut t](k: f64) { };
-        for j in 0..3 { if j == 1 { break; } t += 1.0; }
-        if t < 0.0 { continue; }
+        for j in 0..3 { if j == 1 { break; } if j == 2 { continue; } t += 1.0; }
     }
     parallel for j in 0..a.extent(1), i in 0..a.extent(0) {
         a[i, j] = 0.0;
@@ -48,7 +47,8 @@ fn bad(x: View<mut f64, 1>, w: View<mut f64, 1>, acc: &mut Acc) -> Option<f64> {
         let p: &mut isize = &mut k; // expected-error {{cannot borrow 'k' as '&mut' in a 'parallel for': it is declared outside the loop, whose iterations may run in any order}}
         let f = [&mut k]() { }; // expected-error {{cannot capture 'k' by '&mut' in a 'parallel for': it is declared outside the loop}}
         let mut loc: isize = 0;
-        if i == 3 { break; } // expected-error {{'break' is not allowed in a 'parallel for'}}
+        if i == 3 { break; } // expected-error {{'break' is not allowed in a 'parallel for': the loop runs every iteration to its end}}
+        if i == 5 { continue; } // expected-error {{'continue' is not allowed in a 'parallel for': the loop runs every iteration to its end}}
         if i == 4 { return Option::None; } // expected-error {{'return' is not allowed in a 'parallel for'}}
         let h: f64 = try half(x[i]); // expected-error {{'try' is not allowed in a 'parallel for'}}
         // A variable of the body of the loop around is outside this one.

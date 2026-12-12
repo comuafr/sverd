@@ -4,7 +4,7 @@ fn f1(a: View<f32, 1>) -> f32 { let mut m = a[0]; reduce(max: m) for i in 0..a.l
 fn f2(a: View<f64, 1>) -> f64 { let mut m = 0.0; reduce(max: m) for i in 0..a.len() { m = max(m, a[i]); } return m; }
 fn f3(a: View<f64, 1>) -> f64 { let mut s = 10.0; reduce(+: s) for i in 0..a.len() step 2 { s += a[i]; } return s; }
 fn f4(a: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in a.len()-1..-1 step -3 { s += a[i]; } return s; }
-fn f5(a: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in 0..a.len() { if a[i] < 0.0 { continue; } s += a[i]; } return s; }
+fn f5(a: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in 0..a.len() { if a[i] >= 0.0 { s += a[i]; } } return s; }
 fn f6(a: View<f64, 1>) -> f64 { let mut s = 0.0; let mut t = 1.0; reduce(+: s) for i in 0..a.len() { s += a[i] * 2.0; } reduce(*: t) for i in 0..a.len() { t *= 1.0 + a[i] * 0.0; } return s + t; }
 fn f7(a: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in 0..a.len() { s -= a[i]; } return s; }
 fn f8(a: View<f64, 1>) -> f64 { let mut s = 0.0; reduce(+: s) for i in 0..a.len() { s += a[i] / 2.0; s += a[i]; } return s; }

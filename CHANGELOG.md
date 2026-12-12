@@ -1136,3 +1136,21 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Somme, minimum et maximum de flottants dans une même boucle ne sont pas vectorisés (le modèle de coût de LLVM refuse, même en AVX2) ; somme et minimum seuls le sont. Constaté, non traité.
 - Le message de `torture/reject/diag-reduce-twice` a changé (« is named twice in the reductions of this loop ») : le test suit.
 - `REDUCE_STRUCT` de RAJAPerf, qui motivait D48, n'est pas encore porté.
+
+### Tour 54
+
+**Demandé** : (suite de « oui aux deux, go ») les threads de `parallel for` ; puis, pendant le tour : « pop pop pop. Continue et break dans un parellel for c'est mort. Un paralle et un reduce ça va jusqu'au bout. Au programmeur de découper sa tâche ».
+
+**Fait** :
+- D49 : `-fthreads` et `-fthreads-min=<n>`. La première boucle d'un `parallel for` sans `reduce` devient une région OpenMP (`llvm::OpenMPIRBuilder`, partage statique), liée à `libomp`. En dessous du seuil (1000 itérations, 2 si le corps contient une boucle) elle reste sur un thread. La boucle de la région garde ses métadonnées : elle est toujours vectorisée.
+- D50 : `break` et `continue` refusés dans un `parallel for` et dans un `reduce(...) for` ; permis dans une boucle ordinaire du corps. Dix tests qui utilisaient `continue` dans ces boucles sont réécrits avec `if`.
+- Tests : `exec/threads` (cinq variantes, 1 à 4 threads, `-g`, sans `-fthreads`), `codegen/threads`, `sema/parallel`, `sema/reduce`, deux `torture/reject`. Vérification hors suite : les 51 programmes de test qui ont un `parallel for` donnent la même sortie avec `-fthreads -fthreads-min=2` sur 4 threads qu'en séquentiel, à `-O0` et `-O3` ; un panic dans une région arrête le programme avec son message.
+- Plan (§3.13, table §2, §13 point 35, M7), README, `CLAUDE.md`, CI (`libomp-dev`).
+
+**Écarts** :
+- J'ai lu « un parallel et un reduce ça va jusqu'au bout » comme : aucune sortie anticipée dans ces deux boucles. Si cela voulait dire que `parallel reduce` doit aussi être réparti sur les threads, ce n'est pas fait : une boucle à `reduce` reste séquentielle sous `-fthreads`.
+- Le plan disait « `continue` est permis » dans un `parallel for` : changé sur décision de l'auteur.
+- Le seuil est un nombre d'itérations, pas un coût. Un `parallel for` dans le corps d'un autre n'est pas réparti.
+- Deux threads qui paniquent en même temps écrivent chacun leur message.
+- Aucune mesure de l'accélération (pas de benchmark sur cette machine). Le débogueur que j'ai voulu lancer a été refusé ; la cause du plantage a été trouvée par réduction du cas.
+- La CI installe maintenant `libomp` ; non vérifiée avant le push.

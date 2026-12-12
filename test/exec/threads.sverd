@@ -1,0 +1,89 @@
+// `-fthreads` (plan §3.13, D49): the iterations of a `parallel for` are
+// shared out between threads by the OpenMP runtime. The results are those
+// of one thread, whatever the options.
+//
+// RUN: %sverdc -fthreads %s -o %t && env OMP_NUM_THREADS=4 %t | %FileCheck %s
+// RUN: %sverdc -O0 -fthreads %s -o %t.0 && env OMP_NUM_THREADS=4 %t.0 | %FileCheck %s
+// RUN: %sverdc -O3 -g -fthreads %s -o %t.3 && env OMP_NUM_THREADS=3 %t.3 | %FileCheck %s
+// RUN: %sverdc -fthreads %s -o %t.1 && env OMP_NUM_THREADS=1 %t.1 | %FileCheck %s --check-prefixes=CHECK,ONE
+// RUN: %sverdc %s -o %t.n && %t.n | %FileCheck %s --check-prefixes=CHECK,ONE
+
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+
+// Stands for `omp_get_thread_num`, without the runtime when the program
+// is built without threads: the address of a local tells the stacks apart.
+fn stack_mark() -> usize {
+    let x: i32 = 0;
+    unsafe { return (&x as *i32) as usize / 1048576; }
+}
+
+fn fill(a: View<mut f64, 1>, who: View<mut usize, 1>, c: f64) {
+    parallel for i in 0..a.len() {
+        let t = i as f64 * c;
+        if i % 7 == 3 { a[i] = 0.0; } else { a[i] = t + 1.0; }
+        who[i] = stack_mark();
+    }
+}
+
+// The first loop is shared out; the others of the nest run inside it.
+fn grid(g: View<mut f64, 2>) {
+    parallel for j in 0..g.extent(1), i in 0..g.extent(0) {
+        g[i, j] = (i + 10 * j) as f64;
+    }
+}
+
+// A body with a value to destroy, and a loop of its own.
+fn rows(out: View<mut f64, 1>, m: isize) {
+    parallel for r in 0..out.len() {
+        let mut tmp = Array::<f64, 1>::new(m);
+        for k in 0..m { tmp[k] = (r * k) as f64; }
+        let mut s = 0.0;
+        reduce(+: s) for k in 0..m { s += tmp[k]; }
+        out[r] = s;
+    }
+}
+
+// Too few iterations for threads: one thread, the same result.
+fn small(a: View<mut f64, 1>) {
+    parallel for i in 0..a.len() { a[i] = 2.0 * a[i]; }
+}
+
+// A reduction is not shared out yet.
+fn total(a: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    parallel reduce(+: s) for i in 0..a.len() { s += a[i]; }
+    return s;
+}
+
+fn main() -> i32 {
+    let n: isize = 200000;
+    let mut a = Array::<f64, 1>::new(n);
+    let mut w = Array::<usize, 1>::new(n);
+    fill(a.view_mut(), w.view_mut(), 2.0);
+    let mut stacks = 1;
+    for i in 1..n { if w[i] != w[i - 1] { stacks += 1; } }
+    // CHECK: fill 34285885713
+    unsafe { printf("fill %.0f\n", total(a.view())); }
+    // With one thread, one stack.
+    // ONE: stacks 1
+    unsafe { printf("stacks %d\n", stacks); }
+
+    let mut g = Array::<f64, 2>::new(30, 40);
+    grid(g.view_mut());
+    let mut gs = 0.0;
+    for j in 0..40, i in 0..30 { gs += g[i, j]; }
+    // CHECK: grid 251400
+    unsafe { printf("grid %.0f\n", gs); }
+
+    let mut o = Array::<f64, 1>::new(50);
+    rows(o.view_mut(), 20);
+    // CHECK: rows 232750
+    unsafe { printf("rows %.0f\n", total(o.view())); }
+
+    let mut b = Array::<f64, 1>::new(10);
+    for i in 0..10 { b[i] = i as f64; }
+    small(b.view_mut());
+    // CHECK: small 90
+    unsafe { printf("small %.0f\n", total(b.view())); }
+    return 0;
+}

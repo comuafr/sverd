@@ -2,15 +2,13 @@
 extern "C" { fn printf(fmt: *u8, ...) -> i32; }
 [[noinline]] fn scale(x: View<f32, 1>, y: View<mut f32, 1>) {
     parallel for i in 0..x.len() {
-        if x[i] != x[i] { y[i] = -1.0f32; continue; }
-        y[i] = x[i] * 0.5f32 + 0.25f32;
+        if x[i] != x[i] { y[i] = -1.0f32; } else { y[i] = x[i] * 0.5f32 + 0.25f32; }
     }
 }
 [[noinline]] fn total(x: View<f64, 1>) -> f64 {
     let mut s = 0.0;
     parallel reduce(+: s) for i in 0..x.len() {
-        if x[i] != x[i] { continue; }
-        s += x[i];
+        if x[i] == x[i] { s += x[i]; }
     }
     return s;
 }
