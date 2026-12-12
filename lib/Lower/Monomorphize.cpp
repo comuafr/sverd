@@ -355,8 +355,8 @@ class Cloner {
     }
     case hir::Expr::EK_Split: {
       const auto *S = cast<hir::SplitExpr>(E);
-      return Ctx.make<hir::SplitExpr>(expr(S->Base), expr(S->At), S->Checked,
-                                      ty(E->Ty, Loc), Loc);
+      return Ctx.make<hir::SplitExpr>(expr(S->Base), expr(S->At), S->Dim,
+                                      S->Checked, ty(E->Ty, Loc), Loc);
     }
     case hir::Expr::EK_Extent: {
       const auto *X = cast<hir::ExtentExpr>(E);

@@ -62,7 +62,7 @@ fn reassigned() {
     look(&a);
 }
 
-fn not_allowed(r: &Buf, m: &mut Two, arr: [2]Buf) {
+fn not_allowed(r: &Buf, [[replaces]] m: &mut Two, arr: [2]Buf) {
     let a = *r;                   // expected-error {{cannot move a value of type 'Buf' out of a reference}}
     let b = m.a;                  // expected-error {{cannot move a value of type 'Buf' out of a field}}
     let c = arr[0];               // expected-error {{cannot move a value of type 'Buf' out of an array element}}

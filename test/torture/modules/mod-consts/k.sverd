@@ -1,4 +1,4 @@
-pub struct P { a: i32, b: f64 }
+pub struct P { a: i32, pub b: f64 }
 pub enum E { X, Y, Z }
 pub const TAB: [3]i32 = [10, 20, 30];
 pub const ORG: P = P { a: 1, b: 2.5 };

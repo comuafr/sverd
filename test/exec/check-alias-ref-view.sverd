@@ -1,0 +1,17 @@
+// `-fcheck-alias` between a reference and a view of rank 1 is exact (plan
+// §3.4, D10): a reference to an element the strided view steps over passes,
+// one to an element of the view is caught.
+//
+// RUN: %sverdc -O0 -fcheck-alias %s -o %t
+// RUN: %not --crash %t 2>&1 | %FileCheck %s
+
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+[[noinline]] fn f(row: View<f64, 1, Strided>, p: &mut f64) -> f64 { *p = 1.0; return row[0]; }
+fn main() -> i32 {
+    let mut m = Array::<f64, 2>::new(3, 4);
+    unsafe { f(m[0, ..], &mut m[1, 1]); printf("apart\n"); }
+    unsafe { f(m[0, ..], &mut m[0, 2]); }
+    return 0;
+}
+// CHECK: apart
+// CHECK: panic: parameters 'row' and 'p' overlap, against the aliasing contract

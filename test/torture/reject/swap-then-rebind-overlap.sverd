@@ -1,0 +1,15 @@
+// swap exchanges the roots exactly: a view rebound to the other buffer afterwards overlaps again
+// error: arguments 1 and 2 may overlap: both refer to 'b' and one of them is mutable
+fn relax(u: View<f64, 1>, v: View<mut f64, 1>) {}
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(8);
+    let mut b = Array::<f64, 1>::new(8);
+    let mut front = a.view_mut();
+    let mut back = b.view_mut();
+    for it in 0..10 {
+        relax(front, back);
+        swap(&mut front, &mut back);
+        if it == 3 { back => a.view_mut(); }
+    }
+    return 0;
+}

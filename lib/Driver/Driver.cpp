@@ -96,6 +96,11 @@ fn unwrap_or<T>(o: Option<T>, other: T) -> T {
         Option::None => { return other; }
     }
 }
+fn swap<T>(a: &mut T, b: &mut T) where T: Copy {
+    let t = *a;
+    *a = *b;
+    *b = t;
+}
 [[pure]] fn is_ok<T, E>(r: &Result<T, E>) -> bool {
     match r {
         Result::Ok(_) => { return true; }

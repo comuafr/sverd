@@ -1,0 +1,4 @@
+// the attribute is for '&mut' parameters only
+// error: 'replaces' applies to a '&mut' parameter
+fn f([[replaces]] a: &Array<f64, 1>) -> f64 { return a[0]; }
+fn main() -> i32 { return 0; }

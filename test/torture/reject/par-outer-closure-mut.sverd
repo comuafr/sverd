@@ -1,0 +1,8 @@
+// a closure made outside a 'parallel for' that captured by '&mut' would write the same variable from every iteration
+// error: cannot use 'f' in a 'parallel for': it is declared outside the loop and holds a '&mut' reference
+fn main() -> i32 {
+    let mut n: i64 = 0;
+    let f = [&mut n]() { *n += 1; };
+    parallel for i in 0..8 { f(); }
+    return n as i32;
+}

@@ -36,6 +36,9 @@ struct Local {
   bool Mutable;
   bool IsParam;
   bool MayAlias;
+  /// `[[replaces]]`: the function may assign a move-only value through this
+  /// `&mut` parameter, which leaves the views of the old value dangling.
+  bool Replaces = false;
   /// A `bool` local that tells at run time whether this one still holds a
   /// value to destroy. Set by elaboration, for the locals whose state is
   /// not known statically at a point of destruction (plan §3.5).
@@ -514,17 +517,20 @@ public:
   static bool classof(const Expr *E) { return E->getKind() == EK_Subview; }
 };
 
-/// `x.split_at(k)`: the two views `x[.., ..k]` and `x[.., k..]`, cut along
-/// the last dimension, as a `Split` struct (plan §3.4). `Base` is as in
-/// ElementExpr and is evaluated once. With `Checked`, `0 <= k <= extent`
-/// is verified.
+/// `x.split_at(k)` or `x.split_at(k, d)`: the two views `x[.., ..k]` and
+/// `x[.., k..]`, cut along dimension `Dim` (the last one unless written),
+/// as a `Split` struct (plan §3.4). `Base` is as in ElementExpr and is
+/// evaluated once. With `Checked`, `0 <= k <= extent` is verified.
 class SplitExpr : public Expr {
 public:
   Expr *Base;
   Expr *At;
+  unsigned Dim;
   bool Checked;
-  SplitExpr(Expr *Base, Expr *At, bool Checked, Type *SplitTy, SourceLoc Loc)
-      : Expr(EK_Split, SplitTy, Loc), Base(Base), At(At), Checked(Checked) {}
+  SplitExpr(Expr *Base, Expr *At, unsigned Dim, bool Checked, Type *SplitTy,
+            SourceLoc Loc)
+      : Expr(EK_Split, SplitTy, Loc), Base(Base), At(At), Dim(Dim),
+        Checked(Checked) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Split; }
 };
 
@@ -762,6 +768,10 @@ public:
   bool IsCold = false;
   /// Declared `[[pure]]`, or the body of a lambda of such a function.
   bool IsPure = false;
+  /// For each declared parameter, `[[may_alias]]` and `[[replaces]]`: what
+  /// a call needs to know, also of a function without a body, which has
+  /// no `Params`.
+  std::vector<bool> ParamMayAlias, ParamReplaces;
   Effects Fx;
   /// The body of a lambda whose captures are all references: its first
   /// parameter, the closure, holds no value a result could point into.

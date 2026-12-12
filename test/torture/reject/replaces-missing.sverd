@@ -1,0 +1,8 @@
+// replacing a move-only value through a '&mut' parameter leaves the caller's views dangling: the parameter must say so
+// error: cannot replace a value of type 'Array<f64, 1>' through the parameter 'a': declare the parameter '[[replaces]]'
+fn reset(a: &mut Array<f64, 1>) { *a = Array::<f64, 1>::new(4); }
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(4);
+    reset(&mut a);
+    return 0;
+}

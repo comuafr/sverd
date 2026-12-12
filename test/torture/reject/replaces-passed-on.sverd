@@ -1,0 +1,9 @@
+// passing a '&mut' parameter on to a '[[replaces]]' parameter replaces through it as well
+// error: the call may replace what the parameter 'a' refers to: declare the parameter '[[replaces]]'
+fn reset([[replaces]] a: &mut Array<f64, 1>) { *a = Array::<f64, 1>::new(4); }
+fn pass(a: &mut Array<f64, 1>) { reset(a); }
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(4);
+    pass(&mut a);
+    return 0;
+}

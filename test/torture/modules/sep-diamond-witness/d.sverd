@@ -1,4 +1,4 @@
-pub struct Cell<T> { v: T }
+pub struct Cell<T> { pub v: T }
 pub concept Sz<T> { fn sz(x: &T) -> i32; }
 pub fn cell<T>(v: T) -> Cell<T> { return Cell::<T> { v: v }; }
 pub fn peek<T>(c: &Cell<T>) -> T where T: Copy { return c.v; }

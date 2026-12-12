@@ -4,5 +4,6 @@
 fn main() -> i32 {
     let mut u = [0i64, 0];
     let i: isize = 0;
-    return bb(&mut u[i], &u[i + 1]) as i32;
+    let j: isize = 1;
+    return bb(&mut u[i], &u[j]) as i32;
 }

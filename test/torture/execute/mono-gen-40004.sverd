@@ -58,7 +58,7 @@ fn csg<T>(x: &T) -> i64 where T: Cs { return cs(x); }
 fn csv<T>(x: T) -> i64 where T: Cs { return cs(&x); }
 fn tg<T>(x: &T) -> T::Tag where T: Cs { return tag(x); }
 fn tg2<T>(x: &T) -> Pair<T::Tag, T::Tag> where T: Cs { return Pair { a: tag(x), b: tag(x) }; }
-fn setpair<A, B>(p: &mut Pair<A, B>, a: A, b: B) { p.a = a; p.b = b; }
+fn setpair<A, B>([[replaces]] p: &mut Pair<A, B>, a: A, b: B) { p.a = a; p.b = b; }
 fn setarr<T, N: isize>(a: &mut [N]T, i: isize, v: T) where T: Copy { a[i] = v; }
 fn bump<T>(x: &mut T, y: T) -> T where T: Copy { let o = *x; *x = y; return o; }
 fn apply<T, U, F>(f: F, x: T) -> U where F: fn(T) -> U { return f(x); }

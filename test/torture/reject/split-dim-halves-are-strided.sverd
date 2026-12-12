@@ -1,0 +1,9 @@
+// the halves of a cut along the first dimension have gaps: they are not contiguous views
+// error: expected 'View<f64, 2>', found 'View<mut f64, 2, Strided>'
+fn f(v: View<f64, 2>) {}
+fn main() -> i32 {
+    let mut m = Array::<f64, 2>::new(4, 3);
+    let s = m.split_at(1, 0);
+    f(s.left);
+    return 0;
+}

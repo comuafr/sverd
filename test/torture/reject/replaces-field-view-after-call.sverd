@@ -1,0 +1,10 @@
+// the same through a field: the struct that holds the array is what the views refer to
+// error: use of 'v' after 'g', which it refers to, was assigned
+struct Grid { a: Array<f64, 1>, n: isize }
+fn regrid([[replaces]] g: &mut Grid) { g.a = Array::<f64, 1>::new(8); g.n = 8; }
+fn main() -> i32 {
+    let mut g = Grid { a: Array::<f64, 1>::new(4), n: 4 };
+    let v = g.a.view();
+    regrid(&mut g);
+    return v[0] as i32;
+}

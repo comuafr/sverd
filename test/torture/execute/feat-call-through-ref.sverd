@@ -1,0 +1,16 @@
+// a call through a reference to a closure or to a function value dereferences by itself
+fn twice(x: i32) -> i32 { return 2 * x; }
+fn main() -> i32 {
+    let k: i32 = 3;
+    let mut n: i32 = 0;
+    let add = [k](x: i32) -> i32 { return x + k; };
+    let inc = [&mut n]() { *n += 1; };
+    let ra = &add;
+    let rr = &ra;
+    let ri = &inc;
+    let f: fn(i32) -> i32 = twice;
+    let rf = &f;
+    ri(); ri();
+    if ra(1) != 4 || rr(2) != 5 || rf(5) != 10 || n != 2 { return 1; }
+    return 0;
+}

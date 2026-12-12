@@ -825,6 +825,9 @@ void Sema::declareFunctions(TranslationUnit &TU) {
           !P->Ty->isError())
         Diags.error(P->Loc,
                     "'may_alias' applies to a reference or view parameter");
+      if (auto *RT = dyn_cast<ReferenceType>(P->Ty);
+          P->Replaces && !(RT && RT->isMut()) && !P->Ty->isError())
+        Diags.error(P->Loc, "'replaces' applies to a '&mut' parameter");
       if (F->IsExternC && P->Ty->isAggregate())
         Diags.error(P->Loc, "passing " + quote(P->Ty) +
                                 " by value to C is not supported yet");
@@ -955,6 +958,80 @@ void Sema::declareFunctions(TranslationUnit &TU) {
   }
 }
 
+/// The bytes a value of type \p T takes where it is declared, roughly;
+/// saturates at \p Cap, 0 when it depends on a parameter.
+static uint64_t roughSize(const Type *T, uint64_t Cap, unsigned Depth = 0) {
+  if (!T || Depth > 64)
+    return 0;
+  if (const auto *A = dyn_cast<ArrayType>(T)) {
+    if (!A->hasKnownSize())
+      return 0;
+    uint64_t E = roughSize(A->getElement(), Cap, Depth + 1);
+    uint64_t N = A->getSize();
+    return E && N > Cap / E ? Cap : E * N;
+  }
+  if (const auto *S = dyn_cast<StructType>(T)) {
+    uint64_t Sum = 0;
+    for (const FieldDecl *F : S->getDecl()->Fields)
+      Sum = std::min(Cap, Sum + roughSize(F->Ty, Cap, Depth + 1));
+    return Sum;
+  }
+  if (const auto *E = dyn_cast<EnumType>(T)) {
+    uint64_t Max = 0;
+    for (const auto &V : E->getDecl()->Variants) {
+      uint64_t Sum = 0;
+      for (const Type *P : V.Payload)
+        Sum = std::min(Cap, Sum + roughSize(P, Cap, Depth + 1));
+      Max = std::max(Max, Sum);
+    }
+    return std::min(Cap, Max + 8);
+  }
+  if (isa<DescriptorType>(T))
+    return 8 * (1 + cast<DescriptorType>(T)->getRank());
+  if (T->isDependent() || T->isError())
+    return 0;
+  return 8;
+}
+
+/// Whether a value of type \p T holds a `&mut` reference, through which a
+/// call could write to what it designates.
+static bool holdsMutRef(const Type *T, std::set<const Type *> &Seen) {
+  if (!T || !Seen.insert(T).second)
+    return false;
+  if (const auto *R = dyn_cast<ReferenceType>(T))
+    return R->isMut() || holdsMutRef(R->getPointee(), Seen);
+  if (const auto *A = dyn_cast<ArrayType>(T))
+    return holdsMutRef(A->getElement(), Seen);
+  if (const auto *D = dyn_cast<DescriptorType>(T))
+    return holdsMutRef(D->getElement(), Seen);
+  if (const auto *S = dyn_cast<StructType>(T)) {
+    for (const FieldDecl *F : S->getDecl()->Fields)
+      if (holdsMutRef(F->Ty, Seen))
+        return true;
+    return false;
+  }
+  if (const auto *E = dyn_cast<EnumType>(T)) {
+    for (const auto &V : E->getDecl()->Variants)
+      for (const Type *P : V.Payload)
+        if (holdsMutRef(P, Seen))
+          return true;
+  }
+  return false;
+}
+
+/// Whether a variable of type \p T from outside a `parallel for` cannot be
+/// used in it at all: it holds a `&mut` reference, other than a `&mut` to
+/// an array, which is how the loop writes its elements.
+static bool lendsWrites(const Type *T) {
+  if (!T)
+    return false;
+  std::set<const Type *> Seen;
+  if (auto *RT = dyn_cast<ReferenceType>(T);
+      RT && isa<DescriptorType>(RT->getPointee()))
+    return holdsMutRef(RT->getPointee(), Seen);
+  return holdsMutRef(T, Seen);
+}
+
 void Sema::checkParallelWrite(const Expr *E, bool IsAssignment) {
   if (ParallelFrames.empty())
     return;
@@ -984,6 +1061,9 @@ void Sema::checkParallelWrite(const Expr *E, bool IsAssignment) {
       return;
     if (It->Reductions.count(V))
       continue;
+    // Its use was reported already.
+    if (lendsWrites(V->Ty))
+      return;
     Diags.error(E->Loc,
                 Twine(IsAssignment ? "cannot write to '" : "cannot borrow '") +
                     V->Name + (IsAssignment ? "'" : "' as '&mut'") +
@@ -1164,6 +1244,11 @@ Type *Sema::argumentHint(Type *P) {
   if (auto *A = dyn_cast<ArrayType>(P); A && !A->getElement()->isDependent())
     return P;
   return nullptr;
+}
+
+bool Sema::fieldHidden(const StructDecl *S, const FieldDecl *F) const {
+  const ModuleInfo *Home = S->origin()->Module;
+  return MultiModule && CurModule && Home && Home != CurModule && !F->IsPub;
 }
 
 void Sema::dropHidden(std::vector<FunctionDecl *> &Fns) const {
@@ -1868,6 +1953,13 @@ void Sema::checkStmt(Stmt *S) {
     }
     Tries.finish(V->Init);
     declareVar(V);
+    // A local lives on the stack, whose size the language does not know
+    // (plan §3.6): past 1 MiB, say so where it is declared.
+    if (const uint64_t Limit = 1 << 20; roughSize(V->Ty, Limit + 1) > Limit)
+      Diags.warning(V->Loc, "'" + V->Name +
+                                "' takes more than 1 MiB of the "
+                                "stack, which may overflow; an 'Array' is "
+                                "allocated on the heap");
     return;
   }
   case Stmt::SK_Expr: {
@@ -2886,6 +2978,19 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
         return Ctx.getError();
       }
       N->Var = V;
+      // In a `parallel for`, a value from outside that holds a `&mut`
+      // reference would let any call write outside the loop (a closure
+      // that captured by `&mut`, a struct with a `&mut` field). A `&mut`
+      // to an array is how the loop writes its elements.
+      if (!ParallelFrames.empty() && !ParallelFrames.back().Locals.count(V) &&
+          lendsWrites(V->Ty)) {
+        Diags.error(E->Loc,
+                    "cannot use '" + N->Name +
+                        "' in a 'parallel for': it is declared outside "
+                        "the loop and holds a '&mut' reference, through "
+                        "which two iterations could write to the same "
+                        "variable");
+      }
       if (auto It = ReduceVars.find(V);
           It != ReduceVars.end() && !ReduceUses.count(E)) {
         Diags.error(E->Loc, "in a loop that reduces it with '" +
@@ -3066,6 +3171,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
                               S->getDecl()->Name + "'");
       return Ctx.getError();
     }
+    if (fieldHidden(S->getDecl(), F->Field))
+      Diags.error(E->Loc, "the field '" + F->Name + "' of struct '" +
+                              S->getDecl()->Name + "' is private to module '" +
+                              S->getDecl()->origin()->Module->Name + "'");
     return F->Field->Ty;
   }
   case Expr::EK_Cast: {
@@ -3409,8 +3518,10 @@ Type *Sema::checkAssign(AssignExpr *A) {
   }
   // An array a call has just made is moved into an `Array`, which takes
   // its extents, as an allocatable does in Fortran.
+  // A function of `math` makes no array: it applies to the elements.
   bool Moves = A->Rebind || isa<HeapArrayType>(LT) && !A->HasOp &&
-                                isa<CallExpr>(ignoreParens(A->RHS));
+                                isa<CallExpr>(ignoreParens(A->RHS)) &&
+                                !isElementwiseOp(ignoreParens(A->RHS));
   if (isa<DescriptorType>(LT) && !Moves)
     return checkArrayAssign(A, LT, IsSection);
   bool Writable =
@@ -5234,6 +5345,10 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
       Diags.error(F.Loc, "field '" + F.Name + "' is initialized twice");
       check(F.Value, nullptr);
     } else {
+      if (fieldHidden(S, FD))
+        Diags.error(F.Loc, "the field '" + F.Name + "' of struct '" + L->Name +
+                               "' is private to module '" +
+                               S->origin()->Module->Name + "'");
       expectType(F.Value, FD->Ty);
     }
   }
@@ -5641,6 +5756,19 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
 
 /// `f(args)` where `f` is a value of a function type.
 Type *Sema::checkIndirectCall(CallExpr *E, Type *CalleeTy) {
+  // Through references, as for a callable type parameter: `f(x)` with
+  // `f: &closure` or `f: &fn(...)` is `(*f)(x)`.
+  while (auto *RT = dyn_cast<ReferenceType>(CalleeTy)) {
+    Type *To = RT->getPointee();
+    auto *ST = dyn_cast<StructType>(To);
+    if (!isa<FunctionType>(To) && !isa<ReferenceType>(To) &&
+        !(ST && ST->getDecl()->ClosureOf))
+      break;
+    auto *D = Ctx.make<DerefExpr>(E->Callee->Loc, E->Callee);
+    D->Ty = To;
+    E->Callee = D;
+    CalleeTy = To;
+  }
   auto *FT = dyn_cast<FunctionType>(CalleeTy);
   // A closure is called directly: its type tells which lambda made it.
   LambdaExpr *Closure = nullptr;
@@ -5760,6 +5888,9 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
                                   DescriptorType *D) {
   llvm::StringRef Name = Callee->Name;
   unsigned Expected = Name == "extent" || Name == "split_at" ? 1 : 0;
+  // `x.split_at(k, d)` cuts along dimension `d`.
+  if (Name == "split_at" && E->Args.size() == 2)
+    Expected = 2;
   if (E->Args.size() != Expected) {
     Diags.error(E->Loc, "'" + Name + "' expects " + Twine(Expected) +
                             (Expected == 1 ? " argument, " : " arguments, ") +
@@ -5788,6 +5919,24 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
     expectType(E->Args[0], Ctx.getISize());
     if (auto C = evalConstInt(E->Args[0]); C && *C < 0)
       Diags.error(E->Args[0]->Loc, "position " + Twine(*C) + " is negative");
+    E->SplitDim = D->getRank() - 1;
+    if (E->Args.size() == 2) {
+      // The type of the halves depends on it: a constant.
+      expectType(E->Args[1], Ctx.getISize());
+      auto Dim = evalConstInt(E->Args[1]);
+      if (!Dim) {
+        if (!E->Args[1]->Ty->isError())
+          Diags.error(E->Args[1]->Loc,
+                      "the dimension 'split_at' cuts must be a constant");
+        return Ctx.getError();
+      }
+      if (*Dim < 0 || *Dim >= int64_t(D->getRank())) {
+        Diags.error(E->Args[1]->Loc, "dimension " + Twine(*Dim) +
+                                         " is out of bounds for " + quote(D));
+        return Ctx.getError();
+      }
+      E->SplitDim = unsigned(*Dim);
+    }
   }
   if (Temporary) {
     Diags.error(E->Loc, "cannot take a view of a temporary array");
@@ -5795,12 +5944,15 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
   }
   if (Name == "split_at") {
     // The two halves are writable when the elements of the receiver are,
-    // as for a sub-view. The cut is along the last dimension, which keeps
-    // the layout.
+    // as for a sub-view. A cut along the last dimension keeps the layout;
+    // along another, the halves have gaps (`Strided`).
     E->Builtin = BuiltinFn::SplitAt;
     bool Mut = V ? V->isMut() : isMutableContainer(Callee->Base);
-    return Ctx.getSplit(Ctx.getView(D->getElement(), Mut, D->getRank(),
-                                    V ? V->getLayout() : ViewLayout::ColMajor));
+    ViewLayout Layout = E->SplitDim + 1 != D->getRank() ? ViewLayout::Strided
+                        : V                             ? V->getLayout()
+                                                        : ViewLayout::ColMajor;
+    return Ctx.getSplit(
+        Ctx.getView(D->getElement(), Mut, D->getRank(), Layout));
   }
   if (Name == "view") {
     E->Builtin = BuiltinFn::View;
@@ -5914,8 +6066,8 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     // `T::zero()`: a function a concept of `T` requires of the type
     // itself.
     Name = Ctx.intern((Path->Qualifier + "::" + Path->Name).str());
-    Candidates =
-        slotsNamed(Path->Name, TypeScope[Path->Qualifier], /*Associated=*/true);
+    Candidates = slotsNamed(Path->Name, TypeScope[Path->Qualifier],
+                            /*Associated=*/true);
     if (Candidates.empty()) {
       Diags.error(Path->NameLoc, "no function '" + Path->Name +
                                      "' among what the concepts of '" +

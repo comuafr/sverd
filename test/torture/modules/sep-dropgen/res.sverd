@@ -1,4 +1,4 @@
-pub struct Guard { id: i32 }
+pub struct Guard { pub id: i32 }
 pub fn mkg(id: i32) -> Guard { return Guard { id: id }; }
 fn drop(g: &mut Guard) { note(g.id); }
 extern "C" { fn putchar(c: i32) -> i32; }

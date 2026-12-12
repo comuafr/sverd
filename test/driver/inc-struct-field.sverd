@@ -2,7 +2,7 @@
 // RUN: cp %S/Inputs/inc/m1.sverd %S/Inputs/inc/m2.sverd %S/Inputs/inc/m3.sverd %t.d/src
 // RUN: cp %s %t.d/src/main.sverd
 // RUN: %S/Inputs/inc/inc.sh %sverdc %t.d | %FileCheck %s --check-prefix=FIRST
-// RUN: sed -i 's|S_m3 { a: i32, b: i32 }|S_m3 { a: i32 }|' %t.d/src/m3.sverd
+// RUN: sed -i 's|S_m3 { pub a: i32, pub b: i32 }|S_m3 { pub a: i32 }|' %t.d/src/m3.sverd
 // RUN: sed -i 's| + x.b||' %t.d/src/m3.sverd
 // RUN: sed -i 's|a: n, b: 2|a: n|' %t.d/src/m3.sverd
 // RUN: sed -i 's| + s.b||' %t.d/src/m3.sverd
@@ -10,7 +10,7 @@
 // RUN: sed -i 's|S_m3 { a: \([0-9]*\), b: 3 }|S_m3 { a: \1 }|' %t.d/src/m1.sverd
 // RUN: sed -i 's|S_m3 { a: \([0-9]*\), b: 3 }|S_m3 { a: \1 }|' %t.d/src/m2.sverd
 // RUN: %S/Inputs/inc/inc.sh %sverdc %t.d | %FileCheck %s --check-prefix=S2
-// RUN: sed -i 's|S_m3 { a: i32 }|S_m3 { a: i32, b: i32 }|' %t.d/src/m3.sverd
+// RUN: sed -i 's|S_m3 { pub a: i32 }|S_m3 { pub a: i32, pub b: i32 }|' %t.d/src/m3.sverd
 // RUN: sed -i 's|x.a \* 1;|x.a * 1 + x.b;|' %t.d/src/m3.sverd
 // RUN: sed -i 's|a: n }|a: n, b: 2 }|' %t.d/src/m3.sverd
 // RUN: sed -i 's|s.a; }|s.a + s.b; }|' %t.d/src/m3.sverd

@@ -1,0 +1,8 @@
+// the dimension a split cuts gives the type of its halves
+// error: the dimension 'split_at' cuts must be a constant
+fn main() -> i32 {
+    let mut m = Array::<f64, 2>::new(4, 3);
+    let d: isize = 0;
+    let a = m.split_at(1, d);
+    return 0;
+}

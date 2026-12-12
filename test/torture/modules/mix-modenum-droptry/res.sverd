@@ -1,5 +1,5 @@
 extern "C" { fn printf(fmt: *u8, ...) -> i32; }
-pub struct Tag { id: i32 }
+pub struct Tag { pub id: i32 }
 fn drop(t: &mut Tag) { unsafe { printf("~%d ", t.id); } }
 pub enum Slot { Free, Held(Tag), Pair(Tag, Tag) }
 pub enum Miss { Empty, Busy(i32) }

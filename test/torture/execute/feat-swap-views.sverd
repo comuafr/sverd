@@ -1,0 +1,22 @@
+// swap of the prelude exchanges two views and what the compiler knows of them: the two buffers of a relaxation stay apart, turn after turn
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+[[noinline]] fn relax(u: View<f64, 1>, v: View<mut f64, 1>) {
+    for i in 1..u.len() - 1 { v[i] = 0.5 * (u[i - 1] + u[i + 1]); }
+}
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(8);
+    let mut b = Array::<f64, 1>::new(8);
+    a[7] = 8.0; b[7] = 8.0;
+    let mut front = a.view_mut();
+    let mut back = b.view_mut();
+    for it in 0..10 {
+        relax(front, back);
+        swap(&mut front, &mut back);
+    }
+    relax(front, back[..]);
+    unsafe { printf("%g %g\n", front[6], back[6]); }
+    let mut x: i32 = 1; let mut y: i32 = 2;
+    swap(&mut x, &mut y);
+    if x != 2 || y != 1 { return 1; }
+    return 0;
+}

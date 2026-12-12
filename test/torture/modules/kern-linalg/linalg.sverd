@@ -1,5 +1,5 @@
 // library: dense kernels, pub struct with array fields, private helper
-pub struct Lu { n: isize, a: Array<f64, 2>, ok: bool }
+pub struct Lu { pub n: isize, a: Array<f64, 2>, ok: bool }
 fn pivot_ok(x: f64) -> bool { return abs(x) > 1e-12; }
 pub fn factor(m: View<f64, 2>) -> Lu {
   let n = m.extent(0);

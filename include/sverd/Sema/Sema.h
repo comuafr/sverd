@@ -102,6 +102,9 @@ class Sema {
                                                 llvm::StringRef Name);
   /// Removes the functions of `impl` blocks of other modules that are not
   /// `pub`.
+  /// Whether the field \p F of \p S is one the current module cannot
+  /// name: declared without `pub` in another module (plan §3.14).
+  bool fieldHidden(const StructDecl *S, const FieldDecl *F) const;
   void dropHidden(std::vector<FunctionDecl *> &Fns) const;
   /// What the type \p P of a parameter tells an argument before the call
   /// is resolved: nothing when it depends on a type parameter, except for

@@ -1,0 +1,26 @@
+// indices the compiler proves distinct: the same expression plus two constants
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+[[noinline]] fn copy(w: View<i64, 1>, v: View<mut i64, 1>) { for i in 0..min(w.len(), v.len()) { v[i] = w[i] + 1; } }
+[[noinline]] fn col(w: View<f64, 1>, v: View<mut f64, 1>) { for i in 0..w.len() { v[i] = 2.0 * w[i]; } }
+[[noinline]] fn el(p: &mut i64, v: View<mut i64, 1>) { *p = v[0]; v[0] = 0; }
+[[noinline]] fn sw(p: &mut i64, q: &mut i64) { let t = *p; *p = *q; *q = t; }
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    let mut m = Array::<f64, 2>::new(4, 4);
+    for i in 0..8 { a[i] = i as i64; }
+    for i in 0..4 { m[i, 1] = i as f64; }
+    let k: isize = 3;
+    let j: isize = 1;
+    copy(a[..k], a[k + 1..]);
+    copy(a[..k - 1], a[k..]);
+    col(m[.., j], m[.., j + 1]);
+    el(&mut a[k], a[k + 1..]);
+    el(&mut a[0], a[1..]);
+    sw(&mut a[k], &mut a[k + 1]);
+    sw(&mut a[k - 1], &mut a[k + 2]);
+    let v = a.view_mut();
+    el(&mut v[k], v[..k]);
+    for i in 0..8 { unsafe { printf("%ld ", a[i]); } }
+    unsafe { printf("%g %g\n", m[2, 2], m[3, 2]); }
+    return 0;
+}

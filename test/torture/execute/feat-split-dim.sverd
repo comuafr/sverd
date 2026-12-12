@@ -1,0 +1,15 @@
+// split_at(k, d) cuts along any dimension: the first row is read while the others are written
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+[[noinline]] fn add_rows(src: View<f64, 2, Strided>, dst: View<mut f64, 2, Strided>) {
+    for j in 0..dst.extent(1) { for i in 0..dst.extent(0) { dst[i, j] += src[0, j]; } }
+}
+fn main() -> i32 {
+    let mut m = Array::<f64, 2>::new(4, 3);
+    for j in 0..3 { for i in 0..4 { m[i, j] = (10 * i + j) as f64; } }
+    let s = m.split_at(1, 0);
+    add_rows(s.left, s.right);
+    for i in 0..4 { unsafe { printf("%g %g %g\n", m[i, 0], m[i, 1], m[i, 2]); } }
+    let t = m.split_at(2);
+    unsafe { printf("%d %d\n", t.left.extent(1) as i32, t.right.extent(1) as i32); }
+    return 0;
+}

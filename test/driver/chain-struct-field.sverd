@@ -4,7 +4,7 @@
 // RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIRST
 // RUN: %t | %FileCheck %s --check-prefix=FIRSTR
 // RUN: %sverdc  %t.d/src/main.sverd -o %t.clean && %t.clean > %t.c.out && %t > %t.i.out && cmp %t.i.out %t.c.out
-// RUN: sed -i "s|x: i32 }|x: i32, y: i32 }|" %t.d/src/lib.sverd
+// RUN: sed -i "s|x: i32 }|x: i32, pub y: i32 }|" %t.d/src/lib.sverd
 // RUN: %not %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t.fail 2>&1 | %FileCheck %s --check-prefix=FIELD
 // RUN: sed -i "s|P { x: 3 }|P { x: 3, y: 4 }|" %t.d/src/main.sverd
 // RUN: %sverdc -v  --build-dir %t.d/b %t.d/src/main.sverd -o %t 2>&1 | %FileCheck %s --check-prefix=FIXED

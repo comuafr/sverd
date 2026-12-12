@@ -1,4 +1,4 @@
-pub struct Pt { x: i32, y: i32 }
+pub struct Pt { pub x: i32, y: i32 }
 impl Pt {
     fn secret() -> i32 { return 40; }
     fn bump(p: &mut Pt) { p.x += Pt::secret(); }

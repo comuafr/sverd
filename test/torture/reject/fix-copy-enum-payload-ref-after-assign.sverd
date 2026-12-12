@@ -1,0 +1,10 @@
+// rule 3 holds for an enum without destructor too: a reference to the payload of one variant must not see another variant
+// error: use of 'x' after 'r', which it refers to, was assigned
+enum E { A(i32), B(f64) }
+fn f(r: &mut E) -> i32 {
+    match r {
+        E::A(x) => { *r = E::B(2.0); *x = 7; return *x; }
+        E::B(y) => { return 0; }
+    }
+}
+fn main() -> i32 { let mut e = E::A(1); return f(&mut e); }

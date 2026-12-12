@@ -1,0 +1,6 @@
+// error: dimension 2 is out of bounds for 'Array<f64, 2>'
+fn main() -> i32 {
+    let mut m = Array::<f64, 2>::new(4, 3);
+    let b = m.split_at(1, 2);
+    return 0;
+}

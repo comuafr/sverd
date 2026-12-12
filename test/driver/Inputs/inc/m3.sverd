@@ -2,7 +2,7 @@ extern "C" { fn printf(fmt: *u8, ...) -> i32; }
 pub const C_m3: i32 = 43;
 const fn cf_m3(a: i32) -> i32 { return a + 53; }
 pub const CC_m3: i32 = cf_m3(2) + C_m3;
-pub struct S_m3 { a: i32, b: i32 }
+pub struct S_m3 { pub a: i32, pub b: i32 }
 fn drop(s: &mut S_m3) { unsafe { printf("~m3_0:%d ", s.a); } }
 pub enum E_m3 { A, B(i32), C }
 pub concept Sh_m3<T> { fn area(x: &T) -> i32; }

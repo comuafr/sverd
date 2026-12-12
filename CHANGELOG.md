@@ -1021,3 +1021,26 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Le rapport est sur une branche à part (`ci-report`, un seul commit, réécrit à chaque fois) et non committé dans `README.md` : la page d'accueil l'affiche par une image, et `main` ne reçoit aucun commit du robot.
 - Le tableau n'apparaît qu'après le premier passage réussi du workflow sur `main`.
+
+### Tour 47
+
+**Demandé** : « suis tes recommandations, elles me vont et continue ».
+
+**Fait** (les recommandations de §13, devenues décisions D40 à D46 ; §13, table §2, §3.4, §3.11, §3.13 et §3.14 du plan mis à jour) :
+- Point 23, `[[replaces]]` (D41) : attribut de paramètre. Remplacer une valeur move-only à travers un paramètre `&mut`, ou le passer à un paramètre `[[replaces]]`, est refusé sans lui ; à l'appel, les vues et références vers l'argument meurent comme après une affectation. Refusé dans une lambda ; une telle fonction comme valeur « is not supported yet ». L'attribut passe par l'interface d'un module (`hir::Function::ParamReplaces`, qui sert aussi à `[[may_alias]]` sur une fonction importée, ignoré jusque-là). 61 tests existants ont reçu l'attribut là où le compilateur le demandait.
+- Point 26 (D40) : la règle 3 sur l'affectation vaut pour tout enum à charge.
+- Point 25 (D42) : dans un `parallel for`, une variable de dehors dont le type contient une `&mut` est refusée (closure qui capture en `&mut`, référence passée à une fonction), sauf une `&mut` vers un tableau.
+- Point 31 (D45) : `swap` dans le prélude, dont l'élaboration connaît l'effet sur les racines (le double tampon s'écrit `relax(front, back); swap(&mut front, &mut back);` dans une boucle) ; `x.split_at(k, d)` le long de toute dimension ; indices et bornes prouvés distincts à une constante près, élément contre section compris.
+- Point 29 : appel à travers `&closure` et `&fn(...)`. Point 30 : `fma`, `min`, `max`, `pow`, `hypot` élément par élément (ils l'étaient déjà dans une expression ; ce qui manquait était le cas où le résultat va dans un `Array`, pris pour un move).
+- Point 27 (D43) : avertissement localisé pour une variable locale de plus de 1 MiB. Point 28 (D44) : champs privés au module, `pub` honoré ; les modules des tests ont reçu `pub` sur les champs lus d'ailleurs.
+- Point 32 : le test exact de `-fcheck-alias` vaut entre une référence et une vue de rang 1.
+- Points 4, 5, 6, 7, 10, 21, 22, 24 : tranchés dans le plan, sans changement de code (D46 ; la phrase de §3.11 sur la contraction corrigée).
+- Tests : 28 nouveaux (`torture/execute/feat-*`, `torture/reject/replaces-*`, `par-outer-*`, `swap-*`, `offsets-*`, `split-dim-*`, `fix-copy-enum-payload-ref-after-assign`, `sema/stack-size`, `modules/private-fields`, `modules/replaces`, `exec/check-alias-ref-view`). 2326 tests, tous verts.
+
+**Écarts** :
+- « continue » (la suite de la roadmap, M5 morceaux 3 `import c` et 4 thunks) n'est pas commencé dans ce tour.
+- Point 23 : `fn setv(h: &mut H) { h.v => h.arr.view(); }` (un détenteur de lui-même fabriqué chez l'appelant) reste accepté. Point 25 : la variable d'un `reduce` lue à travers une `&s` prise avant la boucle reste acceptée. Les deux sont notés dans §13.
+- Point 31 : restent à `unsafe` ou à une réécriture `swap(&mut v[i], &mut v[j])` avec `i`, `j` quelconques, le repli générique, `f(g(x))` vers une référence, une ligne passée pour une vue contiguë.
+- `test/torture/reject/ctr-runtime-positions.sverd` testait `&mut u[i]` contre `&u[i + 1]`, maintenant prouvés distincts : il utilise deux variables `i` et `j`.
+- Le seuil de 1 MiB (point 27) et le nom `[[replaces]]` sont mes choix, non discutés avec l'auteur. `split_at` avec trois arguments dit encore « expects 1 argument ».
+- Points 8, 11, 12, 13, 14 : inchangés, toujours ouverts.

@@ -1,0 +1,21 @@
+// A field is private to the module of its struct unless it is `pub` (plan
+// §3.14, D44): other modules neither read it, write it, nor give it in a
+// literal.
+//
+// RUN: %sverdc --verify -I %S/Inputs %s
+
+import priv;
+
+struct Mine { x: i32 }
+
+fn main() -> i32 {
+    let mut a = open_account(1);
+    let m = Mine { x: 2 };        // in its own module: fine
+    a.id = m.x;
+    let b = a.balance;            // expected-error {{the field 'balance' of struct 'Account' is private to module 'priv'}}
+    a.balance = 5;                // expected-error {{the field 'balance' of struct 'Account' is private to module 'priv'}}
+    let c = Account { id: 1, balance: 2 }; // expected-error {{the field 'balance' of struct 'Account' is private to module 'priv'}}
+    let w = wrap(3);
+    let d = w.open + w.closed;    // expected-error {{the field 'closed' of struct 'Wrap<isize>' is private to module 'priv'}}
+    return balance(&a) as i32;
+}

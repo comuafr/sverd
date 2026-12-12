@@ -1,0 +1,16 @@
+// fma, min, max, pow and hypot apply to the elements of arrays, also when the result goes to an Array
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(4);
+    let mut b = Array::<f64, 1>::new(4);
+    let mut c = Array::<f64, 1>::new(4);
+    for i in 0..4 { a[i] = i as f64; b[i] = 2.0; }
+    c = fma(a, b, c);
+    c = max(a, b);
+    c = min(a, 1.5);
+    c = pow(a, 2.0);
+    c = hypot(a, b);
+    c = max(a, b) + sqrt(a);
+    unsafe { printf("%g %g %g %g\n", c[0], c[1], c[2], c[3]); }
+    return 0;
+}

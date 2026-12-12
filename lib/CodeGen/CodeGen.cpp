@@ -1069,15 +1069,15 @@ class CodeGenFunction {
     storeView(Dest, V, Data, Extents, Strides);
   }
 
-  /// The two halves of `x.split_at(k)`: the same extents and strides but
-  /// along the last dimension, cut at `k`.
+  /// The two halves of `x.split_at(k, d)`: the same extents and strides
+  /// but along dimension `d`, cut at `k`.
   void emitSplit(const hir::SplitExpr *E, Address Dest) {
     const auto *D = cast<DescriptorType>(E->Base->Ty);
     const StructDecl *SD = cast<StructType>(E->Ty)->getDecl();
     const ViewType *V = SD->SplitOf;
     Address Desc = emitContainer(E->Base);
     llvm::Value *At = emitScalar(E->At);
-    unsigned Last = D->getRank() - 1;
+    unsigned Last = E->Dim;
     llvm::SmallVector<llvm::Value *, 4> Extents, Strides;
     for (unsigned I = 0; I != D->getRank(); ++I) {
       Extents.push_back(loadDesc(Desc, D, 1 + I, "extent"));
@@ -1224,21 +1224,36 @@ class CodeGenFunction {
     llvm::Value *Disjoint =
         B.CreateNot(B.CreateAnd(NonEmpty, B.CreateAnd(Overlap, Certain)));
     // Two views of rank 1 are arithmetic progressions of elements: the
-    // runtime intersects them exactly, so that interleaved views pass.
-    const auto *VA = dyn_cast<ViewType>(S->A->Ty);
-    const auto *VB = dyn_cast<ViewType>(S->B->Ty);
-    if (VA && VB && VA->getRank() == 1 && VB->getRank() == 1 &&
-        VA->getElement() == VB->getElement()) {
+    // runtime intersects them exactly, so that interleaved views pass. A
+    // reference to an element is a progression of one.
+    auto Progression = [&](const hir::Local *P, const Type *&Elem,
+                           llvm::Value *&Stride, llvm::Value *&Len) {
+      if (const auto *R = dyn_cast<ReferenceType>(P->Ty)) {
+        Elem = R->getPointee();
+        Stride = Len = B.getInt64(1);
+        return true;
+      }
+      const auto *V = cast<ViewType>(P->Ty);
+      if (V->getRank() != 1)
+        return false;
+      Elem = V->getElement();
+      Stride = loadStride(Locals.at(P), V, 0);
+      Len = loadDesc(Locals.at(P), V, 1);
+      return true;
+    };
+    const Type *ElemA = nullptr, *ElemB = nullptr;
+    llvm::Value *StrideA, *LenA, *StrideB, *LenB;
+    if ((isa<ViewType>(S->A->Ty) || isa<ViewType>(S->B->Ty)) &&
+        Progression(S->A, ElemA, StrideA, LenA) &&
+        Progression(S->B, ElemB, StrideB, LenB) && ElemA == ElemB) {
       llvm::Type *I64 = B.getInt64Ty();
       llvm::FunctionCallee Fn = CGM.Mod->getOrInsertFunction(
           "sverd_views_overlap",
           llvm::FunctionType::get(B.getInt32Ty(),
                                   {I64, I64, I64, I64, I64, I64, I64}, false));
-      Address DA = Locals.at(S->A), DB = Locals.at(S->B);
       llvm::Value *Shared =
-          B.CreateCall(Fn, {BeginA, loadStride(DA, VA, 0), loadDesc(DA, VA, 1),
-                            BeginB, loadStride(DB, VB, 0), loadDesc(DB, VB, 1),
-                            B.getInt64(CGM.sizeOf(VA->getElement()))});
+          B.CreateCall(Fn, {BeginA, StrideA, LenA, BeginB, StrideB, LenB,
+                            B.getInt64(CGM.sizeOf(ElemA))});
       Disjoint = B.CreateICmpEQ(Shared, B.getInt32(0));
     }
     std::string Message =

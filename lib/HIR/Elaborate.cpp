@@ -90,9 +90,37 @@ struct State {
   std::map<Local *, VarState> Vars;
   /// For each local whose type holds a reference or a view.
   std::map<Local *, RootSet> Roots;
+  /// Pairs of variables whose views are known to have nothing in common
+  /// although their roots say otherwise: two views that were apart, then
+  /// exchanged by `swap` (the two buffers of an iteration). Lower
+  /// identifier first.
+  std::set<std::pair<Local *, Local *>> Apart;
+
+  static std::pair<Local *, Local *> pairOf(Local *A, Local *B) {
+    return A->Id < B->Id ? std::pair(A, B) : std::pair(B, A);
+  }
+  /// Whether what \p A and \p B hold has nothing in common.
+  bool apart(Local *A, Local *B) const {
+    if (Apart.count(pairOf(A, B)))
+      return true;
+    auto IA = Roots.find(A), IB = Roots.find(B);
+    if (IA == Roots.end() || IB == Roots.end())
+      return false;
+    for (const Root &X : IA->second)
+      for (const Root &Y : IB->second)
+        if (X.K == Root::Dead || Y.K == Root::Dead || X.K == Root::Temp ||
+            Y.K == Root::Temp || X.mayOverlap(Y))
+          return false;
+    return true;
+  }
+  void forget(Local *L) {
+    for (auto It = Apart.begin(); It != Apart.end();)
+      It = It->first == L || It->second == L ? Apart.erase(It) : std::next(It);
+  }
 
   bool operator==(const State &O) const {
-    if (Dead != O.Dead || Vars.size() != O.Vars.size() || Roots != O.Roots)
+    if (Dead != O.Dead || Vars.size() != O.Vars.size() || Roots != O.Roots ||
+        Apart != O.Apart)
       return false;
     for (const auto &[L, V] : Vars) {
       auto It = O.Vars.find(L);
@@ -127,6 +155,12 @@ State merge(const State &A, const State &B) {
     RootSet &Set = R.Roots[L] = RA;
     Set.insert(It->second.begin(), It->second.end());
   }
+  // Apart where the paths meet if apart on both, by the pair or by the
+  // roots.
+  for (const State *Side : {&A, &B})
+    for (const auto &P : Side->Apart)
+      if (A.apart(P.first, P.second) && B.apart(P.first, P.second))
+        R.Apart.insert(P);
   return R;
 }
 
@@ -320,12 +354,43 @@ bool sameStep(const Step &A, const Step &B) {
   return false;
 }
 
+/// \p E as a variable part plus a constant: `k + 2` is (`k`, 2), `7` is
+/// (null, 7).
+struct Offset {
+  Expr *Base = nullptr;
+  int64_t C = 0;
+};
+
+Offset offsetOf(Expr *E) {
+  E = stripChecks(E);
+  Offset O;
+  if (constant(E, O.C))
+    return O;
+  if (auto *Bin = dyn_cast<BinaryExpr>(E))
+    if (int64_t C; (Bin->Op == BinaryOp::Add || Bin->Op == BinaryOp::Sub) &&
+                   constant(Bin->RHS, C)) {
+      O.Base = Bin->LHS;
+      O.C = Bin->Op == BinaryOp::Add ? C : -C;
+      return O;
+    }
+  O.Base = E;
+  return O;
+}
+
+/// Whether \p A and \p B surely differ: two constants, or the same
+/// expression plus two constants when the call is \p Stable.
+bool distinctValues(Expr *A, Expr *B, bool Stable) {
+  Offset X = offsetOf(A), Y = offsetOf(B);
+  if (!X.Base && !Y.Base)
+    return X.C != Y.C;
+  return Stable && X.Base && Y.Base && sameExpr(X.Base, Y.Base) && X.C != Y.C;
+}
+
 /// Whether two different steps from the same place surely lead to
-/// different memory: two fields, or two constant positions.
-bool distinctSteps(const Step &A, const Step &B) {
+/// different memory: two fields, or two positions known to differ.
+bool distinctSteps(const Step &A, const Step &B, bool Stable) {
   if (A.K != B.K)
     return false;
-  int64_t X, Y;
   switch (A.K) {
   case Step::Field:
     return cast<FieldExpr>(A.E)->Field != cast<FieldExpr>(B.E)->Field;
@@ -336,13 +401,13 @@ bool distinctSteps(const Step &A, const Step &B) {
            cast<EnumPayloadExpr>(A.E)->Index !=
                cast<EnumPayloadExpr>(B.E)->Index;
   case Step::Index:
-    return constant(cast<IndexExpr>(A.E)->Index, X) &&
-           constant(cast<IndexExpr>(B.E)->Index, Y) && X != Y;
+    return distinctValues(cast<IndexExpr>(A.E)->Index,
+                          cast<IndexExpr>(B.E)->Index, Stable);
   case Step::Elem: {
     auto &IA = cast<ElementExpr>(A.E)->Indices;
     auto &IB = cast<ElementExpr>(B.E)->Indices;
     for (size_t I = 0; I != IA.size(); ++I)
-      if (constant(IA[I], X) && constant(IB[I], Y) && X != Y)
+      if (distinctValues(IA[I], IB[I], Stable))
         return true;
     return false;
   }
@@ -353,24 +418,28 @@ bool distinctSteps(const Step &A, const Step &B) {
 }
 
 /// Whether everything dimension \p A selects comes before what \p B
-/// selects: constant bounds, or the end of one written as the start of the
-/// other (`v[..k]` and `v[k..]`).
+/// selects: the end of one is at most the start of the other, both
+/// constants or both the same expression plus constants (`v[..k]` and
+/// `v[k..]`, `v[k]` and `v[k + 1..]`, columns `j` and `j + 1`). An
+/// expression has the same value twice only when the call is \p Stable.
 bool before(const SubviewExpr::Dim &A, const SubviewExpr::Dim &B, bool Stable) {
-  int64_t Lo = 0, Hi;
-  if (Stable && A.IsRange && A.Hi && B.Lo && sameExpr(A.Hi, B.Lo))
-    return true;
-  if (Stable && !A.IsRange && B.IsRange && B.Lo) {
-    // `v[k]` and `v[k + 1..]`.
-    if (auto *Bin = dyn_cast<BinaryExpr>(stripChecks(B.Lo)))
-      if (int64_t One; Bin->Op == BinaryOp::Add && sameExpr(Bin->LHS, A.Lo) &&
-                       constant(Bin->RHS, One) && One >= 1)
-        return true;
+  // One past the last index of A.
+  Offset End;
+  if (A.IsRange) {
+    if (!A.Hi)
+      return false;
+    End = offsetOf(A.Hi);
+  } else {
+    End = offsetOf(A.Lo);
+    ++End.C;
   }
-  if (B.Lo && !constant(B.Lo, Lo))
-    return false;
-  if (A.IsRange)
-    return A.Hi && constant(A.Hi, Hi) && Hi <= Lo;
-  return constant(A.Lo, Hi) && Hi < Lo;
+  Offset Start;
+  if (B.Lo)
+    Start = offsetOf(B.Lo);
+  if (!End.Base && !Start.Base)
+    return End.C <= Start.C;
+  return Stable && End.Base && Start.Base && sameExpr(End.Base, Start.Base) &&
+         End.C <= Start.C;
 }
 
 bool disjointSections(const SubviewExpr *A, const SubviewExpr *B, bool Stable) {
@@ -454,7 +523,23 @@ bool provablyDisjoint(Expr *X, Expr *Y, bool Stable) {
   if (I == A.Steps.size() && I == B.Steps.size())
     return A.Section && B.Section &&
            disjointSections(A.Section, B.Section, Stable);
-  if (I == N || !distinctSteps(A.Steps[I], B.Steps[I]))
+  // An element against a section of the same array: `&mut a[k]` and
+  // `a[k + 1..]`.
+  for (auto [P, Q] : {std::pair(&A, &B), std::pair(&B, &A)})
+    if (Q->Section && I == Q->Steps.size() && P->Steps.size() == I + 1 &&
+        P->Steps[I].K == Step::Elem && !P->Section) {
+      auto &Idx = cast<ElementExpr>(P->Steps[I].E)->Indices;
+      if (Idx.size() != Q->Section->Dims.size())
+        return false;
+      for (size_t D = 0; D != Idx.size(); ++D) {
+        SubviewExpr::Dim One{false, Idx[D], nullptr, SourceLoc()};
+        if (before(One, Q->Section->Dims[D], Stable) ||
+            before(Q->Section->Dims[D], One, Stable))
+          return true;
+      }
+      return false;
+    }
+  if (I == N || !distinctSteps(A.Steps[I], B.Steps[I], Stable))
     return false;
   // Past the point where they part, the paths must stay in memory the
   // variable owns: what a reference or a view found there points to could
@@ -879,6 +964,7 @@ class Elaborator {
                 break;
               }
       for (Local *L : Targets) {
+        S.forget(L);
         auto It = S.Roots.find(L);
         if (It == S.Roots.end())
           continue;
@@ -899,7 +985,8 @@ class Elaborator {
       return;
     bool Stable = llvm::all_of(Args, quiet);
     auto MayAlias = [&](size_t I) {
-      return Callee && I < Callee->Params.size() && Callee->Params[I]->MayAlias;
+      return Callee && I < Callee->ParamMayAlias.size() &&
+             Callee->ParamMayAlias[I];
     };
     for (size_t J = 1; J < Args.size(); ++J)
       for (size_t I = 0; I != J; ++I) {
@@ -913,7 +1000,8 @@ class Elaborator {
             for (const Root &Y : Roots[J])
               if (X.mayOverlap(Y))
                 Shared = &X;
-        if (!Shared || provablyDisjoint(Args[I], Args[J], Stable))
+        if (!Shared || provablyDisjoint(Args[I], Args[J], Stable) ||
+            heldApart(Args[I], Args[J]))
           continue;
         if (!Reported.insert(Args[J]->Loc.Offset).second)
           continue;
@@ -931,6 +1019,71 @@ class Elaborator {
                                  "which may hold a mutable reference"));
         Diags.note(Args[I]->Loc, "if they cannot overlap, make the call in an "
                                  "'unsafe' block");
+      }
+  }
+
+  /// Whether the arguments \p X and \p Y read the views held in two
+  /// variables known to be apart.
+  bool heldApart(Expr *X, Expr *Y) {
+    Access A = accessOf(X), B = accessOf(Y);
+    auto Reads = [](const Access &P) {
+      return P.Known && !P.Steps.empty() && P.Steps[0].K == Step::Load &&
+             llvm::none_of(llvm::drop_begin(P.Steps),
+                           [](const Step &St) { return St.K == Step::Load; });
+    };
+    return Reads(A) && Reads(B) && A.Base != B.Base &&
+           S.Apart.count(State::pairOf(A.Base, B.Base));
+  }
+
+  /// `swap(&mut u, &mut v)` of the prelude on two variables: they exchange
+  /// what they hold, roots included.
+  static bool isSwap(const CallExpr *C, Local *&A, Local *&B) {
+    if (!C->Callee || !C->Callee->Loc.isPrelude() ||
+        !C->Callee->Name.starts_with("swap<") || C->Args.size() != 2)
+      return false;
+    Local *Ls[2];
+    for (unsigned I = 0; I != 2; ++I) {
+      auto *AO = dyn_cast<AddrOfExpr>(C->Args[I]);
+      auto *LE = AO ? dyn_cast<LocalExpr>(AO->Place) : nullptr;
+      if (!LE)
+        return false;
+      Ls[I] = LE->L;
+    }
+    A = Ls[0];
+    B = Ls[1];
+    return A != B;
+  }
+
+  /// After the arguments of a call were evaluated.
+  void replaceArgs(const std::vector<Expr *> &Args, Function *Callee) {
+    // A `[[replaces]]` parameter: the callee may replace what the argument
+    // designates, as an assignment here would.
+    if (Callee && !S.Dead)
+      for (size_t I = 0; I != Args.size() && I < Callee->ParamReplaces.size();
+           ++I) {
+        if (!Callee->ParamReplaces[I])
+          continue;
+        // Nothing refers into a value that is copied.
+        if (auto *RT = dyn_cast<ReferenceType>(Args[I]->Ty);
+            RT && !RT->getPointee()->isMoveOnly())
+          continue;
+        RootSet Roots;
+        valueRoots(Args[I], Roots);
+        std::set<Local *> Path;
+        Expr *A = stripChecks(Args[I]);
+        if (auto *AO = dyn_cast<AddrOfExpr>(A))
+          pathLocals(AO->Place, Path);
+        else if (auto *C = dyn_cast<CopyExpr>(A))
+          pathLocals(C->Place, Path);
+        for (const Root &X : Roots) {
+          if (X.K != Root::Storage && X.K != Root::Pointee)
+            continue;
+          if (X.K == Root::Pointee && !X.L->Replaces && !isDestructor())
+            error(Args[I]->Loc,
+                  "the call may replace what the parameter '" + X.L->Name +
+                      "' refers to: declare the parameter '[[replaces]]'");
+          kill(S, X, Death::Assigned, Args[I]->Loc, Path);
+        }
       }
   }
 
@@ -1134,8 +1287,24 @@ class Elaborator {
       auto *C = cast<CallExpr>(E);
       // Checked before the arguments are walked: a move among them is not
       // what makes the others overlap.
-      checkArgs(C->Args, C->Callee, C->InUnsafe);
+      Local *A, *B;
+      bool Swap = isSwap(C, A, B) && S.Roots.count(A) && S.Roots.count(B);
+      bool WereApart = Swap && S.apart(A, B);
+      RootSet RA, RB;
+      if (Swap) {
+        RA = S.Roots[A];
+        RB = S.Roots[B];
+      }
+      // Two variables are two places, whatever their views look at.
+      checkArgs(C->Args, C->Callee, C->InUnsafe || Swap);
       values(C->Args);
+      replaceArgs(C->Args, C->Callee);
+      if (Swap && !S.Dead) {
+        S.Roots[A] = RB;
+        S.Roots[B] = RA;
+        if (WereApart)
+          S.Apart.insert(State::pairOf(A, B));
+      }
       return;
     }
     case Expr::EK_CallIndirect: {
@@ -1155,6 +1324,14 @@ class Elaborator {
       return;
     }
     case Expr::EK_FnAddr:
+      // A function type says nothing of its parameters: the caller of the
+      // value could not know.
+      for (bool Replaces : cast<FnAddrExpr>(E)->Fn->ParamReplaces)
+        if (Replaces) {
+          error(E->Loc, "a function with a '[[replaces]]' parameter used as "
+                        "a value is not supported yet");
+          break;
+        }
       return;
     case Expr::EK_Select: {
       auto *Sel = cast<SelectExpr>(E);
@@ -1247,6 +1424,13 @@ class Elaborator {
         }
   }
 
+  bool isDestructor() const {
+    for (const auto &[Decl, Fn] : Mod.Destructors)
+      if (Fn == F)
+        return true;
+    return false;
+  }
+
   /// The effect of an assignment on the roots: what pointed into a
   /// move-only value that is replaced dangles, and the place takes the
   /// roots of the references and views it receives.
@@ -1258,7 +1442,27 @@ class Elaborator {
       New = keptRoots(A->Value);
     RootSet Where;
     placeRoots(A->Place, Where);
-    if (A->Place->Ty->isMoveOnly()) {
+    // An enum with payloads too, move-only or not: a reference to the
+    // payload of one variant must not see the bytes of another.
+    // Through a parameter: the caller only knows of it if the parameter
+    // says so (plan §3.4, `[[replaces]]`). A destructor is called on a
+    // value nothing refers to any more.
+    if (A->Place->Ty->isMoveOnly() && !isDestructor())
+      for (const Root &X : Where)
+        if (X.K == Root::Pointee && !X.L->Replaces) {
+          if (llvm::StringRef(F->Symbol).contains(".L"))
+            error(A->Loc, "a lambda cannot replace a value of type '" +
+                              A->Place->Ty->str() +
+                              "' through a reference: what refers to the old "
+                              "value would not know");
+          else
+            error(A->Loc, "cannot replace a value of type '" +
+                              A->Place->Ty->str() +
+                              "' through the parameter '" + X.L->Name +
+                              "': declare the parameter '[[replaces]]'");
+          break;
+        }
+    if (A->Place->Ty->isMoveOnly() || A->Place->Ty->isSum()) {
       // A reference the place is reached through stays valid.
       std::set<Local *> Path;
       pathLocals(A->Place, Path);
@@ -1277,7 +1481,11 @@ class Elaborator {
                                  "' itself");
         return;
       }
+    for (const Root &X : Where)
+      if (X.K == Root::Storage)
+        S.forget(X.L);
     if (auto *LE = dyn_cast<LocalExpr>(A->Place)) {
+      S.forget(LE->L);
       S.Roots[LE->L] = New;
       spreadRoots(LE->L, New);
       return;
@@ -1348,6 +1556,7 @@ class Elaborator {
         for (Local *L : Declared[D]) {
           kill(R, {L, Root::Storage}, Death::Scope, Loc);
           forgetHalves(R, L);
+          R.forget(L);
         }
     return R;
   }
@@ -1355,6 +1564,7 @@ class Elaborator {
   /// \p Init is null for a parameter.
   void declare(Local *L, Expr *Init) {
     Declared.back().push_back(L);
+    S.forget(L);
     if (L->Ty->hasBorrow() && !S.Dead)
       S.Roots[L] = Init ? keptRoots(Init) : RootSet{{L, Root::Pointee}};
     if (!L->Ty->isMoveOnly())

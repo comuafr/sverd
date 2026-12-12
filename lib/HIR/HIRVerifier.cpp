@@ -172,6 +172,10 @@ class Verifier {
       if (!D || !Half || Half->getRank() != D->getRank() ||
           Half->getElement() != D->getElement())
         fail(E->Loc, "split with a wrong rank or element type");
+      else if (Sp->Dim >= D->getRank() ||
+               (Sp->Dim + 1 != D->getRank() &&
+                Half->getLayout() != ViewLayout::Strided))
+        fail(E->Loc, "split along a dimension its halves cannot have");
       break;
     }
     case hir::Expr::EK_Extent: {

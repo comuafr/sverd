@@ -109,6 +109,9 @@ public:
       expr(Sp->Base);
       OS << ", ";
       expr(Sp->At);
+      if (auto *D = llvm::dyn_cast<DescriptorType>(Sp->Base->Ty);
+          D && Sp->Dim + 1 != D->getRank())
+        OS << ", dim " << Sp->Dim;
       OS << ')';
       break;
     }
@@ -447,6 +450,8 @@ public:
       if (I < F->Params.size()) {
         if (F->Params[I]->MayAlias)
           OS << "[[may_alias]] ";
+        if (F->Params[I]->Replaces)
+          OS << "[[replaces]] ";
         local(F->Params[I]);
         OS << ": ";
       }

@@ -15,9 +15,9 @@ fn mk(i: i32) -> T { return T { id: i }; }
 fn nl() { unsafe { printf("|\n"); } }
 enum Slot { Free, Held(T, i32) }
 struct Cell { s: Slot, tag: i32 }
-fn replace_t(t: &mut T, with: T) { *t = with; }
-fn set_slot(s: &mut Slot, v: Slot) { *s = v; }
-fn bump(s: &mut Slot) { match s { Slot::Held(t, n) => { *n += 1; replace_t(t, mk(50 + *n)); } Slot::Free => {} } }
+fn replace_t([[replaces]] t: &mut T, with: T) { *t = with; }
+fn set_slot([[replaces]] s: &mut Slot, v: Slot) { *s = v; }
+fn bump([[replaces]] s: &mut Slot) { match s { Slot::Held(t, n) => { *n += 1; replace_t(t, mk(50 + *n)); } Slot::Free => {} } }
 fn run() {
     let mut cells = [Cell { s: Slot::Held(mk(1), 0), tag: 0 }, Cell { s: Slot::Free, tag: 1 }];
     bump(&mut cells[0].s);

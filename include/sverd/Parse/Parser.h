@@ -45,6 +45,7 @@ class Parser {
     bool Cold = false;
     bool Pure = false;
     bool MayAlias = false;
+    bool Replaces = false;
     llvm::StringRef ExportName;
     llvm::StringRef Fx;
     SourceLoc Loc;

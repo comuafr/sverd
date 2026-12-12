@@ -1,0 +1,7 @@
+// a function type does not say '[[replaces]]': such a function is not a value yet
+// error: a function with a '[[replaces]]' parameter used as a value is not supported yet
+fn reset([[replaces]] a: &mut Array<f64, 1>) { *a = Array::<f64, 1>::new(4); }
+fn main() -> i32 {
+    let f = reset;
+    return 0;
+}

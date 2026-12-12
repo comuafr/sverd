@@ -1,0 +1,4 @@
+// and not for a function
+// error: 'replaces' applies to a parameter
+[[replaces]] fn f(a: &mut Array<f64, 1>) {}
+fn main() -> i32 { return 0; }

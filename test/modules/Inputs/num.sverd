@@ -1,5 +1,5 @@
 pub concept Addable<T> { fn add(a: T, b: T) -> T; }
-pub struct Dual { re: f64, eps: f64 }
+pub struct Dual { pub re: f64, pub eps: f64 }
 fn add(a: Dual, b: Dual) -> Dual { return Dual { re: a.re + b.re, eps: a.eps + b.eps }; }
 fn add(a: f64, b: f64) -> f64 { return a + b; }
 pub fn twice<T>(x: T) -> T where T: Addable, T: Copy { return add(x, x); }

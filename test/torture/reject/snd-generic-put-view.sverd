@@ -1,5 +1,5 @@
 // put<T>(&mut T, T) instantiated with View stores a view of an inner array.
-fn put<T>(o: &mut T, x: T) { *o = x; }
+fn put<T>([[replaces]] o: &mut T, x: T) { *o = x; }
 fn main() -> i32 {
   let c = Array::<f64,1>::new(2);
   let mut r = c.view();

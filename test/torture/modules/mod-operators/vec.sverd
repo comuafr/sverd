@@ -1,4 +1,4 @@
-pub struct V2 { x: f64, y: f64 }
+pub struct V2 { pub x: f64, pub y: f64 }
 pub fn operator+(a: V2, b: V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; }
 pub fn operator*(k: f64, a: V2) -> V2 { return V2 { x: k * a.x, y: k * a.y }; }
 pub fn operator==(a: &V2, b: &V2) -> bool { return a.x == b.x && a.y == b.y; }

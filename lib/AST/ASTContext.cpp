@@ -192,6 +192,7 @@ void ASTContext::completeInstance(StructDecl *D) {
   TypeMap Map = makeTypeMap(G->Generics, D->TypeArgs);
   for (const FieldDecl *F : G->Fields) {
     auto *Field = make<FieldDecl>(F->Loc, F->Name, F->TyRepr, F->Index);
+    Field->IsPub = F->IsPub;
     Field->Ty = F->Ty ? substitute(F->Ty, Map) : getError();
     D->Fields.push_back(Field);
     D->IsMoveOnly |= Field->Ty->isMoveOnly();

@@ -1,0 +1,17 @@
+// two views of the same array stay two views of the same array once swapped
+// error: arguments 1 and 2 may overlap: both refer to 'a' and one of them is mutable
+fn relax(u: View<f64, 1>, v: View<mut f64, 1>) {}
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(8);
+    let mut front = a.view_mut();
+    let mut back = a.view_mut();
+    swap(&mut front, &mut back);
+    relax(front, back);
+    {
+        let c = Array::<f64, 1>::new(8);
+        let mut w = c.view();
+        let mut z = a.view();
+        swap(&mut w, &mut z);
+    }
+    return front[0] as i32;
+}

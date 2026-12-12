@@ -1,0 +1,9 @@
+// a '&mut' to a scalar from outside cannot be handed to a call in a 'parallel for'
+// error: cannot use 'r' in a 'parallel for': it is declared outside the loop and holds a '&mut' reference
+fn bump(r: &mut i64) { *r += 1; }
+fn main() -> i32 {
+    let mut m: i64 = 0;
+    let r = &mut m;
+    parallel for i in 0..8 { bump(r); }
+    return 0;
+}

@@ -1,0 +1,10 @@
+// the element k is in 'v[k..]'
+// error: arguments 1 and 2 may overlap
+fn el(p: &mut i64, v: View<mut i64, 1>) {}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    let k: isize = 3;
+    let v = a.view_mut();
+    el(&mut v[k], v[k..]);
+    return 0;
+}

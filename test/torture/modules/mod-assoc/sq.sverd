@@ -1,6 +1,6 @@
 import cs;
 extern "C" { fn printf(fmt: *u8, ...) -> i32; }
-pub struct Sq { n: isize }
+pub struct Sq { pub n: isize }
 pub struct Tag { id: i32 }
 fn drop(t: &mut Tag) { unsafe { printf("drop Tag %d\n", t.id); } }
 impl Shape<Sq> for Sq {

@@ -1,0 +1,8 @@
+// a lambda has no parameter to mark: it cannot replace a move-only value it captured by '&mut'
+// error: a lambda cannot replace a value of type 'Array<f64, 1>' through a reference
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(4);
+    let f = [&mut a]() { *a = Array::<f64, 1>::new(2); };
+    f();
+    return 0;
+}

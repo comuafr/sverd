@@ -92,7 +92,7 @@ fn after_assignment() {
     sum(w);                       // expected-error {{use of 'w' after 'b', which it refers to, was assigned}}
 }
 
-fn through_a_reference(g: &mut Grid) {
+fn through_a_reference([[replaces]] g: &mut Grid) {
     let w = g.a.view();
     g.nx = 3;                     // does not touch the elements
     sum(w);

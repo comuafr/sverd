@@ -1,5 +1,5 @@
 // put<T>(&mut Option<T>, T) stores a view of an inner array.
-fn put<T>(o: &mut Option<T>, x: T) { *o = Option::Some(x); }
+fn put<T>([[replaces]] o: &mut Option<T>, x: T) { *o = Option::Some(x); }
 fn main() -> i32 {
   let c = Array::<f64,1>::new(2);
   let mut r: Option<View<f64,1>> = Option::Some(c.view());

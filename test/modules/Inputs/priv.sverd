@@ -1,0 +1,7 @@
+module priv;
+pub struct Account { pub id: i32, balance: i64 }
+pub struct Wrap<T> { pub open: T, closed: T }
+pub fn open_account(id: i32) -> Account { return Account { id: id, balance: 100 }; }
+pub fn balance(a: &Account) -> i64 { return a.balance; }
+pub fn wrap<T>(x: T) -> Wrap<T> where T: Copy { return Wrap { open: x, closed: x }; }
+pub fn regrow([[replaces]] a: &mut Array<f64, 1>) { *a = Array::<f64, 1>::new(2 * a.len()); }

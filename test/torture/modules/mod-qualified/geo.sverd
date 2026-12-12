@@ -1,4 +1,4 @@
-pub struct Pt { x: i32, y: i32 }
+pub struct Pt { pub x: i32, pub y: i32 }
 pub enum Dir { N, S(i32), E(Pt) }
 pub const ORIGIN: i32 = 11;
 pub fn mk(x: i32, y: i32) -> Pt { return Pt { x: x, y: y }; }

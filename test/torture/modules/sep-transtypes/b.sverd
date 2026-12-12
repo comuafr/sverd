@@ -1,5 +1,5 @@
 extern "C" { fn putchar(c: i32) -> i32; }
-pub struct Q { v: i32, r: Array<i32, 1> }
+pub struct Q { pub v: i32, r: Array<i32, 1> }
 fn drop(q: &mut Q) { unsafe { putchar(81); putchar(48 + q.v); putchar(10); } }
 pub fn mkq(v: i32) -> Q { let mut r = Array::<i32, 1>::new(2); r[0] = v; r[1] = v + 1; return Q { v: v, r: r }; }
 pub fn second(q: &Q) -> i32 { return q.r[1]; }

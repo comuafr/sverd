@@ -9,4 +9,4 @@ pub fn make(tag: i32, n: isize) -> Store {
 }
 pub fn window(s: &Store, lo: isize, hi: isize) -> View<i32, 1> { return s.data[lo..hi]; }
 pub fn first(s: &Store) -> &i32 { return &s.data[0]; }
-pub fn refill(s: &mut Store, n: isize) { s.data = Array::<i32, 1>::new(n); for i in 0..n { s.data[i] = -i as i32; } }
+pub fn refill([[replaces]] s: &mut Store, n: isize) { s.data = Array::<i32, 1>::new(n); for i in 0..n { s.data[i] = -i as i32; } }

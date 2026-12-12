@@ -3,7 +3,7 @@ import m3;
 pub const C_m1: i32 = 41;
 const fn cf_m1(a: i32) -> i32 { return a + 51; }
 pub const CC_m1: i32 = cf_m1(2) + C_m1;
-pub struct S_m1 { a: i32 }
+pub struct S_m1 { pub a: i32 }
 fn drop(s: &mut S_m1) { unsafe { printf("~m1_0:%d ", s.a); } }
 pub enum E_m1 { A, B(i32) }
 pub concept Sh_m1<T> { fn area(x: &T) -> i32; }

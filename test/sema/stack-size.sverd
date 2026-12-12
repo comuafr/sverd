@@ -1,0 +1,19 @@
+// A local of more than 1 MiB is on the stack: a warning says so where it is
+// declared (plan §3.6, D43).
+//
+// RUN: %sverdc --verify %s
+
+struct Big { a: [1024][1024]u8, n: i32 }
+
+fn f<N: isize>() -> i32 {
+    let g = [0i32; N];            // depends on a parameter: nothing is said
+    return g[0];
+}
+
+fn main() -> i32 {
+    let a = [0.0; 200000];        // expected-warning {{'a' takes more than 1 MiB of the stack, which may overflow; an 'Array' is allocated on the heap}}
+    let b = [0.0; 100000];
+    let c = [[0u8; 2048]; 1024];  // expected-warning {{'c' takes more than 1 MiB of the stack, which may overflow; an 'Array' is allocated on the heap}}
+    let h = Array::<f64, 1>::new(10000000);
+    return 0;
+}

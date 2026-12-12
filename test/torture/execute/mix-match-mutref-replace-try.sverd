@@ -2,7 +2,7 @@
 extern "C" { fn printf(fmt: *u8, ...) -> i32; }
 struct T { id: i32 }
 fn drop(t: &mut T) { unsafe { printf("d%d ", t.id); } }
-fn advance(o: &mut Option<T>, i: i32) -> Result<i32, i32> {
+fn advance([[replaces]] o: &mut Option<T>, i: i32) -> Result<i32, i32> {
     match o {
         Option::Some(t) => {
             if t.id > 20 { return Result::Err(t.id); }

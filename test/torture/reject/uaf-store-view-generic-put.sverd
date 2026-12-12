@@ -1,6 +1,6 @@
 // A generic put(&mut T, T) stores a view of an inner-scope array in a longer-lived view (plan 3.4 rule 3).
 extern "C" { fn printf(fmt: *u8, ...) -> i32; }
-fn put<T>(out: &mut T, x: T) { *out = x; }
+fn put<T>([[replaces]] out: &mut T, x: T) { *out = x; }
 fn main() -> i32 {
   let a = Array::<f64,1>::new(4);
   let mut r = a.view();

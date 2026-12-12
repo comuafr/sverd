@@ -2,7 +2,7 @@ import conc;
 pub struct Rect { w: f64, h: f64 }
 // structural witness, in the module of the type
 pub fn area(r: &Rect) -> f64 { return r.w * r.h; }
-pub struct Cx { re: f64, im: f64 }
+pub struct Cx { pub re: f64, pub im: f64 }
 impl Field<Cx> for Cx {
   type Real = f64;
   fn re(x: Cx) -> f64 { return x.re; }

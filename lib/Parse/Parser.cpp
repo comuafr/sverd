@@ -156,6 +156,8 @@ Parser::Attributes Parser::parseAttributes() {
         A.Pure = true;
       else if (Name.Text == "may_alias" && !HasArg)
         A.MayAlias = true;
+      else if (Name.Text == "replaces" && !HasArg)
+        A.Replaces = true;
       else if (Name.Text == "export_name" && HasArg && !Arg.empty())
         A.ExportName = Arg;
       else if (Name.Text == "fx" && HasArg && Interface)
@@ -320,6 +322,8 @@ void Parser::applyAttributes(FunctionDecl *F, const Attributes &Attrs,
   F->FxText = Attrs.Fx;
   if (Attrs.MayAlias)
     Diags.error(Attrs.Loc, "'may_alias' applies to a parameter");
+  if (Attrs.Replaces)
+    Diags.error(Attrs.Loc, "'replaces' applies to a parameter");
 }
 
 /// `concept Name<T> requires Other<T> { fn f(x: T) -> T; }` (plan §3.9).
@@ -654,6 +658,7 @@ FunctionDecl *Parser::parseFunction(bool IsProto) {
     auto *P = Ctx.make<VarDecl>(PName.Loc, PName.Text, Ty, nullptr);
     P->IsParam = true;
     P->MayAlias = PA.MayAlias;
+    P->Replaces = PA.Replaces;
     F->Params.push_back(P);
     if (!tryConsume(TK::Comma))
       break;
@@ -727,7 +732,7 @@ StructDecl *Parser::parseStruct() {
     return nullptr;
   }
   while (!at(TK::RBrace) && !at(TK::Eof)) {
-    tryConsume(TK::KwPub); // field visibility matters with modules (M5)
+    bool FieldPub = tryConsume(TK::KwPub);
     Token FName = tok();
     if (!expect(TK::Identifier, "as field name")) {
       skipToStmtEnd();
@@ -737,6 +742,7 @@ StructDecl *Parser::parseStruct() {
     TypeRepr *Ty = parseType();
     S->Fields.push_back(
         Ctx.make<FieldDecl>(FName.Loc, FName.Text, Ty, S->Fields.size()));
+    S->Fields.back()->IsPub = FieldPub;
     if (!tryConsume(TK::Comma) && !tryConsume(TK::Semi))
       break;
   }

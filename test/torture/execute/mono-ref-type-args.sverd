@@ -5,7 +5,7 @@ struct Wide { a: i8, b: f64, c: bool }
 fn ident<T>(x: T) -> T { return x; }
 fn first<T>(x: &T, y: &T, c: bool) -> Option<&T> { if c { return Option::Some(x); } return Option::None; }
 fn or_else<T>(o: Option<&T>, d: T) -> T where T: Copy { match o { Option::Some(p) => { return *p; } Option::None => { return d; } } }
-fn put<T>(x: &mut T, v: T) { *x = v; }
+fn put<T>([[replaces]] x: &mut T, v: T) { *x = v; }
 [[noinline]] fn pi(x: i32) -> i32 { return x; }
 fn main() -> i32 {
     let mut n: i32 = pi(7);

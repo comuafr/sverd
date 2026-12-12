@@ -1,4 +1,4 @@
-pub struct Wrap<T> { v: T, tag: i32 }
+pub struct Wrap<T> { pub v: T, tag: i32 }
 pub fn wrap<T>(v: T) -> Wrap<T> { return Wrap::<T> { v: v, tag: 1 }; }
 pub fn size<T>(w: &Wrap<T>) -> isize { return sizeof_of(w); }
 fn sizeof_of<T>(w: &Wrap<T>) -> isize { return 1; }

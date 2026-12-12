@@ -1,5 +1,5 @@
-pub struct V2 { x: f64, y: f64 }
-pub struct Big { a: [9]f64 }
+pub struct V2 { pub x: f64, pub y: f64 }
+pub struct Big { pub a: [9]f64 }
 fn sq(x: f64) -> f64 { return x * x; }
 fn neg(x: f64) -> f64 { return -x; }
 pub fn pick(first: bool) -> fn(f64) -> f64 { if first { return sq; } return neg; }

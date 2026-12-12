@@ -1,4 +1,4 @@
-pub struct Buf { data: Array<f64, 1>, n: isize }
+pub struct Buf { data: Array<f64, 1>, pub n: isize }
 pub struct Box<T> { items: Array<T, 1> }
 pub enum Slot { Empty, Held(Array<f64, 1>), Pair(Buf, i32) }
 pub fn make(n: isize) -> Buf { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i * i) as f64; } return Buf { data: a, n: n }; }

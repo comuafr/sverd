@@ -3,7 +3,7 @@ module geom;
 import units;
 
 pub struct Point { x: f64, y: f64 }
-pub struct Pair<A, B> { a: A, b: B }
+pub struct Pair<A, B> { pub a: A, pub b: B }
 pub enum Kind { Dot, Line }
 pub const ORIGIN_X: f64 = 0.5;
 const SCALE: f64 = 2.0;

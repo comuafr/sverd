@@ -250,6 +250,7 @@ class Lowering {
     L->Mutable = V->Mutable;
     L->IsParam = V->IsParam;
     L->MayAlias = V->MayAlias;
+    L->Replaces = V->Replaces;
     Cur->Locals.push_back(L);
     Locals[V] = L;
     return L;
@@ -337,8 +338,8 @@ class Lowering {
       return lowerView(Recv, C->Ty);
     hir::Expr *Base = lowerContainer(Recv);
     if (C->Builtin == BuiltinFn::SplitAt)
-      return Ctx.make<hir::SplitExpr>(Base, lowerValue(C->Args[0]), Opts.Checks,
-                                      C->Ty, Loc);
+      return Ctx.make<hir::SplitExpr>(Base, lowerValue(C->Args[0]), C->SplitDim,
+                                      Opts.Checks, C->Ty, Loc);
     hir::Expr *Dim = nullptr;
     if (C->Builtin == BuiltinFn::Extent) {
       Dim = lowerValue(C->Args[0]);
@@ -1392,6 +1393,10 @@ public:
       F->Inline = FD->Inline;
       F->IsCold = FD->IsCold;
       F->IsPure = FD->IsPure;
+      for (const VarDecl *P : FD->Params) {
+        F->ParamMayAlias.push_back(P->MayAlias);
+        F->ParamReplaces.push_back(P->Replaces);
+      }
       for (const GenericParam &P : FD->Generics)
         F->TypeParams.push_back(P.Ty);
       bool IsMain = FD->Name == "main" && !FD->IsExternC && !FD->ImplOf;

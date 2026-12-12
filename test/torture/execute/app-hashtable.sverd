@@ -24,7 +24,7 @@ fn slot_of(t: &Table, k: u64) -> isize {
     return i;
 }
 
-fn grow(t: &mut Table) {
+fn grow([[replaces]] t: &mut Table) {
     let mut nt = make(t.keys.len() * 2);
     for i in 0..t.keys.len() {
         if t.used[i] {
@@ -38,7 +38,7 @@ fn grow(t: &mut Table) {
     *t = nt;
 }
 
-fn add(t: &mut Table, k: u64) {
+fn add([[replaces]] t: &mut Table, k: u64) {
     if 2 * (t.size + 1) > t.keys.len() { grow(t); }
     let s = slot_of(t, k);
     if !t.used[s] { t.used[s] = true; t.keys[s] = k; t.counts[s] = 0; t.size += 1; }

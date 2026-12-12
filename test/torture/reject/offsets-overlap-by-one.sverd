@@ -1,0 +1,9 @@
+// 'a[..k + 1]' and 'a[k..]' share the element k
+// error: arguments 1 and 2 may overlap
+fn two(w: View<i64, 1>, v: View<mut i64, 1>) {}
+fn main() -> i32 {
+    let mut a = Array::<i64, 1>::new(8);
+    let k: isize = 3;
+    two(a[..k + 1], a[k..]);
+    return 0;
+}

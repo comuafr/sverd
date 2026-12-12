@@ -1,8 +1,8 @@
 extern "C" { fn printf(fmt: *u8, ...) -> i32; }
 
 pub concept Area<T> { fn area(x: &T) -> f64; }
-pub struct Sq { s: f64 }
-pub struct Res { id: i32 }
+pub struct Sq { pub s: f64 }
+pub struct Res { pub id: i32 }
 fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
 impl Area<Sq> for Sq { fn area(x: &Sq) -> f64 { return x.s * x.s; } }
 impl Sq { pub fn side(self: &Sq) -> f64 { return self.s; } fn new(s: f64) -> Sq { return Sq { s: s }; } }

@@ -27,7 +27,7 @@ const fn steps(s: isize) -> isize {
     return n;
 }
 const fn huge() -> u8 {
-    let a: [1000000000]u8 = [0; 1000000000]; // expected-error {{constant evaluation failed: more than 20000000 steps; is this an endless loop?}}
+    let a: [1000000000]u8 = [0; 1000000000]; // expected-error {{constant evaluation failed: more than 20000000 steps; is this an endless loop?}} expected-warning {{'a' takes more than 1 MiB of the stack, which may overflow; an 'Array' is allocated on the heap}}
     return a[0];
 }
 

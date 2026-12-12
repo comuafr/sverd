@@ -6,7 +6,7 @@ struct T { id: i32 }
 fn drop(t: &mut T) { unsafe { printf("d%d;", t.id); } }
 fn mk(i: i32) -> T { return T { id: i }; }
 enum E { N, One(T), Two(T, T) }
-fn setx<X>(r: &mut X, v: X) { *r = v; }
+fn setx<X>([[replaces]] r: &mut X, v: X) { *r = v; }
 fn pass<X>(x: X) -> X { return x; }
 fn main() -> i32 {
     let mut e = E::Two(mk(1), mk(2));

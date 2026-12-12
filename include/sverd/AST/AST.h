@@ -356,6 +356,8 @@ public:
   /// Set by Sema: `panic(msg)`, `assert(cond)` or `std::drop(x)`; Target is
   /// then null.
   BuiltinFn Builtin = BuiltinFn::None;
+  /// Set by Sema when Builtin is SplitAt: the dimension that is cut.
+  unsigned SplitDim = 0;
   /// Set by Sema when Builtin is Math.
   MathFn Math = MathFn::Sqrt;
   /// Set by Sema for `x.f(y)`: the receiver has become the first argument.
@@ -704,6 +706,9 @@ public:
   bool IsLoopVar = false;
   /// `[[may_alias]]` on a parameter (plan §3.4).
   bool MayAlias = false;
+  /// `[[replaces]]` on a `&mut` parameter (plan §3.4): the function may
+  /// assign a move-only value through it.
+  bool Replaces = false;
   /// Set by Sema.
   Type *Ty = nullptr;
 
@@ -846,6 +851,8 @@ public:
   llvm::StringRef Name;
   TypeRepr *TyRepr;
   unsigned Index;
+  /// `pub`: other modules may name the field (plan §3.14).
+  bool IsPub = false;
   /// Set by Sema.
   Type *Ty = nullptr;
 
