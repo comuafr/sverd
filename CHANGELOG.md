@@ -1076,5 +1076,5 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Pas de sous-module : git refuse un sous-module SHA-1 dans un dépôt SHA-256. Remplacé par `PIN` et `fetch.sh`.
-- La branche `sverd` du fork n'est pas poussée : `PIN` désigne encore le commit d'origine du fork, sans la variante Sverd. À mettre à jour après le push.
+- La branche `sverd` du fork a été poussée après accord de l'auteur, et `PIN` désigne son commit `24f0dd0` ; `fetch.sh` vérifié de bout en bout dans un dossier vide.
 - Six kernels sur une centaine, les plus simples ; peu de passes ; pas de Fortran, pas d'OpenMP, ni dans la CI ni dans `bench/run.py`.
