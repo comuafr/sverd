@@ -1118,6 +1118,6 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Dix kernels `Basic` portés en Sverd et branchés dans `Sverd_Seq` (commit local dans le clone) ; la suite compile et se lie. Assembleur comparé au C++, constats dans `bench/rajaperf/README.md`.
 
 **Écarts** :
-- Les sommes de contrôle des dix kernels `Basic` ne sont pas vérifiées : aucune exécution de la suite depuis la consigne du tour 51. `PIN` n'est pas avancé sur ce commit.
+- Les sommes de contrôle des dix kernels `Basic` ont été vérifiées au tour suivant, après accord de l'auteur (« oui aux deux ») : une exécution de vérification à taille réduite, 35 sommes passent, aucune n'échoue. Branche du fork poussée et `PIN` avancé sur `3bee6a7` au même moment.
 - « reset done » : je n'ai pas su à quoi cela se rapporte ; dépôts, builds et machine étaient dans l'état où je les avais laissés.
 - Deux manques du langage rencontrés et contournés, non traités : indexation d'un pointeur brut, plusieurs opérateurs de `reduce` sur une boucle. Les threads de `parallel for` (M7) ne sont pas commencés.

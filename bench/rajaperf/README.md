@@ -59,7 +59,7 @@ Dix kernels `Lcals` sont portés (`DIFF_PREDICT`, `EOS`, `FIRST_DIFF`, `FIRST_MI
 - `GEN_LIN_RECUR` : première boucle identique ; la seconde, qui parcourt les indices à rebours, est vectorisée par `sverdc` et reste scalaire en C++.
 - `FIRST_MIN` n'est vectorisé ni en Sverd ni en C++.
 
-Dix kernels `Basic` de plus sont portés (`COPY8`, `IF_QUAD`, `INIT3`, `INIT_VIEW1D`, `INIT_VIEW1D_OFFSET`, `MULADDSUB`, `NESTED_INIT`, `PI_REDUCE`, `REDUCE3_INT`, `TRAP_INT`). Ils compilent et se lient à la suite, mais **leurs sommes de contrôle n'ont pas été vérifiées** : la suite n'a pas été relancée. Leur assembleur :
+Dix kernels `Basic` de plus sont portés (`COPY8`, `IF_QUAD`, `INIT3`, `INIT_VIEW1D`, `INIT_VIEW1D_OFFSET`, `MULADDSUB`, `NESTED_INIT`, `PI_REDUCE`, `REDUCE3_INT`, `TRAP_INT`). Leurs sommes de contrôle passent (une exécution de vérification : `--checkrun 1 --size 100000`). Leur assembleur :
 
 - `INIT3`, `INIT_VIEW1D`, `INIT_VIEW1D_OFFSET`, `NESTED_INIT` : mêmes boucles vectorielles que le C++ (dans les deux, la conversion d'un indice de 64 bits en `f64` passe par des scalaires, faute d'instruction AVX2).
 - `MULADDSUB`, `REDUCE3_INT` : mêmes opérations, déroulées deux et quatre fois côté Sverd.
