@@ -7,10 +7,11 @@ import c "Inputs/cimp.h";
 
 fn main() -> i32 {
     unsafe {
-        let o = cimp_origin();      // expected-error {{use of undeclared function 'cimp_origin'}} expected-note {{an imported C header declares 'cimp_origin', but it returns a struct by value, which is not supported yet}}
+        let k = cimp_get_hooks();   // expected-error {{use of undeclared function 'cimp_get_hooks'}} expected-note {{an imported C header declares 'cimp_get_hooks', but it returns a struct with a pointer to a function, which is not supported yet}}
         let w = cimp_wide(1.0);     // expected-error {{use of undeclared function 'cimp_wide'}} expected-note {{an imported C header declares 'cimp_wide', but it takes the type 'long double', which is not supported yet}}
     }
     let two = CIMP_TWICE(1);        // expected-error {{use of undeclared function 'CIMP_TWICE'}}
+    let d = div(7, 2);              // expected-error {{calling the C function 'div' requires an 'unsafe' block}}
     let h = hypot(3.0, 4.0);        // expected-error {{calling the extern function 'hypot' requires an 'unsafe' block}}
     return 0;
 }

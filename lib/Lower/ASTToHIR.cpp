@@ -1413,6 +1413,9 @@ public:
       // object: here to be inlined.
       if (FD->Body && FD->Module && FD->Module->IsInterface)
         F->Link = hir::Linkage::Available;
+      // Written again by every compilation that imports the header.
+      if (FD->IsCWrapper)
+        F->Link = hir::Linkage::LinkOnce;
       // What the compilation of its module found it to do.
       if (FD->IsImported && FD->FxText.size() == 5) {
         llvm::StringRef Fx = FD->FxText;

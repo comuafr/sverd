@@ -1078,3 +1078,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Pas de sous-module : git refuse un sous-module SHA-1 dans un dépôt SHA-256. Remplacé par `PIN` et `fetch.sh`.
 - La branche `sverd` du fork a été poussée après accord de l'auteur, et `PIN` désigne son commit `24f0dd0` ; `fetch.sh` vérifié de bout en bout dans un dossier vide.
 - Six kernels sur une centaine, les plus simples ; peu de passes ; pas de Fortran, pas d'OpenMP, ni dans la CI ni dans `bench/run.py`.
+
+### Tour 50
+
+**Demandé** : « oui, puis dis moi la suite sur le langage lui même », puis « go; tes choix sont très bon ».
+
+**Fait** :
+- Branche `sverd` poussée sur `comuafr/RAJAPerf`, `PIN` mis à jour, `origin/main` poussé ; la suite proposée sur le langage donnée dans la réponse. L'auteur confirme le nom `[[replaces]]` et le seuil de 1 MiB (choix du tour 47).
+- M5, morceau 4 : structs C par valeur. `import c` écrit pour chaque fonction concernée un thunk C qui passe les structs par pointeur, compilé par Clang et lié au module, et une fonction Sverd du nom de la fonction C qui l'appelle (dans `unsafe`). Thunks privés à l'objet, `alwaysinline`, retirés quand rien ne les appelle.
+- Tests : `exec/import-c-thunks` (structs en registres, en registres SSE et entiers, en mémoire, imbriqués ; contre un fichier C compilé à part ; l'IR à `-O3` n'a plus de thunk), `exec/import-c` (`div`, `ldiv`), `sema/import-c`.
+
+**Écarts** :
+- Critères d'acceptation de M5 : `cblas_ddot` par `import c "cblas.h"` n'est pas vérifié (pas de CBLAS sur la machine) ; les thunks ne sont vérifiés que sur x86-64.
+- Une fonction variadique à struct par valeur, ou qui rend un struct contenant un pointeur de fonction (pas de valeur nulle pour l'initialiser), n'est pas importée.
+- Le résultat d'un struct passe par une variable initialisée à zéro avant l'appel du thunk : une écriture de trop, que l'optimiseur retire.

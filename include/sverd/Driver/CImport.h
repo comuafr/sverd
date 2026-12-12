@@ -8,6 +8,7 @@
 
 #include "llvm/ADT/StringRef.h"
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -19,6 +20,11 @@ struct CImport {
   std::string Text;
   /// The first error Clang reported; empty when the header was read.
   std::string Error;
+  /// C source of the thunks (plan §6.7) of the functions that take or
+  /// return a struct by value: `__sverd_thunk_f` takes and returns it by
+  /// pointer, and Clang, which compiles it, knows the ABI of the platform.
+  /// Empty when there is none.
+  std::string Thunks;
 };
 
 /// Reads \p Header as C, looked up in \p Dirs and then as the C compiler
@@ -30,6 +36,19 @@ CImport importCHeader(llvm::StringRef Header,
                       std::set<std::string> &Known,
                       std::map<std::string, std::string> &Skipped);
 
+} // namespace sverd
+
+namespace llvm {
+class LLVMContext;
+class Module;
+} // namespace llvm
+
+namespace sverd {
+/// Compiles the thunks of one header to LLVM IR in \p Context; null, with
+/// \p Error, when Clang refuses them.
+std::unique_ptr<llvm::Module>
+compileCThunks(llvm::StringRef Source, const std::vector<std::string> &Dirs,
+               llvm::LLVMContext &Context, std::string &Error);
 } // namespace sverd
 
 #endif

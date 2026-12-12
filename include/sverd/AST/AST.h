@@ -839,6 +839,10 @@ public:
   /// Set by the driver when it writes the interface of the module: code of
   /// another object may call the function, whether it is `pub` or not.
   bool Exported = false;
+  /// Set by the driver on the wrapper `import c` writes around the thunk
+  /// of a C function: calling it is calling C, in `unsafe`, and every
+  /// object that uses it has its own copy.
+  bool IsCWrapper = false;
   /// Its body is part of the interface of its module: other modules
   /// instantiate it, evaluate it or inline it.
   bool keptInInterface() const {
@@ -1114,6 +1118,13 @@ struct TranslationUnit {
   /// The declarations of imported C headers the language cannot express
   /// yet, and why: said when one is used.
   std::map<std::string, std::string> CSkipped;
+  /// The thunks of the C functions that pass structs by value, one C
+  /// source per header, with the directories its header is looked up in.
+  struct CThunkSource {
+    std::string Source;
+    std::vector<std::string> Dirs;
+  };
+  std::vector<CThunkSource> CThunks;
   std::vector<ConceptDecl *> Concepts;
   /// Their functions are in Functions too.
   std::vector<ConceptImplDecl *> ConceptImpls;

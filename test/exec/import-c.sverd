@@ -46,6 +46,11 @@ fn main() -> i32 {
         // CHECK: 50 -1 1 1 7 8
         printf("%d %d %d %d %d %d\n", shade(color), CIMP_OFF as i32, sw as i32,
                (sw == cimp_switch::CIMP_ON) as i32, CIMP_ANON_A, CIMP_ANON_B);
+        // A struct returned by value goes through a thunk Clang compiles.
+        let d = div(17, 5);
+        let l = ldiv(-17, 5);
+        // CHECK: 3 2 -3 -2
+        printf("%d %d %ld %ld\n", d.quot, d.rem, l.quot, l.rem);
         memset(&mut pts[0].rgb[0] as *mut u8 as *mut void, 9, 3);
         // CHECK: 9 9 9
         printf("%d %d %d\n", pts[0].rgb[0] as i32, pts[0].rgb[1] as i32, pts[0].rgb[2] as i32);

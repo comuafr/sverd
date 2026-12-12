@@ -1,0 +1,33 @@
+// A C function that takes or returns a struct by value is called through a
+// thunk compiled by Clang, which knows the ABI of the platform (plan §6.7,
+// M5): structs in registers, in SSE and integer registers, and in memory.
+//
+// RUN: %clang -O1 -c %S/Inputs/thunks.c -o %t.c.o
+// RUN: %sverdc -O0 -c %s -o %t.o && %clang %t.o %t.c.o %rt -lm -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 -c %s -o %t.3.o && %clang %t.3.o %t.c.o %rt -lm -o %t.3 && %t.3 | %FileCheck %s
+// RUN: %sverdc -O3 %s --emit-llvm -o - | %FileCheck %s --check-prefix=IR
+
+import c "Inputs/thunks.h";
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+
+fn main() -> i32 {
+    unsafe {
+        let s = small_swap(small { a: 1, b: 2 });
+        let m = mixed { x: 1.5, n: 4 };
+        let w = wide_scale(wide { v: [1.0, 2.0, 3.0, 4.0], tag: 9 }, 2.0);
+        let n = nested_make(7, 8, 0.5);
+        let mut out = small { a: 0, b: 0 };
+        small_store(s, &mut out as *mut small);
+        // CHECK: 2 1 7.5 2 8 10
+        printf("%d %d %g %g %g %ld\n", s.a, s.b, mixed_sum(m, 2), w.v[0], w.v[3], w.tag);
+        // CHECK: 7 8 0.5 2 1 26
+        printf("%d %d %g %d %d %ld\n", n.s.a, n.s.b, n.f as f64, out.a, out.b, all_three(s, m, w));
+    }
+    return 0;
+}
+
+// The thunks are inlined: the C functions are called directly, with the
+// arguments Clang chose for the platform.
+// IR-NOT: __sverd_thunk_
+// IR: call{{.*}} @small_swap(
+// IR-NOT: __sverd_thunk_

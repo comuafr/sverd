@@ -37,11 +37,19 @@ int printf(const char *format, ...);
 int abs(int x);
 void *memset(void *s, int c, size_t n);
 
+/* Structs by value, through thunks: from the C library, and never defined. */
+typedef struct { int quot; int rem; } div_t;
+typedef struct { long quot; long rem; } ldiv_t;
+div_t div(int numer, int denom);
+ldiv_t ldiv(long numer, long denom);
+struct cimp_point cimp_origin(void);
+double cimp_norm(struct cimp_point p);
+
 /* Not expressed yet. */
 union cimp_either { int i; float f; };
 struct cimp_bits { unsigned a : 3; unsigned b : 5; };
-struct cimp_point cimp_origin(void);
-double cimp_norm(struct cimp_point p);
+typedef struct { void (*run)(void); } cimp_hooks;
+cimp_hooks cimp_get_hooks(void);
 long double cimp_wide(long double x);
 int cimp_either_tag(union cimp_either *e);
 int match(int x);

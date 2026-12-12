@@ -14,6 +14,7 @@
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/SystemLibraries.h"
 #include "llvm/IR/Verifier.h"
+#include "llvm/Linker/Linker.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Passes/PassBuilder.h"
@@ -480,8 +481,12 @@ class ModuleLoader {
     P.parseItems(TU);
     TU.ModuleName = Saved;
     Mark.tag(TU, CModule);
-    for (size_t F = Mark.Functions; F != TU.Functions.size(); ++F)
+    for (size_t F = Mark.Functions; F != TU.Functions.size(); ++F) {
       TU.Functions[F]->IsPub = true;
+      TU.Functions[F]->IsCWrapper = TU.Functions[F]->Body != nullptr;
+    }
+    if (!C.Thunks.empty())
+      TU.CThunks.push_back({C.Thunks, moduleDirs(Path, O)});
   }
 
   std::string find(StringRef Name, StringRef From) const {
@@ -978,6 +983,48 @@ int compile(Options O, const char *Argv0) {
     return 1;
   llvm::LLVMContext Context;
   std::unique_ptr<llvm::Module> M = generateLLVM(HIR, Context, *TM, O.CG, SM);
+  // The thunks of the C functions that pass structs by value (plan §6.7):
+  // compiled by Clang, private to this object, and only those it calls.
+  for (const TranslationUnit::CThunkSource &T : TU.CThunks) {
+    std::string Error;
+    std::unique_ptr<llvm::Module> Thunks =
+        compileCThunks(T.Source, T.Dirs, Context, Error);
+    if (!Thunks || llvm::Linker::linkModules(*M, std::move(Thunks))) {
+      llvm::errs() << "sverdc: error: "
+                   << (Error.empty() ? "cannot link the C thunks" : Error)
+                   << '\n';
+      return 1;
+    }
+  }
+  // A wrapper nothing calls goes first: its thunk names a C function the
+  // program may not link.
+  auto CallsThunk = [](const llvm::Function &F) {
+    for (const llvm::BasicBlock &BB : F)
+      for (const llvm::Instruction &I : BB)
+        if (const auto *CB = llvm::dyn_cast<llvm::CallBase>(&I))
+          if (const llvm::Function *Callee = CB->getCalledFunction();
+              Callee && Callee->getName().starts_with("__sverd_thunk_"))
+            return true;
+    return false;
+  };
+  for (llvm::Function &F : llvm::make_early_inc_range(*M))
+    if (!F.isDeclaration() && F.isDiscardableIfUnused() && F.use_empty() &&
+        CallsThunk(F))
+      F.eraseFromParent();
+  for (llvm::Function &F : llvm::make_early_inc_range(*M)) {
+    if (!F.getName().starts_with("__sverd_thunk_"))
+      continue;
+    // The declaration the wrapper called, when there was no thunk source.
+    if (F.isDeclaration()) {
+      if (F.use_empty())
+        F.eraseFromParent();
+      continue;
+    }
+    if (F.use_empty())
+      F.eraseFromParent();
+    else
+      F.setLinkage(llvm::GlobalValue::InternalLinkage);
+  }
   if (llvm::verifyModule(*M, &llvm::errs())) {
     llvm::errs()
         << "sverdc: internal error: invalid LLVM IR; please report it\n";

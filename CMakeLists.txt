@@ -73,7 +73,7 @@ if(LLVM_LINK_LLVM_DYLIB)
   target_link_libraries(sverd PUBLIC LLVM)
 else()
   llvm_map_components_to_libnames(SVERD_LLVM_LIBS
-    core support passes target targetparser analysis native)
+    core support passes target targetparser analysis native linker)
   target_link_libraries(sverd PUBLIC ${SVERD_LLVM_LIBS})
 endif()
 

@@ -30,6 +30,7 @@
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
+#include "clang/CodeGen/CodeGenAction.h"
 #include "clang/Frontend/ASTUnit.h"
 #include "clang/Lex/MacroInfo.h"
 #include "clang/Lex/Preprocessor.h"
@@ -38,6 +39,8 @@
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Module.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace sverd;
@@ -91,7 +94,7 @@ class Writer {
   std::set<const clang::RecordDecl *> Opaque;
   /// The enums written, and those that are their integer type.
   std::map<const clang::EnumDecl *, std::string> Enums;
-  std::string Consts, Types, Functions;
+  std::string Consts, Types, Functions, Wrappers, Thunks;
 
   static std::string intType(unsigned Bits, bool Signed) {
     return (Signed ? "i" : "u") + std::to_string(Bits);
@@ -329,12 +332,12 @@ public:
     if (isSverdWord(Name))
       return skip(Name, "its name is a word of Sverd");
     std::string Line = "    fn " + Name + "(", Why, T;
-    // Until the thunks of plan §6.7.
-    if (FT->getReturnType()->isRecordType())
-      return skip(Name, "it returns a struct by value");
+    bool ByValue = FT->getReturnType()->isRecordType();
+    for (unsigned I = 0; I != FT->getNumParams(); ++I)
+      ByValue |= FT->getParamType(I)->isRecordType();
+    if (ByValue)
+      return thunk(Name, FT);
     for (unsigned I = 0; I != FT->getNumParams(); ++I) {
-      if (FT->getParamType(I)->isRecordType())
-        return skip(Name, "it takes a struct by value");
       if (!type(FT->getParamType(I), T, Why, true))
         return skip(Name, "it takes " + Why);
       Line += (I ? ", a" : "a") + std::to_string(I) + ": " + T;
@@ -350,6 +353,123 @@ public:
     Skipped.erase(Name);
     Functions += Line + ";\n";
   }
+
+  /// A value of the type \p Q for a variable that C fills: zeros. False
+  /// when the type has none (a pointer to a function is never null).
+  bool zero(clang::QualType Q, std::string &Out) {
+    clang::QualType T = Q.getCanonicalType();
+    if (T->isBooleanType()) {
+      Out = "false";
+    } else if (const auto *ET = T->getAs<clang::EnumType>()) {
+      std::string Name = enumName(ET->getDecl());
+      if (Name.empty())
+        Out = "0";
+      else
+        Out =
+            Name + "::" +
+            ET->getDecl()->getDefinition()->enumerator_begin()->getName().str();
+    } else if (T->isIntegerType()) {
+      Out = "0";
+    } else if (T->isFloatingType()) {
+      Out = "0.0";
+    } else if (T->isFunctionPointerType()) {
+      return false;
+    } else if (T->isPointerType()) {
+      std::string P, Why;
+      if (!type(T, P, Why, false))
+        return false;
+      Out = "(0usize as " + P + ")";
+    } else if (const auto *AT = C.getAsConstantArrayType(T)) {
+      std::string E;
+      if (!zero(AT->getElementType(), E))
+        return false;
+      Out = "[" + E + "; " + std::to_string(AT->getSize().getZExtValue()) + "]";
+    } else if (const auto *RT = T->getAs<clang::RecordType>()) {
+      std::string Name, Why;
+      if (!record(RT->getDecl(), Name, Why))
+        return false;
+      Out = Name + " { ";
+      bool First = true;
+      for (const clang::FieldDecl *F :
+           RT->getDecl()->getDefinition()->fields()) {
+        std::string V;
+        if (!zero(F->getType(), V))
+          return false;
+        std::string FName = F->getName().str();
+        if (isSverdWord(FName))
+          FName += '_';
+        Out += (First ? "" : ", ") + FName + ": " + V;
+        First = false;
+      }
+      Out += " }";
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  /// A function that takes or returns a struct by value (plan §6.7): a C
+  /// thunk passes the structs by pointer, and a Sverd function of the name
+  /// and signature of the C one calls the thunk.
+  void thunk(const std::string &Name, const clang::FunctionProtoType *FT) {
+    if (FT->isVariadic())
+      return skip(Name, "it is variadic and passes a struct by value");
+    clang::PrintingPolicy Policy(C.getLangOpts());
+    auto CType = [&](clang::QualType Q) {
+      return "__typeof__(" + Q.getUnqualifiedType().getAsString(Policy) + ")";
+    };
+    std::string Why, T;
+    clang::QualType Ret = FT->getReturnType();
+    bool RetStruct = Ret->isRecordType();
+    std::string RetTy, Zero;
+    if (!type(Ret, RetTy, Why, false))
+      return skip(Name, "it returns " + Why);
+    if (RetStruct && !zero(Ret, Zero))
+      return skip(Name, "it returns a struct with a pointer to a function");
+    std::string Sym = "__sverd_thunk_" + Name;
+    std::string Decl = "    fn " + Sym + "(", Params, Call, CParams, CArgs;
+    if (RetStruct) {
+      Decl += "out: *mut " + RetTy;
+      Call = "&mut r as *mut " + RetTy;
+      CParams = CType(Ret) + " *out";
+    }
+    for (unsigned I = 0; I != FT->getNumParams(); ++I) {
+      clang::QualType P = FT->getParamType(I);
+      if (!type(P, T, Why, false))
+        return skip(Name, "it takes " + Why);
+      std::string A = "a" + std::to_string(I);
+      bool Struct = P->isRecordType();
+      Params += (I ? ", " : "") + A + ": " + T;
+      Decl +=
+          (Decl.back() == '(' ? "" : ", ") + A + ": " + (Struct ? "*" + T : T);
+      Call += (Call.empty() ? "" : ", ") + (Struct ? "&" + A + " as *" + T : A);
+      CParams += (CParams.empty() ? "" : ", ") + CType(P) +
+                 (Struct ? " const *" : " ") + A;
+      CArgs += (I ? ", " : "") + (Struct ? "*" + A : A);
+    }
+    bool Void = RetTy == "void";
+    Decl += ")" + (RetStruct || Void ? "" : " -> " + RetTy) + ";\n";
+    Known.insert(Name);
+    Skipped.erase(Name);
+    Functions += Decl;
+    std::string Body;
+    if (RetStruct)
+      Body = "let mut r: " + RetTy + " = " + Zero + "; " + Sym + "(" + Call +
+             "); return r;";
+    else
+      Body = (Void ? "" : "return ") + Sym + "(" + Call + ");";
+    Wrappers += "[[inline]] pub fn " + Name + "(" + Params + ")" +
+                (Void ? "" : " -> " + RetTy) + " { unsafe { " + Body + " } }\n";
+    Thunks += "__attribute__((always_inline)) " +
+              (RetStruct || Void ? "void" : CType(Ret)) + " " + Sym + "(" +
+              (CParams.empty() ? "void" : CParams) + ") { " +
+              (RetStruct ? "*out = "
+               : Void    ? ""
+                         : "return ") +
+              Name + "(" + CArgs + "); }\n";
+  }
+
+  const std::string &thunks() const { return Thunks; }
 
   void constant(const std::string &Name, const std::string &Ty,
                 const std::string &Value) {
@@ -504,7 +624,7 @@ public:
     std::string Out = Consts + Types;
     if (!Functions.empty())
       Out += "extern \"C\" {\n" + Functions + "}\n";
-    return Out;
+    return Out + Wrappers;
   }
 };
 
@@ -564,5 +684,45 @@ CImport sverd::importCHeader(llvm::StringRef Header,
     if (const auto *RD = llvm::dyn_cast<clang::RecordDecl>(D))
       W.recordDecl(RD);
   Result.Text = W.text();
+  if (!W.thunks().empty())
+    Result.Thunks = ("#include \"" + Header + "\"\n").str() + W.thunks();
   return Result;
+}
+
+namespace {
+/// Keeps the module Clang made.
+class EmitThunks : public clang::EmitLLVMOnlyAction {
+  std::unique_ptr<llvm::Module> &Out;
+
+public:
+  EmitThunks(llvm::LLVMContext &Context, std::unique_ptr<llvm::Module> &Out)
+      : clang::EmitLLVMOnlyAction(&Context), Out(Out) {}
+  void EndSourceFileAction() override {
+    clang::EmitLLVMOnlyAction::EndSourceFileAction();
+    Out = takeModule();
+  }
+};
+} // namespace
+
+std::unique_ptr<llvm::Module>
+sverd::compileCThunks(llvm::StringRef Source,
+                      const std::vector<std::string> &Dirs,
+                      llvm::LLVMContext &Context, std::string &Error) {
+  std::vector<std::string> Args = {
+      "-xc", "-std=gnu17",    "-w",
+      "-O2", "-resource-dir", SVERD_CLANG_RESOURCE_DIR};
+  for (const std::string &Dir : Dirs) {
+    Args.push_back("-I");
+    Args.push_back(Dir.empty() ? "." : Dir);
+  }
+  std::unique_ptr<llvm::Module> M;
+  bool OK = clang::tooling::runToolOnCodeWithArgs(
+      std::make_unique<EmitThunks>(Context, M), Source, Args, "sverd_thunks.c",
+      "sverdc");
+  if (!OK || !M) {
+    Error = "Clang could not compile the thunks of the C functions that "
+            "pass structs by value";
+    return nullptr;
+  }
+  return M;
 }

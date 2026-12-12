@@ -5226,6 +5226,8 @@ Type *Sema::resolveCall(CallExpr *E, llvm::StringRef Name,
                         "'std::drop(x)' to destroy a value early");
   if (Target->IsExternC && !Target->Body && !Target->IsImported)
     requireUnsafe(E->Loc, "calling the extern function '" + Name + "'");
+  if (Target->IsCWrapper && CurFn != Target)
+    requireUnsafe(E->Loc, "calling the C function '" + Name + "'");
   if (Bound.empty())
     return Target->Ty->getResult();
   return Ctx.substitute(Target->Ty->getResult(),
@@ -5758,7 +5760,7 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
     return Ctx.getError();
   }
   // Calling it through the pointer would escape the check of the call.
-  if (F->IsExternC && !F->Body && !F->IsImported)
+  if ((F->IsExternC && !F->Body && !F->IsImported) || F->IsCWrapper)
     requireUnsafe(Loc, "using the extern function '" + Name + "' as a value");
   Chosen = F;
   return F->Ty;
