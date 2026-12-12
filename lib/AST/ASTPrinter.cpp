@@ -470,9 +470,14 @@ public:
     case Stmt::SK_For:
       OS << (cast<ForStmt>(S)->IsParallel ? "parallel for" : "for");
       if (cast<ForStmt>(S)->HasReduce) {
-        OS << " reduce(" << getSpelling(cast<ForStmt>(S)->Op) << ':';
-        for (const ForStmt::Reduction &R : cast<ForStmt>(S)->Reductions)
-          OS << ' ' << R.Name;
+        // One clause for each run of variables of the same operation.
+        const auto &Reds = cast<ForStmt>(S)->Reductions;
+        for (size_t I = 0; I != Reds.size(); ++I) {
+          if (I == 0 || Reds[I].Op != Reds[I - 1].Op)
+            OS << (I ? ")" : "") << " reduce(" << getSpelling(Reds[I].Op)
+               << ':';
+          OS << ' ' << Reds[I].Name;
+        }
         OS << ')';
       }
       for (const ForStmt::Iter &It : cast<ForStmt>(S)->Iters) {

@@ -1,0 +1,17 @@
+// RUN: %sverdc %s --verify
+
+fn f(x: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    let mut lo = 0.0;
+    let mut b = true;
+    reduce(+: s) reduce(min: lo) for i in 0..x.len() {
+        s += x[i];
+        lo = min(lo, x[i]);
+    }
+    reduce(+: s) reduce(min: s) for i in 0..x.len() {} // expected-error {{'s' is named twice in the reductions of this loop}}
+    reduce(+: s) reduce(min: b) for i in 0..x.len() {} // expected-error {{'b' is a 'bool': it cannot be reduced with 'min'}}
+    reduce(+: s) reduce(min: lo) for i in 0..x.len() {
+        lo += x[i];                 // expected-error {{'lo'}}
+    }
+    return s + lo;
+}

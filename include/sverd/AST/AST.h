@@ -640,15 +640,16 @@ const char *getSpelling(ReduceOp Op);
 /// `for i in a..b step s, j in ... { }`; the first iterator is the outermost.
 class ForStmt : public Stmt {
 public:
-  /// `reduce(+: s, t)` ahead of the loop.
+  /// One variable of `reduce(+: s, t) reduce(min: lo)` ahead of the loop,
+  /// with the operation of its clause.
   struct Reduction {
     SourceLoc Loc;
     llvm::StringRef Name;
     /// Set by Sema.
     VarDecl *Var = nullptr;
+    ReduceOp Op = ReduceOp::Add;
   };
   bool HasReduce = false;
-  ReduceOp Op = ReduceOp::Add;
   std::vector<Reduction> Reductions;
   /// `parallel for`: the iterations are independent (plan §3.13).
   bool IsParallel = false;

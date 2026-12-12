@@ -1,0 +1,50 @@
+// Several `reduce` clauses on one loop, one operation each (plan §3.13):
+// the sum, the minimum and the maximum of floats in one pass.
+//
+// RUN: %sverdc %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O0 %s -o %t.0 && %t.0 | %FileCheck %s
+// RUN: %sverdc -O3 -march=x86-64-v3 %s --emit-llvm -o - | %FileCheck %s --check-prefix=IR
+// RUN: %sverdc %s --emit-ast | %FileCheck %s --check-prefix=AST
+
+extern "C" { fn printf(f: *u8, ...) -> i32; }
+
+fn stats(x: View<f64, 1>, sum: &mut f64, lo: &mut f64, hi: &mut f64, n: &mut isize) {
+    let mut s = 0.0;
+    let mut l = x[0];
+    let mut h = x[0];
+    let mut k: isize = 0;
+    // AST: parallel for reduce(+: s k) reduce(min: l) reduce(max: h)
+    parallel reduce(+: s, k) reduce(min: l) reduce(max: h) for i in 0..x.len() {
+        s += x[i];
+        k += 1;
+        l = min(l, x[i]);
+        h = max(h, x[i]);
+    }
+    *sum = s;
+    *lo = l;
+    *hi = h;
+    *n = k;
+}
+
+// Each update carries the flags of its own clause.
+// IR-LABEL: @sverd_stats(
+// IR: fadd reassoc nsz contract
+// IR: call nsz {{.*}}@llvm.minnum
+// IR: call nsz {{.*}}@llvm.maxnum
+pub extern "C" fn sverd_stats(p: *f64, n: isize, sum: &mut f64, lo: &mut f64, hi: &mut f64,
+                              k: &mut isize) {
+    unsafe { stats(View::<f64, 1>::from_raw(p, n), sum, lo, hi, k); }
+}
+
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(100);
+    for i in 0..100 { a[i] = ((i * 37) % 100) as f64 - 20.0; }
+    let mut s = 0.0;
+    let mut l = 0.0;
+    let mut h = 0.0;
+    let mut k: isize = 0;
+    stats(a.view(), &mut s, &mut l, &mut h, &mut k);
+    // CHECK: 2950 -20 79 100
+    unsafe { printf("%g %g %g %ld\n", s, l, h, k); }
+    return 0;
+}

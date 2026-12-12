@@ -1349,13 +1349,32 @@ Stmt *Parser::parseMatch() {
   return M;
 }
 
-/// `reduce(+: s, t) for ...` (plan §3.13).
+/// `reduce(+: s, t) reduce(min: lo) for ...` (plan §3.13).
 Stmt *Parser::parseReduce() {
-  consume(); // reduce
   auto Fail = [&]() -> Stmt * {
     skipToStmtEnd();
     return nullptr;
   };
+  std::vector<ForStmt::Reduction> Reds;
+  while (tryConsume(TK::KwReduce)) {
+    if (!parseReduceClause(Reds))
+      return Fail();
+  }
+  if (!at(TK::KwFor)) {
+    Diags.error(tok().Loc, "expected 'for' after 'reduce(...)'");
+    return Fail();
+  }
+  Stmt *S = parseFor();
+  if (auto *F = llvm::dyn_cast_or_null<ForStmt>(S)) {
+    F->HasReduce = true;
+    F->Reductions = std::move(Reds);
+  }
+  return S;
+}
+
+/// `(op: v1, v2)`, after `reduce`.
+bool Parser::parseReduceClause(std::vector<ForStmt::Reduction> &Reds) {
+  auto Fail = [] { return false; };
   if (!expect(TK::LParen, "after 'reduce'"))
     return Fail();
   ReduceOp Op;
@@ -1399,26 +1418,13 @@ Stmt *Parser::parseReduce() {
   consume();
   if (!expect(TK::Colon, "after the operation of the reduction"))
     return Fail();
-  std::vector<ForStmt::Reduction> Reds;
   do {
     Token Name = tok();
     if (!expect(TK::Identifier, "as reduction variable"))
       return Fail();
-    Reds.push_back({Name.Loc, Name.Text, nullptr});
+    Reds.push_back({Name.Loc, Name.Text, nullptr, Op});
   } while (tryConsume(TK::Comma));
-  if (!expect(TK::RParen, "after the reduction variables"))
-    return Fail();
-  if (!at(TK::KwFor)) {
-    Diags.error(tok().Loc, "expected 'for' after 'reduce(...)'");
-    return Fail();
-  }
-  Stmt *S = parseFor();
-  if (auto *F = llvm::dyn_cast_or_null<ForStmt>(S)) {
-    F->HasReduce = true;
-    F->Op = Op;
-    F->Reductions = std::move(Reds);
-  }
-  return S;
+  return expect(TK::RParen, "after the reduction variables");
 }
 
 Stmt *Parser::parseFor() {

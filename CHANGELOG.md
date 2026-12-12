@@ -1121,3 +1121,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Les sommes de contrôle des dix kernels `Basic` ont été vérifiées au tour suivant, après accord de l'auteur (« oui aux deux ») : une exécution de vérification à taille réduite, 35 sommes passent, aucune n'échoue. Branche du fork poussée et `PIN` avancé sur `3bee6a7` au même moment.
 - « reset done » : je n'ai pas su à quoi cela se rapporte ; dépôts, builds et machine étaient dans l'état où je les avais laissés.
 - Deux manques du langage rencontrés et contournés, non traités : indexation d'un pointeur brut, plusieurs opérateurs de `reduce` sur une boucle. Les threads de `parallel for` (M7) ne sont pas commencés.
+
+### Tour 53
+
+**Demandé** : « oui aux deux » (vérification des sommes, push), puis « oui aux deux, go » (threads de `parallel for` par option ; plusieurs clauses `reduce`).
+
+**Fait** :
+- Sommes de contrôle des dix kernels `Basic` vérifiées (une exécution à taille réduite), fork et `origin/main` poussés (`f975efb`).
+- D48 : plusieurs clauses `reduce(op: ...)` devant un `for` (`ForStmt::Reduction::Op`, `Parser::parseReduceClause`). Une variable nommée deux fois dans la même boucle a son propre message. Tests `exec/reduce-clauses`, `sema/reduce-clauses`, `parse/reduce-clauses-errors` ; plan (§3.13, grammaire, table §2, §13 points 33 et 34).
+- D49 inscrite au plan (threads par `-fthreads`, éteints par défaut).
+
+**Écarts** :
+- Les threads (D49) ne sont pas commencés dans ce commit.
+- Somme, minimum et maximum de flottants dans une même boucle ne sont pas vectorisés (le modèle de coût de LLVM refuse, même en AVX2) ; somme et minimum seuls le sont. Constaté, non traité.
+- Le message de `torture/reject/diag-reduce-twice` a changé (« is named twice in the reductions of this loop ») : le test suit.
+- `REDUCE_STRUCT` de RAJAPerf, qui motivait D48, n'est pas encore porté.

@@ -1,0 +1,8 @@
+// RUN: %sverdc %s --verify
+
+fn f(x: View<f64, 1>) {
+    let mut s = 0.0;
+    let mut lo = 0.0;
+    reduce(+: s) reduce for i in 0..x.len() {}   // expected-error {{expected '(' after 'reduce'}}
+    reduce(+: s) reduce(min: lo) let y = 1;      // expected-error {{expected 'for' after 'reduce(...)'}}
+}

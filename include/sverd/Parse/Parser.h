@@ -102,6 +102,7 @@ class Parser {
   Stmt *parseMatch();
   Stmt *parseFor();
   Stmt *parseReduce();
+  bool parseReduceClause(std::vector<ForStmt::Reduction> &Reds);
 
   Expr *parseExpr();
   Expr *parseCond();

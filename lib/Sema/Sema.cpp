@@ -2342,7 +2342,7 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
         if (T->isError())
           continue;
         bool Fits = true;
-        switch (F->Op) {
+        switch (R.Op) {
         case ReduceOp::Add:
         case ReduceOp::Mul:
           // Any type that has the operator; reassociated when it is the
@@ -2366,16 +2366,20 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
         if (!Fits)
           Diags.error(R.Loc, "'" + R.Name + "' is a " + quote(T) +
                                  ": it cannot be reduced with '" +
-                                 getSpelling(F->Op) + "'");
+                                 getSpelling(R.Op) + "'");
         else if (!V->Mutable)
           Diags.error(R.Loc, "the reduction variable '" + R.Name +
                                  "' is not declared 'mut'");
+        else if (ReduceVars.count(V) && !Saved.count(V))
+          Diags.error(R.Loc, "'" + R.Name +
+                                 "' is named twice in the reductions of "
+                                 "this loop");
         else if (ReduceVars.count(V))
           Diags.error(R.Loc, "'" + R.Name +
                                  "' is already the reduction variable of a "
                                  "loop around this one");
         else
-          ReduceVars[V] = F->Op;
+          ReduceVars[V] = R.Op;
       }
     }
     ++LoopDepth;

@@ -1,4 +1,4 @@
-// error: is already the reduction variable
+// error: is named twice in the reductions of this loop
 // the same variable twice in one reduce clause.
 fn main() -> i32 {
     let mut s = 0;

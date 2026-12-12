@@ -177,6 +177,8 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D44 | Visibilité des champs | Un champ est privé au module de son struct, sauf `pub` : ni lecture, ni écriture, ni littéral depuis un autre module | DÉCIDÉ |
 | D45 | Sorties des garde-fous | `swap(&mut u, &mut v)` du prélude échange deux vues et ce que le compilateur en sait ; `x.split_at(k, d)` coupe le long de la dimension `d` (moitiés `Strided` si ce n'est pas la dernière) ; deux indices ou sections sont disjoints quand ils sont la même expression à des constantes près (`a[..k]` et `a[k + 1..]`, colonnes `j` et `j + 1`) | DÉCIDÉ |
 | D47 | Valeur des variantes | Une variante d'un enum sans charge peut donner sa valeur (`Green = 5`), les suivantes continuent de un en un ; `i32`, valeurs distinctes. Un enum C nommé de 32 bits s'importe en enum Sverd, ses énumérateurs aussi en constantes | DÉCIDÉ |
+| D48 | Plusieurs réductions | Plusieurs clauses `reduce(op: ...)` devant un même `for`, une opération par clause (§3.13 ; §13, point 33) | DÉCIDÉ (2026-12-12) |
+| D49 | Threads de `parallel for` | Option `-fthreads`, éteinte par défaut ; `llvm::OpenMPIRBuilder` et `libomp` ; seuil simple sur le nombre d'itérations (§3.13 ; §13, point 34) | DÉCIDÉ (2026-12-12) |
 | D46 | Flottants, précisions | IEEE strict hors `reduce` ; la contraction FMA traverse les instructions (flag `contract` par opération, comme gfortran) ; le signe du zéro de `min(0.0, -0.0)` n'est pas spécifié ; les non signés bouclent | DÉCIDÉ |
 
 ---
@@ -511,7 +513,7 @@ struct Matrix<T, M: isize, N: isize> where T: Numeric, M > 0, N > 0 {
     - `break` reste permis dans une boucle ordinaire écrite dans le corps.
     - **Ce que le compilateur ne vérifie pas** : que deux itérations n'écrivent pas le même élément (`y[idx[i]] += x[i]`), ni que les fonctions appelées sont sans effet. C'est l'affirmation du programmeur, comme pour `DO CONCURRENT`.
     - **Métadonnées** : un groupe d'accès par boucle du nid ; les lectures, écritures et appels du corps portent ceux de toutes les boucles `parallel` qui les entourent.
-- **`reduce(op: v1, v2) for ...`** (`op` ∈ `+ * min max & | ^ && ||`) : réduction avec réassociation autorisée sur ces seules variables. Se combine avec `parallel`.
+- **`reduce(op: v1, v2) for ...`** (`op` ∈ `+ * min max & | ^ && ||`) : réduction avec réassociation autorisée sur ces seules variables. Se combine avec `parallel`. Plusieurs clauses se suivent quand les opérations diffèrent (D48) : `reduce(+: s) reduce(min: lo) reduce(max: hi) for ...` ; une variable n'est nommée qu'une fois.
   - **Précisions** (mises en œuvre) :
     - Une variable de réduction est une variable `mut` déclarée hors de la boucle. Son type convient à l'opération : numérique pour `min` et `max`, entier pour `&`, `|` et `^`, `bool` pour `&&` et `||` ; pour `+` et `*`, tout type qui a l'opérateur, paramètre de type compris (`reduce(+: s)` avec `s: T` et `where T: Numeric`).
     - Dans le corps, elle n'est que **mise à jour**, sous la forme de son opération : `s += e` ou `s -= e` pour `+`, `s *= e`, `s &= e`, `s |= e`, `s ^= e`, `m = min(m, e)` ou `m = min(e, m)` (de même `max`), `b = b && e`, `b = b || e`. Toute autre utilisation de son nom dans le corps est une erreur : sa valeur n'est pas connue avant la fin de la boucle. Elle ne se capture pas dans une lambda. Les bornes de la boucle peuvent la lire.
@@ -693,7 +695,7 @@ let_stmt      = "let" [ "mut" ] IDENT [ ":" type ] [ "=" expr ] ";" ;
 cond          = expr ;        (* sans littéral de struct au niveau supérieur *)
 if_stmt       = "if" cond block [ "else" ( if_stmt | block ) ] ;
 while_stmt    = "while" cond block ;
-for_stmt      = [ "parallel" ] [ reduction ]
+for_stmt      = [ "parallel" ] { reduction }
                 "for" iter { "," iter } block ;
 iter          = IDENT "in" cond ( ".." | "..=" ) cond [ "step" cond ] ;
 reduction     = "reduce" "(" red_op ":" IDENT { "," IDENT } ")" ;
@@ -1268,6 +1270,8 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 30. **Intrinsèques à plusieurs arguments sur des tableaux** : **tranché le 2026-12-12 : (a), élément par élément, y compris quand le résultat va dans un `Array`.** Question posée : `sqrt(a)` s'applique élément par élément, `fma`, `min`, `max`, `pow`, `hypot` sur des tableaux sont refusés avec un message de type. (a) élément par élément aussi ; (b) « not supported yet ».
 31. **Frictions des garde-fous sur du code naturel** : **tranché le 2026-12-12 : trois règles de plus (D45, §3.4) : `swap` de deux vues, `split_at(k, d)` le long de toute dimension, indices prouvés distincts à une constante près. Restent à `unsafe` ou à une réécriture : `swap(&mut v[i], &mut v[j])` avec `i` et `j` quelconques, le repli générique (D29), `f(g(x))` vers une référence, une ligne passée pour une `View` contiguë.** Question posée : 35 programmes réalistes (gradient conjugué, multigrille, LU, FFT, tris, graphes…) compilent, mais avec des contournements. Par gêne décroissante : (1) le double tampon `front => back; back => tmp` puis `step(front, back)` est refusé (les deux vues ont les deux racines, D36) ; (2) un repli générique `acc = f(acc, x[i])` avec `f: F` est refusé (« may hold a mutable reference », D29) ; (3) deux lignes d'une même matrice dont une écrite (`split_at` ne coupe que la dernière dimension) ; (4) `swap(&mut v[i], &mut v[j])` ; (5) `f(a[..k], a[k + 1..])`, deux colonnes voisines `m[.., j]` et `m[.., j + 1]`, les moitiés de deux `split_at` différents ; (6) `f(g(x))` quand `f` prend une référence ou une vue demande un `let` ; (7) une ligne est une vue `Strided` et ne passe pas pour une `View` contiguë. Chacun demande aujourd'hui `unsafe` ou une réécriture. À trancher : lesquels méritent une règle de plus (indices distincts prouvés, `split_at` par dimension, échange de vues), lesquels restent à `unsafe`.
 32. **`-fcheck-alias` et référence contre vue à pas** : **tranché le 2026-12-12 : (a), le test exact vaut aussi entre une référence et une vue de rang 1.** Question posée : `f(m[0, ..], &mut m[0, 2])` dans `unsafe` n'est pas signalé (une référence est comparée par plage d'octets, le test exact ne vaut qu'entre deux vues de rang 1). (a) étendre le test exact ; (b) documenter.
+33. **Plusieurs opérations de réduction sur une boucle** (rencontré en portant `REDUCE_STRUCT` de RAJAPerf) : **tranché le 2026-12-12 : plusieurs clauses `reduce(...)` devant le `for`** (D48).
+34. **Threads de `parallel for`** : **tranché le 2026-12-12 : option `-fthreads` éteinte par défaut, `OpenMPIRBuilder`, seuil sur le nombre d'itérations** (D49). Reste ouvert dans M7 : le choix de MLIR (point 14).
 
 ---
 
