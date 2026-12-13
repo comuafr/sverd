@@ -1,0 +1,23 @@
+// RUN: %sverdc --verify %s
+//
+// An associated type in a field (plan §3.9): what is refused, and a
+// struct that is moved because its associated type is.
+struct Res { h: i32 }
+fn drop(r: &mut Res) {}
+concept Scalar<T> { type Real: Copy; fn mag(x: &T) -> T::Real; } // expected-note 3 {{'Scalar' has the associated type 'Real': a type satisfies it with an impl that gives it, 'impl Scalar<i32> for i32'}}
+concept Owner<T> { type Held; fn held(x: &T) -> i32; }
+impl Scalar<f64> for f64 { type Real = f64; fn mag(x: &f64) -> f64 { return *x; } }
+impl Owner<i32> for i32 { type Held = Res; fn held(x: &i32) -> i32 { return *x; } }
+struct Normed<T> where T: Scalar { v: T, r: T::Real } // expected-note 3 {{the constraint is here}}
+struct Bad<T> where T: Scalar { v: T, r: T::Nope } // expected-error {{no associated type 'Nope' among what the concepts of 'T' declare}}
+struct Free<T> { r: T::Real } // expected-error {{no associated type 'Real' among what 'T', which has no concept, has}}
+struct Keeps<T> where T: Owner { v: T, h: T::Held }
+fn copy_it<T>(x: &T) -> T where T: Copy { return *x; } // expected-note {{the constraint is here}}
+fn main() -> i32 {
+    let a = Normed { v: 1i32, r: 2.0 }; // expected-error {{'i32' does not satisfy 'T: Scalar', which struct 'Normed' requires}}
+    let b: Normed<i32> = Normed { v: 1i32, r: 2i32 }; // expected-error 2 {{'i32' does not satisfy 'T: Scalar', which struct 'Normed' requires}}
+    let c = Normed { v: 1.5, r: 2i32 }; // expected-error {{expected 'f64', found 'i32'}}
+    let k = Keeps { v: 1i32, h: Res { h: 2 } };
+    let k2 = copy_it(&k); // expected-error {{'Keeps<i32>' does not satisfy 'T: Copy', which 'copy_it' requires}} expected-note {{a value of this type is moved: the type has a destructor, or holds a value that has one}}
+    return 0;
+}

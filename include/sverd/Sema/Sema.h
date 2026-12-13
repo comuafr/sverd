@@ -302,6 +302,9 @@ class Sema {
   bool predicateStated(const Expr *Theirs, const TypeMap &Map);
   // `where` on a struct (plan §3.9).
   void declareStructWheres(TranslationUnit &TU);
+  void resolveFields(StructDecl *S);
+  void resolvePayloads(EnumDecl *E);
+  void completeLateFields(TranslationUnit &TU);
   void bindWhere(std::vector<GenericParam> &Generics,
                  std::vector<WherePredicate> &Where, llvm::StringRef Owner,
                  const char *What, bool Quiet);

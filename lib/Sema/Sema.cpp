@@ -279,16 +279,6 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
     }
   if (Found)
     return Found;
-  // The concepts of the `where` clause of a struct are bound after its
-  // fields are resolved.
-  if (DeclStruct && !DeclsDone && !DeclStruct->Where.empty()) {
-    Diags.error(T->MemberLoc,
-                Twine("an associated type in ") +
-                    (DeclStruct->IsEnum ? "a variant of an enum"
-                                        : "a field of a struct") +
-                    " with a 'where' clause is not supported yet");
-    return Ctx.getError();
-  }
   Diags.error(T->MemberLoc,
               "no associated type '" + T->Member + "' among what " +
                   (All.empty() ? "'" + T->Name + "', which has no concept, has"
@@ -375,6 +365,82 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
   return Ctx.getHeapArray(Elem, *Rank);
 }
 
+/// Whether \p T mentions an associated type of one of \p Generics.
+static bool namesAssoc(const TypeRepr *T,
+                       const std::vector<GenericParam> &Generics) {
+  if (!T)
+    return false;
+  if (T->K == TypeRepr::Assoc)
+    for (const GenericParam &P : Generics)
+      if (P.Name == T->Name)
+        return true;
+  if (namesAssoc(T->Inner, Generics))
+    return true;
+  for (const TypeRepr *P : T->Params)
+    if (namesAssoc(P, Generics))
+      return true;
+  for (const TypeRepr *A : T->Args)
+    if (namesAssoc(A, Generics))
+      return true;
+  return false;
+}
+
+void Sema::resolveFields(StructDecl *S) {
+  ModuleScope InModule(*this, S->Module);
+  std::set<llvm::StringRef> Seen;
+  enterGenerics(S->Generics);
+  DeclStruct = S;
+  for (FieldDecl *F : S->Fields) {
+    // A struct that could not be declared has no parameters to resolve
+    // its fields with.
+    bool Declared = !S->isGeneric() || S->Generics[0].Ty;
+    F->Ty =
+        S->Unsupported || !Declared ? Ctx.getError() : resolveType(F->TyRepr);
+    if (!Seen.insert(F->Name).second)
+      Diags.error(F->Loc, "duplicate field '" + F->Name + "'");
+    // Plan §3.4, guard 4.
+    if (F->Ty->isReference())
+      Diags.error(F->Loc, "a field cannot have a reference type");
+  }
+  DeclStruct = nullptr;
+  TypeScope.clear();
+}
+
+void Sema::resolvePayloads(EnumDecl *E) {
+  ModuleScope InModule(*this, E->Module);
+  enterGenerics(E->Generics);
+  DeclStruct = E;
+  bool Declared =
+      E->Ty && !E->Unsupported && (!E->isGeneric() || E->Generics[0].Ty);
+  for (EnumDecl::Variant &V : E->Variants)
+    for (TypeRepr *R : V.PayloadReprs) {
+      Type *T = Declared ? resolveType(R) : Ctx.getError();
+      if (T->isVoid()) {
+        Diags.error(R->Loc, "a variant cannot carry a 'void'");
+        T = Ctx.getError();
+      }
+      V.Payload.push_back(T);
+    }
+  DeclStruct = nullptr;
+  TypeScope.clear();
+}
+
+/// Once the impls say what the associated types are, the instances of the
+/// generics that have one in a field get their fields.
+void Sema::completeLateFields(TranslationUnit &TU) {
+  bool Any = false;
+  for (StructDecl *S : TU.Structs)
+    if (S->LateFields)
+      S->FieldsResolved = Any = true;
+  for (EnumDecl *E : TU.Enums)
+    if (E->LateFields)
+      E->PayloadsResolved = Any = true;
+  if (!Any)
+    return;
+  Ctx.completeInstances();
+  computeMoveOnly(TU);
+}
+
 void Sema::declareEnums(TranslationUnit &TU) {
   for (EnumDecl *E : TU.Enums) {
     ModuleScope InModule(*this, E->Module);
@@ -457,50 +523,29 @@ void Sema::declareStructs(TranslationUnit &TU) {
     for (const GenericParam &P : S->Generics)
       S->TypeArgs.push_back(P.Ty);
   }
+  // A field of an associated type (`r: T::Real`) waits for the `where`
+  // clause that gives the parameter its concept (declareStructWheres).
   for (StructDecl *S : TU.Structs) {
-    ModuleScope InModule(*this, S->Module);
-    std::set<llvm::StringRef> Seen;
-    enterGenerics(S->Generics);
-    DeclStruct = S;
-    for (FieldDecl *F : S->Fields) {
-      // A struct that could not be declared has no parameters to resolve
-      // its fields with.
-      bool Declared = !S->isGeneric() || S->Generics[0].Ty;
-      F->Ty =
-          S->Unsupported || !Declared ? Ctx.getError() : resolveType(F->TyRepr);
-      if (!Seen.insert(F->Name).second)
-        Diags.error(F->Loc, "duplicate field '" + F->Name + "'");
-      // Plan §3.4, guard 4.
-      if (F->Ty->isReference())
-        Diags.error(F->Loc, "a field cannot have a reference type");
-    }
-    DeclStruct = nullptr;
-    TypeScope.clear();
+    if (!S->Where.empty() && S->isGeneric())
+      for (FieldDecl *F : S->Fields)
+        S->LateFields |= namesAssoc(F->TyRepr, S->Generics);
+    if (!S->LateFields)
+      resolveFields(S);
   }
   // What the variants of the enums carry.
   for (EnumDecl *E : TU.Enums) {
-    ModuleScope InModule(*this, E->Module);
-    enterGenerics(E->Generics);
-    DeclStruct = E;
-    bool Declared =
-        E->Ty && !E->Unsupported && (!E->isGeneric() || E->Generics[0].Ty);
-    for (EnumDecl::Variant &V : E->Variants)
-      for (TypeRepr *R : V.PayloadReprs) {
-        Type *T = Declared ? resolveType(R) : Ctx.getError();
-        if (T->isVoid()) {
-          Diags.error(R->Loc, "a variant cannot carry a 'void'");
-          T = Ctx.getError();
-        }
-        V.Payload.push_back(T);
-      }
-    DeclStruct = nullptr;
-    TypeScope.clear();
+    if (!E->Where.empty() && E->isGeneric())
+      for (EnumDecl::Variant &V : E->Variants)
+        for (TypeRepr *R : V.PayloadReprs)
+          E->LateFields |= namesAssoc(R, E->Generics);
+    if (!E->LateFields)
+      resolvePayloads(E);
   }
   for (EnumDecl *E : TU.Enums)
-    E->PayloadsResolved = true;
+    E->PayloadsResolved = !E->LateFields;
   // The instances met on the way waited for the fields of their generic.
   for (StructDecl *S : TU.Structs)
-    S->FieldsResolved = true;
+    S->FieldsResolved = !S->LateFields;
   Ctx.completeInstances();
 
   // A struct or an enum cannot contain itself by value.
@@ -1439,6 +1484,7 @@ bool Sema::check(TranslationUnit &TU) {
   computeMoveOnly(TU);
   MoveOnlyKnown = true;
   declareConceptImpls(TU);
+  completeLateFields(TU);
   for (auto [Loc, Elem] : PendingElements)
     checkElementType(Loc, Elem);
   for (auto [Loc, T] : PendingTypes)
@@ -1931,6 +1977,9 @@ void Sema::declareStructWheres(TranslationUnit &TU) {
     bindWhere(S->Generics, S->Where, ("'" + S->Name + "'").str(), "a struct",
               false);
   }
+  for (StructDecl *S : TU.Structs)
+    if (S->LateFields)
+      resolveFields(S);
   for (EnumDecl *E : TU.Enums) {
     if (!E->isGeneric() || E->Unsupported || E->Where.empty() ||
         !E->Generics[0].Ty)
@@ -1939,6 +1988,9 @@ void Sema::declareStructWheres(TranslationUnit &TU) {
     bindWhere(E->Generics, E->Where, ("'" + E->Name + "'").str(), "an enum",
               false);
   }
+  for (EnumDecl *E : TU.Enums)
+    if (E->LateFields)
+      resolvePayloads(E);
 }
 
 /// The `where` clause of the generic struct \p G for the instance named at

@@ -26,7 +26,7 @@ struct B6<N: isize> where N { x: i32 } // expected-error {{expected 'bool', foun
 struct B7 where 1 > 0 { x: i32 } // expected-error {{a 'where' clause needs generic parameters}}
 
 concept Scalar<T> requires Copy<T> { type Real: Copy; }
-struct B8<T> where T: Scalar { v: T, r: T::Real } // expected-error {{an associated type in a field of a struct with a 'where' clause is not supported yet}}
+struct B8<T> where T: Scalar { v: T, r: T::Real }
 
 // ---- In the fields of another struct.
 

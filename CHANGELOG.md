@@ -1422,3 +1422,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Une variante ou un littéral par chemin de module (`boxes::Either::Left(a)`, en motif comme en expression) reste refusé : c'est le manque « chemins imbriqués » du §3.14, pas celui-ci.
+
+### Tour 72 : type associé dans un champ ou une variante
+
+**Demandé** : suite de l'option 1 (finir M3).
+
+**Fait** :
+- `struct Normed<T> where T: Scalar { v: T, r: T::Real }`, et de même dans la charge d'une variante d'enum : le champ est résolu après le lien du `where`, les instances complétées quand les `impl` ont dit leurs types associés ; une instance est move-only si son type associé l'est.
+- Tests : `test/sema/assoc-field.sverd`, `test/exec/assoc-field.sverd`, torture `execute/gen-assoc-field` ; le refus retiré de `test/sema/struct-where.sverd`.
+
+**Écarts** :
+- Entre la déclaration des fonctions et celle des `impl` de concepts, une instance d'un tel struct n'a pas encore ses champs : un `impl` qui donne pour type associé une telle instance move-only déclarée `Copy` par le concept ne serait pas refusé. Cas non testé.

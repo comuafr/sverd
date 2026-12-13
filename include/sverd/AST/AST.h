@@ -908,6 +908,10 @@ public:
   bool PredicatesDone = false;
   /// Set by Sema: the declaration uses what generics do not have yet.
   bool Unsupported = false;
+  /// A field or a payload names an associated type of a parameter
+  /// (`T::Real`): resolved once the `where` clause is bound, and the
+  /// instances completed once the impls of the concepts are known.
+  bool LateFields = false;
   bool isGeneric() const { return !Generics.empty(); }
   const char *kind() const { return IsEnum ? "enum" : "struct"; }
 
