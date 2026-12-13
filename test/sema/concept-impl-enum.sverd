@@ -8,7 +8,6 @@ struct Res { h: i32 }
 fn drop(r: &mut Res) {}
 impl<T> Zero<Option<T>> for Option<T> where T: Zero { fn zero() -> Option<T> { return Option::None; } } // expected-note {{the generic impl is here}} expected-note {{the impl of 'Zero' for 'Option<T>' requires 'T: Zero', which 'bool' does not satisfy: there is no 'zero() -> bool' in an impl of 'bool'}}
 impl Zero<Option<f64>> for Option<f64> { fn zero() -> Option<f64> { return Option::None; } } // expected-error {{'Zero' already has an impl for 'Option<f64>': that of 'Option<T>'}}
-impl<T> Zero<Result<T, f64>> for Result<T, f64> { } // expected-error {{a generic impl of a concept for 'Result<T, f64>' is not supported yet: it is for a generic struct or enum with the parameters of the impl, each once, as in 'impl<T> Zero<S<T>> for S<T>'}}
 impl<T, E> Zero<Result<T, E>> for Result<T, E> where T: Zero { fn zero() -> Result<T, E> { return Result::Ok(T::zero()); } } // expected-note {{a type parameter without a concept may be a reference or a view, and a type that holds one satisfies no concept}}
 fn z<T>() -> T where T: Zero { return T::zero(); } // expected-note 3 {{the constraint is here}}
 fn g<U>() -> Result<U, U> where U: Zero { return z::<Result<U, U>>(); }

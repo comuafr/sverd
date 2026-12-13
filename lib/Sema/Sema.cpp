@@ -4220,22 +4220,53 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                                "> for " + I->ForTy->str() + "'");
       continue;
     }
-    // A generic impl is that of every instance of a generic struct or
-    // enum.
+    // A generic impl is that of the instances of a generic struct or enum
+    // that have its pattern: `Pair<T>`, `Result<T, f64>`.
     const void *ForGeneric = nullptr;
     if (I->isGeneric()) {
       const std::vector<Type *> *Args = nullptr;
       ForGeneric = ASTContext::instanceOf(I->ForTy, Args);
-      bool Whole = ForGeneric && Args->size() == I->Generics.size();
-      for (const GenericParam &P : I->Generics)
-        Whole = Whole && llvm::count(*Args, P.Ty) == 1;
-      if (!Whole) {
+      // An argument is a parameter of the impl, a type without any, or an
+      // instance made of those.
+      auto Plain = [](auto &&Self, Type *T) -> bool {
+        if (isa<TypeParamType>(T) || !T->isDependent())
+          return true;
+        const std::vector<Type *> *Inner = nullptr;
+        if (!ASTContext::instanceOf(T, Inner))
+          return false;
+        return llvm::all_of(*Inner, [&](Type *A) { return Self(Self, A); });
+      };
+      if (!ForGeneric || !Plain(Plain, I->ForTy)) {
         Diags.error(I->ForRepr->Loc,
                     "a generic impl of a concept for " + quote(I->ForTy) +
-                        " is not supported yet: it is for a generic struct "
-                        "or enum with the parameters of the impl, each once, "
-                        "as in 'impl<T> " +
+                        " is not supported yet: it is for an instance of a "
+                        "generic struct or enum, as in 'impl<T> " +
                         C->Name + "<S<T>> for S<T>'");
+        continue;
+      }
+      TypeMap Uses;
+      ASTContext::matchPattern(I->ForTy, I->ForTy, Uses);
+      bool AllUsed = true;
+      for (const GenericParam &P : I->Generics)
+        if (!Uses.count(P.Ty)) {
+          Diags.error(P.Loc, "the parameter '" + P.Name +
+                                 "' of the impl is not in " + quote(I->ForTy) +
+                                 ": nothing would tell what it is");
+          AllUsed = false;
+        }
+      if (!AllUsed)
+        continue;
+      auto Borrows = [](auto &&Self, Type *T) -> bool {
+        if (!T->isDependent())
+          return T->hasBorrow();
+        const std::vector<Type *> *Inner = nullptr;
+        if (!ASTContext::instanceOf(T, Inner))
+          return false;
+        return llvm::any_of(*Inner, [&](Type *A) { return Self(Self, A); });
+      };
+      if (Borrows(Borrows, I->ForTy)) {
+        Diags.error(I->ForRepr->Loc, "a type that holds a reference or a view "
+                                     "satisfies no concept");
         continue;
       }
     } else if (I->ForTy->hasBorrow()) {
@@ -4252,15 +4283,26 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
       continue;
     }
     if (ForGeneric) {
-      auto [Prev, Inserted] =
-          GenericConceptImpls.emplace(std::make_pair(C, ForGeneric), I);
-      Ctx.GenericImpls.emplace(std::make_pair(C, ForGeneric), I);
-      if (!Inserted) {
+      // No specialization: two impls of a concept never have a type in
+      // common.
+      std::vector<ConceptImplDecl *> &Others =
+          Ctx.GenericImpls[{C, ForGeneric}];
+      const ConceptImplDecl *Clash = nullptr;
+      for (const ConceptImplDecl *O : Others)
+        if (!Clash && ASTContext::patternsOverlap(O->ForTy, I->ForTy))
+          Clash = O;
+      if (Clash) {
         Diags.error(I->Loc, "'" + C->Name + "' already has an impl for " +
-                                quote(I->ForTy));
-        Diags.note(Prev->second->Loc, "previous impl is here");
+                                quote(I->ForTy) +
+                                (Clash->ForTy->str() == I->ForTy->str()
+                                     ? std::string()
+                                     : ": that of " + quote(Clash->ForTy) +
+                                           ", which has types in common "
+                                           "with it"));
+        Diags.note(Clash->Loc, "previous impl is here");
         continue;
       }
+      Others.push_back(I);
     }
     auto [Prev, Inserted] =
         ConceptImpls.emplace(std::make_pair(C, I->ForTy), I);
@@ -4332,13 +4374,15 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                               : nullptr;
     if (!Generic)
       continue;
-    auto It = GenericConceptImpls.find({I->Concept, Generic});
-    if (It == GenericConceptImpls.end())
+    TypeMap Unused;
+    const ConceptImplDecl *Over =
+        Ctx.genericImplFor(I->Concept, I->ForTy, Unused);
+    if (!Over)
       continue;
     Diags.error(I->Loc, "'" + I->Concept->Name + "' already has an impl for " +
                             quote(I->ForTy) + ": that of " +
-                            quote(It->second->ForTy));
-    Diags.note(It->second->Loc, "the generic impl is here");
+                            quote(Over->ForTy));
+    Diags.note(Over->Loc, "the generic impl is here");
     ConceptImpls.erase({I->Concept, I->ForTy});
     I->Concept = nullptr;
   }
@@ -4626,13 +4670,20 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
   // struct, whose `where` clause is checked on the arguments below. The
   // witnesses are made at monomorphisation (ASTContext::witnessesOf).
   if (X->isDependent()) {
-    const std::vector<Type *> *Args = nullptr;
-    const void *Generic = ASTContext::instanceOf(X, Args);
-    if (!Generic || !GenericConceptImpls.count({C, Generic})) {
-      Why = "telling whether a type made with a type parameter satisfies a "
-            "concept is not supported yet, except by a generic impl, as in "
-            "'impl<T> " +
-            C->Name.str() + "<S<T>> for S<T>'";
+    TypeMap Unused;
+    if (!Ctx.genericImplFor(C, X, Unused)) {
+      const std::vector<Type *> *Args = nullptr;
+      const void *Generic = ASTContext::instanceOf(X, Args);
+      if (auto G = Ctx.GenericImpls.find({C, Generic});
+          Generic && G != Ctx.GenericImpls.end() && !G->second.empty())
+        Why = "no impl of '" + C->Name.str() + "' is for " + quote(X) +
+              " whatever its type parameters are; the nearest is that of " +
+              quote(G->second[0]->ForTy);
+      else
+        Why = "telling whether a type made with a type parameter satisfies a "
+              "concept is not supported yet, except by a generic impl, as in "
+              "'impl<T> " +
+              C->Name.str() + "<S<T>> for S<T>'";
       return false;
     }
   }
@@ -4676,20 +4727,14 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
   // `impl<T> C<S<T>> for S<T>`: the impl of this instance, when what its
   // `where` clause asks of the arguments holds.
   std::vector<Type *> ImplArgs;
-  const std::vector<Type *> *XArgs = nullptr, *Pattern = nullptr;
-  if (const void *Generic = ASTContext::instanceOf(X, XArgs); !Impl && Generic)
-    if (auto G = GenericConceptImpls.find({C, Generic});
-        G != GenericConceptImpls.end()) {
-      ConceptImplDecl *GI = G->second;
+  TypeMap ImplMap;
+  if (!Impl)
+    if (ConceptImplDecl *GI = Ctx.genericImplFor(C, X, ImplMap)) {
       // Said: a use of the concept with this type says no more than that.
       if (!GI->Concept)
         return Fail("the impl of '" + C->Name.str() + "' for " +
                         quote(GI->ForTy) + " has an error",
                     GI->Loc);
-      ASTContext::instanceOf(GI->ForTy, Pattern);
-      TypeMap ImplMap;
-      for (size_t I = 0; I != Pattern->size(); ++I)
-        ImplMap[cast<TypeParamType>((*Pattern)[I])] = (*XArgs)[I];
       for (const GenericParam &P : GI->Generics) {
         Type *A = ImplMap[P.Ty];
         ImplArgs.push_back(A);

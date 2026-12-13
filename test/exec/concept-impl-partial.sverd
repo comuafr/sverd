@@ -1,0 +1,39 @@
+// Partial forms of a generic impl of a concept (plan §3.9): `Duo<T, f64>`
+// and `Duo<T, i32>` side by side, a parameter used twice, `Result<T, i32>`,
+// a nested pattern, and one of them reached from a generic.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: 1007 2012 3015 3003 -4 1000 1009
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Code<T> { fn code(x: &T) -> i32; }
+fn code(x: &i32) -> i32 { return *x; }
+fn code(x: &f64) -> i32 { return 100; }
+struct Duo<A, B> { a: A, b: B }
+struct Box<T> { v: T }
+impl<T> Code<Duo<T, f64>> for Duo<T, f64> where T: Code { fn code(x: &Duo<T, f64>) -> i32 { return 1000 + code(&x.a); } }
+impl<T> Code<Duo<T, i32>> for Duo<T, i32> where T: Code { fn code(x: &Duo<T, i32>) -> i32 { return 2000 + code(&x.a) + x.b; } }
+impl<T> Code<Duo<T, Box<T>>> for Duo<T, Box<T>> where T: Code { fn code(x: &Duo<T, Box<T>>) -> i32 { return 3000 + code(&x.a) + code(&x.b.v); } }
+impl<T> Code<Result<T, i32>> for Result<T, i32> where T: Code {
+    fn code(x: &Result<T, i32>) -> i32 {
+        match x { Result::Ok(v) => { return code(v); } Result::Err(e) => { return 0 - *e; } }
+    }
+}
+impl<T> Code<Box<Option<T>>> for Box<Option<T>> where T: Code {
+    fn code(x: &Box<Option<T>>) -> i32 {
+        match &x.v { Option::Some(v) => { return 10 * code(v); } Option::None => { return 0 - 1; } }
+    }
+}
+fn c<T>(x: &T) -> i32 where T: Code { return code(x); }
+fn half<U>(x: U) -> i32 where U: Code { let d = Duo { a: x, b: 2.5 }; return c(&d); }
+fn main() -> i32 {
+    let a = Duo { a: 7i32, b: 1.5 };
+    let b = Duo { a: 7i32, b: 5i32 };
+    let d = Duo { a: 7i32, b: Box { v: 8i32 } };
+    let e = Duo { a: Duo { a: 1i32, b: 2i32 }, b: 0.5 };
+    let r: Result<i32, i32> = Result::Err(4);
+    let o: Box<Option<f64>> = Box { v: Option::Some(1.0) };
+    unsafe { printf("%d %d %d %d %d %d %d\n", c(&a), c(&b), c(&d), c(&e), c(&r), c(&o), half(9i32)); }
+    return 0;
+}

@@ -160,8 +160,19 @@ public:
   /// the witnesses of an instance that only monomorphisation meets (`Pair<U>`
   /// in a generic) are made from it then.
   std::map<std::pair<const ConceptDecl *, const void *>,
-           const ConceptImplDecl *>
+           std::vector<ConceptImplDecl *>>
       GenericImpls;
+  /// Whether the type \p X is the pattern \p Pattern of a generic impl
+  /// (`Result<T, f64>`) for some types in place of its parameters, which
+  /// \p Map then gives. \p X may itself be made with type parameters.
+  static bool matchPattern(Type *Pattern, Type *X, TypeMap &Map);
+  /// Whether some type is both of the patterns \p A and \p B, whose
+  /// parameters are not the same.
+  static bool patternsOverlap(Type *A, Type *B);
+  /// The generic impl of \p C whose pattern \p X is, with what its
+  /// parameters stand for; null when there is none. The patterns of a
+  /// concept do not overlap, so there is at most one.
+  ConceptImplDecl *genericImplFor(const ConceptDecl *C, Type *X, TypeMap &Map);
   /// The witnesses of \p C for \p X: those Sema found, else those of the
   /// generic impl of its struct, made and kept with its associated types.
   /// Null when there are none.

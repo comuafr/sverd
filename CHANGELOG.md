@@ -1279,3 +1279,19 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - « Result<T> » : `Result` a deux paramètres ; l'`impl` s'écrit sur les deux (`impl<T, E> ... for Result<T, E>`). La forme partielle `impl<T> C<Result<T, f64>> for Result<T, f64>` reste refusée (« not supported yet »).
 - Conséquence de la règle du tour 60 : avec `impl<T, E> Zero<Result<T, E>> ... where T: Zero`, `Result<U, V>` dans un générique est refusé tant que `V` n'a pas de concept, alors que `Result<f64, Res>` concret est accepté.
 - Le prélude lui-même ne donne aucun `impl` de concept à `Option` ni à `Result` (il ne déclare aucun concept hors `Clone`) : rien n'a été ajouté au prélude.
+
+### Tour 62 : formes partielles d'un `impl` générique de concept
+
+**Demandé** : « Fais tout dans l'ordre avec un commit par feature / bugfix. Pense à rajouter des tests dès que nécessaire [...]. Tu peux commit & push jusqu'à ce soir. » L'ordre est celui de ma liste : formes partielles d'`impl` générique, prédicats sur un type, puis le reste de M7 et M6. Premier élément.
+
+**Fait** :
+- `impl<T> C<Result<T, f64>> for Result<T, f64>`, `Duo<T, Box<T>>`, `Box<Option<T>>` : le motif d'un `impl` générique est une instance de struct ou d'enum générique dont les arguments sont des paramètres de l'`impl`, des types sans paramètre ou des instances faites des deux.
+- Plusieurs `impl` génériques d'un concept pour un même struct quand ils n'ont aucun type en commun (`Duo<T, f64>` et `Duo<T, i32>`) ; un recouvrement est une erreur qui nomme les deux (D52 : pas de spécialisation).
+- Un paramètre de l'`impl` absent du motif est une erreur.
+- Dans un générique, `Duo<U, f64>` satisfait le concept par le motif `Duo<T, f64>` ; `Duo<U, V>` non, et le message nomme le motif le plus proche.
+- Tests : `test/sema/concept-impl-partial.sverd`, `test/exec/concept-impl-partial.sverd`, torture `execute/gen-concept-impl-partial` ; deux tests existants adaptés.
+
+**Écarts** :
+- Refusé avec « not supported yet » : un motif qui contient un tableau, une référence ou un pointeur sur un paramètre (`Duo<T, [2]T>`), et `impl<T> C<T> for T`.
+- Un `impl` générique en erreur (une exigence manquante) reste compté pour le recouvrement : un second `impl` valide sur le même motif est alors refusé lui aussi, jusqu'à correction du premier.
+- Le test de recouvrement ne fait pas de contrôle d'occurrence (`Duo<T, Box<T>>` contre `Duo<Box<U>, U>` est dit recouvrant, à tort) : il refuse trop, jamais trop peu.

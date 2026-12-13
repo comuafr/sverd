@@ -466,18 +466,10 @@ const std::vector<Witness> *ASTContext::witnessesOf(const ConceptDecl *C,
                                                     Type *X) {
   if (auto It = Witnesses.find({C, X}); It != Witnesses.end())
     return &It->second;
-  const std::vector<Type *> *Mine = nullptr, *Pattern = nullptr;
-  const void *Generic = instanceOf(X, Mine);
-  if (!Generic)
-    return nullptr;
-  auto G = GenericImpls.find({C, Generic});
-  if (G == GenericImpls.end() || !G->second->Concept)
-    return nullptr;
-  const ConceptImplDecl *GI = G->second;
-  instanceOf(GI->ForTy, Pattern);
   TypeMap Map;
-  for (size_t I = 0; I != Pattern->size(); ++I)
-    Map[llvm::cast<TypeParamType>((*Pattern)[I])] = (*Mine)[I];
+  const ConceptImplDecl *GI = genericImplFor(C, X, Map);
+  if (!GI || !GI->Concept)
+    return nullptr;
   std::vector<Type *> Args;
   for (const GenericParam &P : GI->Generics)
     Args.push_back(Map[P.Ty]);
@@ -501,6 +493,74 @@ const void *ASTContext::instanceOf(const Type *T,
   if (const auto *E = llvm::dyn_cast<EnumType>(T)) {
     Args = &E->getDecl()->TypeArgs;
     return E->getDecl()->GenericOf;
+  }
+  return nullptr;
+}
+
+bool ASTContext::matchPattern(Type *Pattern, Type *X, TypeMap &Map) {
+  if (auto *P = llvm::dyn_cast<TypeParamType>(Pattern)) {
+    auto [It, New] = Map.emplace(P, X);
+    return New || It->second == X;
+  }
+  if (!Pattern->isDependent())
+    return Pattern == X;
+  const std::vector<Type *> *PArgs = nullptr, *XArgs = nullptr;
+  const void *G = instanceOf(Pattern, PArgs);
+  if (!G || G != instanceOf(X, XArgs))
+    return false;
+  for (size_t I = 0; I != PArgs->size(); ++I)
+    if (!matchPattern((*PArgs)[I], (*XArgs)[I], Map))
+      return false;
+  return true;
+}
+
+static Type *boundTo(Type *T, const std::map<Type *, Type *> &Bound) {
+  for (auto It = Bound.find(T); It != Bound.end(); It = Bound.find(T))
+    T = It->second;
+  return T;
+}
+
+static bool unifyPatterns(Type *A, Type *B, std::map<Type *, Type *> &Bound) {
+  A = boundTo(A, Bound);
+  B = boundTo(B, Bound);
+  if (A == B)
+    return true;
+  if (llvm::isa<TypeParamType>(A)) {
+    Bound[A] = B;
+    return true;
+  }
+  if (llvm::isa<TypeParamType>(B)) {
+    Bound[B] = A;
+    return true;
+  }
+  const std::vector<Type *> *AArgs = nullptr, *BArgs = nullptr;
+  const void *G = ASTContext::instanceOf(A, AArgs);
+  if (!G || G != ASTContext::instanceOf(B, BArgs))
+    return false;
+  for (size_t I = 0; I != AArgs->size(); ++I)
+    if (!unifyPatterns((*AArgs)[I], (*BArgs)[I], Bound))
+      return false;
+  return true;
+}
+
+bool ASTContext::patternsOverlap(Type *A, Type *B) {
+  std::map<Type *, Type *> Bound;
+  return unifyPatterns(A, B, Bound);
+}
+
+ConceptImplDecl *ASTContext::genericImplFor(const ConceptDecl *C, Type *X,
+                                            TypeMap &Map) {
+  const std::vector<Type *> *Args = nullptr;
+  const void *Generic = instanceOf(X, Args);
+  if (!Generic)
+    return nullptr;
+  auto G = GenericImpls.find({C, Generic});
+  if (G == GenericImpls.end())
+    return nullptr;
+  for (ConceptImplDecl *I : G->second) {
+    Map.clear();
+    if (matchPattern(I->ForTy, X, Map))
+      return I;
   }
   return nullptr;
 }

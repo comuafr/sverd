@@ -1,0 +1,38 @@
+// Partial forms of a generic impl of a concept (plan §3.9): the pattern is
+// an instance of a generic struct or enum, and two impls of a concept have
+// no type in common.
+// RUN: %sverdc --verify %s
+
+concept Code<T> { fn code(x: &T) -> i32; } // expected-note {{there is no 'code(&Duo<f64, bool>) -> i32'}}
+fn code(x: &i32) -> i32 { return *x; }
+struct Duo<A, B> { a: A, b: B }
+struct Box<T> { v: T }
+impl<T> Code<Duo<T, f64>> for Duo<T, f64> { fn code(x: &Duo<T, f64>) -> i32 { return 1; } } // expected-note 3 {{previous impl is here}} expected-note {{the generic impl is here}}
+impl<T> Code<Duo<Box<T>, i32>> for Duo<Box<T>, i32> { fn code(x: &Duo<Box<T>, i32>) -> i32 { return 9; } }
+impl<T> Code<Box<Option<T>>> for Box<Option<T>> { fn code(x: &Box<Option<T>>) -> i32 { return 10; } }
+
+// ---- No two impls with a type in common.
+
+impl<U> Code<Duo<i32, U>> for Duo<i32, U> { fn code(x: &Duo<i32, U>) -> i32 { return 2; } } // expected-error {{'Code' already has an impl for 'Duo<i32, U>': that of 'Duo<T, f64>', which has types in common with it}}
+impl<T> Code<Duo<T, f64>> for Duo<T, f64> { fn code(x: &Duo<T, f64>) -> i32 { return 3; } } // expected-error {{'Code' already has an impl for 'Duo<T, f64>'}}
+impl<T> Code<Duo<T, T>> for Duo<T, T> where T: Code { fn code(x: &Duo<T, T>) -> i32 { return 8; } } // expected-error {{'Code' already has an impl for 'Duo<T, T>': that of 'Duo<T, f64>', which has types in common with it}}
+impl Code<Duo<bool, f64>> for Duo<bool, f64> { fn code(x: &Duo<bool, f64>) -> i32 { return 4; } } // expected-error {{'Code' already has an impl for 'Duo<bool, f64>': that of 'Duo<T, f64>'}}
+
+// ---- What a pattern is.
+
+impl<T, U> Code<Box<T>> for Box<T> { fn code(x: &Box<T>) -> i32 { return 5; } } // expected-error {{the parameter 'U' of the impl is not in 'Box<T>': nothing would tell what it is}}
+impl<T> Code<Duo<T, [2]T>> for Duo<T, [2]T> { fn code(x: &Duo<T, [2]T>) -> i32 { return 6; } } // expected-error {{a generic impl of a concept for 'Duo<T, [2]T>' is not supported yet: it is for an instance of a generic struct or enum, as in 'impl<T> Code<S<T>> for S<T>'}}
+
+// ---- At a use.
+
+fn c<T>(x: &T) -> i32 where T: Code { return code(x); } // expected-note 2 {{the constraint is here}}
+fn g<U, V>(d: &Duo<U, V>) -> i32 where U: Code, V: Code { return c(d); } // expected-error {{'Duo<U, V>' does not satisfy 'T: Code', which 'c' requires}} expected-note {{no impl of 'Code' is for 'Duo<U, V>' whatever its type parameters are; the nearest is that of 'Duo<T, f64>'}}
+fn h<U>(d: &Duo<U, f64>) -> i32 where U: Code { return c(d); }
+fn k<U>(d: &Duo<Box<U>, i32>, b: &Box<Option<U>>) -> i32 where U: Code { return c(d) + c(b); }
+fn main() -> i32 {
+    let a = Duo { a: 1.5, b: true };
+    let n = c(&a); // expected-error {{'Duo<f64, bool>' does not satisfy 'T: Code', which 'c' requires}}
+    let b = Duo { a: true, b: 1.5 };
+    let m = c(&b);
+    return 0;
+}
