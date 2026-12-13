@@ -1,0 +1,7 @@
+pub concept Fold<T> { fn fold<A>(x: &T, init: A, f: fn(A, f64) -> A) -> A; }
+pub struct Three { pub x: f64, pub y: f64, pub z: f64 }
+impl Fold<Three> for Three {
+    fn fold<A>(x: &Three, init: A, f: fn(A, f64) -> A) -> A { return f(f(f(init, x.x), x.y), x.z); }
+}
+pub fn total<U>(x: &U) -> f64 where U: Fold { return fold(x, 0.0, add); }
+fn add(a: f64, b: f64) -> f64 { return a + b; }

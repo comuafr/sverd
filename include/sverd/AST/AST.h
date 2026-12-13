@@ -838,6 +838,9 @@ public:
   /// for, its witness (plan §3.9).
   const ConceptDecl *SlotConcept = nullptr;
   unsigned SlotIndex = 0;
+  /// For a requirement of a concept: a parameter mentions the type of
+  /// the concept; else the function is called as `T::name(...)`.
+  bool TakesSelf = false;
   Type *SlotSelf = nullptr;
   /// The `impl Concept<X> for X` block the function is in, if any.
   ConceptImplDecl *ConceptImpl = nullptr;

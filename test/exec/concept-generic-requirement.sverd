@@ -1,0 +1,46 @@
+// A generic requirement of a concept (plan §3.9, D60) and the generic
+// functions that meet it: in an impl, in a generic impl, and structurally
+// (a free function, a function of `impl f64`); type and value parameters.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: 6.5 3 66.5 6 2.5 1
+// CHECK-NEXT: 18 5 4 16
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Pair<T> { a: T, b: T }
+struct Three { x: f64, y: f64, z: f64 }
+concept Fold<T> {
+    fn fold<A>(x: &T, init: A, f: fn(A, f64) -> A) -> A;
+    fn make<N: isize>(v: [N]f64) -> T;
+}
+impl Fold<Three> for Three {
+    fn fold<A>(x: &Three, init: A, f: fn(A, f64) -> A) -> A { return f(f(f(init, x.x), x.y), x.z); }
+    fn make<N: isize>(v: [N]f64) -> Three { return Three { x: v[0], y: v[N - 1], z: N as f64 }; }
+}
+impl<T> Fold<Pair<T>> for Pair<T> where T: Fold {
+    fn fold<A>(x: &Pair<T>, init: A, f: fn(A, f64) -> A) -> A { let m = fold(&x.a, init, f); unsafe { return fold(&x.b, m, f); } }
+    fn make<N: isize>(v: [N]f64) -> Pair<T> { return Pair { a: T::make(v), b: T::make(v) }; }
+}
+// Structural: a generic function with the same shape.
+fn fold<B>(x: &f64, init: B, f: fn(B, f64) -> B) -> B { return f(init, *x); }
+impl f64 { fn make<K: isize>(v: [K]f64) -> f64 { return v[0] + K as f64; } }
+
+fn add(a: f64, b: f64) -> f64 { return a + b; }
+fn count(n: i32, b: f64) -> i32 { return n + 1i32; }
+fn total<U>(x: &U) -> f64 where U: Fold { return fold(x, 0.0, add); }
+fn size<U>(x: &U) -> i32 where U: Fold { return fold(x, 0i32, count); }
+fn build<U>() -> U where U: Fold { return U::make([1.0, 2.0, 5.0]); }
+
+fn main() -> i32 {
+    let t = Three { x: 1.0, y: 2.0, z: 3.5 };
+    let p = Pair { a: t, b: Three { x: 10.0, y: 20.0, z: 30.0 } };
+    let q = build::<Pair<Three>>();
+    let pp = build::<Pair<Pair<f64>>>();
+    let f = 2.5;
+    unsafe {
+        printf("%g %d %g %d %g %d\n", total(&t), size(&t), total(&p), size(&p), total(&f), size(&f));
+        printf("%g %g %d %g\n", total(&q), q.b.y, size(&pp), total(&pp));
+    }
+    return 0;
+}

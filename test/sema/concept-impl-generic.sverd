@@ -36,7 +36,7 @@ impl<T> Two<Bag<T>> for Bag<T> where T: Zero { // expected-error {{a generic imp
 }
 impl<T> Zero<Box<T>> for Box<T> where T: Zero, T: Copy { // expected-note {{the impl of 'Zero' for 'Box<T>' requires 'T: Copy', and a value of type 'Res' is moved}}
     fn zero() -> Box<T> { return Box { v: T::zero() }; }
-    fn extra<U>(x: U) {} // expected-error {{a generic function in the impl of a concept is not supported yet}}
+    fn extra<U>(x: U) {} // expected-error {{'extra' is not a requirement of 'Zero'}}
 }
 impl<T> Zero<Solo<T>> for Solo<T> where T: Nope { } // expected-error {{unknown concept 'Nope'}} expected-error {{a generic impl gives every requirement of the concept, and this one lacks 'zero'}}
 

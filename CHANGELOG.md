@@ -1472,3 +1472,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Règle de recouvrement choisie sans l'auteur (§13, point 43) : pas de spécialisation, pas de repli structurel.
 - Un tel `impl` en erreur fait encore refuser les autres `impl` du concept (messages en cascade).
+
+### Tour 76 : exigence générique d'un concept, fonction générique dans un `impl`
+
+**Demandé** : suite de l'option 1.
+
+**Fait** :
+- Une exigence d'un concept peut être générique (D60, PROPOSITION) : `fn fold<A>(x: &T, init: A, f: fn(A, f64) -> A) -> A;`, paramètres de type ou de valeur. Une fonction générique de même forme la satisfait : dans un `impl` du concept, dans un `impl` générique, ou structurellement (fonction libre, fonction d'`impl X`).
+- Une exigence sans paramètre du type du concept mais avec un paramètre propre (`fn make<N: isize>(v: [N]f64) -> T`) reste appelée `T::make(...)`.
+- Tests : `test/sema/concept-generic-requirement.sverd`, `test/exec/concept-generic-requirement.sverd`, torture `execute/` et `modules/gen-concept-generic-requirement`.
+
+**Écarts** :
+- Pas de contrainte sur les paramètres propres (ni dans l'exigence, ni dans la fonction qui la satisfait), pas d'opérateur générique.
+- Les messages écrivent la signature requise sans ses paramètres (`fold(&A, R, ...)`, pas `fold<R>(...)`).
+- Reste de l'option 1 : la satisfaction structurelle d'un type construit sur un paramètre.

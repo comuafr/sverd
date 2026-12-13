@@ -60,7 +60,7 @@ concept R1<T> requires Nope<T> { } // expected-error {{unknown concept 'Nope'}}
 concept R2<T> requires Zero<f64> { } // expected-error {{a required concept applies to the parameter of the concept: 'Zero<T>'}}
 concept R3<T> requires R4<T> { } // expected-error {{concept 'R3' requires itself}}
 concept R4<T> requires R3<T> { }
-concept G1<T> { fn f<U>(a: T, b: U); } // expected-error {{a generic requirement is not supported yet}}
+concept G1<T> { fn f<U>(a: T, b: U) where U: Copy; } // expected-error {{a 'where' clause on a requirement is not supported yet}}
 concept G2<T> { fn f(a: i32) -> i32; } // expected-error {{the requirement 'f' says nothing of 'T': it does not mention it}}
 concept G3<T> { fn f(a: T); fn f(a: T); } // expected-error {{the requirement 'f' is already in the concept}} expected-note {{previous one is here}}
 concept G4<T> { fn f(a: Nope) -> T; } // expected-error {{unknown type 'Nope'}}

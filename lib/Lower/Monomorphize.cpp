@@ -93,7 +93,10 @@ class Cloner {
       // A function of a generic impl: its instance for this type.
       hir::Function *Callee = M.Decls.at(W.Fn);
       Callee->Used = true;
+      // The arguments of the impl, then those of a generic requirement.
       std::vector<Type *> TypeArgs = W.TypeArgs;
+      for (Type *A : C->TypeArgs)
+        TypeArgs.push_back(ty(A, C->Loc));
       if (Resolve && !TypeArgs.empty()) {
         Callee = Resolve(Callee, TypeArgs, C->Loc);
         TypeArgs.clear();

@@ -1,0 +1,15 @@
+// A generic requirement of a concept of another module, met there and here.
+import folds;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Two { a: f64, b: f64 }
+impl Fold<Two> for Two {
+    fn fold<A>(x: &Two, init: A, f: fn(A, f64) -> A) -> A { return f(f(init, x.a), x.b); }
+}
+fn count(n: i32, v: f64) -> i32 { return n + 1i32; }
+fn size<U>(x: &U) -> i32 where U: Fold { return fold(x, 0i32, count); }
+fn main() -> i32 {
+    let t = folds::Three { x: 1.0, y: 2.0, z: 3.0 };
+    let w = Two { a: 4.0, b: 0.5 };
+    unsafe { printf("%g %d %g %d\n", folds::total(&t), size(&t), folds::total(&w), size(&w)); }
+    return 0;
+}

@@ -664,10 +664,7 @@ static bool isBuiltinUnary(UnaryOp Op, const Type *T) {
 /// Whether a requirement of a concept is called as `T::name(...)`: none
 /// of its parameters mentions the parameter of the concept (plan §3.9).
 static bool isAssociated(const FunctionDecl *Requirement) {
-  for (const VarDecl *P : Requirement->Params)
-    if (P->Ty && P->Ty->isDependent())
-      return false;
-  return true;
+  return !Requirement->TakesSelf;
 }
 
 void Sema::checkOperatorDecl(FunctionDecl *F) {
@@ -4168,6 +4165,7 @@ void Sema::declareConcepts(TranslationUnit &TU) {
     F->Params.push_back(X);
     F->Body = nullptr;
     F->Ty = Ctx.getFunction({X->Ty}, Self, false);
+    F->TakesSelf = true;
     C->Requirements.push_back(F);
     CloneConcept = C;
     Concepts.emplace(C->Name, C);
@@ -4247,22 +4245,59 @@ void Sema::declareConcepts(TranslationUnit &TU) {
     }
     for (size_t I = 0; I != C->Requirements.size(); ++I) {
       FunctionDecl *F = C->Requirements[I];
-      if (F->isGeneric() || !F->Where.empty()) {
-        Diags.error(F->Loc, "a generic requirement is not supported yet");
+      // `fn map<U>(x: &T, f: fn(f64) -> U) -> U;`: parameters of its own,
+      // without constraints.
+      if (!F->Where.empty() || (F->isGeneric() && F->IsOperator)) {
+        Diags.error(F->Loc, !F->Where.empty()
+                                ? "a 'where' clause on a requirement is not "
+                                  "supported yet"
+                                : "a generic operator is not supported yet");
         C->Unsupported = true;
         continue;
       }
+      if (F->isGeneric()) {
+        bool Refused = false;
+        declareGenerics(F->Generics, Refused);
+        for (const GenericParam &P : F->Generics)
+          if (P.Name == Self) {
+            Diags.error(P.Loc, "'" + P.Name +
+                                   "' is already the parameter of the concept");
+            Refused = true;
+          }
+        if (Refused) {
+          C->Unsupported = true;
+          continue;
+        }
+        for (const GenericParam &P : F->Generics)
+          TypeScope[P.Name] = P.Ty;
+      }
+      struct LeaveOwn {
+        Sema &S;
+        const FunctionDecl *F;
+        ~LeaveOwn() {
+          for (const GenericParam &P : F->Generics)
+            S.TypeScope.erase(P.Name);
+        }
+      } Leave{*this, F};
       std::vector<Type *> Params;
       bool Mentions = false, Ok = true;
       for (VarDecl *P : F->Params) {
         P->Ty = resolveType(P->TyRepr);
         Params.push_back(P->Ty);
-        Mentions |= P->Ty->isDependent();
+        TypeMap Probe;
+        Probe[C->Generics[0].Ty] = Ctx.getBool();
+        bool OfSelf = Ctx.substitute(P->Ty, Probe) != P->Ty;
+        F->TakesSelf |= OfSelf;
+        Mentions |= OfSelf;
         Ok &= !P->Ty->isError();
       }
       Type *Ret = F->RetRepr ? resolveType(F->RetRepr, /*AllowVoid=*/true)
                              : Ctx.getVoid();
-      Mentions |= Ret->isDependent();
+      {
+        TypeMap Probe;
+        Probe[C->Generics[0].Ty] = Ctx.getBool();
+        Mentions |= Ctx.substitute(Ret, Probe) != Ret;
+      }
       Ok &= !Ret->isError();
       F->Ty = Ctx.getFunction(std::move(Params), Ret, false);
       if (!Ok) {
@@ -4609,9 +4644,17 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
           llvm::any_of(F->Ty->getParams(),
                        [](Type *T) { return T->isError(); }))
         continue;
-      if (F->Generics.size() > F->NumImplGenerics) {
-        Diags.error(F->Loc, "a generic function in the impl of a concept is "
-                            "not supported yet");
+      // Its own parameters are those of a generic requirement, and have
+      // no more constraints than they do.
+      size_t Own = F->Generics.size() - F->NumImplGenerics;
+      bool Constrained = false;
+      for (size_t G = F->NumImplGenerics; G != F->Generics.size(); ++G)
+        Constrained |=
+            F->Generics[G].Ty && (F->Generics[G].Ty->isCopy() ||
+                                  !Env.concepts(F->Generics[G].Ty).empty());
+      if (Constrained) {
+        Diags.error(F->Loc, "a constraint on a type parameter of a function "
+                            "in the impl of a concept is not supported yet");
         continue;
       }
       // The signature, on the parameters of the block.
@@ -4628,7 +4671,16 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
         if (Req->Name != F->Name)
           continue;
         Named = true;
-        if (Ctx.substitute(Req->Ty, Map) != FTy)
+        if (Req->Generics.size() != Own)
+          continue;
+        TypeMap WithOwn = Map;
+        bool SameKinds = true;
+        for (size_t G = 0; G != Own; ++G) {
+          const GenericParam &Mine = F->Generics[F->NumImplGenerics + G];
+          SameKinds &= Mine.isValue() == Req->Generics[G].isValue();
+          WithOwn[Req->Generics[G].Ty] = Mine.Ty;
+        }
+        if (!SameKinds || Ctx.substitute(Req->Ty, WithOwn) != FTy)
           continue;
         Matched = true;
         if (I->Given[R]) {
@@ -4812,6 +4864,18 @@ void Sema::makeSlots(TypeParamType *Owner, Type *Self, ConceptDecl *D,
       S->RetRepr = R->RetRepr;
       S->Body = nullptr;
       S->Ty = cast<FunctionType>(Apply(R->Ty));
+      // A generic requirement: the slot has parameters of its own.
+      if (R->isGeneric()) {
+        S->Generics = R->Generics;
+        bool Unused = false;
+        declareGenerics(S->Generics, Unused);
+        TypeMap Own;
+        for (size_t G = 0; G != R->Generics.size(); ++G)
+          Own[R->Generics[G].Ty] = S->Generics[G].Ty;
+        for (VarDecl *V : S->Params)
+          V->Ty = Ctx.substitute(V->Ty, Own);
+        S->Ty = cast<FunctionType>(Ctx.substitute(S->Ty, Own));
+      }
       S->SlotConcept = D;
       S->SlotIndex = I;
       S->SlotSelf = Self;
@@ -5095,9 +5159,25 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
     // A type satisfies a concept the same way in every module (plan
     // §3.14): with the functions of its module and of that of the concept.
     const FunctionDecl *Fn = nullptr, *Elsewhere = nullptr, *Twice = nullptr;
+    // A generic requirement is met by a generic function with as many
+    // parameters, of the same kinds, and no constraint.
+    auto Meets = [&](const FunctionDecl *F) {
+      if (!R->isGeneric())
+        return !F->isGeneric() && F->Ty == Sig;
+      if (F->Generics.size() != R->Generics.size() || F->NumImplGenerics ||
+          !F->Where.empty())
+        return false;
+      TypeMap WithOwn = Map;
+      for (size_t G = 0; G != R->Generics.size(); ++G) {
+        if (!F->Generics[G].Ty ||
+            F->Generics[G].isValue() != R->Generics[G].isValue())
+          return false;
+        WithOwn[R->Generics[G].Ty] = F->Generics[G].Ty;
+      }
+      return Ctx.substitute(R->Ty, WithOwn) == F->Ty;
+    };
     for (const FunctionDecl *F : Candidates)
-      if (!F->isGeneric() && !F->Unsupported && !F->IsExternC &&
-          !F->IsDestructor && F->Ty == Sig) {
+      if (!F->Unsupported && !F->IsExternC && !F->IsDestructor && Meets(F)) {
         if (!mayWitness(F->Module, X, C))
           Elsewhere = F;
         else if (!Fn)
