@@ -137,8 +137,9 @@ class Sema {
   /// own, so one environment serves all.
   std::map<llvm::StringRef, TypeParamType *> TypeScope;
   ConstraintEnv Env;
-  /// Functions of `impl<T> S<...>` blocks, by generic struct and name.
-  std::map<std::pair<const StructDecl *, llvm::StringRef>,
+  /// Functions of `impl<T> S<...>` blocks, by generic struct or enum
+  /// (ASTContext::instanceOf) and name.
+  std::map<std::pair<const void *, llvm::StringRef>,
            std::vector<FunctionDecl *>>
       GenericImplFunctions;
   /// Types made by instantiation before the move-only structs are known;

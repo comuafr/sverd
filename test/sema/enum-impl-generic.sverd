@@ -1,0 +1,23 @@
+// `impl<T> E<T>` (plan §3.9): what is refused.
+// RUN: %sverdc --verify %s
+
+enum Tree<T> { Leaf(T), Empty }
+enum Color { Red, Green }
+impl<T> Tree<T> { fn leaf(x: T) -> Tree<T> { return Tree::Leaf(x); } }
+impl<T> Color { fn f(x: T) -> i32 { return 0; } } // expected-error {{a generic impl of 'Color', which is not a generic struct or enum, is not supported yet}}
+
+// The `where` clause of the enum holds in its impl.
+enum Keep<T> where T: Copy { One(T), None }
+impl<T> Keep<T> {
+    fn get(self: &Keep<T>, d: T) -> T {
+        match *self { Keep::One(x) => { return x; } Keep::None => { return d; } }
+    }
+}
+
+fn main() -> i32 {
+    let a = Tree::nope(1); // expected-error {{no variant 'nope' in enum 'Tree'}}
+    let b = Tree::<i32>::leaf(1.5); // expected-error {{expected 'i32', found 'f64'}}
+    let c = Tree::leaf(2.5);
+    let k = Keep::One(3i32);
+    return (&k).get(0);
+}

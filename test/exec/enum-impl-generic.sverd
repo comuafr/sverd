@@ -1,0 +1,46 @@
+// `impl<T> E<T>` (plan §3.9): the functions of a generic enum, of the
+// program or of the prelude, called by a path, with or without the type
+// arguments, and as methods; a function with a parameter of its own.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: 1 2 0 7 1.5 -1
+// CHECK-NEXT: 3.5 2 3 1
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+enum Tree<T> { Leaf(T), Pair(T, T), Empty }
+impl<T> Tree<T> where T: Copy {
+    fn leaf(x: T) -> Tree<T> { return Tree::Leaf(x); }
+    fn count(self: &Tree<T>) -> i32 {
+        match *self { Tree::Leaf(a) => { return 1; } Tree::Pair(a, b) => { return 2; } Tree::Empty => { return 0; } }
+    }
+    fn first_or(self: &Tree<T>, other: T) -> T {
+        match *self { Tree::Leaf(a) => { return a; } Tree::Pair(a, b) => { return a; } Tree::Empty => { return other; } }
+    }
+    fn map<U>(self: &Tree<T>, f: fn(T) -> U) -> Tree<U> where U: Copy {
+        match *self {
+            Tree::Leaf(a) => { return Tree::Leaf(f(a)); }
+            Tree::Pair(a, b) => { return Tree::Pair(f(a), f(b)); }
+            Tree::Empty => { return Tree::Empty; }
+        }
+    }
+}
+impl<T> Option<T> where T: Copy {
+    fn twice(self: &Option<T>) -> Tree<T> {
+        match *self { Option::Some(x) => { return Tree::Pair(x, x); } Option::None => { return Tree::Empty; } }
+    }
+}
+fn half(x: i32) -> f64 { return x as f64 / 2.0; }
+fn main() -> i32 {
+    let a = Tree::<i32>::leaf(7);
+    let b = Tree::Pair(1.5, 2.5);
+    let e: Tree<i32> = Tree::Empty;
+    let m = (&a).map(half);
+    let o = Option::Some(3i32);
+    let t = (&o).twice();
+    unsafe {
+        printf("%d %d %d %d %g %d\n", (&a).count(), (&b).count(), (&e).count(), (&a).first_or(0), (&b).first_or(9.0), Tree::first_or(&e, -1));
+        printf("%g %d %d %d\n", (&m).first_or(0.0), (&t).count(), Tree::<i32>::first_or(&t, 0), Tree::count(&a));
+    }
+    return 0;
+}

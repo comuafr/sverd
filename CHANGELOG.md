@@ -1398,3 +1398,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Un `impl<T> E<T>` (fonctions propres à un enum générique) reste refusé : c'est un autre manque de la liste, pas traité ici.
 - Après une annotation de type refusée par le `where`, une seconde erreur « cannot deduce » peut suivre sur le membre droit.
+
+### Tour 70 : `impl<T> E<T>` sur un enum générique
+
+**Demandé** : suite de l'option 1 (finir M3).
+
+**Fait** :
+- `impl<T> E<T>` : fonctions propres à un enum générique, `Option` et `Result` compris, appelées par chemin (`Tree::leaf(x)`, `Tree::<i32>::leaf(x)`) ou comme méthodes ; elles reçoivent les contraintes du `where` de l'enum.
+- Tests : `test/sema/enum-impl-generic.sverd`, `test/exec/enum-impl-generic.sverd`, torture `execute/gen-enum-impl`.
+
+**Écarts** :
+- Une fonction d'`impl` qui porte le nom d'une variante n'est pas signalée : `E::Nom(...)` reste la variante.
+- Vu en passant, non changé : l'UFCS ne prend pas la référence du receveur (`(&a).count()`, pas `a.count()`), pour un générique comme pour le reste ; c'est la règle du §3.7 telle qu'elle est mise en œuvre.

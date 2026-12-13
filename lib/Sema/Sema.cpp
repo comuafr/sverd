@@ -687,6 +687,18 @@ void Sema::declareDestructor(FunctionDecl *F) {
     ST->getDecl()->Drop = F; // a second one is reported as a redefinition
 }
 
+/// The generic struct or enum \p T is an instance of, itself included;
+/// null for any other type.
+static const void *genericOf(const Type *T) {
+  if (const auto *S = dyn_cast<StructType>(T))
+    return S->getDecl()->origin()->isGeneric() ? S->getDecl()->origin()
+                                               : nullptr;
+  if (const auto *E = dyn_cast<EnumType>(T))
+    return E->getDecl()->origin()->isGeneric() ? E->getDecl()->origin()
+                                               : nullptr;
+  return nullptr;
+}
+
 void Sema::computeMoveOnly(TranslationUnit &TU) {
   for (StructDecl *S : TU.Structs)
     S->IsMoveOnly = S->Drop != nullptr;
@@ -826,16 +838,25 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                     "an impl of " + quote(F->ImplTy) + " is not supported yet");
         F->ImplTy = Ctx.getError();
       } else if (F->NumImplGenerics && !F->ImplTy->isError() &&
-                 !(ST && ST->getDecl()->origin()->isGeneric())) {
-        Diags.error(F->ImplOf->Loc, "a generic impl of " + quote(F->ImplTy) +
-                                        ", which is not a generic struct, is "
-                                        "not supported yet");
+                 !genericOf(F->ImplTy)) {
+        Diags.error(F->ImplOf->Loc,
+                    "a generic impl of " + quote(F->ImplTy) +
+                        ", which is not a generic struct or enum, is "
+                        "not supported yet");
         F->ImplTy = Ctx.getError();
       }
       // `impl<T> Num<T>`: a value of the struct exists only where its
       // `where` clause holds, so its functions have what the clause gives.
       ST = dyn_cast<StructType>(F->ImplTy);
-      const StructDecl *G = ST ? ST->getDecl()->origin() : nullptr;
+      auto *ImplEnum = dyn_cast<EnumType>(F->ImplTy);
+      const TypeDecl *G =
+          ST         ? static_cast<const TypeDecl *>(ST->getDecl()->origin())
+          : ImplEnum ? ImplEnum->getDecl()->origin()
+                     : nullptr;
+      const std::vector<Type *> *ImplArgs = ST ? &ST->getDecl()->TypeArgs
+                                            : ImplEnum
+                                                ? &ImplEnum->getDecl()->TypeArgs
+                                                : nullptr;
       if (G && G->isGeneric() && !G->Unsupported)
         for (const WherePredicate &W : G->Where) {
           if (W.Cond)
@@ -845,7 +866,7 @@ void Sema::declareFunctions(TranslationUnit &TU) {
               continue;
             GenericParam *Mine = nullptr;
             for (GenericParam &P : F->Generics)
-              if (P.Ty && P.Ty == ST->getDecl()->TypeArgs[I])
+              if (P.Ty && P.Ty == (*ImplArgs)[I])
                 Mine = &P;
             if (!Mine)
               continue;
@@ -932,10 +953,11 @@ void Sema::declareFunctions(TranslationUnit &TU) {
     if (F->Name == "drop" && !F->Unsupported)
       declareDestructor(F);
 
-    auto *ImplStruct = dyn_cast_or_null<StructType>(F->ImplTy);
+    const void *ImplGeneric =
+        F->ImplTy && !F->ImplTy->isError() ? genericOf(F->ImplTy) : nullptr;
     std::vector<FunctionDecl *> &Set =
-        F->NumImplGenerics && ImplStruct
-            ? GenericImplFunctions[{ImplStruct->getDecl()->origin(), F->Name}]
+        F->NumImplGenerics && ImplGeneric
+            ? GenericImplFunctions[{ImplGeneric, F->Name}]
         : F->ImplOf ? ImplFunctions[{F->ImplTy, F->Name}]
                     : Functions[F->Name];
     bool Repeated = false;
@@ -6708,9 +6730,8 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     // The functions of `impl<T> S<...>` blocks. With `S::<i32>::f`, the
     // type gives the parameters of the block; with `S::f`, the arguments
     // of the call do.
-    if (auto *ST = dyn_cast<StructType>(T))
-      if (auto It =
-              GenericImplFunctions.find({ST->getDecl()->origin(), Path->Name});
+    if (const void *G = genericOf(T))
+      if (auto It = GenericImplFunctions.find({G, Path->Name});
           It != GenericImplFunctions.end())
         Candidates.insert(Candidates.end(), It->second.begin(),
                           It->second.end());

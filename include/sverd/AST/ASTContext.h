@@ -162,6 +162,10 @@ public:
   /// arguments; null for any other type.
   static const void *instanceOf(const Type *T,
                                 const std::vector<Type *> *&Args);
+  static const void *instanceOf(const Type *T) {
+    const std::vector<Type *> *Args;
+    return instanceOf(T, Args);
+  }
   /// `impl<T> C<S<T>> for S<T>`, by concept and generic struct or enum
   /// (instanceOf): Sema fills it. A generic impl gives every requirement, so
   /// the witnesses of an instance that only monomorphisation meets (`Pair<U>`
