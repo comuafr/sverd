@@ -29,7 +29,15 @@ Ce que `sverdc` compile aujourd'hui : fonctions (surcharge comprise), structs, e
 
 ## Construire et tester
 
-Il faut LLVM 23 et les bibliothèques Clang de la même version (paquets `llvm-23-dev`, `clang-23`, `libclang-23-dev`, `libclang-cpp23-dev`), CMake et Ninja.
+Il faut LLVM 23 et les bibliothèques Clang de la même version, CMake et Ninja. Sur Debian ou Ubuntu, avec le dépôt [apt.llvm.org](https://apt.llvm.org) :
+
+```bash
+sudo apt-get install clang-23 llvm-23-dev llvm-23-tools clang-format-23 \
+  libclang-23-dev libclang-cpp23-dev libclang-common-23-dev libomp-23-dev \
+  ninja-build cmake
+```
+
+Les trois paquets `libclang-*` servent à `import c` ; `libomp-23-dev` à `-fthreads` (sans lui `sverdc` se compile, mais un programme à threads ne se lie pas) ; `llvm-23-tools` donne `lit` et `FileCheck` pour les tests.
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++-23

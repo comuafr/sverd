@@ -1197,3 +1197,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Je n'avais pas vu l'erreur pendant le tour 55 : la commande du `README` n'avait pas été essayée telle qu'écrite, mon répertoire de compilation ayant été configuré autrement.
 - Le fork n'est toujours pas poussé (commits `4115f44` et `e41794f`).
+
+### Tour 57 : prérequis dans le README
+
+**Demandé** : « ajoute ces prérequis au README », après l'échec de `cmake` sur une autre machine (`Could not find SVERD_CLANG_CPP`).
+
+**Fait** :
+- `README.md` : la commande `apt-get install` de l'intégration continue, et à quoi sert chaque groupe de paquets.
+- `bench/rajaperf/README.md` : ce qu'il faut en plus (`flang-23`, et `lld-23` et `gfortran` pour `asm.py`).
+
+**Écarts** :
+- La liste est celle de `.github/workflows/ci.yml`, qui tourne sur Ubuntu ; je ne l'ai pas essayée sur une machine vierge.

@@ -8,6 +8,8 @@ Ce dépôt nomme ses objets en SHA-256, le fork en SHA-1 : git refuse (« cannot
 
 ## Lancer
 
+En plus de ce qu'il faut pour `sverdc` (`README.md` à la racine) : `flang-23` pour la variante `Fortran_Seq`, et pour `asm.py` `lld-23` et `gfortran`.
+
 ```bash
 bench/rajaperf/fetch.sh
 cmake -S bench/rajaperf/src -B bench/rajaperf/build -G Ninja \
