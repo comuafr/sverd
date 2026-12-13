@@ -151,6 +151,13 @@ public:
   /// §3.9, coherence): Sema fills it, monomorphisation reads it.
   std::map<std::pair<const ConceptDecl *, const Type *>, std::vector<Witness>>
       Witnesses;
+  /// The size and the alignment in bytes of a value of type \p T in
+  /// memory, on the 64-bit targets of the compiler: the layout CodeGen
+  /// gives it, which checks that both agree. \p T has no type parameter.
+  struct Layout {
+    uint64_t Size = 0, Align = 1;
+  };
+  static Layout layoutOf(const Type *T);
   /// The generic struct or enum the type \p T is an instance of, with its
   /// arguments; null for any other type.
   static const void *instanceOf(const Type *T,

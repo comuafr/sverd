@@ -222,6 +222,9 @@ class Verifier {
     case hir::Expr::EK_ParamValue:
       fail(E->Loc, "value of a generic parameter left after monomorphisation");
       break;
+    case hir::Expr::EK_TypeQuery:
+      fail(E->Loc, "query on a generic type left after monomorphisation");
+      break;
     case hir::Expr::EK_FloatLit:
       if (!E->Ty->isFloat())
         fail(E->Loc, "float literal of non-float type");

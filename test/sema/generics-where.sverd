@@ -73,7 +73,7 @@ fn e1<T>(x: T) where T: Copy, T: Copy { } // expected-error {{'T' already has th
 fn e2<T>(x: T) where T: Numeric { } // expected-error {{unknown concept 'Numeric'}}
 fn e2b<T>(x: T) where T: [3]f64 { } // expected-error {{a constraint is a concept, 'Copy' or 'fn(...)'}}
 fn e3<N: isize>() where N { } // expected-error {{expected 'bool', found 'isize'}}
-fn e4<T>() where sizeof(T) > 4 { } // expected-error {{a predicate on a type, with 'sizeof', is not supported yet; only conditions on value parameters are}}
+fn e4<T>() where T > 4 { } // expected-error {{the type 'T' is not a value: a condition asks of a type with 'sizeof(T)' or 'is_copy<T>'}}
 fn e5<N: isize>() where missing(N) { } // expected-error {{use of undeclared function 'missing'}}
 fn e6<N: isize>() where N: Copy { } // expected-error {{'N' is not a type parameter of 'e6'}}
 fn e7() where 1 > 0 { } // expected-error {{a 'where' clause needs generic parameters}}

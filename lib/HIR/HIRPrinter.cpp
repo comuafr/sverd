@@ -152,6 +152,11 @@ public:
         OS << cast<hir::IntLitExpr>(E)->Value;
       OS << E->Ty->str();
       break;
+    case hir::Expr::EK_TypeQuery:
+      OS << (cast<hir::TypeQueryExpr>(E)->IsCopy ? "is_copy<" : "sizeof(")
+         << cast<hir::TypeQueryExpr>(E)->Of->str()
+         << (cast<hir::TypeQueryExpr>(E)->IsCopy ? ">" : ")");
+      break;
     case hir::Expr::EK_ParamValue:
       OS << cast<hir::ParamValueExpr>(E)->Param->getName();
       break;

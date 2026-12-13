@@ -128,6 +128,7 @@ class Analysis {
     case Expr::EK_FnAddr:
     case Expr::EK_EnumLit:
     case Expr::EK_ParamValue:
+    case Expr::EK_TypeQuery:
       return;
     case Expr::EK_Copy:
       return place(cast<CopyExpr>(E)->Place, Read);

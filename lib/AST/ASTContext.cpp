@@ -1,5 +1,6 @@
 #include "sverd/AST/ASTContext.h"
 #include "sverd/AST/AST.h"
+#include "llvm/Support/MathExtras.h"
 #include <cassert>
 #include <set>
 
@@ -563,4 +564,72 @@ ConceptImplDecl *ASTContext::genericImplFor(const ConceptDecl *C, Type *X,
       return I;
   }
   return nullptr;
+}
+
+static ASTContext::Layout layoutOfFields(llvm::ArrayRef<const Type *> Fields) {
+  ASTContext::Layout L;
+  for (const Type *F : Fields) {
+    ASTContext::Layout FL = ASTContext::layoutOf(F);
+    L.Size = llvm::alignTo(L.Size, FL.Align) + FL.Size;
+    L.Align = std::max(L.Align, FL.Align);
+  }
+  L.Size = llvm::alignTo(L.Size, L.Align);
+  return L;
+}
+
+ASTContext::Layout ASTContext::layoutOf(const Type *T) {
+  switch (T->getKind()) {
+  case Type::TK_Builtin: {
+    // `bool` is a byte in memory.
+    uint64_t Bytes =
+        std::max<uint64_t>(llvm::cast<BuiltinType>(T)->getBitWidth(), 8) / 8;
+    if (llvm::cast<BuiltinType>(T)->getBuiltinKind() == BuiltinType::Void)
+      return {0, 1};
+    return {Bytes, Bytes};
+  }
+  case Type::TK_Pointer:
+  case Type::TK_Reference:
+  case Type::TK_Function:
+    return {8, 8};
+  case Type::TK_Array: {
+    const auto *A = llvm::cast<ArrayType>(T);
+    Layout E = layoutOf(A->getElement());
+    return {E.Size * static_cast<uint64_t>(A->getSize()), E.Align};
+  }
+  case Type::TK_HeapArray:
+  case Type::TK_View:
+    return {8 * (1 + uint64_t(llvm::cast<DescriptorType>(T)->getNumInts())), 8};
+  case Type::TK_Struct: {
+    std::vector<const Type *> Fields;
+    for (const FieldDecl *F : llvm::cast<StructType>(T)->getDecl()->Fields)
+      Fields.push_back(F->Ty);
+    return layoutOfFields(Fields);
+  }
+  case Type::TK_Enum: {
+    if (!T->isSum())
+      return {4, 4};
+    if (T->isOptionRef())
+      return {8, 8};
+    // A tag, then as many integers of the strictest alignment as the
+    // largest variant takes.
+    Layout Payload;
+    for (const EnumDecl::Variant &V :
+         llvm::cast<EnumType>(T)->getDecl()->Variants) {
+      Layout VL = layoutOfFields(
+          std::vector<const Type *>(V.Payload.begin(), V.Payload.end()));
+      Payload.Size = std::max(Payload.Size, VL.Size);
+      Payload.Align = std::max(Payload.Align, VL.Align);
+    }
+    uint64_t Units = (Payload.Size + Payload.Align - 1) / Payload.Align;
+    return {llvm::alignTo(Payload.Align + Units * Payload.Align, Payload.Align),
+            Payload.Align};
+  }
+  case Type::TK_TypeParam:
+  case Type::TK_Assoc:
+  case Type::TK_ConstInt:
+  case Type::TK_ConstExpr:
+  case Type::TK_Error:
+    break;
+  }
+  return {0, 1};
 }

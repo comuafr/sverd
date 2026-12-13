@@ -493,6 +493,17 @@ class Evaluator {
       Out = ConstValue::getInt(cast<ConstIntType>(It->second)->getValue());
       return true;
     }
+    case Expr::EK_TypeQuery: {
+      // What the type is for this call.
+      const auto *Q = cast<TypeQueryExpr>(E);
+      Type *Of = Values && Ctx ? Ctx->substitute(Q->Of, *Values) : Q->Of;
+      if (Of->isDependent() || Of->isError())
+        return fail(E->Loc, "the type " + quote(Q->Of) +
+                                " is not known at compile time here");
+      Out = ConstValue::getInt(Q->IsCopy ? !Of->isMoveOnly()
+                                         : ASTContext::layoutOf(Of).Size);
+      return true;
+    }
     case Expr::EK_IntLit:
       Out = ConstValue::getInt(
           normalize(cast<IntLitExpr>(E)->Value, intInfo(E->Ty)));
@@ -768,8 +779,9 @@ class Evaluator {
 public:
   const Function *Blocked = nullptr;
 
-  Evaluator(DiagnosticEngine &Diags, const TypeMap *Values)
-      : Diags(Diags), Values(Values) {}
+  ASTContext *Ctx;
+  Evaluator(DiagnosticEngine &Diags, const TypeMap *Values, ASTContext *Ctx)
+      : Diags(Diags), Values(Values), Ctx(Ctx) {}
 
   std::optional<ConstValue> run(const Function &Root) {
     Frame F;
@@ -787,8 +799,8 @@ public:
 
 std::optional<ConstValue> evaluate(const Function &F, DiagnosticEngine &Diags,
                                    const Function *&Blocked,
-                                   const TypeMap *Values) {
-  Evaluator E(Diags, Values);
+                                   const TypeMap *Values, ASTContext *Ctx) {
+  Evaluator E(Diags, Values, Ctx);
   auto Result = E.run(F);
   Blocked = E.Blocked;
   return Result;

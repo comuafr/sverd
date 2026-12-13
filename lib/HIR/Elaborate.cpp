@@ -1248,6 +1248,7 @@ class Elaborator {
     case Expr::EK_StringLit:
     case Expr::EK_EnumLit:
     case Expr::EK_ParamValue:
+    case Expr::EK_TypeQuery:
       return;
     case Expr::EK_Copy:
       if (cast<CopyExpr>(E)->IsMove)

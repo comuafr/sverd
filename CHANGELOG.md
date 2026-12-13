@@ -1295,3 +1295,20 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Refusé avec « not supported yet » : un motif qui contient un tableau, une référence ou un pointeur sur un paramètre (`Duo<T, [2]T>`), et `impl<T> C<T> for T`.
 - Un `impl` générique en erreur (une exigence manquante) reste compté pour le recouvrement : un second `impl` valide sur le même motif est alors refusé lui aussi, jusqu'à correction du premier.
 - Le test de recouvrement ne fait pas de contrôle d'occurrence (`Duo<T, Box<T>>` contre `Duo<Box<U>, U>` est dit recouvrant, à tort) : il refuse trop, jamais trop peu.
+
+### Tour 63 : `sizeof(T)` et `is_copy<T>`
+
+**Demandé** : suite de la liste du tour 62 (« fais tout dans l'ordre ») : les prédicats sur un type, `sizeof(T) <= 16` et `is_copy<T>` du §3.9.
+
+**Fait** :
+- `sizeof(T)` (`isize`) et `is_copy<T>` (`bool`) sur un type quelconque, expressions constantes (D53, PROPOSITION).
+- Dans un `where` de fonction ou de struct : calculés à l'appel ou à l'instance quand les types sont connus ; dans un générique, la déclaration autour doit énoncer la même condition. Deux candidats départagés par `is_copy<T>` et `!is_copy<T>`.
+- Dans un corps générique, littéral à la monomorphisation (`N * sizeof(T)`).
+- Les tailles sont calculées sans LLVM (`ASTContext::layoutOf`) ; CodeGen s'arrête avec une erreur si celle d'un struct ou d'un enum diffère de celle de LLVM, ce que toute la suite exerce.
+- Tests : `test/sema/type-predicates.sverd`, `test/exec/type-predicates.sverd`, torture `execute/gen-type-predicates` ; `test/parse/generics.sverd` imprime la condition ; deux tests qui attendaient le refus adaptés.
+
+**Écarts** :
+- Le plan ne montrait `sizeof` et `is_copy` que dans un `where` ; j'en ai fait des expressions ordinaires (point 39 du §13, quatre choix à confirmer, dont : `isize` et non `usize`, noms réservés devant `(` et `<`, pas d'`alignof`).
+- Refusé avec « not supported yet » : `sizeof` d'un struct dans le type d'un champ ou d'un paramètre (`[sizeof(P)]u8`), limite déjà là pour toute expression constante qui n'est pas simple.
+- `is_copy<T>` n'est pas tenu pour vrai dans un générique quand `T` porte `Copy` : il faut l'énoncer comme toute condition.
+- Les tailles supposent une cible 64 bits ; le contrôle de CodeGen ne couvre pas les descripteurs de tableaux et de vues hors d'un struct.

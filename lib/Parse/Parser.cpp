@@ -1757,6 +1757,19 @@ Expr *Parser::parsePrimary() {
     return Ctx.make<BoolLitExpr>(T.Loc, T.is(TK::KwTrue));
   case TK::Identifier: {
     consume();
+    // `sizeof(T)` and `is_copy<T>` take a type (plan §3.9).
+    if (T.Text == "sizeof" && at(TK::LParen)) {
+      consume();
+      TypeRepr *Of = parseType();
+      expect(TK::RParen, "after the type of 'sizeof'");
+      return Ctx.make<TypeQueryExpr>(T.Loc, TypeQueryExpr::SizeOf, Of);
+    }
+    if (T.Text == "is_copy" && at(TK::Less)) {
+      consume();
+      TypeRepr *Of = parseType();
+      closeAngle("after the type of 'is_copy'");
+      return Ctx.make<TypeQueryExpr>(T.Loc, TypeQueryExpr::IsCopy, Of);
+    }
     if (at(TK::ColonColon)) {
       consume();
       Token Member = tok();

@@ -90,6 +90,7 @@ public:
     EK_EnumTag,
     /// Only in a generic function: gone after monomorphisation.
     EK_ParamValue,
+    EK_TypeQuery,
   };
 
 private:
@@ -194,6 +195,17 @@ public:
   ParamValueExpr(TypeParamType *Param, Type *Ty, SourceLoc Loc)
       : Expr(EK_ParamValue, Ty, Loc), Param(Param) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_ParamValue; }
+};
+
+/// `sizeof(T)` or `is_copy<T>` of a type made with a type parameter of
+/// the generic function around: a literal in each instance (plan §3.9).
+class TypeQueryExpr : public Expr {
+public:
+  bool IsCopy;
+  Type *Of;
+  TypeQueryExpr(bool IsCopy, Type *Of, Type *Ty, SourceLoc Loc)
+      : Expr(EK_TypeQuery, Ty, Loc), IsCopy(IsCopy), Of(Of) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_TypeQuery; }
 };
 
 class FloatLitExpr : public Expr {
@@ -837,7 +849,8 @@ bool elaborate(Module &M, ASTContext &Ctx, DiagnosticEngine &Diags);
 /// of a `where` clause is evaluated for those of a call (plan §3.9).
 std::optional<ConstValue> evaluate(const Function &F, DiagnosticEngine &Diags,
                                    const Function *&Blocked,
-                                   const TypeMap *Values = nullptr);
+                                   const TypeMap *Values = nullptr,
+                                   ASTContext *Ctx = nullptr);
 
 /// Checks the functions declared `[[pure]]` and computes the effects of
 /// every function (plan §3.16, §7), on the elaborated module. Returns false

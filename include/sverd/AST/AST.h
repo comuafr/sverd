@@ -118,6 +118,7 @@ public:
     EK_Name,
     EK_Path,
     EK_Paren,
+    EK_TypeQuery,
     EK_Unary,
     EK_Binary,
     EK_Assign,
@@ -236,6 +237,19 @@ public:
   Expr *Sub;
   ParenExpr(SourceLoc Loc, Expr *Sub) : Expr(EK_Paren, Loc), Sub(Sub) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Paren; }
+};
+
+/// `sizeof(T)`, an `isize`, and `is_copy<T>`, a `bool`: what the compiler
+/// knows of a type, a constant (plan §3.9).
+class TypeQueryExpr : public Expr {
+public:
+  enum Query { SizeOf, IsCopy } Q;
+  TypeRepr *Repr;
+  /// Set by Sema.
+  Type *Of = nullptr;
+  TypeQueryExpr(SourceLoc Loc, Query Q, TypeRepr *Repr)
+      : Expr(EK_TypeQuery, Loc), Q(Q), Repr(Repr) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_TypeQuery; }
 };
 
 class UnaryExpr : public Expr {
@@ -745,6 +759,9 @@ struct WherePredicate {
   /// Set by Sema for a condition that checked: the function that computes
   /// it, the value parameters being given to the interpreter.
   hir::Function *CondFn = nullptr;
+  /// Set by Sema: the condition asks something of a type (`sizeof(T)`,
+  /// `is_copy<T>`), so the type parameters must be known to compute it.
+  bool OnTypes = false;
 };
 
 /// A module of the program: a file (plan §3.14).

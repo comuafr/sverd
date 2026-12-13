@@ -1655,7 +1655,7 @@ hir::Function *Sema::lowerConstExpr(Expr *E, Type *Ty) {
 std::optional<ConstValue> Sema::runConst(hir::Function *F, SourceLoc Loc,
                                          const TypeMap *Values) {
   const hir::Function *Blocked = nullptr;
-  std::optional<ConstValue> V = hir::evaluate(*F, Diags, Blocked, Values);
+  std::optional<ConstValue> V = hir::evaluate(*F, Diags, Blocked, Values, &Ctx);
   if (Blocked) {
     // With errors in its body, enough is said already.
     const FunctionDecl *FD = ConstLower->declOf(Blocked);
@@ -1700,10 +1700,11 @@ void Sema::prepareWhere(const std::vector<GenericParam> &Generics,
     llvm::StringRef Later;
     auto Scan = [&](auto &&Self, const Expr *E) -> void {
       if (const auto *N = dyn_cast<NameExpr>(E)) {
-        if (Later.empty() &&
-            (N->Name == "sizeof" || N->Name == "is_copy" ||
-             (TypeScope.count(N->Name) && !TypeScope[N->Name]->isValueParam())))
+        if (Later.empty() && TypeScope.count(N->Name) &&
+            !TypeScope[N->Name]->isValueParam())
           Later = N->Name;
+      } else if (isa<TypeQueryExpr>(E)) {
+        W.OnTypes = true;
       } else if (const auto *P = dyn_cast<ParenExpr>(E)) {
         Self(Self, P->Sub);
       } else if (const auto *U = dyn_cast<UnaryExpr>(E)) {
@@ -1719,9 +1720,10 @@ void Sema::prepareWhere(const std::vector<GenericParam> &Generics,
     };
     Scan(Scan, W.Cond);
     if (!Later.empty()) {
-      Diags.error(W.Loc, "a predicate on a type, with '" + Later +
-                             "', is not supported yet; only conditions on "
-                             "value parameters are");
+      Diags.error(W.Loc, "the type '" + Later +
+                             "' is not a value: a condition asks of a type "
+                             "with 'sizeof(" +
+                             Later + ")' or 'is_copy<" + Later + ">'");
       continue;
     }
     W.CondFn = lowerConstExpr(W.Cond, Ctx.getBool());
@@ -1758,6 +1760,13 @@ bool Sema::samePredicate(const Expr *Theirs, const Expr *Ours,
   }
   if (const auto *L = dyn_cast<BoolLitExpr>(Theirs))
     return L->Value == cast<BoolLitExpr>(Ours)->Value;
+  if (const auto *Q = dyn_cast<TypeQueryExpr>(Theirs)) {
+    const auto *O = cast<TypeQueryExpr>(Ours);
+    if (Q->Q != O->Q || !Q->Of || !O->Of)
+      return false;
+    return Ctx.substitute(Q->Of, Map) ==
+           (OursMap ? Ctx.substitute(O->Of, *OursMap) : O->Of);
+  }
   if (const auto *C = dyn_cast<CallExpr>(Theirs)) {
     const auto *O = cast<CallExpr>(Ours);
     if (!C->Target || C->Target != O->Target || !C->TypeArgs.empty() ||
@@ -1886,8 +1895,8 @@ bool Sema::checkInstanceWhere(SourceLoc Loc, StructDecl *G,
     return true;
   }
   TypeMap Map;
-  bool Known = true;
-  std::string Values;
+  bool Known = true, TypesKnown = true;
+  std::string Values, Types;
   for (size_t I = 0; I != Args.size(); ++I) {
     if (Args[I]->isError())
       return true;
@@ -1896,6 +1905,10 @@ bool Sema::checkInstanceWhere(SourceLoc Loc, StructDecl *G,
       Known &= isa<ConstIntType>(Args[I]);
       Values += (Values.empty() ? "" : ", ") + G->Generics[I].Name.str() +
                 " = " + Args[I]->str();
+    } else {
+      TypesKnown &= !Args[I]->isDependent();
+      Types += (Types.empty() ? "" : ", ") + G->Generics[I].Name.str() + " = " +
+               Args[I]->str();
     }
   }
   for (size_t I = 0; I != Args.size(); ++I) {
@@ -1925,7 +1938,9 @@ bool Sema::checkInstanceWhere(SourceLoc Loc, StructDecl *G,
   for (const WherePredicate &W : G->Where) {
     if (!W.Cond || !W.CondFn)
       continue;
-    if (Known) {
+    if (W.OnTypes && Values.find(Types) == std::string::npos)
+      Values += (Values.empty() ? "" : ", ") + Types;
+    if (Known && (TypesKnown || !W.OnTypes)) {
       auto V = runConst(W.CondFn, Loc, &Map);
       if (V && V->Int)
         continue;
@@ -1961,17 +1976,26 @@ bool Sema::checkPredicates(CallExpr *E, FunctionDecl *F, const Deduction &D,
   preparePredicates(F);
   TypeMap Map = D.map();
   bool Known = true;
-  std::string Values;
+  std::string Values, Types;
   for (size_t I = 0; I != D.Params.size(); ++I)
     if (D.Params[I]->isValueParam()) {
       Known &= isa<ConstIntType>(D.Bound[I]);
       Values += (Values.empty() ? "" : ", ") + D.Params[I]->getName().str() +
                 " = " + D.Bound[I]->str();
     }
+  bool TypesKnown = true;
+  for (size_t I = 0; I != D.Params.size(); ++I)
+    if (!D.Params[I]->isValueParam()) {
+      TypesKnown &= !D.Bound[I]->isDependent();
+      Types += (Types.empty() ? "" : ", ") + D.Params[I]->getName().str() +
+               " = " + D.Bound[I]->str();
+    }
   for (const WherePredicate &W : F->Where) {
     if (!W.Cond || !W.CondFn)
       continue;
-    if (Known) {
+    if (W.OnTypes && Values.find(Types) == std::string::npos)
+      Values += (Values.empty() ? "" : ", ") + Types;
+    if (Known && (TypesKnown || !W.OnTypes)) {
       auto V = runConst(W.CondFn, E->Loc, &Map);
       if (V && V->Int)
         continue;
@@ -2062,6 +2086,8 @@ bool Sema::tryOrder(Expr *E) {
     return N->Const || N->Fn || (N->Var && !N->Var->Mutable);
   }
   case Expr::EK_Path:
+    return true;
+  case Expr::EK_TypeQuery:
     return true;
   case Expr::EK_Paren:
     return tryOrder(cast<ParenExpr>(E)->Sub);
@@ -3372,6 +3398,23 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     P->Enum = D;
     P->Variant = Index;
     return D->Ty;
+  }
+  case Expr::EK_TypeQuery: {
+    auto *Q = cast<TypeQueryExpr>(E);
+    bool IsCopy = Q->Q == TypeQueryExpr::IsCopy;
+    Q->Of = resolveType(Q->Repr);
+    if (Q->Of->isError())
+      return Ctx.getError();
+    // The layout of a struct or an enum is known once all are declared.
+    if (!DeclsDone && !Q->Of->isDependent() && !isa<BuiltinType>(Q->Of) &&
+        !isa<PointerType>(Q->Of)) {
+      Diags.error(E->Loc, Twine(IsCopy ? "'is_copy'" : "'sizeof'") + " of " +
+                              quote(Q->Of) +
+                              " in a declaration is not supported yet: the "
+                              "types are not laid out yet");
+      return Ctx.getError();
+    }
+    return IsCopy ? Ctx.getBool() : Ctx.getISize();
   }
   case Expr::EK_Paren:
     return check(cast<ParenExpr>(E)->Sub, Hint);

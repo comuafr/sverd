@@ -179,6 +179,7 @@ public:
             {llvm::Type::getInt8Ty(C),
              llvm::ArrayType::get(Unit, (Size + UnitSize - 1) / UnitSize)},
             ("enum." + D->Name).str());
+        checkLayout(T, ST);
       }
       return ST;
     }
@@ -208,6 +209,7 @@ public:
         for (const FieldDecl *F : D->Fields)
           Fields.push_back(convertTypeForMem(F->Ty));
         ST = llvm::StructType::create(C, Fields, ("struct." + D->Name).str());
+        checkLayout(T, ST);
       }
       return ST;
     }
@@ -219,6 +221,18 @@ public:
       break;
     }
     llvm_unreachable("type has no LLVM representation");
+  }
+
+  /// `sizeof` is computed without LLVM (ASTContext::layoutOf): the two
+  /// layouts must be the same one.
+  void checkLayout(const Type *T, llvm::Type *LT) {
+    ASTContext::Layout L = ASTContext::layoutOf(T);
+    if (L.Size != DL.getTypeAllocSize(LT) ||
+        L.Align != DL.getABITypeAlign(LT).value())
+      llvm::report_fatal_error(
+          llvm::Twine("sverdc: the layout of '") + T->str() +
+          "' is not the one 'sizeof' computes (" + llvm::Twine(L.Size) +
+          " bytes against " + llvm::Twine(DL.getTypeAllocSize(LT)) + ")");
   }
 
   /// What the variant \p I of the enum \p D carries, laid out as a struct
@@ -1589,6 +1603,7 @@ class CodeGenFunction {
       setLocation(E->Loc);
     switch (E->getKind()) {
     case hir::Expr::EK_ParamValue:
+    case hir::Expr::EK_TypeQuery:
       llvm_unreachable("generic HIR in CodeGen");
     case hir::Expr::EK_IntLit:
       return llvm::ConstantInt::get(CGM.convertType(E->Ty),

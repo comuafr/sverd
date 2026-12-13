@@ -583,6 +583,16 @@ class Lowering {
     case Expr::EK_BoolLit:
       return Ctx.make<hir::BoolLitExpr>(cast<BoolLitExpr>(E)->Value, E->Ty,
                                         Loc);
+    case Expr::EK_TypeQuery: {
+      const auto *Q = cast<TypeQueryExpr>(E);
+      bool IsCopy = Q->Q == TypeQueryExpr::IsCopy;
+      if (Q->Of->isDependent())
+        return Ctx.make<hir::TypeQueryExpr>(IsCopy, Q->Of, E->Ty, Loc);
+      if (IsCopy)
+        return Ctx.make<hir::BoolLitExpr>(!Q->Of->isMoveOnly(), E->Ty, Loc);
+      return Ctx.make<hir::IntLitExpr>(ASTContext::layoutOf(Q->Of).Size, E->Ty,
+                                       Loc);
+    }
     case Expr::EK_StringLit:
       return Ctx.make<hir::StringLitExpr>(cast<StringLitExpr>(E)->Value, E->Ty,
                                           Loc);

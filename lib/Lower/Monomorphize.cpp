@@ -217,6 +217,17 @@ class Cloner {
       assert(isa<TypeParamType>(V) && "a value parameter without a value");
       return Ctx.make<hir::ParamValueExpr>(cast<TypeParamType>(V), E->Ty, Loc);
     }
+    case hir::Expr::EK_TypeQuery: {
+      // A literal once the type is known.
+      const auto *Q = cast<hir::TypeQueryExpr>(E);
+      Type *Of = ty(Q->Of, Loc);
+      if (Of->isDependent() || Of->isError())
+        return Ctx.make<hir::TypeQueryExpr>(Q->IsCopy, Of, E->Ty, Loc);
+      if (Q->IsCopy)
+        return Ctx.make<hir::BoolLitExpr>(!Of->isMoveOnly(), E->Ty, Loc);
+      return Ctx.make<hir::IntLitExpr>(ASTContext::layoutOf(Of).Size, E->Ty,
+                                       Loc);
+    }
     case hir::Expr::EK_FloatLit:
       return Ctx.make<hir::FloatLitExpr>(cast<hir::FloatLitExpr>(E)->Value,
                                          ty(E->Ty, Loc), Loc);

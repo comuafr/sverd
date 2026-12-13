@@ -76,7 +76,6 @@ fn structs(a: i32) {
 // ---- Not there yet.
 
 struct Mat<T, N: u8> { d: T } // expected-error {{a value parameter that is not an 'isize' is not supported yet}}
-fn sized<T>(x: T) -> i32 where sizeof(T) > 4 { return 0; } // expected-error {{a predicate on a type, with 'sizeof', is not supported yet; only conditions on value parameters are}}
 fn value<N: bool>() -> isize { return 0; } // expected-error {{a value parameter that is not an 'isize' is not supported yet}}
 fn lambda<T>(x: T) { let f = [](y: f64) -> f64 { return y; }; } // expected-error {{a lambda in a generic function is not supported yet}}
 const fn constant<T>(x: T) -> T { return x; } // expected-error {{a generic const fn is not supported yet}}

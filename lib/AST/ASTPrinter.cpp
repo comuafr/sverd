@@ -236,6 +236,11 @@ public:
         inlineExpr(C->Args[I]);
       }
       OS << ')';
+    } else if (const auto *Q = llvm::dyn_cast<TypeQueryExpr>(E)) {
+      bool IsCopy = Q->Q == TypeQueryExpr::IsCopy;
+      OS << (IsCopy ? "is_copy<" : "sizeof(");
+      type(Q->Repr);
+      OS << (IsCopy ? '>' : ')');
     } else {
       OS << "<expr>";
     }
@@ -273,6 +278,12 @@ public:
       OS << "::" << cast<PathExpr>(E)->Name;
       typeArgs(cast<PathExpr>(E)->TypeArgs);
       break;
+    case Expr::EK_TypeQuery: {
+      const auto *Q = cast<TypeQueryExpr>(E);
+      OS << (Q->Q == TypeQueryExpr::SizeOf ? "sizeof " : "is_copy ");
+      type(Q->Repr);
+      break;
+    }
     case Expr::EK_Paren:
       OS << "paren";
       expr(cast<ParenExpr>(E)->Sub);

@@ -1,0 +1,31 @@
+// sizeof and is_copy: sizes of scalars, structs, enums, descriptors and instances, as constants and in generic functions; where clauses on the size and on is_copy for functions and a struct; two candidates told apart by is_copy.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn malloc(n: usize) -> *mut u8; fn free(p: *mut u8); }
+struct P { a: i8, b: f64, c: i16 }
+struct Q { a: bool, b: [3]i32, c: P }
+struct Res { h: i32 }
+fn drop(r: &mut Res) {}
+struct Pair<T> { a: T, b: T }
+enum Shape { Dot, Circle(f64), Seg(i8, i16) }
+enum Color { Red, Green }
+struct Empty {}
+const W: isize = sizeof(f64) * 4;
+fn small<T>(x: T) -> isize where sizeof(T) <= 16 { return sizeof(T); }
+fn kind<T>(x: &T) -> i32 where is_copy<T> { return 1; }
+fn kind<T>(x: &T) -> i32 where !is_copy<T> { return 2; }
+fn bytes<T, N: isize>(v: &[N]T) -> isize { return N * sizeof(T); }
+fn wide<T>() -> isize where sizeof(T) > 8 && sizeof(T) % 8 == 0 { return sizeof(Pair<T>) + sizeof([2]T); }
+struct Small<T> where sizeof(T) <= 8, is_copy<T> { v: T }
+fn pass<T>(x: T) -> isize where sizeof(T) <= 16 { return small(x); }
+fn main() -> i32 {
+    let r = Res { h: 1 };
+    let a = [1.0, 2.0, 3.0];
+    let s = Small { v: 2.5 };
+    unsafe {
+        printf("%ld %ld %ld %ld %ld %ld %ld %ld\n", sizeof(i8), sizeof(bool), sizeof(P), sizeof(Q), sizeof(Shape), sizeof(Color), sizeof(Empty), sizeof(Option<&f64>));
+        printf("%ld %ld %ld %ld %ld %ld\n", sizeof(Array<f64, 2>), sizeof(View<f64, 1>), sizeof(*f64), sizeof(Pair<P>), sizeof(Option<f64>), sizeof(Result<i8, Res>));
+        printf("%ld %ld %d %d %ld %ld %ld %d %d\n", W, small(1.5), kind(&a), kind(&r), bytes(&a), wide::<P>(), pass(3i16), is_copy<Res> as i32, is_copy<Pair<f64>> as i32);
+        let p = malloc((4 * sizeof(P)) as usize);
+        free(p);
+    }
+    return 0;
+}

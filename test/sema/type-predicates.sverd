@@ -1,0 +1,38 @@
+// `sizeof(T)` and `is_copy<T>` (plan §3.9): constants, and conditions of a
+// `where` clause computed once the types are known.
+// RUN: %sverdc --verify %s
+
+struct P { a: i8, b: f64 }
+struct Res { h: i32 }
+fn drop(r: &mut Res) {}
+fn small<T>(x: T) -> isize where sizeof(T) <= 8 { return sizeof(T); } // expected-note 2 {{the condition is here}} expected-note {{the condition that does not hold is here}}
+fn cp<T>(x: &T) -> i32 where is_copy<T> { return 1; } // expected-note {{the condition that does not hold is here}}
+fn bare<T>(x: T) -> i32 where T > 4 { return 0; } // expected-error {{the type 'T' is not a value: a condition asks of a type with 'sizeof(T)' or 'is_copy<T>'}}
+struct Small<T> where sizeof(T) <= 8 { v: T } // expected-note {{the condition is here}} expected-note 2 {{the condition that does not hold is here}}
+struct Early { d: [sizeof(P)]u8 } // expected-error {{in the type of a field or of a parameter, a constant expression that is not made of literals, constants and operators only is not supported yet}}
+
+// ---- In a generic, the function around says the same.
+
+fn g1<U>(x: U) -> isize { return small(x); } // expected-error {{nothing tells here that the 'where' clause of 'small' holds, with T = U: the same condition must be in the 'where' clause of the function around}}
+fn g2<U>(x: U) -> isize where sizeof(U) <= 8 { return small(x); }
+fn g3<U>(x: U) -> isize where sizeof(U) <= 4 { return small(x); } // expected-error {{nothing tells here that the 'where' clause of 'small' holds, with T = U}}
+fn g4<U>(x: &U) -> Small<U> where sizeof(U) <= 8, is_copy<U> { return Small { v: *x }; }
+fn g5<U>(x: U) -> Small<U> { return Small { v: x }; } // expected-error {{nothing tells here that the 'where' clause of struct 'Small' holds, with T = U: the same condition must be in the 'where' clause of the declaration around}}
+
+// ---- Two candidates told apart by a condition on the type.
+
+fn kind<T>(x: &T) -> i32 where is_copy<T> { return 1; }
+fn kind<T>(x: &T) -> i32 where !is_copy<T> { return 2; }
+
+fn main() -> i32 {
+    let p = P { a: 1, b: 2.0 };
+    let r = Res { h: 1 };
+    let a = small(p); // expected-error {{this call of 'small' does not satisfy its 'where' clause, with T = P}}
+    let b = cp(&r); // expected-error {{this call of 'cp' does not satisfy its 'where' clause, with T = Res}}
+    let c: Small<P> = Small { v: p }; // expected-error 2 {{this instance of struct 'Small' does not satisfy its 'where' clause, with T = P}}
+    let d = sizeof(Nope); // expected-error {{unknown type 'Nope'}}
+    let e: i32 = sizeof(f64); // expected-error {{expected 'i32', found 'isize'}}
+    let f = small(1.5) + cp(&p) as isize + kind(&p) as isize + kind(&r) as isize;
+    let g: [sizeof(P)]u8 = [0u8; 16];
+    return 0;
+}
