@@ -1,0 +1,24 @@
+// `T::Real::zero()`: a function of an associated type called by its type
+// (plan §3.9), and what is refused.
+// RUN: %sverdc --verify %s
+
+concept Unit<T> { fn one() -> T; fn scaled(k: i32) -> T; } // expected-note {{declared here}}
+impl Unit<f64> for f64 { fn one() -> f64 { return 1.0; } fn scaled(k: i32) -> f64 { return k as f64; } }
+concept Field<T> { type Real: Unit; type Tag; fn re(x: T) -> T::Real; }
+struct Cx { re: f64 }
+impl Field<Cx> for Cx { type Real = f64; type Tag = i32; fn re(x: Cx) -> f64 { return x.re; } }
+
+fn f<T>(a: T) -> T::Real where T: Field {
+    let x = T::Real::nope();   // expected-error {{no function 'nope' among what the concepts of 'T::Real' require of the type}}
+    let y = T::Tag::one();     // expected-error {{no function 'one' among what the concepts of 'T::Tag' require of the type}}
+    let z = T::Real::one(1);   // expected-error {{function 'one' expects 0 arguments, 1 given}}
+    let w = T::Nope::one();    // expected-error {{no associated type 'Nope' among what the concepts of 'T' declare}}
+    let v = U::Real::one();    // expected-error {{unknown type 'U'}}
+    let u: T::Real = T::Real::one();
+    let t: i32 = T::Real::one();   // expected-error {{expected 'i32', found 'T::Real'}}
+    return T::Real::scaled(3);
+}
+fn main() -> i32 {
+    let a = f(Cx { re: 1.0 });
+    return 0;
+}

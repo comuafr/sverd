@@ -4951,13 +4951,16 @@ void Sema::makeSlots(TypeParamType *Owner, Type *Self, ConceptDecl *D,
 /// parameter in scope: those called as `T::name(...)`, or the others.
 std::vector<FunctionDecl *> Sema::slotsNamed(llvm::StringRef Name,
                                              const TypeParamType *Of,
-                                             bool Associated) const {
+                                             bool Associated,
+                                             const Type *Self) const {
   std::vector<FunctionDecl *> Result;
+  if (!Self)
+    Self = Of;
   for (const auto &[N, TP] : TypeScope) {
     if (Of && TP != Of)
       continue;
     for (FunctionDecl *S : Env.slots(TP))
-      if (S->Name == Name && (!Of || S->SlotSelf == Of) &&
+      if (S->Name == Name && (!Self || S->SlotSelf == Self) &&
           isAssociated(S->SlotConcept->Requirements[S->SlotIndex]) ==
               Associated)
         Result.push_back(S);
@@ -7107,6 +7110,28 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       Diags.error(Path->NameLoc, "no function '" + Path->Name +
                                      "' among what the concepts of '" +
                                      Path->Qualifier + "' require of the type");
+      return CheckArgsOnly();
+    }
+    TypeArgs = &Path->TypeArgs;
+  } else if (auto *Path = dyn_cast<PathExpr>(Callee);
+             Path && Path->QualRepr && Path->QualRepr->K == TypeRepr::Assoc &&
+             TypeScope.count(Path->QualRepr->Name) &&
+             !TypeScope[Path->QualRepr->Name]->isValueParam()) {
+    // `T::Real::zero()`: a function the concepts of the associated type
+    // require of the type itself.
+    Type *T = resolveType(Path->QualRepr);
+    if (T->isError())
+      return CheckArgsOnly();
+    std::string Spelt =
+        (Path->QualRepr->Name + "::" + Path->QualRepr->Member).str();
+    Name = Ctx.intern(Spelt + "::" + Path->Name.str());
+    if (auto *AT = dyn_cast<AssocType>(T))
+      Candidates =
+          slotsNamed(Path->Name, AT->getBase(), /*Associated=*/true, T);
+    if (Candidates.empty()) {
+      Diags.error(Path->NameLoc, "no function '" + Path->Name +
+                                     "' among what the concepts of '" + Spelt +
+                                     "' require of the type");
       return CheckArgsOnly();
     }
     TypeArgs = &Path->TypeArgs;

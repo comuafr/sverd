@@ -1,0 +1,34 @@
+// `T::Real::zero()` (plan §3.9): the function of the type an impl gives
+// for an associated type, from the prelude or from a concept of the program.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Unit<T> { fn one() -> T; fn scaled(k: i32) -> T; }
+impl Unit<f64> for f64 { fn one() -> f64 { return 1.0; } fn scaled(k: i32) -> f64 { return k as f64 * 0.5; } }
+impl Unit<i32> for i32 { fn one() -> i32 { return 1; } fn scaled(k: i32) -> i32 { return k * 10; } }
+
+concept Field<T> { type Real: Numeric; type Step: Unit; fn re(x: T) -> T::Real; }
+struct Cx { re: f64, im: f64 }
+impl Field<Cx> for Cx { type Real = f64; type Step = i32; fn re(x: Cx) -> f64 { return x.re; } }
+impl Field<f32> for f32 { type Real = f32; type Step = f64; fn re(x: f32) -> f32 { return x; } }
+
+fn sum<T>(a: T, b: T) -> T::Real where T: Field, T: Copy {
+    let mut s = T::Real::zero();
+    s = s + re(a);
+    s = s + re(b);
+    return s;
+}
+fn pace<T>(a: T) -> T::Step where T: Field { return T::Step::scaled(3); }
+fn unit<T>(a: T) -> T::Step where T: Field { return T::Step::one(); }
+
+fn main() -> i32 {
+    let c = Cx { re: 1.5, im: 0.0 };
+    unsafe { printf("%g %g\n", sum(c, c), sum(1.0f32, 2.0f32) as f64); }
+    // CHECK: 3 3
+    unsafe { printf("%d %g %d %g\n", pace(c), pace(1.0f32), unit(c), unit(1.0f32)); }
+    // CHECK: 30 1.5 1 1
+    return 0;
+}

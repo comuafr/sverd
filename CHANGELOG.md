@@ -1547,3 +1547,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Pas de clause `where` sur ce destructeur, donc pas de destructeur pour un struct générique qui a lui-même une clause `where`.
 - Pas de destructeur pour une instance seule (`Box<i32>`).
+
+### Tour 82 : `T::Real::zero()`
+
+**Demandé** : suite de l'option 1 (M3).
+
+**Fait** :
+- Une fonction d'un type associé s'appelle par son type : `T::Real::zero()`, `T::Step::scaled(3)`. Le parseur accepte ce chemin à trois segments, `Sema` le lie aux slots du type associé.
+- Tests : `test/sema/assoc-type-call.sverd`, `test/exec/assoc-type-call.sverd`, torture `execute/gen-assoc-type-call`.
+
+**Écarts** :
+- Les autres chemins imbriqués restent refusés (« a nested path is not supported yet »), dont `geom::Shape::Dot` (M5).

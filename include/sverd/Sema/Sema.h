@@ -180,7 +180,8 @@ class Sema {
                  SourceLoc Loc);
   std::vector<FunctionDecl *> slotsNamed(llvm::StringRef Name,
                                          const TypeParamType *Of,
-                                         bool Associated) const;
+                                         bool Associated,
+                                         const Type *Self = nullptr) const;
   bool satisfies(Type *X, ConceptDecl *C, std::string &Why, SourceLoc &WhyLoc);
   /// Why a type does not satisfy a concept, once found.
   std::map<std::pair<const ConceptDecl *, const Type *>,
