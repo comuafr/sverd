@@ -661,6 +661,16 @@ static bool isBuiltinUnary(UnaryOp Op, const Type *T) {
                               : T->isInteger();
 }
 
+/// The name of the requirement \p R with its own parameters, as it is
+/// written: `fold<R>`, `make<N: isize>`.
+static std::string requirementName(const FunctionDecl *R) {
+  std::string S = R->Name.str();
+  for (size_t I = 0; I != R->Generics.size(); ++I)
+    S += (I ? ", " : "<") + R->Generics[I].Name.str() +
+         (R->Generics[I].isValue() ? ": isize" : "");
+  return R->Generics.empty() ? S : S + ">";
+}
+
 /// Whether a requirement of a concept is called as `T::name(...)`: none
 /// of its parameters mentions the parameter of the concept (plan §3.9).
 static bool isAssociated(const FunctionDecl *Requirement) {
@@ -4637,6 +4647,9 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     ConceptImpls.erase({I->Concept, I->ForTy});
     I->Concept = nullptr;
   }
+  // The impls with a function already in error: what they lack is not
+  // said again.
+  std::set<const ConceptImplDecl *> Broken;
   // The functions, once every associated type is known: a requirement may
   // mention those of a concept that this one requires.
   for (ConceptImplDecl *I : TU.ConceptImpls) {
@@ -4647,14 +4660,12 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     TypeMap Map;
     Map[C->Generics[0].Ty] = I->ForTy;
     for (FunctionDecl *F : I->Functions) {
-  // The impls with a function already in error: what they lack is not
-  // said again.
-  std::set<const ConceptImplDecl *> Broken;
       if (F->Unsupported || F->Ty->getResult()->isError() ||
           llvm::any_of(F->Ty->getParams(),
                        [](Type *T) { return T->isError(); })) {
         Broken.insert(I);
         continue;
+      }
       // Its own parameters are those of a generic requirement, and have
       // no more constraints than they do.
       size_t Own = F->Generics.size() - F->NumImplGenerics;
@@ -4713,7 +4724,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
       for (const FunctionDecl *Req : C->Requirements)
         if (Req->Name == F->Name)
           Diags.note(Req->Loc.isValid() ? Req->Loc : F->Loc,
-                     "required: '" + Req->Name.str() +
+                     "required: '" + requirementName(Req) +
                          Ctx.substitute(Req->Ty, Map)->str().substr(2) + "'");
     }
   }
@@ -4728,6 +4739,10 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
       // gives each requirement itself.
       for (size_t R = 0; R != I->Given.size(); ++R)
         if (!I->Given[R]) {
+          if (Broken.count(I)) {
+            I->Concept = nullptr;
+            break;
+          }
           Diags.error(I->Loc, "a generic impl gives every requirement of the "
                               "concept, and this one lacks '" +
                                   I->Concept->Requirements[R]->Name + "'");
@@ -4739,12 +4754,15 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     }
     std::string Why;
     SourceLoc WhyLoc = I->Loc;
-          if (Broken.count(I)) {
-            I->Concept = nullptr;
-            break;
-          }
     if (satisfies(I->ForTy, I->Concept, Why, WhyLoc))
       continue;
+    if (Broken.count(I)) {
+      Unsatisfied[{I->Concept, I->ForTy}] = {
+          "the impl of '" + I->Concept->Name.str() + "' for " +
+              quote(I->ForTy) + " has an error",
+          I->Loc};
+      continue;
+    }
     Diags.error(I->Loc, "with this impl, " + quote(I->ForTy) +
                             " still does not satisfy '" + I->Concept->Name +
                             "'");
@@ -4756,13 +4774,6 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
 /// requires `Copy`.
 void Sema::conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
                           bool &Copy) const {
-    if (Broken.count(I)) {
-      Unsatisfied[{I->Concept, I->ForTy}] = {
-          "the impl of '" + I->Concept->Name.str() + "' for " +
-              quote(I->ForTy) + " has an error",
-          I->Loc};
-      continue;
-    }
   if (llvm::is_contained(Out, C))
     return;
   Out.push_back(C);
@@ -5185,6 +5196,11 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
     // A type satisfies a concept the same way in every module (plan
     // §3.14): with the functions of its module and of that of the concept.
     const FunctionDecl *Fn = nullptr, *Elsewhere = nullptr, *Twice = nullptr;
+    // A generic function that has the signature, and why its `where`
+    // clause does not hold.
+    const FunctionDecl *Unmet = nullptr;
+    std::string UnmetWhy;
+    std::string Asked = requirementName(R) + Sig->str().substr(2);
     // A generic requirement is met by a generic function with as many
     // parameters, of the same kinds, and no constraint.
     auto Meets = [&](const FunctionDecl *F) {
@@ -5233,17 +5249,33 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
         // callable is not looked at here.
         bool Holds = llvm::none_of(
             F->Where, [](const WherePredicate &W) { return W.Cond; });
+        std::string NotHeld =
+            Holds ? "" : "a condition on a value is not looked at here";
         for (size_t I = 0; Holds && I != D.Params.size(); ++I) {
-          Holds = !Env.callable(D.Params[I]) &&
-                  !(D.Params[I]->isCopy() && D.Bound[I]->isMoveOnly());
+          if (Env.callable(D.Params[I])) {
+            Holds = false;
+            NotHeld = "a 'fn(...)' constraint is not looked at here";
+          } else if (D.Params[I]->isCopy() && D.Bound[I]->isMoveOnly()) {
+            Holds = false;
+            NotHeld = quote(D.Bound[I]) + " is not 'Copy'";
+          }
           for (const ConstraintEnv::Bound &B : Env.concepts(D.Params[I])) {
             std::string Inner;
             SourceLoc InnerLoc;
-            Holds = Holds && satisfies(D.Bound[I], B.Concept, Inner, InnerLoc);
+            if (Holds && !satisfies(D.Bound[I], B.Concept, Inner, InnerLoc)) {
+              Holds = false;
+              NotHeld = quote(D.Bound[I]) + " does not satisfy '" +
+                        B.Concept->Name.str() + "'";
+            }
           }
         }
-        if (!Holds)
+        if (!Holds) {
+          if (!Unmet) {
+            Unmet = F;
+            UnmetWhy = NotHeld;
+          }
           continue;
+        }
         if (Fn) {
           Twice = F;
           break;
@@ -5252,15 +5284,13 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
         FnArgs = D.Bound;
       }
     if (Twice && !FnArgs.empty())
-      return Fail("two generic functions are a '" + R->Name.str() +
-                      Sig->str().substr(2) +
+      return Fail("two generic functions are a '" + Asked +
                       "': an 'impl' says which one counts",
                   Twice->Loc);
     if (Twice)
       return Fail("both the module of the type and that of the concept have "
                   "a '" +
-                      R->Name.str() + Sig->str().substr(2) +
-                      "': an 'impl' says which one counts",
+                      Asked + "': an 'impl' says which one counts",
                   Twice->Loc);
     // `clone` of a type that has none of its own.
     if (!Fn && C == CloneConcept &&
@@ -5271,13 +5301,17 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
       continue;
     }
     if (!Fn && Elsewhere)
-      return Fail("'" + R->Name.str() + Sig->str().substr(2) +
+      return Fail("'" + Asked +
                       "' is in a module that declares neither the type "
                       "nor the concept: the function belongs in one of "
                       "their modules",
                   R->Loc);
+    if (!Fn && Unmet)
+      return Fail("this generic function would be the '" + Asked +
+                      "', but its 'where' clause does not hold: " + UnmetWhy,
+                  Unmet->Loc);
     if (!Fn)
-      return Fail("there is no '" + R->Name.str() + Sig->str().substr(2) + "'" +
+      return Fail("there is no '" + Asked + "'" +
                       (isAssociated(R) ? " in an impl of " + quote(X) : ""),
                   R->Loc);
     Found.push_back({Fn, Witness::Operator, FnArgs});

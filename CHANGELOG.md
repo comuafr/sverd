@@ -1523,3 +1523,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Quand un `impl` pour tout type est en erreur, un autre `impl` du même concept est toujours refusé (« already has an impl ») : le conflit est réel, le message reste.
+
+### Tour 80 : messages des exigences génériques et des fonctions génériques dont la clause ne tient pas
+
+**Demandé** : fin de l'option 6 (défauts connus).
+
+**Fait** :
+- La signature d'une exigence générique est écrite avec ses paramètres dans les messages : `fold<R>(&V, R, fn(R, f64) -> R) -> R`.
+- Quand une fonction générique a la signature demandée mais que sa clause `where` ne tient pas, le message la montre et dit pourquoi (« 'bool' does not satisfy 'Show' », « is not 'Copy' ») au lieu de « there is no ... ».
+- Tests : `test/sema/concept-generic-requirement.sverd` et `test/sema/concept-structural-generic.sverd` mis à jour.
+
+**Écarts** :
+- Restent de la liste du tour 77, non traités ici car ce sont des fonctionnalités de M5 : une variante ou un littéral par chemin de module (`boxes::Either::Left`).

@@ -1,8 +1,8 @@
 struct Pair<T> { a: T, b: T }
 struct Trio<T> { a: T, b: T, c: T }
-concept Show<T> { fn show(x: &T) -> i32; } // expected-note {{a type parameter without a concept may be a reference or a view, and a type that holds one satisfies no concept}} expected-note {{there is no 'show(&[3]U) -> i32'}} expected-note {{there is no 'show(&Pair<bool>) -> i32'}}
+concept Show<T> { fn show(x: &T) -> i32; } // expected-note {{a type parameter without a concept may be a reference or a view, and a type that holds one satisfies no concept}} expected-note {{there is no 'show(&[3]U) -> i32'}}
 fn show(x: &i32) -> i32 { return *x; }
-fn show<V>(x: &Pair<V>) -> i32 where V: Show { return show(&x.a); }
+fn show<V>(x: &Pair<V>) -> i32 where V: Show { return show(&x.a); } // expected-note {{this generic function would be the 'show(&Pair<bool>) -> i32', but its 'where' clause does not hold: 'bool' does not satisfy 'Show'}}
 fn show<V>(x: &Trio<V>) -> i32 { return 1i32; }
 fn show<W>(x: &Trio<W>) -> i32 where W: Copy { return 2i32; } // expected-note {{two generic functions are a 'show(&Trio<i32>) -> i32': an 'impl' says which one counts}}
 fn code<U>(x: &U) -> i32 where U: Show { return show(x); } // expected-note 4 {{the constraint is here}}
