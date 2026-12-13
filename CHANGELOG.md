@@ -1535,3 +1535,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Restent de la liste du tour 77, non traités ici car ce sont des fonctionnalités de M5 : une variante ou un littéral par chemin de module (`boxes::Either::Left`).
+
+### Tour 81 : destructeur d'un struct générique
+
+**Demandé** : option 1, finir M3 : les « pas encore là » de §3.9, en autonomie.
+
+**Fait** :
+- `fn drop<T>(x: &mut Box<T>)` est le destructeur de toutes les instances d'un struct générique (D63, PROPOSITION ; §3.5 ; §13, point 47), paramètres de valeur compris. Les instances sont move-only ; le destructeur tourne pour un champ, un élément de tableau, la charge d'un enum, une valeur faite dans un générique, et par `std::drop`. Entre modules et avec `--build-dir` aussi.
+- Tests : `test/sema/generic-destructor.sverd`, `test/exec/generic-destructor.sverd`, torture `execute/gen-destructor`, `reject/gen-destructor-moved`, `modules/gen-destructor` ; `test/sema/generics.sverd` et `reject/ice-dtorgen2` adaptés.
+
+**Écarts** :
+- Pas de clause `where` sur ce destructeur, donc pas de destructeur pour un struct générique qui a lui-même une clause `where`.
+- Pas de destructeur pour une instance seule (`Box<i32>`).

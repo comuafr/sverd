@@ -191,6 +191,7 @@ void ASTContext::completeInstance(StructDecl *D) {
   }
   ++InstanceDepth;
   TypeMap Map = makeTypeMap(G->Generics, D->TypeArgs);
+  D->IsMoveOnly |= G->Drop != nullptr;
   for (const FieldDecl *F : G->Fields) {
     auto *Field = make<FieldDecl>(F->Loc, F->Name, F->TyRepr, F->Index);
     Field->IsPub = F->IsPub;

@@ -1,0 +1,5 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub struct Box<T> { pub v: T }
+fn drop<T>(b: &mut Box<T>) { unsafe { printf("drop box %d\n", sizeof(T) as i32); } }
+pub fn wrap<T>(x: T) -> Box<T> { return Box::<T> { v: x }; }
+pub fn local() -> i32 { let b = wrap(1i64); return 1; }

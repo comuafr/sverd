@@ -1,0 +1,55 @@
+// The destructor of a generic struct (plan §3.5, D63): one per instance,
+// run at the end of a scope, for a field, an element, a payload, a value
+// made in a generic function, and by `std::drop`.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn malloc(n: usize) -> *mut void; fn free(p: *mut void); }
+struct Box<T> { p: *mut T }
+impl<T> Box<T> {
+    fn new(x: T) -> Box<T> {
+        unsafe { let p = malloc(sizeof(T) as usize) as *mut T; *p = x; return Box::<T> { p: p }; }
+    }
+    fn get(b: &Box<T>) -> T where T: Copy { unsafe { return *b.p; } }
+}
+fn drop<T>(b: &mut Box<T>) { unsafe { printf("free %d\n", sizeof(T) as i32); free(b.p as *mut void); } }
+struct Tag<T, N: isize> { id: i32, v: [N]T }
+fn drop<T, N: isize>(t: &mut Tag<T, N>) { unsafe { printf("tag %d of %d\n", t.id, N as i32); } }
+struct Holder { a: Box<i32>, t: Tag<f64, 2> }
+struct Wrap<U> { inner: Box<U>, n: i32 }
+fn make<T>(x: T) -> Box<T> { let b = Box::<T>::new(x); return b; }
+fn scope<T>(x: T, y: T) -> i32 where T: Copy {
+    let a = make(x);
+    let b = Box::<T>::new(y);
+    let w = Wrap::<T> { inner: b, n: 1 };
+    return w.n;
+}
+fn pick(c: bool) -> Option<Box<i64>> {
+    let b = Box::<i64>::new(7);
+    if c { return Option::Some(b); }
+    return Option::None;
+}
+fn main() -> i32 {
+    let h = Holder { a: Box::<i32>::new(1), t: Tag::<f64, 2> { id: 5, v: [1.0, 2.0] } };
+    unsafe { printf("scope %d\n", scope(1i8, 2i8)); }
+    let o = pick(true);
+    let n = pick(false);
+    let arr: [2]Box<i16> = [Box::<i16>::new(1), Box::<i16>::new(2)];
+    let moved = make(2.5);
+    std::drop(moved);
+    unsafe { printf("end %d\n", h.a.get()); }
+    return 0;
+}
+
+// CHECK:      free 1
+// CHECK-NEXT: free 1
+// CHECK-NEXT: scope 1
+// CHECK-NEXT: free 8
+// CHECK-NEXT: free 8
+// CHECK-NEXT: end 1
+// CHECK-NEXT: free 2
+// CHECK-NEXT: free 2
+// CHECK-NEXT: free 8
+// CHECK-NEXT: free 4
+// CHECK-NEXT: tag 5 of 2

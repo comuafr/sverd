@@ -524,6 +524,11 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
     hir::Module Scratch;
     Scratch.Name = M.Name;
     Scratch.Destructors = M.Destructors;
+    // In a definition, `Box<T>` has the destructor of `Box`.
+    for (const StructDecl *S : Ctx.structInstances())
+      if (auto It = M.GenericDestructors.find(S->GenericOf);
+          It != M.GenericDestructors.end())
+        Scratch.Destructors[S] = It->second;
     Scratch.ClosureFns = M.ClosureFns;
     for (hir::Function *G : Generics) {
       if (!G->Body)
@@ -609,16 +614,37 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
   for (hir::Function *F : Concrete)
     if (F->Body)
       Cloner(Ctx, Identity, M, Resolve).run(*F, *F);
-  for (size_t I = 0; I != Work.size(); ++I) {
-    Instance Inst = Work[I]; // Work grows meanwhile
-    Depth = Inst.Depth;
-    Cloner C(Ctx, Inst.Map, M, Resolve);
-    C.run(*Inst.Generic, *Inst.F);
-    Concrete.push_back(Inst.F);
-    if (!C.Invalid.empty()) {
-      Diags.error(C.InvalidLoc, C.Invalid);
-      Diags.note(Inst.Generic->Loc,
-                 "in the instantiation of '" + Inst.F->Name + "'");
+  // The destructor of a generic struct, for each of its instances: those
+  // of the program, then those the instances of functions make.
+  size_t Structs = 0;
+  auto Destructors = [&] {
+    bool Any = false;
+    for (; Structs < Ctx.structInstances().size(); ++Structs) {
+      const StructDecl *S = Ctx.structInstances()[Structs];
+      auto It = M.GenericDestructors.find(S->GenericOf);
+      if (It == M.GenericDestructors.end() ||
+          llvm::any_of(S->TypeArgs, [&](Type *A) {
+            return A->isDependent() || !Ctx.findInvalidType(A).empty();
+          }))
+        continue;
+      Depth = 0;
+      M.Destructors[S] = Resolve(It->second, S->TypeArgs, S->Loc);
+      Any = true;
+    }
+    return Any;
+  };
+  for (size_t I = 0; Destructors() || I != Work.size();) {
+    for (; I != Work.size(); ++I) {
+      Instance Inst = Work[I]; // Work grows meanwhile
+      Depth = Inst.Depth;
+      Cloner C(Ctx, Inst.Map, M, Resolve);
+      C.run(*Inst.Generic, *Inst.F);
+      Concrete.push_back(Inst.F);
+      if (!C.Invalid.empty()) {
+        Diags.error(C.InvalidLoc, C.Invalid);
+        Diags.note(Inst.Generic->Loc,
+                   "in the instantiation of '" + Inst.F->Name + "'");
+      }
     }
   }
   // What the prelude gives the builtin types and no instance called.

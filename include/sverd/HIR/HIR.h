@@ -829,6 +829,9 @@ struct Module {
   bool Separate = false;
   /// The destructor of each struct that has one.
   std::map<const StructDecl *, Function *> Destructors;
+  /// That of a generic struct, a generic function: each instance of the
+  /// struct gets its own at the monomorphisation (D63).
+  std::map<const StructDecl *, Function *> GenericDestructors;
   /// The body of the lambda of each closure type.
   std::map<const StructDecl *, Function *> ClosureFns;
   /// The function of each declaration that can be the witness of a

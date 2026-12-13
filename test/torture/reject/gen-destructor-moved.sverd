@@ -1,0 +1,6 @@
+// a value of a generic struct with a destructor is moved, in a generic function too.
+// error: use of 'v' after it was moved
+struct V<T> { x: T }
+fn drop<T>(v: &mut V<T>) { }
+fn use<T>(v: V<T>) -> i32 { let a = v; let b = v; return 0; }
+fn main() -> i32 { return use(V::<f64> { x: 1.0 }); }

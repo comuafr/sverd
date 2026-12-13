@@ -1,0 +1,30 @@
+// The destructor of a generic struct (plan §3.5, D63): that of every
+// instance, and what is refused.
+// RUN: %sverdc --verify %s
+
+struct Box<T> { p: *mut T }
+struct Two<A, B> { a: A, b: B }
+struct Plain { n: i32 }
+struct W<T> { x: T }
+struct V<T> { x: T }
+struct Arr<T, N: isize> { v: [N]T }
+
+fn drop(b: &mut Box<i32>) { }            // expected-error {{a destructor for 'Box<i32>', an instance of a generic struct, is not supported yet: the destructor of a generic struct is that of every instance, 'fn drop<...>(x: &mut Box<T>)'}}
+fn drop<A, B>(t: &mut Two<B, A>) { }     // expected-error {{a destructor for 'Two<B, A>', an instance of a generic struct, is not supported yet: the destructor of a generic struct is that of every instance, 'fn drop<...>(x: &mut Two<A, B>)'}}
+fn drop<T>(p: &mut Plain) { }            // expected-error {{a destructor for 'Plain', with parameters of its own, is not supported yet}}
+fn drop<T>(w: &mut W<T>) where T: Copy { }   // expected-error {{a 'where' clause on the destructor of a generic struct is not supported yet}}
+fn drop<T>(v: &mut V<T>) { }             // expected-note {{previous declaration is here}}
+fn drop<U>(v: &mut V<U>) { }             // expected-error {{redefinition of function 'drop'}}
+fn drop<T, N: isize>(a: &mut Arr<T, N>) { }
+
+fn copies<T>(x: T) where T: Copy { }     // expected-note 2 {{the constraint is here}}
+fn generic<T>(v: V<T>) {
+    copies(v);                           // expected-error {{'V<T>' does not satisfy 'T: Copy', which 'copies' requires}} expected-note {{a value of this type is moved: the type has a destructor, or holds a value that has one}}
+}
+fn main() -> i32 {
+    let mut v = Arr::<i32, 1> { v: [1] };
+    drop(&mut v);                        // expected-error {{a destructor cannot be called directly; use 'std::drop(x)' to destroy a value early}}
+    copies(Arr::<f64, 2> { v: [1.0, 2.0] });   // expected-error {{'Arr<f64, 2>' does not satisfy 'T: Copy', which 'copies' requires}} expected-note {{a value of this type is moved: the type has a destructor, or holds a value that has one}}
+    copies(W::<i32> { x: 1 });
+    return 0;
+}

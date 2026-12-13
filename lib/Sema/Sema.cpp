@@ -725,20 +725,46 @@ void Sema::declareDestructor(FunctionDecl *F) {
                           "'fn drop(x: &mut T)' for a struct T");
     return;
   }
-  if (ST->getDecl()->GenericOf) {
-    Diags.error(F->Loc, "a destructor for " + quote(ST) +
-                            ", an instance of a generic struct, is not "
-                            "supported yet");
-    return;
+  // That of a generic struct is the one of every instance (D63):
+  // `fn drop<T>(x: &mut Box<T>)`, with the parameters of the struct in
+  // their order and nothing more.
+  StructDecl *Of = ST->getDecl();
+  if (Of->GenericOf || F->isGeneric()) {
+    StructDecl *G = Of->GenericOf;
+    bool Every = G && F->Generics.size() == Of->TypeArgs.size();
+    for (size_t I = 0; Every && I != F->Generics.size(); ++I)
+      Every = F->Generics[I].Ty && Of->TypeArgs[I] == F->Generics[I].Ty;
+    if (!Every) {
+      std::string Params;
+      if (G)
+        for (const GenericParam &P : G->Generics)
+          Params += (Params.empty() ? "" : ", ") + P.Name.str();
+      Diags.error(F->Loc, "a destructor for " + quote(ST) +
+                              (G ? ", an instance of a generic struct,"
+                                 : ", with parameters of its own,") +
+                              " is not supported yet" +
+                              (G ? ": the destructor of a generic struct is "
+                                   "that of every instance, 'fn drop<...>(x: "
+                                   "&mut " +
+                                       G->Name.str() + "<" + Params + ">)'"
+                                 : ""));
+      return;
+    }
+    if (!F->Where.empty()) {
+      Diags.error(F->Loc, "a 'where' clause on the destructor of a generic "
+                          "struct is not supported yet");
+      return;
+    }
+    Of = G;
   }
-  if (MultiModule && F->Module != ST->getDecl()->Module) {
+  if (MultiModule && F->Module != Of->Module) {
     Diags.error(F->Loc, "the destructor of " + quote(ST) +
                             " belongs in the module that declares the struct");
     return;
   }
   F->IsDestructor = true;
-  if (!ST->getDecl()->Drop)
-    ST->getDecl()->Drop = F; // a second one is reported as a redefinition
+  if (!Of->Drop)
+    Of->Drop = F; // a second one is reported as a redefinition
 }
 
 /// The generic struct or enum \p T is an instance of, itself included;
@@ -760,6 +786,10 @@ void Sema::computeMoveOnly(TranslationUnit &TU) {
   std::vector<StructDecl *> All = TU.Structs;
   All.insert(All.end(), Ctx.structInstances().begin(),
              Ctx.structInstances().end());
+  // The destructor of a generic struct is that of each instance.
+  for (StructDecl *S : All)
+    if (S->GenericOf && S->GenericOf->Drop)
+      S->IsMoveOnly = true;
   for (bool Changed = true; Changed;) {
     Changed = false;
     for (StructDecl *S : All) {
@@ -802,9 +832,8 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                                                            : nullptr;
       const char *Later = F->IsOperator && !F->ConceptImpl
                               ? "a generic operator"
-                          : F->Name == "drop" ? "a generic destructor"
-                          : F->IsConst        ? "a generic const fn"
-                                              : nullptr;
+                          : F->IsConst ? "a generic const fn"
+                                       : nullptr;
       if (What)
         Diags.error(F->Loc, Twine(What) + " cannot be generic");
       else if (Later)

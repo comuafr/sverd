@@ -80,7 +80,6 @@ fn value<N: bool>() -> isize { return 0; } // expected-error {{a value parameter
 fn lambda<T>(x: T) { let f = [](y: f64) -> f64 { return y; }; } // expected-error {{a lambda in a generic function is not supported yet}}
 const fn constant<T>(x: T) -> T { return x; } // expected-error {{a generic const fn is not supported yet}}
 fn operator+<T>(a: Box<T>, b: Box<T>) -> Box<T> { return a; } // expected-error {{a generic operator is not supported yet}}
-fn drop<T>(b: &mut Box<T>) { } // expected-error {{a generic destructor is not supported yet}}
 fn drop(b: &mut Box<i32>) { } // expected-error {{a destructor for 'Box<i32>', an instance of a generic struct, is not supported yet}}
 impl<T> i32 { fn zero() -> i32 { return 0; } } // expected-error {{a generic impl of 'i32', which is not a generic struct or enum, is not supported yet}}
 

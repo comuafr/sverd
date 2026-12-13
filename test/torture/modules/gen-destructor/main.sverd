@@ -1,0 +1,10 @@
+// The destructor of a generic struct of another module: instances made here and there.
+import boxes;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Mine { b: boxes::Box<i8> }
+fn main() -> i32 {
+    let a = boxes::wrap(2.5);
+    let m = Mine { b: boxes::wrap(1i8) };
+    unsafe { printf("%d\n", boxes::local()); }
+    return 0;
+}

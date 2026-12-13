@@ -1495,6 +1495,8 @@ public:
                 ->getDecl();
         if (S->Drop == FD)
           M.Destructors[S] = F;
+        else if (S->GenericOf && S->GenericOf->Drop == FD)
+          M.GenericDestructors[S->GenericOf] = F;
       }
     }
     // `extern "C" { fn x(); }` next to a function exported as `x`: the
