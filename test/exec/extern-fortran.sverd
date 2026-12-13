@@ -1,0 +1,32 @@
+// `extern "fortran"` (plan §3.15), against procedures compiled by
+// gfortran: the name in lower case with `_`, arguments by reference, the
+// length of a character argument after the others, a function that
+// returns a number. `-l` and an object on the command line go to the
+// linker.
+//
+// REQUIRES: gfortran
+// RUN: %gfortran -O1 -c %S/Inputs/fortran.f90 -o %t.f.o
+// RUN: %sverdc -O0 %s %t.f.o -lgfortran -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s %t.f.o -lgfortran -o %t.2 && %t.2 | %FileCheck %s
+
+// CHECK: 11 6.5
+// CHECK-NEXT: 7 -1 -4 -2 12
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+extern "fortran" {
+    fn ddot(n: &i32, x: *f64, incx: &i32, y: *f64, incy: &i32) -> f64;
+    fn Scale2(trans: *u8, n: &i32, alpha: &f64, x: *mut f64);
+    fn isum(n: &i32, v: *i32) -> i32;
+}
+fn main() -> i32 {
+    let x = [1.0, 2.0, 3.0, 4.0];
+    let mut y = [0.5, 0.25, 2.0, 1.0];
+    let v = [3i32, 4i32, 5i32];
+    let n = 4i32; let one = 1i32; let two = 2i32; let three = 3i32; let a = 2.0;
+    unsafe {
+        printf("%g %g\n", ddot(&n, &x[0] as *f64, &one, &y[0] as *f64, &one), ddot(&two, &x[0] as *f64, &two, &y[0] as *f64, &two));
+        Scale2("No", &n, &a, &mut y[0] as *mut f64);
+        Scale2(("Trans"), &two, &a, &mut y[0] as *mut f64);
+        printf("%g %g %g %g %d\n", y[0], y[1], y[2], y[3], isum(&three, &v[0] as *i32));
+    }
+    return 0;
+}

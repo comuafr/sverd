@@ -871,9 +871,20 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       if (auto *RT = dyn_cast<ReferenceType>(P->Ty);
           P->Replaces && !(RT && RT->isMut()) && !P->Ty->isError())
         Diags.error(P->Loc, "'replaces' applies to a '&mut' parameter");
-      if (F->IsExternC && P->Ty->isAggregate())
+      if (F->IsExternC && !F->IsFortran && P->Ty->isAggregate())
         Diags.error(P->Loc, "passing " + quote(P->Ty) +
                                 " by value to C is not supported yet");
+      // Fortran takes every argument by reference (plan §3.15).
+      if (F->IsFortran && !P->Ty->isError()) {
+        if (!P->Ty->isReference() && !P->Ty->isPointer())
+          Diags.error(P->Loc, "a procedure of Fortran takes its arguments by "
+                              "reference: '" +
+                                  P->Name + "' is a '&" + P->Ty->str() +
+                                  "', or a pointer for an array");
+        else if (P->Ty == Ctx.getPointer(Ctx.getU8(), /*Mut=*/true))
+          Diags.error(P->Loc, "a character argument that Fortran writes, a "
+                              "'*mut u8', is not supported yet");
+      }
       // A function pointer follows the Sverd convention, which is that of
       // C only as long as no aggregate is passed by value.
       if (auto *FT = dyn_cast<FunctionType>(P->Ty); FT && F->IsExternC) {
@@ -890,9 +901,15 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                 : F->RetRepr   ? resolveType(F->RetRepr, /*AllowVoid=*/true)
                                : Ctx.getVoid();
     TypeScope.clear();
-    if (F->IsExternC && Ret->isAggregate())
+    if (F->IsExternC && !F->IsFortran && Ret->isAggregate())
       Diags.error(F->Loc, "returning " + quote(Ret) +
                               " by value from C is not supported yet");
+    if (F->IsFortran && F->IsVariadic)
+      Diags.error(F->Loc, "a procedure of Fortran is not variadic");
+    if (F->IsFortran && !Ret->isError() && !Ret->isVoid() && !Ret->isNumeric())
+      Diags.error(F->Loc, "a procedure of Fortran that returns " + quote(Ret) +
+                              " is not supported yet; a subroutine returns "
+                              "nothing, a function an integer or a float");
     F->Ty = Ctx.getFunction(std::move(Params), Ret, F->IsVariadic);
 
     if (F->Name == "main" && !F->IsExternC && !F->ImplOf &&
@@ -5726,6 +5743,15 @@ Type *Sema::resolveCall(CallExpr *E, llvm::StringRef Name,
                         "'std::drop(x)' to destroy a value early");
   if (Target->IsExternC && !Target->Body && !Target->IsImported)
     requireUnsafe(E->Loc, "calling the extern function '" + Name + "'");
+  // A character argument comes with its length, which only a literal has.
+  if (Target->IsFortran)
+    for (size_t I = 0; I != E->Args.size() && I != Target->Params.size(); ++I)
+      if (Target->Params[I]->Ty == Ctx.getPointer(Ctx.getU8(), false) &&
+          !isa<StringLitExpr>(ignoreParens(E->Args[I])))
+        Diags.error(E->Args[I]->Loc,
+                    "a '*u8' argument of a Fortran procedure is a character "
+                    "string, passed with its length: only a string literal "
+                    "is supported yet");
   if (Target->IsCWrapper && CurFn != Target)
     requireUnsafe(E->Loc, "calling the C function '" + Name + "'");
   if (Bound.empty())
@@ -6261,6 +6287,11 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
     return Ctx.getError();
   }
   // Calling it through the pointer would escape the check of the call.
+  if (F->IsFortran) {
+    Diags.error(Loc, "using the Fortran procedure '" + Name +
+                         "' as a value is not supported yet");
+    return Ctx.getError();
+  }
   if ((F->IsExternC && !F->Body && !F->IsImported) || F->IsCWrapper)
     requireUnsafe(Loc, "using the extern function '" + Name + "' as a value");
   Chosen = F;

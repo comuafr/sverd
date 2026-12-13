@@ -1,0 +1,4 @@
+// A procedure of Fortran takes its arguments by reference: a scalar by value in the declaration is refused.
+extern "fortran" { fn dscal(n: i32, a: f64, x: *mut f64, incx: i32); }
+fn main() -> i32 { return 0; }
+// error: a procedure of Fortran takes its arguments by reference

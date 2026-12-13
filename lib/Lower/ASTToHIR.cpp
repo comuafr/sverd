@@ -373,6 +373,17 @@ class Lowering {
           I < Target->Params.size()
               ? lowerArg(Args[I], Ctx.substitute(Target->Params[I]->Ty, Map))
               : lowerValue(Args[I]));
+    // The lengths of the character arguments, after all of them.
+    if (Target->IsFortran)
+      for (size_t I = 0; I != Args.size(); ++I)
+        if (Target->Params[I]->Ty == Ctx.getPointer(Ctx.getU8(), false)) {
+          const Expr *A = Args[I];
+          while (const auto *P = dyn_cast<ParenExpr>(A))
+            A = P->Sub;
+          Lowered.push_back(Ctx.make<hir::IntLitExpr>(
+              cast<StringLitExpr>(A)->Value.size(),
+              Ctx.getBuiltin(BuiltinType::USize), A->Loc));
+        }
     auto *Call = Ctx.make<hir::CallExpr>(
         function(Target), std::move(Lowered),
         Ctx.substitute(Target->Ty->getResult(), Map), Loc);
@@ -1397,7 +1408,8 @@ public:
       hir::Function *Existing = nullptr;
       if (FD->IsExternC && !FD->Body)
         for (auto &[Decl, Fn] : Functions)
-          if (Decl->IsExternC && Decl->Name == FD->Name)
+          if (Decl->IsExternC && Decl->Name == FD->Name &&
+              Decl->IsFortran == FD->IsFortran)
             Existing = Fn;
       if (Existing) {
         Functions[FD] = Existing;
@@ -1409,6 +1421,17 @@ public:
       F->Ty = FD->Ty;
       F->Loc = FD->Loc;
       F->IsExternC = FD->IsExternC;
+      if (FD->IsFortran && !FD->Ty->isError()) {
+        // One `usize` for each character argument, at the end.
+        std::vector<Type *> Params = FD->Ty->getParams();
+        for (const VarDecl *P : FD->Params)
+          if (P->Ty == Ctx.getPointer(Ctx.getU8(), false)) {
+            Params.push_back(Ctx.getBuiltin(BuiltinType::USize));
+            F->ParamMayAlias.push_back(false);
+            F->ParamReplaces.push_back(false);
+          }
+        F->Ty = Ctx.getFunction(std::move(Params), FD->Ty->getResult(), false);
+      }
       F->Inline = FD->Inline;
       F->IsCold = FD->IsCold;
       F->IsPure = FD->IsPure;
@@ -1421,6 +1444,9 @@ public:
       bool IsMain = FD->Name == "main" && !FD->IsExternC && !FD->ImplOf;
       if (!FD->ExportName.empty())
         F->Symbol = FD->ExportName.str();
+      else if (FD->IsFortran)
+        // The name gfortran and flang give an external procedure.
+        F->Symbol = FD->Name.lower() + "_";
       else if (FD->IsExternC || IsMain)
         F->Symbol = FD->Name.str();
       else

@@ -1,0 +1,29 @@
+// `extern "fortran"` (plan §3.15): what a declaration and a call must be.
+// RUN: %sverdc --verify %s
+
+struct P { x: f64 }
+
+extern "fortran" {
+    fn ddot(n: &i32, x: *f64, incx: &i32, y: *f64, incy: &i32) -> f64;
+    fn lsame(a: *u8, b: *u8) -> i32;
+    fn byval(n: i32); // expected-error {{a procedure of Fortran takes its arguments by reference: 'n' is a '&i32', or a pointer for an array}}
+    fn view(a: View<f64, 2>); // expected-error {{a procedure of Fortran takes its arguments by reference: 'a' is a '&View<f64, 2>', or a pointer for an array}}
+    fn out(name: *mut u8); // expected-error {{a character argument that Fortran writes, a '*mut u8', is not supported yet}}
+    fn many(n: &i32, ...); // expected-error {{a procedure of Fortran is not variadic}}
+    fn flag(n: &i32) -> bool; // expected-error {{a procedure of Fortran that returns 'bool' is not supported yet; a subroutine returns nothing, a function an integer or a float}}
+    fn made(n: &i32) -> P; // expected-error {{a procedure of Fortran that returns 'P' is not supported yet; a subroutine returns nothing, a function an integer or a float}}
+}
+
+fn main() -> i32 {
+    let n = 2i32;
+    let x = [1.0, 2.0];
+    let s = "No";
+    let a = ddot(&n, &x[0] as *f64, &n, &x[0] as *f64, &n); // expected-error {{calling the extern function 'ddot' requires an 'unsafe' block}}
+    unsafe {
+        let b = lsame("N", "No");
+        let c = lsame(s, "N"); // expected-error {{a '*u8' argument of a Fortran procedure is a character string, passed with its length: only a string literal is supported yet}}
+        let d = ddot(n, &x[0] as *f64, &n, &x[0] as *f64, &n); // expected-error {{expected '&i32', found 'i32'}}
+        let f = lsame; // expected-error {{using the Fortran procedure 'lsame' as a value is not supported yet}}
+    }
+    return 0;
+}

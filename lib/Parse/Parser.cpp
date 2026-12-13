@@ -207,8 +207,18 @@ void Parser::parseItem(TranslationUnit &TU) {
       skipToItem();
       return;
     }
-    if (Abi.Text != "\"C\"") {
+    bool IsFortran = Abi.Text == "\"fortran\"";
+    if (Abi.Text != "\"C\"" && !IsFortran) {
       Diags.error(Abi.Loc, "extern " + Abi.Text + " is not supported yet");
+      skipToItem();
+      return;
+    }
+    // A procedure of Fortran is declared, not defined here yet.
+    if (IsFortran && !at(TK::LBrace)) {
+      Diags.error(Abi.Loc,
+                  "defining an extern \"fortran\" function is not "
+                  "supported yet; a block declares those of Fortran, "
+                  "as in 'extern \"fortran\" { fn ddot(...) -> f64; }'");
       skipToItem();
       return;
     }
@@ -238,6 +248,7 @@ void Parser::parseItem(TranslationUnit &TU) {
       }
       if (FunctionDecl *F = parseFunction(/*IsProto=*/true)) {
         F->IsExternC = true;
+        F->IsFortran = IsFortran;
         TU.Functions.push_back(F);
       }
     }

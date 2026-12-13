@@ -24,3 +24,11 @@ config.substitutions.append(("%rt", os.path.join(os.path.dirname(sverdc), "libsv
 for tool in ["FileCheck", "not", "opt", "clang"]:
     config.substitutions.append(("%" + tool, os.path.join(tools, tool)))
 config.excludes = ["Inputs"]
+
+# The tests that call Fortran (plan §3.15) need a Fortran compiler.
+import shutil
+
+gfortran = shutil.which("gfortran")
+if gfortran:
+    config.available_features.add("gfortran")
+    config.substitutions.append(("%gfortran", gfortran))

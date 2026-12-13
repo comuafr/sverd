@@ -75,6 +75,9 @@ struct Options {
   int Checks = -1;
   /// `-f[no-]unroll-and-jam`: -1 follows the optimisation level.
   int UnrollAndJam = -1;
+  /// `-l`, `-L` and the objects and archives named on the command line:
+  /// given to the linker after the objects of the program, in this order.
+  std::vector<std::string> LinkArgs;
   LowerOptions Lower;
   CodeGenOptions CG;
 };
@@ -163,6 +166,9 @@ const char *const Usage =
     "  -fchecks, -fno-checks  debug checks: array bounds, integer overflow,\n"
     "                      division by zero (default: on at -O0 only)\n"
     "  -Wtemporary         warn when an array assignment needs a temporary\n"
+    "  -l<lib> -L<dir>     a library to link with, a directory to look for\n"
+    "                      libraries in\n"
+    "  <file.o> <file.a>   objects and archives to link with\n"
     "  -I <dir>            look for imported modules in <dir> too\n"
     "  --build-dir <dir>   compile each module to its own object, kept in\n"
     "                      <dir> with its interface; a module is compiled\n"
@@ -281,6 +287,10 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.Lower.Asserts = A == "-fassert";
     } else if (A == "--verify") {
       O.Verify = true;
+    } else if ((A.starts_with("-l") || A.starts_with("-L")) && A.size() > 2) {
+      O.LinkArgs.push_back(A.str());
+    } else if (A.ends_with(".o") || A.ends_with(".a")) {
+      O.LinkArgs.push_back(A.str());
     } else if (A.starts_with("-") && A != "-") {
       return Fail("unknown option '" + A + "'");
     } else if (!O.Input.empty()) {
@@ -785,7 +795,8 @@ std::string findRuntime(const char *Argv0) {
 }
 
 int link(const std::vector<std::string> &Objects, StringRef Output,
-         const char *Argv0, llvm::VectorLibrary VecLib, bool Threads) {
+         const char *Argv0, llvm::VectorLibrary VecLib, bool Threads,
+         const std::vector<std::string> &Extra) {
   std::string Runtime = findRuntime(Argv0);
   if (Runtime.empty()) {
     llvm::errs() << "sverdc: error: runtime library libsverd_rt.a not found "
@@ -806,6 +817,7 @@ int link(const std::vector<std::string> &Objects, StringRef Output,
   }
   std::vector<StringRef> Args = {Linker};
   Args.insert(Args.end(), Objects.begin(), Objects.end());
+  Args.insert(Args.end(), Extra.begin(), Extra.end());
   Args.insert(Args.end(), {Runtime, "-o", Output});
   // The other libraries are not part of the system: the user links them.
   if (VecLib == llvm::VectorLibrary::LIBMVEC)
@@ -1145,7 +1157,7 @@ int compile(Options O, const char *Argv0) {
     int RC = 1;
     if (emitFile(*M, *TM, Object, llvm::CodeGenFileType::ObjectFile, O.VecLib))
       RC = link({std::string(Object)}, O.Output.empty() ? "a.out" : O.Output,
-                Argv0, O.VecLib, O.CG.Threads);
+                Argv0, O.VecLib, O.CG.Threads, O.LinkArgs);
     llvm::sys::fs::remove(Object);
     return RC;
   }
@@ -1397,7 +1409,7 @@ public:
       if (&U != Root)
         Objects.push_back(U.Object);
     return link(Objects, O.Output.empty() ? "a.out" : O.Output, Argv0, O.VecLib,
-                O.CG.Threads);
+                O.CG.Threads, O.LinkArgs);
   }
 };
 

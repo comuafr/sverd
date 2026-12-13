@@ -799,6 +799,9 @@ public:
   bool IsPub = false;
   /// Declared in an `extern "C"` block, or defined with `extern "C" fn`.
   bool IsExternC = false;
+  /// Declared in an `extern "fortran"` block (plan §3.15): also IsExternC,
+  /// with the symbol and the hidden arguments of Fortran.
+  bool IsFortran = false;
   bool IsVariadic = false;
   InlineKind Inline = InlineKind::Default;
   bool IsCold = false;

@@ -1,0 +1,31 @@
+// `extern "fortran"` (plan §3.15): the symbol is the name in lower case
+// followed by `_`, and each character argument has its length, a `usize`,
+// after all the arguments.
+//
+// RUN: %sverdc -O0 -fno-checks %s --emit-llvm -o - | %FileCheck %s
+
+extern "fortran" {
+    fn DGEMV(trans: *u8, m: &i32, n: &i32, alpha: &f64, a: *f64, lda: &i32,
+             x: *f64, incx: &i32, beta: &f64, y: *mut f64, incy: &i32);
+    fn lsame(a: *u8, b: *u8) -> i32;
+    fn dnrm2(n: &i32, x: *f64, incx: &i32) -> f64;
+}
+
+// CHECK-DAG: declare void @dgemv_(ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64)
+// CHECK-DAG: declare i32 @lsame_(ptr, ptr, i64, i64)
+// CHECK-DAG: declare double @dnrm2_(ptr, ptr, ptr)
+// CHECK-LABEL: define i32 @call(
+// CHECK: call void @dgemv_(ptr @{{.*}}, ptr %{{.*}}, ptr %{{.*}}, ptr %{{.*}}, ptr %{{.*}}, ptr %{{.*}}, ptr %{{.*}}, ptr %{{.*}}, ptr %{{.*}}, ptr %{{.*}}, ptr %{{.*}}, i64 1)
+// CHECK: call i32 @lsame_(ptr @{{.*}}, ptr @{{.*}}, i64 5, i64 2)
+// CHECK: call {{.*}}double @dnrm2_(ptr %{{.*}}, ptr %{{.*}}, ptr %{{.*}})
+pub extern "C" fn call(m: i32, a: *f64, x: *f64, y: *mut f64) -> i32 {
+    let one = 1i32;
+    let alpha = 1.0;
+    let beta = 0.0;
+    unsafe {
+        DGEMV("N", &m, &m, &alpha, a, &m, x, &one, &beta, y, &one);
+        let same = lsame("Trans", ("No"));
+        let n = dnrm2(&m, x, &one);
+        return same + n as i32;
+    }
+}

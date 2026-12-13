@@ -21,7 +21,7 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 | M3b, types somme | Fait, sauf la migration de `core` (qui n'existe pas encore). Enums à charge utile, génériques ou non ; `match` (motifs plats, liaison par valeur ou par référence, exhaustivité vérifiée) ; prélude `Option<T>` et `Result<T, E>` ; `Option<&T>` en un pointeur ; `try`. Les trois critères d'acceptation passent (`test/exec/try.sverd`, `test/sema/match.sverd`) |
 | M4, optimisation et sémantique HPC | Terminé. `reduce(op: v) for ...`, `parallel for` (règle de localité vérifiée, métadonnées pour le vectoriseur), `-fveclib`, affectation de tableaux à la Fortran (`x[1..n] = x[0..n-1]`, `c = a + 2.0 * b` en une boucle, `-Wtemporary`), `[[pure]]` vérifié, avec des attributs LLVM calculés sur le code réellement généré. Les quatre critères sont atteints : le code de `sverdc` fait 100 % de l'IR oracle sur `bench/` ([bench/ANALYSE.md](bench/ANALYSE.md)). Les threads de `parallel for` sont pour M7 |
 | M5, modules et import C | En cours. Fait : modules à plusieurs fichiers (`import geom;`, `-I`, visibilité `pub`, noms qualifiés `geom::norm2`) ; compilation séparée avec `--build-dir` (un objet et une interface `.sverdi` par module, recompilation incrémentale) ; un type satisfait un concept de la même façon dans tout le programme ; champs privés au module, `pub` sur un champ ; `import c "header.h";` par les bibliothèques Clang (fonctions, structs, enums, constantes des macros, pointeurs de fonctions). structs C par valeur par des thunks que Clang compile. Reste : le critère `cblas_ddot` (CBLAS n'est pas installé sur la machine de développement) et la vérification sur AArch64 |
-| M6, Fortran | À faire |
+| M6, Fortran | Commencé : `extern "fortran"` (symbole, arguments par référence, longueurs cachées des chaînes), bibliothèques et objets à lier. Reste : vues avec `lda`, `linalg`, complexes |
 | M7, parallélisme | Commencé : `-fthreads` partage un `parallel for` entre les threads du runtime OpenMP, réductions comprises, au-dessus d'un seuil d'itérations qui suit le coût du corps ; *unroll-and-jam* à `-O3`. Reste : MLIR |
 | M8 | À faire |
 
@@ -34,7 +34,7 @@ Il faut LLVM 23 et les bibliothèques Clang de la même version, CMake et Ninja.
 ```bash
 sudo apt-get install clang-23 llvm-23-dev llvm-23-tools clang-format-23 \
   libclang-23-dev libclang-cpp23-dev libclang-common-23-dev libomp-23-dev \
-  ninja-build cmake
+  ninja-build cmake gfortran
 ```
 
 Les trois paquets `libclang-*` servent à `import c` ; `libomp-23-dev` à `-fthreads` (sans lui `sverdc` se compile, mais un programme à threads ne se lie pas) ; `llvm-23-tools` donne `lit` et `FileCheck` pour les tests.

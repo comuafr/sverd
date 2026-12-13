@@ -1345,3 +1345,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Trois passes de nettoyage ajoutées avant le vectoriseur à `-O3` (`indvars`, `early-cse`, `dse`) : sans elles l'écriture intermédiaire restait. Le code des autres programmes à `-O3` peut en changer un peu.
 - L'avertissement de LLVM sur une boucle marquée qu'il refuse est tu (`QuietHints`).
 - Les noyaux RAJAPerf n'ont pas été relus.
+
+### Tour 66 : `extern "fortran"`, premier morceau de M6
+
+**Demandé** : suite de la liste (« fais tout dans l'ordre ») : M6, Fortran.
+
+**Fait** :
+- `extern "fortran" { fn ... }` : symbole en minuscules suivi de `_`, paramètres par référence ou pointeur exigés, résultat entier ou flottant, appel dans `unsafe` (D55, PROPOSITION).
+- Un paramètre `*u8` est un `CHARACTER` : sa longueur cachée suit les arguments ; l'argument est un littéral chaîne.
+- Pilote : `-l<lib>`, `-L<dir>`, fichiers `.o` et `.a` passés à l'éditeur de liens.
+- Tests : `test/sema/extern-fortran.sverd`, `test/codegen/extern-fortran.sverd`, `test/exec/extern-fortran.sverd` contre trois procédures compilées par gfortran (`REQUIRES: gfortran`, ajouté à la CI), torture `reject/abi-extern-fortran` et `reject/abi-fortran-byval`.
+
+**Écarts** :
+- Le critère d'acceptation de M6 n'est pas atteint : pas d'appel de `dgemm` ou `dgemv` avec des `View<f64, 2>`, pas de `linalg`. La façon dont une vue donne son pointeur et son `lda` est à décider avec l'auteur (point 41 du §13).
+- Refusé avec « not supported yet » : définir une fonction pour Fortran, résultat `bool`, chaîne non littérale ou écrite par Fortran, procédure prise comme valeur. Pas de complexes ni de procédures de module.
+- Une fonction C et une procédure Fortran de même nom ne peuvent pas coexister (règle des fonctions `extern` déjà là).
