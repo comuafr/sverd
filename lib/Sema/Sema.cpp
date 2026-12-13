@@ -4647,9 +4647,13 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     TypeMap Map;
     Map[C->Generics[0].Ty] = I->ForTy;
     for (FunctionDecl *F : I->Functions) {
+  // The impls with a function already in error: what they lack is not
+  // said again.
+  std::set<const ConceptImplDecl *> Broken;
       if (F->Unsupported || F->Ty->getResult()->isError() ||
           llvm::any_of(F->Ty->getParams(),
-                       [](Type *T) { return T->isError(); }))
+                       [](Type *T) { return T->isError(); })) {
+        Broken.insert(I);
         continue;
       // Its own parameters are those of a generic requirement, and have
       // no more constraints than they do.
@@ -4735,6 +4739,10 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     }
     std::string Why;
     SourceLoc WhyLoc = I->Loc;
+          if (Broken.count(I)) {
+            I->Concept = nullptr;
+            break;
+          }
     if (satisfies(I->ForTy, I->Concept, Why, WhyLoc))
       continue;
     Diags.error(I->Loc, "with this impl, " + quote(I->ForTy) +
@@ -4748,6 +4756,13 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
 /// requires `Copy`.
 void Sema::conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
                           bool &Copy) const {
+    if (Broken.count(I)) {
+      Unsatisfied[{I->Concept, I->ForTy}] = {
+          "the impl of '" + I->Concept->Name.str() + "' for " +
+              quote(I->ForTy) + " has an error",
+          I->Loc};
+      continue;
+    }
   if (llvm::is_contained(Out, C))
     return;
   Out.push_back(C);

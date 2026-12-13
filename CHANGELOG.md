@@ -1512,3 +1512,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Le plan disait `x.f(y)` « strictement équivalent » à `f(x, y)`, et un test le vérifiait : ce n'était pas un défaut mais une règle, que ce tour change. Inscrit en PROPOSITION, à confirmer.
 - Un temporaire n'est pas emprunté (`make().get()` reste refusé).
+
+### Tour 79 : un `impl` en erreur ne dit plus qu'il lui manque une exigence
+
+**Demandé** : suite de l'option 6 (défauts connus).
+
+**Fait** :
+- Un `impl` d'un concept dont une fonction est déjà en erreur (type inconnu, clause `where` fausse) ne reçoit plus le second message « this one lacks ... » ni « still does not satisfy » : l'erreur est dite une fois.
+- Test : `test/sema/concept-impl-broken.sverd`.
+
+**Écarts** :
+- Quand un `impl` pour tout type est en erreur, un autre `impl` du même concept est toujours refusé (« already has an impl ») : le conflit est réel, le message reste.

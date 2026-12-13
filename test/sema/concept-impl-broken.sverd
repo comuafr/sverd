@@ -1,0 +1,21 @@
+// An impl of a concept with a function in error: the error is said once,
+// not again as a requirement the impl lacks.
+// RUN: %sverdc --verify %s
+
+concept Twice<T> { fn twice(x: &T) -> i32; }
+impl<T> Twice<T> for T where T: Nope {       // expected-error {{unknown concept 'Nope'}}
+    fn twice(x: &T) -> i32 { return 1; }
+}
+
+concept Show<T> { fn show(x: &T) -> i32; }
+struct Pair<U> { a: U }
+impl<U> Show<Pair<U>> for Pair<U> {
+    fn show(x: &Pair<U>) -> Missing { return 1; }   // expected-error {{unknown type 'Missing'}}
+}
+
+struct A { n: i32 }
+impl Show<A> for A {
+    fn show(x: &A) -> Missing { return 1; }         // expected-error {{unknown type 'Missing'}}
+}
+
+fn main() -> i32 { return 0; }
