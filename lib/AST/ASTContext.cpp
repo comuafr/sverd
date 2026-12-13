@@ -167,9 +167,18 @@ StructDecl *ASTContext::getStructInstance(StructDecl *Generic,
   std::string Name = Generic->Name.str();
   for (size_t I = 0; I != Args.size(); ++I)
     Name += (I ? ", " : "<") + Args[I]->str();
-  D = make<StructDecl>(Generic->Loc, intern(Name + ">"));
+  // The closure of a lambda in a generic function: named by the
+  // signature the lambda has in this instance.
+  if (Generic->ClosureOf && Generic->ClosureOf->Fn->Ty)
+    Name = "closure " + substitute(Generic->ClosureOf->Fn->Ty,
+                                   makeTypeMap(Generic->Generics, Args))
+                            ->str();
+  else
+    Name += ">";
+  D = make<StructDecl>(Generic->Loc, intern(Name));
   D->IsPub = Generic->IsPub;
   D->GenericOf = Generic;
+  D->ClosureOf = Generic->ClosureOf;
   D->TypeArgs = std::move(Args);
   D->Ty = make<StructType>(D);
   InstanceList.push_back(D);
@@ -435,7 +444,8 @@ static std::string findInvalid(const Type *T, std::set<const Type *> &Seen) {
     if (!D->GenericOf)
       return "";
     for (const FieldDecl *F : D->Fields) {
-      if (F->Ty->isReference())
+      // A closure holds what it captures by reference.
+      if (F->Ty->isReference() && !D->ClosureOf)
         return "in '" + D->Name.str() + "', the field '" + F->Name.str() +
                "' would have the reference type '" + F->Ty->str() + "'";
       std::string Why = findInvalid(F->Ty, Seen);

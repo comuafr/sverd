@@ -1,0 +1,68 @@
+// Lambdas in generic functions (plan §3.8, §3.9): captures by copy, `&`
+// and `&mut` of values of a type parameter, a closure passed to a generic
+// function or converted to a `fn`, nested lambdas, a function of a generic
+// impl, a value parameter, a move-only capture.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn apply<F, T>(f: F, x: T) -> T where F: fn(T) -> T { return f(x); }
+fn call(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+fn addk<T>(x: T, k: T) -> T where T: Numeric {
+    let add = [k](y: T) -> T { return y + k; };
+    let twice = [&add](y: T) -> T { return add(add(y)); };
+    return apply(twice, add(x));
+}
+fn count<T>(a: &[3]T, lim: T) -> i32 where T: Numeric {
+    let mut n = 0i32;
+    let bump = [&mut n]() { *n = *n + 1; };
+    for i in 0..3 { bump(); }
+    let plain = [](v: i32) -> i32 { return v * 2; };
+    return call(plain, n) + sizeof(T) as i32;
+}
+fn main1() -> i32 {
+    let a: [3]f64 = [1.0, 2.0, 3.0];
+    let b: [3]i8 = [1, 2, 3];
+    unsafe { printf("%d %g %d %d\n", addk(1, 10), addk(0.5, 0.25), count(&a, 0.0), count(&b, 0i8)); }
+    return 0;
+}
+struct Acc<T> { v: T }
+impl<T> Acc<T> {
+    fn fold<N: isize>(a: &Acc<T>, xs: &[N]T) -> T where T: Numeric {
+        let mut s = a.v;
+        let acc = [&mut s](x: T) { *s = *s + x; };
+        for i in 0..N { acc(xs[i]); }
+        return s;
+    }
+}
+fn each<F, T, N: isize>(xs: &[N]T, f: F) where F: fn(T), T: Copy { for i in 0..N { f(xs[i]); } }
+fn total<T, N: isize>(xs: &[N]T) -> T where T: Numeric {
+    let mut s = T::zero();
+    each(xs, [&mut s](x: T) { *s = *s + x; });
+    let outer = [&s](k: T) -> T {
+        let inner = [k](y: T) -> T { return y * k; };
+        return inner(*s);
+    };
+    return outer(s);
+}
+struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+fn keep<T>(x: T, id: i32) -> i32 {
+    let r = Res { id: id };
+    let f = [&r, &x]() -> i32 { return r.id + sizeof(T) as i32; };
+    return f();
+}
+fn main2() -> i32 {
+    let a = Acc::<i32> { v: 100 };
+    let xs: [4]i32 = [1, 2, 3, 4];
+    let ys: [2]f64 = [1.5, 2.5];
+    unsafe { printf("%d %d %g %d %d\n", Acc::fold(&a, &xs), total(&xs), total(&ys), keep(1i64, 5), keep(1i8, 6)); }
+    return 0;
+}
+fn main() -> i32 { return main1() + main2(); }
+
+// CHECK: 31 1.25 14 7
+// CHECK: drop 5
+// CHECK: drop 6
+// CHECK: 110 100 16 13 7

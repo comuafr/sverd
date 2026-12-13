@@ -1,0 +1,9 @@
+// a move-only capture is not moved out of the closure, in a generic function as elsewhere.
+// error: cannot move a value of type 'Res' out of a field
+struct Res { id: i32 }
+fn drop(r: &mut Res) { }
+fn bad<T>(x: T, r: Res) -> i32 {
+    let g = [r]() -> i32 { let a = r; let b = r; return 0; };
+    return g();
+}
+fn main() -> i32 { return bad(1, Res { id: 1 }); }

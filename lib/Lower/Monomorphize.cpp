@@ -146,9 +146,17 @@ class Cloner {
                     Ctx.make<hir::AddrOfExpr>(
                         Callee, /*Mut=*/false,
                         Ctx.getReference(Callee->Ty, false), C->Loc));
-      auto *Call = Ctx.make<hir::CallExpr>(M.ClosureFns.at(S->getDecl()),
-                                           std::move(Args), Ty, C->Loc);
+      // The lambda of a generic function: the body of this instance.
+      const StructDecl *D = S->getDecl();
+      hir::Function *Body = M.ClosureFns.at(D->GenericOf ? D->GenericOf : D);
+      std::vector<Type *> TypeArgs = D->TypeArgs;
+      if (Resolve && !TypeArgs.empty()) {
+        Body = Resolve(Body, TypeArgs, C->Loc);
+        TypeArgs.clear();
+      }
+      auto *Call = Ctx.make<hir::CallExpr>(Body, std::move(Args), Ty, C->Loc);
       Call->InUnsafe = C->InUnsafe;
+      Call->TypeArgs = std::move(TypeArgs);
       return Call;
     }
     if (isa<FunctionType>(Callee->Ty)) {
@@ -644,10 +652,19 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
     }
     return Any;
   };
+  // The lambdas of generic functions: each instance is the body of the
+  // closure type of that instance.
+  std::map<const hir::Function *, const StructDecl *> Lambdas;
+  for (const auto &[Decl, Fn] : M.ClosureFns)
+    if (Decl->isGeneric())
+      Lambdas[Fn] = Decl;
   for (size_t I = 0; Destructors() || I != Work.size();) {
     for (; I != Work.size(); ++I) {
       Instance Inst = Work[I]; // Work grows meanwhile
       Depth = Inst.Depth;
+      if (auto It = Lambdas.find(Inst.Generic); It != Lambdas.end())
+        M.ClosureFns[cast<StructType>(Ctx.substitute(It->second->Ty, Inst.Map))
+                         ->getDecl()] = Inst.F;
       Cloner C(Ctx, Inst.Map, M, Resolve);
       C.run(*Inst.Generic, *Inst.F);
       Concrete.push_back(Inst.F);

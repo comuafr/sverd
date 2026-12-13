@@ -201,7 +201,8 @@ std::string Type::str() const {
     // shown with its parameters.
     const StructDecl *D = cast<StructType>(this)->getDecl();
     std::string S = D->Name.str();
-    for (size_t I = 0; I != D->Generics.size(); ++I)
+    // A closure is named by the signature of its lambda.
+    for (size_t I = 0; I != D->Generics.size() && !D->ClosureOf; ++I)
       S += (I ? ", " : "<") + D->Generics[I].Name.str() +
            (I + 1 == D->Generics.size() ? ">" : "");
     return S;

@@ -1,0 +1,9 @@
+// A generic function with a lambda, of another module: instances made here and there.
+import algo;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let a: [3]f64 = [1.0, 2.0, 3.0];
+    let b: [2]i32 = [5, 6];
+    unsafe { printf("%g %d %d\n", algo::sum_with(&a, 0.5), algo::sum_with(&b, 3), algo::local()); }
+    return 0;
+}

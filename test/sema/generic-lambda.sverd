@@ -1,0 +1,21 @@
+// A lambda in a generic function (plan §3.8, §3.9): its parameters and
+// captures may have the types of the function; what is refused.
+// RUN: %sverdc --verify %s
+
+fn apply<F, T>(f: F, x: T) -> T where F: fn(T) -> T { return f(x); }     // expected-note {{the constraint is here}}
+fn call(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+
+fn bad<T, U>(x: T, u: U) -> T {
+    let f = [x](y: T) -> T { return 1; };          // expected-error {{expected 'T', found 'isize'}}
+    let h = [](y: T) -> i32 { return y; };         // expected-error {{expected 'i32', found 'T'}}
+    let k = [](y: T) -> T { return x; };           // expected-error {{'x' is not captured; add it to the capture list of the lambda}}
+    let ok = [](y: T) -> T { return y; };            // expected-note 2 {{the lambda is a 'fn(T) -> T'}}
+    let plain = [](y: i32) -> i32 { return y; };
+    let a = call(ok, 1);                           // expected-error {{expected 'fn(i32) -> i32', found 'closure fn(T) -> T'}}
+    let b = call(plain, 1);
+    let c = apply(ok, x);
+    let d = apply(ok, u);                          // expected-error {{'closure fn(T) -> T' does not satisfy 'F: fn(U) -> U', which 'apply' requires}}
+    let e: fn(T) -> T = ok;
+    return ok(x);
+}
+fn main() -> i32 { return 0; }

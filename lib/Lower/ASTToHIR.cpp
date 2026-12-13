@@ -74,7 +74,10 @@ void sverd::mangleType(const Type *T, std::string &Out, bool Qualify,
     }
     const StructDecl *D = cast<StructType>(T)->getDecl();
     if (D->ClosureOf) {
-      Out += 'L' + std::to_string(D->ClosureId) + '_';
+      Out += 'L' + std::to_string(D->origin()->ClosureId) + '_';
+      // That of a generic function: one per instance.
+      for (const Type *A : D->TypeArgs)
+        mangleType(A, Out, Qualify, Unstable);
       if (Unstable)
         *Unstable = true;
       return;
@@ -463,9 +466,12 @@ class Lowering {
     if (E->Ty == To)
       return E;
     // A closure without captures holds nothing: the function is its value.
-    if (auto *S = dyn_cast<StructType>(E->Ty); S && isa<FunctionType>(To))
-      return Ctx.make<hir::FnAddrExpr>(
+    if (auto *S = dyn_cast<StructType>(E->Ty); S && isa<FunctionType>(To)) {
+      auto *A = Ctx.make<hir::FnAddrExpr>(
           Functions.at(S->getDecl()->ClosureOf->Fn), To, E->Loc);
+      A->TypeArgs = S->getDecl()->TypeArgs;
+      return A;
+    }
     return Ctx.make<hir::CoerceExpr>(E, To, E->Loc);
   }
 
@@ -528,6 +534,9 @@ class Lowering {
     auto *Call =
         Ctx.make<hir::CallExpr>(Target, std::move(Args), C->Ty, C->Loc);
     Call->InUnsafe = UnsafeDepth != 0;
+    // The lambda of a generic function, called in the same instance.
+    for (const GenericParam &P : FD->Generics)
+      Call->TypeArgs.push_back(P.Ty);
     return Call;
   }
 
@@ -1535,6 +1544,8 @@ public:
       F->Name = FD->Name;
       F->Loc = FD->Loc;
       F->Ty = FD->Ty;
+      for (const GenericParam &P : FD->Generics)
+        F->TypeParams.push_back(P.Ty);
       if (!L->Captures.empty()) {
         std::vector<Type *> Params = {
             Ctx.getReference(L->Closure->Ty, /*Mut=*/false)};

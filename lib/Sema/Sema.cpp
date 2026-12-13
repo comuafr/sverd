@@ -2992,14 +2992,18 @@ Type *Sema::checkLambda(LambdaExpr *L) {
                 Twine("a lambda is not supported yet in ") + constContext());
     return Ctx.getError();
   }
-  if (!TypeScope.empty()) {
-    // Its closure type and its body would be generic too.
-    Diags.error(L->Loc, "a lambda in a generic function is not supported yet");
-    return Ctx.getError();
-  }
   FunctionDecl *F = L->Fn;
   auto *D = Ctx.make<StructDecl>(L->Loc, "closure");
   D->ClosureOf = L;
+  // In a generic function, the closure type and the body of the lambda
+  // are generic on its parameters: one closure type per instance.
+  if (CurFn && CurFn->isGeneric()) {
+    D->Generics = CurFn->Generics;
+    F->Generics = CurFn->Generics;
+    for (const GenericParam &P : D->Generics)
+      D->TypeArgs.push_back(P.Ty);
+    D->FieldsResolved = true;
+  }
   std::map<llvm::StringRef, VarDecl *> Scope;
   for (LambdaExpr::Capture &C : L->Captures) {
     VarDecl *V = lookupVar(C.Name);

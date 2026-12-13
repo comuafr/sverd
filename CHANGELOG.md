@@ -1583,3 +1583,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Une fonction d'un `impl` générique (`P::get`) n'est pas encore une valeur.
 - Sans arguments écrits ni type attendu, `let f = id;` est refusé (« cannot deduce »).
+
+### Tour 85 : lambda dans une fonction générique
+
+**Demandé** : suite de l'option 1 (M3).
+
+**Fait** :
+- Une lambda s'écrit dans une fonction générique : captures par copie, `&` et `&mut` de valeurs d'un type paramètre, paramètres de ces types, fermeture passée à un autre générique ou convertie en `fn(...)`, lambdas imbriquées, fonction d'un `impl` générique, paramètre de valeur, capture move-only. Entre modules et avec `--build-dir`.
+- Le type d'une fermeture s'affiche par la signature de sa lambda dans chaque instance.
+- Tests : `test/sema/generic-lambda.sverd`, `test/exec/generic-lambda.sverd`, torture `execute/gen-lambda`, `modules/gen-lambda`, `reject/gen-lambda-move` ; `test/sema/generics.sverd` adapté.
+
+**Écarts** :
+- Rien de connu. Non essayé : une lambda dans un `parallel for` d'un générique, et sous `[[pure]]`.

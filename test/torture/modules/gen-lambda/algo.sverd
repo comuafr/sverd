@@ -1,0 +1,7 @@
+pub fn sum_with<T, N: isize>(xs: &[N]T, k: T) -> T where T: Numeric {
+    let mut s = T::zero();
+    let add = [&mut s, k](x: T) { *s = *s + x * k; };
+    for i in 0..N { add(xs[i]); }
+    return s;
+}
+pub fn local() -> i32 { let a: [2]i32 = [1, 2]; return sum_with(&a, 2); }
