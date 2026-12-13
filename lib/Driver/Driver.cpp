@@ -652,7 +652,11 @@ void optimize(llvm::Module &M, llvm::TargetMachine &TM, unsigned OptLevel,
       It != Registered.end())
     It->second->addOccurrence(0, "enable-load-in-loop-pre", "false");
 
-  llvm::PassBuilder PB(&TM);
+  // The SLP vectorizer is off in the default tuning: Clang and Flang turn
+  // it on from -O2, and so does this.
+  llvm::PipelineTuningOptions PTO;
+  PTO.SLPVectorization = OptLevel >= 2;
+  llvm::PassBuilder PB(&TM, PTO);
   llvm::LoopAnalysisManager LAM;
   llvm::FunctionAnalysisManager FAM;
   llvm::CGSCCAnalysisManager CGAM;

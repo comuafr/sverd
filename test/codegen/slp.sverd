@@ -1,0 +1,27 @@
+// The SLP vectorizer runs from -O2, as in Clang and Flang: neighbouring
+// elements updated by straight-line code make one vector operation.
+//
+// RUN: %sverdc -O2 %s --emit-llvm -o - | %FileCheck %s
+// RUN: %sverdc -O1 %s --emit-llvm -o - | %FileCheck %s --check-prefix=O1
+
+// CHECK-LABEL: define void @spread(
+// CHECK: load <2 x double>
+// CHECK: fadd contract <2 x double>
+// CHECK: store <2 x double>
+// O1-LABEL: define void @spread(
+// O1-NOT: <2 x double>
+pub extern "C" fn spread(n: isize, jp: isize, zones: *isize, vol: *f64, x: *mut f64, len: isize) {
+    unsafe {
+        let z = View::<isize, 1>::from_raw(zones, n);
+        let v = View::<f64, 1>::from_raw(vol, len);
+        let xv = View::<mut f64, 1>::from_raw(x, len);
+        for k in 0..n {
+            let i = z[k];
+            let val = 0.25 * v[i];
+            xv[i] += val;
+            xv[i + 1] += val;
+            xv[i + jp] += val;
+            xv[i + 1 + jp] += val;
+        }
+    }
+}

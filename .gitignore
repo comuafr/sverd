@@ -79,3 +79,4 @@ bench/rajaperf/src/
 bench/rajaperf/build*/
 bench/rajaperf/*.log
 bench/rajaperf/run*/
+bench/rajaperf/asm/
