@@ -341,13 +341,19 @@ class Lowering {
       return Ctx.make<hir::SplitExpr>(Base, lowerValue(C->Args[0]), C->SplitDim,
                                       Opts.Checks, C->Ty, Loc);
     hir::Expr *Dim = nullptr;
-    if (C->Builtin == BuiltinFn::Extent) {
+    if (C->Builtin == BuiltinFn::Extent || C->Builtin == BuiltinFn::Stride) {
       Dim = lowerValue(C->Args[0]);
       if (Opts.Checks && !isa<hir::IntLitExpr>(Dim))
         Dim = Ctx.make<hir::BoundsCheckExpr>(
             Dim, cast<DescriptorType>(Base->Ty)->getRank(), Dim->Loc);
     }
-    return Ctx.make<hir::ExtentExpr>(Base, Dim, C->Ty, Loc);
+    auto *X = Ctx.make<hir::ExtentExpr>(Base, Dim, C->Ty, Loc);
+    if (C->Builtin == BuiltinFn::Stride)
+      X->What = hir::ExtentExpr::Stride;
+    else if (C->Builtin == BuiltinFn::AsPtr ||
+             C->Builtin == BuiltinFn::AsMutPtr)
+      X->What = hir::ExtentExpr::Data;
+    return X;
   }
 
   hir::Expr *lowerArg(const Expr *A, Type *ParamTy) {

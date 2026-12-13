@@ -6431,7 +6431,8 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
 Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
                                   DescriptorType *D) {
   llvm::StringRef Name = Callee->Name;
-  unsigned Expected = Name == "extent" || Name == "split_at" ? 1 : 0;
+  unsigned Expected =
+      Name == "extent" || Name == "split_at" || Name == "stride" ? 1 : 0;
   // `x.split_at(k, d)` cuts along dimension `d`.
   if (Name == "split_at" && E->Args.size() == 2)
     Expected = 2;
@@ -6448,8 +6449,10 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
     E->Builtin = BuiltinFn::Len;
     return Ctx.getISize();
   }
-  if (Name == "extent") {
-    E->Builtin = BuiltinFn::Extent;
+  if (Name == "extent" || Name == "stride") {
+    // `stride(d)`: how many elements apart two neighbours along `d` are;
+    // for the second dimension of a matrix, the `lda` of BLAS (plan §3.15).
+    E->Builtin = Name == "extent" ? BuiltinFn::Extent : BuiltinFn::Stride;
     expectType(E->Args[0], Ctx.getISize());
     if (auto C = evalConstInt(E->Args[0]);
         C && (*C < 0 || *C >= int64_t(D->getRank())))
@@ -6483,7 +6486,9 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
     }
   }
   if (Temporary) {
-    Diags.error(E->Loc, "cannot take a view of a temporary array");
+    Diags.error(E->Loc, Name.starts_with("as_")
+                            ? "cannot take a pointer into a temporary array"
+                            : "cannot take a view of a temporary array");
     return Ctx.getError();
   }
   if (Name == "split_at") {
@@ -6498,24 +6503,35 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
     return Ctx.getSplit(
         Ctx.getView(D->getElement(), Mut, D->getRank(), Layout));
   }
+  // The address of the first element, for C and Fortran: nothing follows
+  // what is done through it.
+  if (Name == "as_ptr") {
+    E->Builtin = BuiltinFn::AsPtr;
+    return Ctx.getPointer(D->getElement(), /*Mut=*/false);
+  }
   if (Name == "view") {
     E->Builtin = BuiltinFn::View;
     return Ctx.getView(D->getElement(), false, D->getRank(),
                        V ? V->getLayout() : ViewLayout::ColMajor);
   }
-  E->Builtin = BuiltinFn::ViewMut;
+  bool Ptr = Name == "as_mut_ptr";
+  E->Builtin = Ptr ? BuiltinFn::AsMutPtr : BuiltinFn::ViewMut;
   if (V && !V->isMut()) {
-    Diags.error(E->Loc, "cannot make a mutable view from a " + quote(V));
+    Diags.error(E->Loc, Twine("cannot make a mutable ") +
+                            (Ptr ? "pointer" : "view") + " from a " + quote(V));
     return Ctx.getError();
   }
   if (!V && !isMutableContainer(Callee->Base)) {
     if (isa<ReferenceType>(Callee->Base->Ty))
-      Diags.error(E->Loc, "cannot make a mutable view through a '&' "
-                          "reference; it needs '&mut'");
+      Diags.error(E->Loc, Twine("cannot make a mutable ") +
+                              (Ptr ? "pointer" : "view") +
+                              " through a '&' reference; it needs '&mut'");
     else
       requireMutablePlace(Callee->Base, /*IsAssignment=*/false);
     return Ctx.getError();
   }
+  if (Ptr)
+    return Ctx.getPointer(D->getElement(), /*Mut=*/true);
   return Ctx.getView(D->getElement(), true, D->getRank(),
                      V ? V->getLayout() : ViewLayout::ColMajor);
 }
@@ -6584,7 +6600,8 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     if (auto *D = dyn_cast<DescriptorType>(stripReferences(BaseTy));
         D && !E->IsMethodCall &&
         (Name == "len" || Name == "extent" || Name == "view" ||
-         Name == "view_mut" || Name == "split_at"))
+         Name == "view_mut" || Name == "split_at" || Name == "stride" ||
+         Name == "as_ptr" || Name == "as_mut_ptr"))
       return checkDescriptorMethod(E, Field, D);
     Candidates = visibleFunctions(Name);
     if (Candidates.empty()) {

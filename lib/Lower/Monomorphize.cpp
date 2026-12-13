@@ -378,8 +378,10 @@ class Cloner {
     }
     case hir::Expr::EK_Extent: {
       const auto *X = cast<hir::ExtentExpr>(E);
-      return Ctx.make<hir::ExtentExpr>(expr(X->Base), opt(X->Dim),
-                                       ty(E->Ty, Loc), Loc);
+      auto *Copy = Ctx.make<hir::ExtentExpr>(expr(X->Base), opt(X->Dim),
+                                             ty(E->Ty, Loc), Loc);
+      Copy->What = X->What;
+      return Copy;
     }
     }
     llvm_unreachable("unknown HIR expression");

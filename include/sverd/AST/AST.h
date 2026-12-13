@@ -330,6 +330,9 @@ enum class BuiltinFn {
   View,        // x.view()
   ViewMut,     // x.view_mut()
   SplitAt,     // x.split_at(k)
+  Stride,      // x.stride(d)
+  AsPtr,       // x.as_ptr()
+  AsMutPtr,    // x.as_mut_ptr()
 };
 
 /// The functions of `math` (plan §11), known to the compiler: they map to

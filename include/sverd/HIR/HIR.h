@@ -552,6 +552,9 @@ class ExtentExpr : public Expr {
 public:
   Expr *Base;
   Expr *Dim;
+  /// What is read of the descriptor: an extent (or their product, without
+  /// `Dim`), the stride of a dimension in elements, or the data pointer.
+  enum Query { Extent, Stride, Data } What = Extent;
   ExtentExpr(Expr *Base, Expr *Dim, Type *ISizeTy, SourceLoc Loc)
       : Expr(EK_Extent, ISizeTy, Loc), Base(Base), Dim(Dim) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Extent; }

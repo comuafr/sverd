@@ -1197,6 +1197,18 @@ class CodeGenFunction {
   llvm::Value *emitExtent(const hir::ExtentExpr *E) {
     const auto *D = cast<DescriptorType>(E->Base->Ty);
     Address Desc = emitContainer(E->Base);
+    if (E->What == hir::ExtentExpr::Data)
+      return loadDesc(Desc, D, 0, "data");
+    if (E->What == hir::ExtentExpr::Stride) {
+      // Of any dimension: the first of a `ColMajor` view is 1, those of
+      // an array are products of extents.
+      llvm::Value *Dim = emitScalar(E->Dim);
+      llvm::Value *Stride = loadStride(Desc, D, 0);
+      for (unsigned I = 1; I != D->getRank(); ++I)
+        Stride = B.CreateSelect(B.CreateICmpEQ(Dim, B.getInt64(I)),
+                                loadStride(Desc, D, I), Stride);
+      return Stride;
+    }
     if (!E->Dim) {
       llvm::Value *Len = loadDesc(Desc, D, 1, "extent");
       for (unsigned I = 1; I != D->getRank(); ++I)

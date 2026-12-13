@@ -1360,3 +1360,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Le critère d'acceptation de M6 n'est pas atteint : pas d'appel de `dgemm` ou `dgemv` avec des `View<f64, 2>`, pas de `linalg`. La façon dont une vue donne son pointeur et son `lda` est à décider avec l'auteur (point 41 du §13).
 - Refusé avec « not supported yet » : définir une fonction pour Fortran, résultat `bool`, chaîne non littérale ou écrite par Fortran, procédure prise comme valeur. Pas de complexes ni de procédures de module.
 - Une fonction C et une procédure Fortran de même nom ne peuvent pas coexister (règle des fonctions `extern` déjà là).
+
+### Tour 67 : pointeur et strides d'une vue, critère de M6
+
+**Demandé** : suite de la liste (« fais tout dans l'ordre ») : M6, jusqu'à son critère d'acceptation.
+
+**Fait** :
+- `x.as_ptr()`, `x.as_mut_ptr()` et `x.stride(d)` sur les tableaux et les vues (D56, PROPOSITION) ; `stride(1)` d'une matrice ou d'un de ses blocs est le `lda` de BLAS.
+- Le critère de M6 passe : `test/exec/fortran-blas.sverd` appelle `dgemm` et `dgemv` en Fortran avec des `View<f64, 2>`, matrices entières et sous-blocs, et retrouve les résultats de boucles Sverd.
+- Tests : `test/sema/view-pointers.sverd`, torture `execute/arr-pointers-strides` (blocs, colonne, ligne relus par le pointeur et les strides).
+
+**Écarts** :
+- La référence des résultats est écrite en Sverd, pas en C comme le dit le critère ; les `dgemm` et `dgemv` appelés sont des versions de référence dans `test/exec/Inputs/blas.f90` (pas de BLAS installée ici), compilées par gfortran.
+- Pas de module `linalg` : les wrappers `gemm` et `gemv` sont dans le test. Où vit `linalg` reste à décider avec l'auteur (point 41).
+- Choix fait sans l'auteur : des méthodes plutôt qu'un paramètre `View` éclaté par le compilateur ; `as_ptr` hors `unsafe`.
+- Pas de `from_raw` avec `lda`, pas de complexes.

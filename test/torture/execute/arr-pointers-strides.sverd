@@ -1,0 +1,37 @@
+// as_ptr, as_mut_ptr and stride of arrays, views, blocks, columns and rows: the pointer is that of the first element, the strides rebuild every element through a view made from the raw pointer.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+// Reads v[i, j] through the pointer and the strides alone.
+fn at(v: View<f64, 2, Strided>, i: isize, j: isize) -> f64 {
+    let n = (v.extent(0) - 1) * v.stride(0) + (v.extent(1) - 1) * v.stride(1) + 1;
+    unsafe {
+        let flat = View::<f64, 1>::from_raw(v.as_ptr(), n);
+        return flat[i * v.stride(0) + j * v.stride(1)];
+    }
+}
+
+fn check(v: View<f64, 2, Strided>) -> i32 {
+    let mut bad = 0i32;
+    for j in 0..v.extent(1), i in 0..v.extent(0) {
+        if at(v, i, j) != v[i, j] { bad += 1; }
+    }
+    return bad;
+}
+
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(5, 4);
+    for j in 0..4, i in 0..5 { a[i, j] = (10 * i + j) as f64; }
+    let bad = check(a.view()) + check(a[1..4, 1..3]) + check(a[.., 2..4]) + check(a[2..5, ..]);
+    let col = a[1..5, 2];
+    let row = a[3, 1..4];
+    unsafe {
+        let p = a.as_mut_ptr();
+        let whole = View::<mut f64, 1>::from_raw(p, 20);
+        whole[7] = -1.0;
+        let c = View::<f64, 1>::from_raw(col.as_ptr(), 4);
+        let r = View::<f64, 1>::from_raw(row.as_ptr(), 1 + 2 * row.stride(0));
+        printf("%d %ld %ld %ld %ld %ld\n", bad, a.stride(0), a.stride(1), a[1..4, 1..3].stride(1), col.stride(0), row.stride(0));
+        printf("%g %g %g %g %g\n", a[2, 1], c[0], c[3], r[0], r[2 * row.stride(0)]);
+    }
+    return 0;
+}

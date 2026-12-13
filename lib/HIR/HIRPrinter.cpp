@@ -117,7 +117,10 @@ public:
     }
     case hir::Expr::EK_Extent: {
       const auto *Ex = cast<ExtentExpr>(E);
-      OS << (Ex->Dim ? "extent(" : "len(");
+      OS << (Ex->What == ExtentExpr::Data     ? "data("
+             : Ex->What == ExtentExpr::Stride ? "stride("
+             : Ex->Dim                        ? "extent("
+                                              : "len(");
       expr(Ex->Base);
       if (Ex->Dim) {
         OS << ", ";

@@ -186,7 +186,8 @@ class Verifier {
         if (!isISize(Ex->Dim->Ty))
           fail(E->Loc, "dimension is not an isize");
       }
-      if (!isISize(E->Ty))
+      if (Ex->What == hir::ExtentExpr::Data ? !E->Ty->isPointer()
+                                            : !isISize(E->Ty))
         fail(E->Loc, "extent is not an isize");
       break;
     }
