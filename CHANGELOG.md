@@ -1558,3 +1558,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Les autres chemins imbriqués restent refusés (« a nested path is not supported yet »), dont `geom::Shape::Dot` (M5).
+
+### Tour 83 : opérateur générique
+
+**Demandé** : suite de l'option 1 (M3).
+
+**Fait** :
+- Un opérateur peut être générique (D64, PROPOSITION ; §3.7 ; §13, point 48) : binaire, par un scalaire (`2.0 * v`), unaire, comparaison, `+=`, `[]`, avec un paramètre de valeur, appelé depuis un générique, entre modules et avec `--build-dir`. Il sert aussi de témoin à l'exigence `operator+` d'un concept.
+- Tests : `test/sema/generic-operator.sverd`, `test/exec/generic-operator.sverd`, torture `execute/gen-operator`, `modules/gen-operator` ; `test/sema/generics.sverd` adapté.
+
+**Écarts** :
+- Deux opérateurs génériques qui conviennent sont une ambiguïté : pas de choix du plus contraint, contrairement aux appels.
+- Pas de condition sur une valeur ni de `fn(...)` dans la clause `where` d'un opérateur ; pas d'exigence `operator` générique dans un concept.
+- Un test a échoué une fois sur une passe partielle sans que je voie lequel, et pas sur les trois passes suivantes ; la suite complète est le juge.

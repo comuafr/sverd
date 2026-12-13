@@ -397,7 +397,7 @@ class Sema {
                        size_t NumArgs, bool &Mut);
   Type *checkOperator(SourceLoc Loc, llvm::StringRef Op,
                       std::vector<Expr *> Args, FunctionDecl *&Target,
-                      bool Diagnose = true);
+                      std::vector<Type *> &TypeArgs, bool Diagnose = true);
   Type *checkIndex(IndexExpr *E);
   Type *checkAssign(AssignExpr *E);
   Type *checkCast(CastExpr *E);

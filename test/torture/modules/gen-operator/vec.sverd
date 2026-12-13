@@ -1,0 +1,5 @@
+pub struct V2<T> { pub x: T, pub y: T }
+pub fn operator+<T>(a: V2<T>, b: V2<T>) -> V2<T> where T: Numeric { return V2::<T> { x: a.x + b.x, y: a.y + b.y }; }
+pub fn operator*<T>(k: T, a: &V2<T>) -> V2<T> where T: Numeric { return V2::<T> { x: k * a.x, y: k * a.y }; }
+pub fn unit() -> V2<i32> { let u = V2::<i32> { x: 1, y: 1 }; return u + u; }
+pub fn mk<T>(x: T, y: T) -> V2<T> { return V2::<T> { x: x, y: y }; }

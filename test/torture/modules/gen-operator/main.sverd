@@ -1,0 +1,11 @@
+// Generic operators of another module, on instances made here and there.
+import vec;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let a = vec::unit();
+    let b = a + 3 * a;
+    let c = vec::mk(0.5, 1.5);
+    let d = 2.0 * c + c;
+    unsafe { printf("%d %d %g %g\n", b.x, b.y, d.x, d.y); }
+    return 0;
+}

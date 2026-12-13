@@ -830,10 +830,16 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       const char *What = F->IsExternC ? "an extern \"C\" function"
                          : F->Name == "main" && !F->ImplOf ? "'main'"
                                                            : nullptr;
-      const char *Later = F->IsOperator && !F->ConceptImpl
-                              ? "a generic operator"
-                          : F->IsConst ? "a generic const fn"
-                                       : nullptr;
+      // The operands of an operator say what its parameters are: it has
+      // no condition on a value nor a callable to deduce.
+      bool Beyond = llvm::any_of(F->Where, [](const WherePredicate &W) {
+        return W.Cond || (W.Bound && W.Bound->K == TypeRepr::Function);
+      });
+      const char *Later =
+          F->IsConst ? "a generic const fn"
+          : F->IsOperator && !F->ConceptImpl && Beyond
+              ? "a generic operator with a condition or a 'fn(...)' constraint"
+              : nullptr;
       if (What)
         Diags.error(F->Loc, Twine(What) + " cannot be generic");
       else if (Later)
@@ -3342,7 +3348,7 @@ static bool needsOperatorFn(BinaryOp Op, Type *LT, Type *RT) {
 /// operator that is not defined gives null instead of an error.
 Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
                           std::vector<Expr *> Args, FunctionDecl *&Target,
-                          bool Diagnose) {
+                          std::vector<Type *> &TypeArgs, bool Diagnose) {
   llvm::StringRef Name = Ctx.intern(("operator" + Op).str());
   std::vector<FunctionDecl *> Candidates = visibleFunctions(Name);
   // A type parameter has the operators its concepts require, and no other.
@@ -3371,13 +3377,104 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
     Diags.error(Loc, "operator '" + Op + "' is not defined for " + Types);
     return Ctx.getError();
   }
-  Target =
-      resolveOverload(Loc, Name, Candidates, Args, /*AutoRef=*/true, Diagnose);
-  if (Target) {
-    requireConstCallee(Loc, Target);
-    return Target->Ty->getResult();
+  // A function that is not generic first, as for a call (plan §3.7).
+  std::vector<FunctionDecl *> Plain, Generic;
+  for (FunctionDecl *F : Candidates)
+    (F->isGeneric() ? Generic : Plain).push_back(F);
+  if (!Plain.empty() || Generic.empty()) {
+    unsigned Before = Diags.getNumErrors();
+    Target = resolveOverload(Loc, Name, Plain, Args, /*AutoRef=*/true,
+                             Diagnose && Generic.empty());
+    if (Target) {
+      requireConstCallee(Loc, Target);
+      return Target->Ty->getResult();
+    }
+    if (Generic.empty() || Diags.getNumErrors() != Before)
+      return Diagnose ? Ctx.getError() : nullptr;
   }
-  return Diagnose ? Ctx.getError() : nullptr;
+  // Else the generic operators whose parameters the operands give, an
+  // operand being borrowed as for the others (D64).
+  std::vector<LitClass> Classes;
+  for (Expr *A : Args) {
+    Classes.push_back(literalClass(A));
+    if (Classes.back() == LitClass::None) {
+      if (!A->Ty)
+        check(A, nullptr);
+      if (A->Ty->isError())
+        return Diagnose ? Ctx.getError() : nullptr;
+    }
+  }
+  FunctionDecl *Best = nullptr;
+  std::vector<Type *> BestArgs;
+  bool Ambiguous = false;
+  for (FunctionDecl *F : Generic) {
+    if (F->Unsupported || F->Params.size() != Args.size())
+      continue;
+    Deduction D;
+    for (const GenericParam &P : F->Generics)
+      D.Params.push_back(P.Ty);
+    D.Bound.assign(D.Params.size(), nullptr);
+    bool Viable = !llvm::is_contained(D.Params, nullptr);
+    for (size_t I = 0; Viable && I != Args.size(); ++I) {
+      if (Classes[I] != LitClass::None)
+        continue;
+      Type *P = F->Params[I]->Ty;
+      if (auto *R = dyn_cast<ReferenceType>(P);
+          R && !isa<ReferenceType>(Args[I]->Ty))
+        P = R->getPointee();
+      Viable = unify(P, Args[I]->Ty, D);
+    }
+    if (!Viable || llvm::is_contained(D.Bound, nullptr))
+      continue;
+    TypeMap Map = D.map();
+    for (size_t I = 0; Viable && I != Args.size(); ++I) {
+      Type *P = Ctx.substitute(F->Params[I]->Ty, Map);
+      bool NeedsMut;
+      if (Classes[I] == LitClass::Int)
+        Viable = P->isInteger();
+      else if (Classes[I] == LitClass::Float)
+        Viable = P->isFloat();
+      else
+        Viable = isCoercible(Args[I]->Ty, P) ||
+                 canViewArg(Args[I], P, NeedsMut) || canAutoRef(Args[I], P);
+    }
+    // Its `where` clause: `Copy` and concepts.
+    for (size_t I = 0; Viable && I != D.Params.size(); ++I) {
+      Viable = !(D.Params[I]->isCopy() && D.Bound[I]->isMoveOnly());
+      for (const ConstraintEnv::Bound &B : Env.concepts(D.Params[I])) {
+        std::string Why;
+        SourceLoc WhyLoc;
+        Viable = Viable && satisfies(D.Bound[I], B.Concept, Why, WhyLoc);
+      }
+    }
+    if (!Viable)
+      continue;
+    Ambiguous = Best != nullptr;
+    Best = F;
+    BestArgs = D.Bound;
+  }
+  if (!Best && !Diagnose)
+    return nullptr;
+  if (!Best || Ambiguous) {
+    std::string Types;
+    for (size_t I = 0; I != Args.size(); ++I)
+      Types += (I ? ", " : "") +
+               (Args[I]->Ty ? Args[I]->Ty : check(Args[I], nullptr))->str();
+    Diags.error(Loc, Twine(Best ? "ambiguous call to '" : "no overload of '") +
+                         Name + (Best ? "' with" : "' accepts") +
+                         " arguments (" + Types + ")");
+    for (FunctionDecl *F : Candidates)
+      Diags.note(F->Loc, "candidate: " + F->Ty->str());
+    return Ctx.getError();
+  }
+  TypeMap Map = ASTContext::makeTypeMap(Best->Generics, BestArgs);
+  for (size_t I = 0; I != Args.size(); ++I)
+    if (Classes[I] != LitClass::None)
+      check(Args[I], Ctx.substitute(Best->Params[I]->Ty, Map));
+  Target = Best;
+  TypeArgs = std::move(BestArgs);
+  requireConstCallee(Loc, Target);
+  return Ctx.substitute(Target->Ty->getResult(), Map);
 }
 
 Type *Sema::checkBinary(BinaryExpr *E, Type *Hint) {
@@ -3400,7 +3497,7 @@ Type *Sema::checkBinary(BinaryExpr *E, Type *Hint) {
   }
   if (needsOperatorFn(E->Op, LT, RT))
     return checkOperator(E->Loc, getSpelling(E->Op), {E->LHS, E->RHS},
-                         E->OpTarget);
+                         E->OpTarget, E->OpTypeArgs);
   return checkBinaryOperands(E->Loc, E->Op, LT, RT);
 }
 
@@ -3599,7 +3696,8 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     if (T->isError())
       return T;
     if (isUserOperand(T))
-      return checkOperator(E->Loc, getSpelling(U->Op), {U->Sub}, U->OpTarget);
+      return checkOperator(E->Loc, getSpelling(U->Op), {U->Sub}, U->OpTarget,
+                           U->OpTypeArgs);
     bool Ok = U->Op == UnaryOp::Neg   ? (T->isSignedInteger() || T->isFloat())
               : U->Op == UnaryOp::Not ? T->isBool()
                                       : T->isInteger();
@@ -4026,11 +4124,12 @@ Type *Sema::checkAssign(AssignExpr *A) {
   // (plan §3.7).
   std::string Op = getSpelling(A->Op);
   if (checkOperator(A->Loc, Op + "=", {A->LHS, A->RHS}, A->OpTarget,
-                    /*Diagnose=*/false)) {
+                    A->OpTypeArgs, /*Diagnose=*/false)) {
     A->OpIsCompound = true;
     return Ctx.getVoid();
   }
-  Type *Result = checkOperator(A->Loc, Op, {A->LHS, A->RHS}, A->OpTarget);
+  Type *Result =
+      checkOperator(A->Loc, Op, {A->LHS, A->RHS}, A->OpTarget, A->OpTypeArgs);
   if (!Result->isError() && Result != LT)
     Diags.error(A->Loc, "'operator" + Op + "' gives a " + quote(Result) +
                             ", which cannot be assigned to a " + quote(LT));
@@ -4111,7 +4210,8 @@ Type *Sema::checkIndex(IndexExpr *I) {
   if (!A && isUserOperand(BaseTy)) {
     std::vector<Expr *> Args = {I->Base};
     Args.insert(Args.end(), I->Indices.begin(), I->Indices.end());
-    Type *Result = checkOperator(I->Loc, "[]", Args, I->OpTarget);
+    Type *Result =
+        checkOperator(I->Loc, "[]", Args, I->OpTarget, I->OpTypeArgs);
     // A reference result designates the element itself.
     if (auto *R = dyn_cast<ReferenceType>(Result))
       return R->getPointee();

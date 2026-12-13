@@ -258,6 +258,8 @@ public:
   Expr *Sub;
   /// Set by Sema when the operator is a user function (plan §3.7).
   FunctionDecl *OpTarget = nullptr;
+  /// What the type parameters of a generic OpTarget stand for.
+  std::vector<Type *> OpTypeArgs;
   UnaryExpr(SourceLoc Loc, UnaryOp Op, Expr *Sub)
       : Expr(EK_Unary, Loc), Op(Op), Sub(Sub) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Unary; }
@@ -269,6 +271,8 @@ public:
   Expr *LHS, *RHS;
   /// Set by Sema when the operator is a user function (plan §3.7).
   FunctionDecl *OpTarget = nullptr;
+  /// What the type parameters of a generic OpTarget stand for.
+  std::vector<Type *> OpTypeArgs;
   BinaryExpr(SourceLoc Loc, BinaryOp Op, Expr *LHS, Expr *RHS)
       : Expr(EK_Binary, Loc), Op(Op), LHS(LHS), RHS(RHS) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Binary; }
@@ -284,6 +288,8 @@ public:
   /// (OpIsCompound), or `operator op`, the statement then meaning
   /// `a = a op b`.
   FunctionDecl *OpTarget = nullptr;
+  /// What the type parameters of a generic OpTarget stand for.
+  std::vector<Type *> OpTypeArgs;
   bool OpIsCompound = false;
   /// Set by Sema: the update of a variable of the `reduce` of a loop around;
   /// its operation may be reassociated (plan §3.11).
@@ -401,6 +407,8 @@ public:
   std::vector<Expr *> Indices;
   /// Set by Sema when this is a call to a user `operator[]`.
   FunctionDecl *OpTarget = nullptr;
+  /// What the type parameters of a generic OpTarget stand for.
+  std::vector<Type *> OpTypeArgs;
   /// One index at least is a range: the expression is a sub-view.
   bool isSubview() const {
     for (const Expr *I : Indices)

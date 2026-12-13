@@ -405,14 +405,14 @@ class Lowering {
   hir::Expr *lowerIndexOperator(const IndexExpr *I) {
     std::vector<const Expr *> Args = {I->Base};
     Args.insert(Args.end(), I->Indices.begin(), I->Indices.end());
-    return lowerCallTo(I->OpTarget, Args, I->Loc);
+    return lowerCallTo(I->OpTarget, Args, I->Loc, I->OpTypeArgs);
   }
 
   /// `a op= b` on a user type.
   hir::Stmt *lowerOperatorAssign(const AssignExpr *A, SourceLoc Loc) {
     if (A->OpIsCompound)
       return Ctx.make<hir::ExprStmt>(
-          lowerCallTo(A->OpTarget, {A->LHS, A->RHS}, Loc), Loc);
+          lowerCallTo(A->OpTarget, {A->LHS, A->RHS}, Loc, A->OpTypeArgs), Loc);
     // `a = a op b`, the place `a` being evaluated once: through a reference
     // unless it is a plain variable.
     const Expr *LHS = A->LHS;
@@ -436,7 +436,8 @@ class Lowering {
       };
     }
     const FunctionDecl *Op = A->OpTarget;
-    Type *P0 = Op->Params[0]->Ty;
+    TypeMap Map = ASTContext::makeTypeMap(Op->Generics, A->OpTypeArgs);
+    Type *P0 = Ctx.substitute(Op->Params[0]->Ty, Map);
     hir::Expr *First =
         isAutoRef(LHS->Ty, P0)
             ? static_cast<hir::Expr *>(Ctx.make<hir::AddrOfExpr>(
@@ -444,9 +445,11 @@ class Lowering {
             : coerce(Ctx.make<hir::CopyExpr>(MakePlace(), LHS->Loc), P0);
     auto *Call = Ctx.make<hir::CallExpr>(
         function(Op),
-        std::vector<hir::Expr *>{First, lowerArg(A->RHS, Op->Params[1]->Ty)},
-        Op->Ty->getResult(), Loc);
+        std::vector<hir::Expr *>{
+            First, lowerArg(A->RHS, Ctx.substitute(Op->Params[1]->Ty, Map))},
+        Ctx.substitute(Op->Ty->getResult(), Map), Loc);
     Call->InUnsafe = UnsafeDepth != 0;
+    Call->TypeArgs = A->OpTypeArgs;
     auto *AS =
         Ctx.make<hir::AssignStmt>(MakePlace(), Call, false, BinaryOp::Add, Loc);
     AS->Reduce = A->Reduce;
@@ -651,7 +654,7 @@ class Lowering {
     case Expr::EK_Unary: {
       const auto *U = cast<UnaryExpr>(E);
       if (U->OpTarget)
-        return lowerCallTo(U->OpTarget, {U->Sub}, Loc);
+        return lowerCallTo(U->OpTarget, {U->Sub}, Loc, U->OpTypeArgs);
       // `-128i8`: fold the sign into the literal, whose magnitude alone
       // would not fit.
       if (U->Op == UnaryOp::Neg)
@@ -665,7 +668,7 @@ class Lowering {
     case Expr::EK_Binary: {
       const auto *B = cast<BinaryExpr>(E);
       if (B->OpTarget)
-        return lowerCallTo(B->OpTarget, {B->LHS, B->RHS}, Loc);
+        return lowerCallTo(B->OpTarget, {B->LHS, B->RHS}, Loc, B->OpTypeArgs);
       auto *BE = Ctx.make<hir::BinaryExpr>(B->Op, lowerValue(B->LHS),
                                            lowerValue(B->RHS), E->Ty, Loc);
       BE->Checked = Opts.Checks && isCheckedOp(B->Op, B->LHS->Ty);

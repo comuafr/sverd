@@ -1,0 +1,27 @@
+// A generic operator (plan §3.7, D64): its parameters come from the
+// operands; what is refused.
+// RUN: %sverdc --verify %s
+
+struct V2<T> { x: T, y: T }
+struct Res { p: *mut i32 }
+fn drop(r: &mut Res) { }
+fn operator+<T>(a: V2<T>, b: V2<T>) -> V2<T> where T: Copy { return a; }   // expected-note 3 {{candidate: fn(V2<T>, V2<T>) -> V2<T>}}
+fn operator-<T>(a: V2<T>, b: V2<T>) -> V2<T> { return a; }                 // expected-note {{previous declaration is here}} expected-note {{candidate: fn(V2<T>, V2<T>) -> V2<T>}}
+fn operator-<U>(a: V2<U>, b: V2<U>) -> V2<U> { return b; }                 // expected-error {{redefinition of function 'operator-'}} expected-note {{candidate: fn(V2<U>, V2<U>) -> V2<U>}}
+fn operator*<T, N: isize>(a: V2<T>, b: V2<T>) -> V2<T> where N > 0 { return a; }   // expected-error {{a generic operator with a condition or a 'fn(...)' constraint is not supported yet}}
+fn operator/<T, U>(a: V2<T>, b: V2<T>) -> V2<T> { return a; }              // expected-note {{candidate: fn(V2<T>, V2<T>) -> V2<T>}}
+fn operator%<T>(a: &V2<T>, b: &mut V2<T>) -> i32 { return 0; }             // expected-note {{candidate: fn(&V2<T>, &mut V2<T>) -> i32}}
+// One that is not generic passes first.
+fn operator+(a: V2<i8>, b: V2<i8>) -> i32 { return 0; }                    // expected-note 3 {{candidate: fn(V2<i8>, V2<i8>) -> i32}}
+
+fn f(r: V2<Res>, s: V2<Res>, a: V2<i32>, b: V2<f64>, c: V2<i8>) {
+    let x = r + s;             // expected-error {{no overload of 'operator+' accepts arguments (V2<Res>, V2<Res>)}}
+    let y = a - a;             // expected-error {{ambiguous call to 'operator-' with arguments (V2<i32>, V2<i32>)}}
+    let z = a + b;             // expected-error {{no overload of 'operator+' accepts arguments (V2<i32>, V2<f64>)}}
+    let w = a / a;             // expected-error {{no overload of 'operator/' accepts arguments (V2<i32>, V2<i32>)}}
+    let v = a + 1;             // expected-error {{no overload of 'operator+' accepts arguments (V2<i32>, isize)}}
+    let u = a % a;             // expected-error {{no overload of 'operator%' accepts arguments (V2<i32>, V2<i32>)}}
+    let ok: V2<i32> = a + a;
+    let plain: i32 = c + c;
+}
+fn main() -> i32 { return 0; }
