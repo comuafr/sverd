@@ -894,6 +894,8 @@ public:
   /// own parameters.
   std::vector<GenericParam> Generics;
   std::vector<WherePredicate> Where;
+  /// Set by Sema: the conditions of the `where` clause are checked.
+  bool PredicatesDone = false;
   bool isGeneric() const { return !Generics.empty(); }
   /// For an instance such as `Pair<i32, f64>`, which the ASTContext makes:
   /// the generic and the arguments. The fields have the types of those of

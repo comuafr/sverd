@@ -277,6 +277,13 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
     }
   if (Found)
     return Found;
+  // The concepts of the `where` clause of a struct are bound after its
+  // fields are resolved.
+  if (DeclStruct && !DeclsDone && !DeclStruct->Where.empty()) {
+    Diags.error(T->MemberLoc, "an associated type in a field of a struct "
+                              "with a 'where' clause is not supported yet");
+    return Ctx.getError();
+  }
   Diags.error(T->MemberLoc,
               "no associated type '" + T->Member + "' among what " +
                   (All.empty() ? "'" + T->Name + "', which has no concept, has"
@@ -442,16 +449,12 @@ void Sema::declareStructs(TranslationUnit &TU) {
     // The generic is its own instance for its own parameters.
     for (const GenericParam &P : S->Generics)
       S->TypeArgs.push_back(P.Ty);
-    if (!S->Where.empty()) {
-      Diags.error(S->Where[0].Loc,
-                  "a 'where' clause on a struct is not supported yet");
-      S->Unsupported = true;
-    }
   }
   for (StructDecl *S : TU.Structs) {
     ModuleScope InModule(*this, S->Module);
     std::set<llvm::StringRef> Seen;
     enterGenerics(S->Generics);
+    DeclStruct = S;
     for (FieldDecl *F : S->Fields) {
       // A struct that could not be declared has no parameters to resolve
       // its fields with.
@@ -464,6 +467,7 @@ void Sema::declareStructs(TranslationUnit &TU) {
       if (F->Ty->isReference())
         Diags.error(F->Loc, "a field cannot have a reference type");
     }
+    DeclStruct = nullptr;
     TypeScope.clear();
   }
   // What the variants of the enums carry.
@@ -710,8 +714,13 @@ void Sema::computeMoveOnly(TranslationUnit &TU) {
 }
 
 void Sema::declareFunctions(TranslationUnit &TU) {
+  struct ResetDeclFn {
+    Sema &S;
+    ~ResetDeclFn() { S.DeclFn = nullptr; }
+  } Reset{*this};
   for (FunctionDecl *F : TU.Functions) {
     ModuleScope InModule(*this, F->Module);
+    DeclFn = F;
     declareGenerics(F->Generics, F->Unsupported);
     enterGenerics(F->Generics);
     if (F->isGeneric()) {
@@ -815,6 +824,37 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                                         "not supported yet");
         F->ImplTy = Ctx.getError();
       }
+      // `impl<T> Num<T>`: a value of the struct exists only where its
+      // `where` clause holds, so its functions have what the clause gives.
+      ST = dyn_cast<StructType>(F->ImplTy);
+      const StructDecl *G = ST ? ST->getDecl()->origin() : nullptr;
+      if (G && G->isGeneric() && !G->Unsupported)
+        for (const WherePredicate &W : G->Where) {
+          if (W.Cond)
+            continue;
+          for (size_t I = 0; I != G->Generics.size(); ++I) {
+            if (G->Generics[I].Name != W.Param || G->Generics[I].isValue())
+              continue;
+            GenericParam *Mine = nullptr;
+            for (GenericParam &P : F->Generics)
+              if (P.Ty && P.Ty == ST->getDecl()->TypeArgs[I])
+                Mine = &P;
+            if (!Mine)
+              continue;
+            if (G->Generics[I].Ty->isCopy() && !Mine->Ty->isCopy()) {
+              Mine->Ty->setCopy();
+              Mine->CopyLoc = W.Loc;
+            }
+            for (const ConstraintEnv::Bound &B :
+                 Env.concepts(G->Generics[I].Ty)) {
+              bool Has = false;
+              for (const ConstraintEnv::Bound &Mb : Env.concepts(Mine->Ty))
+                Has |= Mb.Concept == B.Concept;
+              if (!Has)
+                bindConcept(*Mine, B.Concept, W.Loc);
+            }
+          }
+        }
     }
     std::vector<Type *> Params;
     std::set<llvm::StringRef> Seen;
@@ -1343,6 +1383,7 @@ bool Sema::check(TranslationUnit &TU) {
   declareEnums(TU);
   declareStructs(TU);
   declareConcepts(TU);
+  declareStructWheres(TU);
   declareFunctions(TU);
   if (MultiModule)
     mergeImportedFunctions(TU);
@@ -1354,6 +1395,17 @@ bool Sema::check(TranslationUnit &TU) {
   for (auto [Loc, T] : PendingTypes)
     checkTypeValid(Loc, T);
   DeclsDone = true;
+  for (PendingInstance &P : PendingInstances) {
+    ModuleScope InModule(*this, P.Fn   ? P.Fn->Module
+                                : P.In ? P.In->Module
+                                       : P.G->Module);
+    DeclFn = P.Fn;
+    DeclStruct = P.In;
+    checkInstanceWhere(P.Loc, P.G, P.Args);
+  }
+  DeclFn = nullptr;
+  DeclStruct = nullptr;
+  PendingInstances.clear();
   for (ConstDecl *C : TU.Consts) {
     ModuleScope InModule(*this, C->Module);
     if (lookupNamedType(C->Name))
@@ -1366,6 +1418,9 @@ bool Sema::check(TranslationUnit &TU) {
   }
   for (FunctionDecl *F : TU.Functions)
     preparePredicates(F);
+  for (StructDecl *S : TU.Structs)
+    if (!S->Where.empty())
+      preparePredicates(S);
   for (FunctionDecl *F : TU.Functions)
     checkFunction(F);
   return !Diags.hasErrors();
@@ -1622,8 +1677,22 @@ void Sema::preparePredicates(FunctionDecl *F) {
   F->PredicatesDone = true;
   FreshContext Fresh(*this);
   ModuleScope InModule(*this, F->Module);
-  enterGenerics(F->Generics);
-  for (WherePredicate &W : F->Where) {
+  prepareWhere(F->Generics, F->Where);
+}
+
+void Sema::preparePredicates(StructDecl *S) {
+  if (S->PredicatesDone || !S->isGeneric() || S->Unsupported)
+    return;
+  S->PredicatesDone = true;
+  FreshContext Fresh(*this);
+  ModuleScope InModule(*this, S->Module);
+  prepareWhere(S->Generics, S->Where);
+}
+
+void Sema::prepareWhere(const std::vector<GenericParam> &Generics,
+                        std::vector<WherePredicate> &Where) {
+  enterGenerics(Generics);
+  for (WherePredicate &W : Where) {
     if (!W.Cond)
       continue;
     // What the plan has and the compiler has not yet.
@@ -1663,12 +1732,14 @@ void Sema::preparePredicates(FunctionDecl *F) {
 /// for what \p Map says, is the condition \p Ours of the generic being
 /// checked: the same operators and functions on the same values.
 bool Sema::samePredicate(const Expr *Theirs, const Expr *Ours,
-                         const TypeMap &Map) {
+                         const TypeMap &Map, const TypeMap *OursMap) {
   Theirs = ignoreParens(Theirs);
   Ours = ignoreParens(Ours);
   if (Theirs->Ty && Theirs->Ty->isInteger() && !isa<CallExpr>(Theirs))
     if (Type *A = symbolicValue(Theirs)) {
       Type *B = symbolicValue(Ours);
+      if (B && OursMap)
+        B = Ctx.substitute(B, *OursMap);
       return B && Ctx.substitute(A, Map) == B;
     }
   if (Theirs->getKind() != Ours->getKind())
@@ -1676,13 +1747,13 @@ bool Sema::samePredicate(const Expr *Theirs, const Expr *Ours,
   if (const auto *B = dyn_cast<BinaryExpr>(Theirs)) {
     const auto *O = cast<BinaryExpr>(Ours);
     return B->Op == O->Op && !B->OpTarget && !O->OpTarget &&
-           samePredicate(B->LHS, O->LHS, Map) &&
-           samePredicate(B->RHS, O->RHS, Map);
+           samePredicate(B->LHS, O->LHS, Map, OursMap) &&
+           samePredicate(B->RHS, O->RHS, Map, OursMap);
   }
   if (const auto *U = dyn_cast<UnaryExpr>(Theirs)) {
     const auto *O = cast<UnaryExpr>(Ours);
     return U->Op == O->Op && !U->OpTarget && !O->OpTarget &&
-           samePredicate(U->Sub, O->Sub, Map);
+           samePredicate(U->Sub, O->Sub, Map, OursMap);
   }
   if (const auto *L = dyn_cast<BoolLitExpr>(Theirs))
     return L->Value == cast<BoolLitExpr>(Ours)->Value;
@@ -1692,11 +1763,181 @@ bool Sema::samePredicate(const Expr *Theirs, const Expr *Ours,
         C->Args.size() != O->Args.size())
       return false;
     for (size_t I = 0; I != C->Args.size(); ++I)
-      if (!samePredicate(C->Args[I], O->Args[I], Map))
+      if (!samePredicate(C->Args[I], O->Args[I], Map, OursMap))
         return false;
     return true;
   }
   return false;
+}
+
+/// Whether the condition \p Theirs, its parameters standing for what
+/// \p Map says, is one of those known here: of the `where` clause of the
+/// function around, of the struct whose impl it belongs to, or of the
+/// struct being declared.
+bool Sema::predicateStated(const Expr *Theirs, const TypeMap &Map) {
+  FunctionDecl *Fn = CurFn ? CurFn : DeclFn;
+  if (Fn) {
+    preparePredicates(Fn);
+    for (const WherePredicate &Mine : Fn->Where)
+      if (Mine.Cond && Mine.CondFn && samePredicate(Theirs, Mine.Cond, Map))
+        return true;
+    // A value of the struct exists only where its conditions hold.
+    if (auto *ST = dyn_cast_or_null<StructType>(Fn->ImplTy)) {
+      const StructDecl *Inst = ST->getDecl();
+      auto *G = const_cast<StructDecl *>(Inst->origin());
+      if (G->isGeneric() && !G->Where.empty()) {
+        preparePredicates(G);
+        TypeMap Mine;
+        for (size_t I = 0; I != G->Generics.size(); ++I)
+          Mine[G->Generics[I].Ty] = Inst->TypeArgs[I];
+        for (const WherePredicate &W : G->Where)
+          if (W.Cond && W.CondFn && samePredicate(Theirs, W.Cond, Map, &Mine))
+            return true;
+      }
+    }
+  }
+  if (DeclStruct && !CurFn) {
+    preparePredicates(DeclStruct);
+    for (const WherePredicate &W : DeclStruct->Where)
+      if (W.Cond && W.CondFn && samePredicate(Theirs, W.Cond, Map))
+        return true;
+  }
+  return false;
+}
+
+/// The constraints of the `where` clause of the struct: what each gives
+/// to its parameter (plan §3.9). The conditions wait for the functions.
+void Sema::declareStructWheres(TranslationUnit &TU) {
+  for (StructDecl *S : TU.Structs) {
+    if (!S->isGeneric() || S->Unsupported || S->Where.empty() ||
+        !S->Generics[0].Ty)
+      continue;
+    ModuleScope InModule(*this, S->Module);
+    for (WherePredicate &W : S->Where) {
+      if (W.Cond)
+        continue;
+      GenericParam *GP = nullptr;
+      for (GenericParam &P : S->Generics)
+        if (P.Name == W.Param)
+          GP = &P;
+      if (!GP || GP->isValue()) {
+        Diags.error(W.Loc, "'" + W.Param + "' is not a type parameter of '" +
+                               S->Name + "'");
+        continue;
+      }
+      if (W.Bound->K == TypeRepr::Named && W.Bound->Name == "Copy" &&
+          !lookupNamedType("Copy")) {
+        if (GP->Ty->isCopy())
+          Diags.error(W.Loc,
+                      "'" + W.Param + "' already has the 'Copy' constraint");
+        GP->Ty->setCopy();
+        GP->CopyLoc = W.Loc;
+        continue;
+      }
+      if (W.Bound->K != TypeRepr::Named) {
+        Diags.error(W.Bound->Loc,
+                    W.Bound->K == TypeRepr::Function
+                        ? "a 'fn' constraint on a struct is not supported yet"
+                        : "a constraint is a concept, 'Copy' or 'fn(...)'");
+        continue;
+      }
+      auto It = Concepts.find(W.Bound->Name);
+      if (It == Concepts.end()) {
+        Diags.error(W.Bound->Loc, "unknown concept '" + W.Bound->Name + "'");
+        continue;
+      }
+      if (It->second->Unsupported)
+        continue;
+      bool Again = false;
+      for (const ConstraintEnv::Bound &B : Env.concepts(GP->Ty))
+        Again |= B.Concept == It->second;
+      if (Again) {
+        Diags.error(W.Loc, "'" + W.Param + "' already has the '" +
+                               W.Bound->Name + "' constraint");
+        continue;
+      }
+      bindConcept(*GP, It->second, W.Loc);
+    }
+  }
+}
+
+/// The `where` clause of the generic struct \p G for the instance named at
+/// \p Loc with \p Args: checked like that of a function at a call. With
+/// the parameters of the declaration around for arguments, that
+/// declaration must say the same.
+bool Sema::checkInstanceWhere(SourceLoc Loc, StructDecl *G,
+                              const std::vector<Type *> &Args) {
+  if (G->Where.empty() || G->Unsupported)
+    return true;
+  if (!DeclsDone) {
+    PendingInstances.push_back({Loc, G, Args, DeclFn, DeclStruct});
+    return true;
+  }
+  TypeMap Map;
+  bool Known = true;
+  std::string Values;
+  for (size_t I = 0; I != Args.size(); ++I) {
+    if (Args[I]->isError())
+      return true;
+    Map[G->Generics[I].Ty] = Args[I];
+    if (G->Generics[I].isValue()) {
+      Known &= isa<ConstIntType>(Args[I]);
+      Values += (Values.empty() ? "" : ", ") + G->Generics[I].Name.str() +
+                " = " + Args[I]->str();
+    }
+  }
+  for (size_t I = 0; I != Args.size(); ++I) {
+    const GenericParam &P = G->Generics[I];
+    if (P.isValue())
+      continue;
+    if (P.Ty->isCopy() && Args[I]->isMoveOnly()) {
+      Diags.error(Loc, quote(Args[I]) + " does not satisfy '" + P.Name +
+                           ": Copy', which struct '" + G->Name + "' requires");
+      Diags.note(P.CopyLoc, "the constraint is here");
+      return false;
+    }
+    for (const ConstraintEnv::Bound &B : Env.concepts(P.Ty)) {
+      std::string Why;
+      SourceLoc WhyLoc = Loc;
+      if (satisfies(Args[I], B.Concept, Why, WhyLoc))
+        continue;
+      Diags.error(Loc, quote(Args[I]) + " does not satisfy '" + P.Name + ": " +
+                           B.Concept->Name + "', which struct '" + G->Name +
+                           "' requires");
+      Diags.note(B.Loc, "the constraint is here");
+      Diags.note(WhyLoc, Why);
+      return false;
+    }
+  }
+  preparePredicates(G);
+  for (const WherePredicate &W : G->Where) {
+    if (!W.Cond || !W.CondFn)
+      continue;
+    if (Known) {
+      auto V = runConst(W.CondFn, Loc, &Map);
+      if (V && V->Int)
+        continue;
+      if (V) {
+        Diags.error(Loc, "this instance of struct '" + G->Name +
+                             "' does not satisfy its 'where' clause, with " +
+                             Values);
+        Diags.note(W.Loc, "the condition that does not hold is here");
+      } else {
+        Diags.note(Loc, "in the 'where' clause of this instance of struct '" +
+                            G->Name + "', with " + Values);
+      }
+      return false;
+    }
+    if (predicateStated(W.Cond, Map))
+      continue;
+    Diags.error(Loc, "nothing tells here that the 'where' clause of struct '" +
+                         G->Name + "' holds, with " + Values +
+                         ": the same condition must be in the 'where' "
+                         "clause of the declaration around");
+    Diags.note(W.Loc, "the condition is here");
+    return false;
+  }
+  return true;
 }
 
 /// The conditions of the `where` clause of \p F for the call \p E, whose
@@ -1715,8 +1956,6 @@ bool Sema::checkPredicates(CallExpr *E, FunctionDecl *F, const Deduction &D,
       Values += (Values.empty() ? "" : ", ") + D.Params[I]->getName().str() +
                 " = " + D.Bound[I]->str();
     }
-  if (CurFn)
-    preparePredicates(CurFn);
   for (const WherePredicate &W : F->Where) {
     if (!W.Cond || !W.CondFn)
       continue;
@@ -1735,12 +1974,7 @@ bool Sema::checkPredicates(CallExpr *E, FunctionDecl *F, const Deduction &D,
       }
       return false;
     }
-    bool Stated = false;
-    if (CurFn)
-      for (const WherePredicate &Mine : CurFn->Where)
-        Stated |=
-            Mine.Cond && Mine.CondFn && samePredicate(W.Cond, Mine.Cond, Map);
-    if (Stated)
+    if (predicateStated(W.Cond, Map))
       continue;
     if (Diagnose) {
       Diags.error(E->Loc, "nothing tells here that the 'where' clause of '" +
@@ -4555,6 +4789,8 @@ Type *Sema::resolveInstance(const TypeRepr *T) {
     if (!checkArgKind(T->Args[I]->Loc, G->Generics[I], Args[I], true))
       return Ctx.getError();
   StructDecl *D = Ctx.getStructInstance(G, std::move(Args));
+  if (!checkInstanceWhere(T->Loc, G, D->TypeArgs))
+    return Ctx.getError();
   return checkTypeValid(T->Loc, D->Ty) ? D->Ty : Ctx.getError();
 }
 
@@ -5356,7 +5592,8 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
         }
       Inst = Ctx.getStructInstance(S, D.Bound);
     }
-    if (!FromHint && !checkTypeValid(L->Loc, Inst->Ty))
+    if (!FromHint && (!checkInstanceWhere(L->Loc, S, Inst->TypeArgs) ||
+                      !checkTypeValid(L->Loc, Inst->Ty)))
       return CheckFieldsOnly();
     S = Inst;
   }

@@ -1,0 +1,10 @@
+// A struct with a 'where' clause declared in another module: its clause holds for the importer too, and the functions of its impl are called across the module.
+import geom;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Two<T> where T: Numeric { a: Vec<T, 2>, b: Vec<T, 3> }
+fn total<T>(t: &Two<T>) -> T where T: Numeric { return (&t.a).total() + (&t.b).total(); }
+fn main() -> i32 {
+    let t = Two { a: Vec { data: [1.0, 2.5] }, b: Vec { data: [1.0, 1.0, 1.0] } };
+    unsafe { printf("%g\n", total(&t)); }
+    return 0;
+}

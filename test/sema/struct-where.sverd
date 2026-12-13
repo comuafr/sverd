@@ -1,0 +1,77 @@
+// `where` on a struct (plan §3.9): checked wherever an instance is named,
+// like the clause of a function at a call; the functions of the impl of
+// the struct have what it gives.
+// RUN: %sverdc --verify %s
+
+concept Numeric<T> requires Copy<T> {
+    fn zero() -> T; // expected-note 2 {{there is no 'zero() -> bool' in an impl of 'bool'}} expected-note {{there is no 'zero() -> i32' in an impl of 'i32'}}
+    fn operator+(a: T, b: T) -> T;
+}
+impl f64 { fn zero() -> f64 { return 0.0; } }
+struct Res { h: i32 }
+fn drop(r: &mut Res) {}
+
+struct Num<T> where T: Numeric { d: T } // expected-note 5 {{the constraint is here}}
+struct Vec<T, N: isize> where T: Numeric, N > 0 { data: [N]T } // expected-note 3 {{the condition is here}} expected-note 2 {{the condition that does not hold is here}}
+struct Cp<T> where T: Copy { x: T } // expected-note {{the constraint is here}}
+
+// ---- The clause itself.
+
+struct B1<T> where U: Numeric { x: T } // expected-error {{'U' is not a type parameter of 'B1'}}
+struct B2<T> where T: Nope { x: T } // expected-error {{unknown concept 'Nope'}}
+struct B3<F> where F: fn(f64) -> f64 { f: F } // expected-error {{a 'fn' constraint on a struct is not supported yet}}
+struct B4<T> where T: Numeric, T: Numeric { x: T } // expected-error {{'T' already has the 'Numeric' constraint}}
+struct B5<T, N: isize> where N: Copy { x: T } // expected-error {{'N' is not a type parameter of 'B5'}}
+struct B6<N: isize> where N { x: i32 } // expected-error {{expected 'bool', found 'isize'}}
+struct B7 where 1 > 0 { x: i32 } // expected-error {{a 'where' clause needs generic parameters}}
+
+concept Scalar<T> requires Copy<T> { type Real: Copy; }
+struct B8<T> where T: Scalar { v: T, r: T::Real } // expected-error {{an associated type in a field of a struct with a 'where' clause is not supported yet}}
+
+// ---- In the fields of another struct.
+
+struct W1<T> { n: Num<T> } // expected-error {{'T' does not satisfy 'T: Copy', which struct 'Num' requires}}
+struct W2<T> where T: Numeric { n: Num<T> }
+struct W3<T, K: isize> where T: Numeric { v: Vec<T, K> } // expected-error {{nothing tells here that the 'where' clause of struct 'Vec' holds, with N = K: the same condition must be in the 'where' clause of the declaration around}}
+struct W4<T, K: isize> where T: Numeric, K > 0 { v: Vec<T, K> }
+struct C1 { a: Num<bool> } // expected-error {{'bool' does not satisfy 'T: Numeric', which struct 'Num' requires}}
+struct C2 { b: Vec<f64, 0> } // expected-error {{this instance of struct 'Vec' does not satisfy its 'where' clause, with N = 0}}
+struct C3 { c: Cp<Res> } // expected-error {{'Res' does not satisfy 'T: Copy', which struct 'Cp' requires}}
+struct C4 { d: Num<f64>, e: Vec<f64, 2>, f: Cp<i32> }
+
+// ---- In a signature.
+
+fn f1<U>(x: Num<U>) {} // expected-error {{'U' does not satisfy 'T: Copy', which struct 'Num' requires}}
+fn f2<U>(x: Num<U>) where U: Numeric {}
+fn f3<U, K: isize>(x: &Vec<U, K>) where U: Numeric {} // expected-error {{nothing tells here that the 'where' clause of struct 'Vec' holds, with N = K}}
+fn f4<U, K: isize>(x: &Vec<U, K>) where U: Numeric, K > 0 {}
+fn f5<K: isize>(x: &Vec<f64, K + 1>) where K > 0 {} // expected-error {{nothing tells here that the 'where' clause of struct 'Vec' holds, with N = K + 1}}
+fn f6<K: isize>(x: &Vec<f64, K + 1>) where K + 1 > 0 {}
+
+// ---- The impl of the struct has its clause.
+
+fn pos<K: isize>() -> isize where K > 0 { return K; } // expected-note {{the condition is here}}
+impl<T, N: isize> Vec<T, N> {
+    fn len(self: &Vec<T, N>) -> isize { return pos::<N>(); }
+    fn total(self: &Vec<T, N>) -> T {
+        let mut s = T::zero();
+        for i in 0..N { s = s + self.data[i]; }
+        return s;
+    }
+    fn first(self: &Vec<T, N>) -> Num<T> { return Num { d: self.data[0] }; }
+    fn wider(self: &Vec<T, N>) -> isize { return pos::<N + 1>(); } // expected-error {{nothing tells here that the 'where' clause of 'pos' holds, with K = N + 1}}
+}
+impl<T> Cp<T> {
+    fn get(self: &Cp<T>) -> T { return self.x; }
+}
+
+// ---- In a body.
+
+fn main() -> i32 {
+    let a = Num { d: true }; // expected-error {{'bool' does not satisfy 'T: Numeric', which struct 'Num' requires}}
+    let b = Num::<i32> { d: 1 }; // expected-error {{'i32' does not satisfy 'T: Numeric', which struct 'Num' requires}}
+    let c: Vec<f64, 0 - 1> = Vec { data: [1.0] }; // expected-error {{this instance of struct 'Vec' does not satisfy its 'where' clause, with N = -1}}
+    let d = Num { d: 1.5 };
+    let e = Vec { data: [1.0, 2.0] };
+    return 0;
+}

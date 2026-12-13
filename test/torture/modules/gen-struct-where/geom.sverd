@@ -1,0 +1,13 @@
+pub concept Numeric<T> requires Copy<T> {
+    fn zero() -> T;
+    fn operator+(a: T, b: T) -> T;
+}
+impl f64 { fn zero() -> f64 { return 0.0; } }
+pub struct Vec<T, N: isize> where T: Numeric, N > 0 { pub data: [N]T }
+impl<T, N: isize> Vec<T, N> {
+    pub fn total(self: &Vec<T, N>) -> T {
+        let mut s = T::zero();
+        for i in 0..N { s = s + self.data[i]; }
+        return s;
+    }
+}

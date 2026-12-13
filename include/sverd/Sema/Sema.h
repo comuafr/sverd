@@ -292,7 +292,30 @@ class Sema {
   std::optional<ConstValue> runConst(hir::Function *F, SourceLoc Loc,
                                      const TypeMap *Values);
   void preparePredicates(FunctionDecl *F);
-  bool samePredicate(const Expr *Theirs, const Expr *Ours, const TypeMap &Map);
+  void preparePredicates(StructDecl *S);
+  void prepareWhere(const std::vector<GenericParam> &Generics,
+                    std::vector<WherePredicate> &Where);
+  bool samePredicate(const Expr *Theirs, const Expr *Ours, const TypeMap &Map,
+                     const TypeMap *OursMap = nullptr);
+  bool predicateStated(const Expr *Theirs, const TypeMap &Map);
+  // `where` on a struct (plan §3.9).
+  void declareStructWheres(TranslationUnit &TU);
+  bool checkInstanceWhere(SourceLoc Loc, StructDecl *G,
+                          const std::vector<Type *> &Args);
+  /// The declaration whose signature or fields are being resolved, outside
+  /// any body: its `where` clause is what is known of its parameters.
+  FunctionDecl *DeclFn = nullptr;
+  StructDecl *DeclStruct = nullptr;
+  /// Instances named before the functions were declared, checked once
+  /// they are, each with the declaration it was named in.
+  struct PendingInstance {
+    SourceLoc Loc;
+    StructDecl *G;
+    std::vector<Type *> Args;
+    FunctionDecl *Fn;
+    StructDecl *In;
+  };
+  std::vector<PendingInstance> PendingInstances;
   bool checkPredicates(CallExpr *E, FunctionDecl *F, const Deduction &D,
                        bool Diagnose);
   std::optional<int64_t> evalConstISize(Expr *E);

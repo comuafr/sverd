@@ -1208,3 +1208,25 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - La liste est celle de `.github/workflows/ci.yml`, qui tourne sur Ubuntu ; je ne l'ai pas essayée sur une machine vierge.
+
+### Tour 58 : résultats de performance intégrés, `where` sur un struct
+
+**Demandé** : « les checksum sont tous PASSED ; intègre ces résultats de perf et continue avec le langage ».
+
+**Fait** (performances) :
+- `bench/results/results-2026-12-13-avx2.csv` : le fichier de `bench/run.py` mesuré par l'auteur sur sa machine (AVX2), et sa lecture dans `bench/ANALYSE.md` : Sverd à 1,00 de l'IR oracle (0,95 à 1,03 par kernel), 1,65 fois plus rapide que le C++ idiomatique, 1,25 contre le meilleur Fortran IEEE, 0,96 fast-math compris ; mêmes cas où Fortran est devant que sur les deux autres machines.
+- `bench/rajaperf/README.md` : les sommes de contrôle des 51 kernels sont `PASSED`, d'après l'exécution de l'auteur ; la réserve du tour 55 est levée pour ce qui a été exécuté.
+
+**Fait** (langage) : `where` sur un struct, un des deux restes de M3 (D51, PROPOSITION).
+- `struct Vec<T, N: isize> where T: Numeric, N > 0 { data: [N]T }` : `Copy`, concepts et conditions sur les valeurs.
+- Vérifié à chaque instance nommée ou déduite (champ, signature, variable, littéral), avec les messages de la clause d'une fonction ; celles des signatures et des champs le sont une fois les fonctions déclarées.
+- Dans un générique, la déclaration autour doit énoncer la contrainte ou la même condition.
+- Les fonctions de l'`impl` du struct ont sa clause sans la récrire.
+- Tests : `test/sema/struct-where.sverd`, `test/exec/struct-where.sverd`, torture (`execute/gen-struct-where`, `reject/gen-struct-where-*`, `modules/gen-struct-where`, avec `--build-dir`). Deux tests de torture qui attendaient l'ancien refus sont mis à jour.
+
+**Écarts** :
+- « Continue avec le langage » ne nommait pas la suite : j'ai choisi `where` sur un struct. Deux choix de sémantique ont été faits sans l'auteur (point 37 du §13) : un générique doit répéter la contrainte du struct qu'il nomme ; l'`impl` du struct la reçoit d'office.
+- Refusés avec « not supported yet » : une contrainte `fn(...)` sur un struct, un type associé (`T::Real`) dans un champ d'un struct à `where`, `where` sur un enum (déjà refusé).
+- Le fichier de RAJAPerf lui-même n'est pas dans le dépôt : « tous PASSED » est rapporté d'après l'auteur, et j'ai supposé les quatre variantes de la commande que j'avais donnée. Les temps de RAJAPerf ne m'ont pas été transmis ; seuls ceux de `bench/run.py` sont intégrés.
+- Le modèle du processeur de la machine de l'auteur n'est pas dans le fichier de résultats ; `bench/RESULTS.md` reste celui du VPS.
+- L'autre reste de M3, `impl` générique d'un concept, n'est pas fait.

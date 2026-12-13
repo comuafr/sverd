@@ -1,0 +1,51 @@
+// `where` on a struct (plan §3.9), compiled and run: the functions of the
+// impl use what the clause gives, on two types and two sizes.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Numeric<T> requires Copy<T> {
+    fn zero() -> T;
+    fn operator+(a: T, b: T) -> T;
+    fn operator*(a: T, b: T) -> T;
+}
+impl f64 { fn zero() -> f64 { return 0.0; } }
+impl i32 { fn zero() -> i32 { return 0; } }
+
+struct Num<T> where T: Numeric { d: T }
+impl<T> Num<T> {
+    fn twice(self: &Num<T>) -> T { return self.d + self.d; }
+}
+
+const fn is_pow2(n: isize) -> bool { return n > 0 && (n & (n - 1)) == 0; }
+fn half<K: isize>() -> isize where is_pow2(K) { return K / 2; }
+
+struct Vec<T, N: isize> where T: Numeric, is_pow2(N) { data: [N]T }
+impl<T, N: isize> Vec<T, N> {
+    fn dot(self: &Vec<T, N>, o: &Vec<T, N>) -> T {
+        let mut s = T::zero();
+        for i in 0..N { s = s + self.data[i] * o.data[i]; }
+        return s;
+    }
+    fn first(self: &Vec<T, N>) -> Num<T> { return Num { d: self.data[0] }; }
+    fn half(self: &Vec<T, N>) -> isize { return half::<N>(); }
+}
+
+struct Pair<T, N: isize> where T: Numeric, is_pow2(N) { v: Vec<T, N>, n: Num<T> }
+fn weight<T, N: isize>(p: &Pair<T, N>) -> T where T: Numeric, is_pow2(N) {
+    return (&p.v).dot(&p.v) + (&p.n).twice();
+}
+
+fn main() -> i32 {
+    let a: Vec<f64, 4> = Vec { data: [1.0, 2.0, 3.0, 4.0] };
+    let b: Vec<i32, 2> = Vec { data: [3, 4] };
+    let p = Pair { v: Vec { data: [1.5, 2.0] }, n: Num { d: 0.25 } };
+    let f = (&b).first();
+    // CHECK: 30 25 6 2 1
+    unsafe { printf("%g %d %d %ld %ld\n", (&a).dot(&a), (&b).dot(&b), (&f).twice(), (&a).half(), (&b).half()); }
+    // CHECK: 6.75
+    unsafe { printf("%g\n", weight(&p)); }
+    return 0;
+}

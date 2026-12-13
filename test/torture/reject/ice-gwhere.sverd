@@ -1,5 +1,5 @@
-// A broken declaration (gwhere) and then a use of it (let s = S::A; let t = gen(s); return 0;): refused with the declaration error, no crash.
-// error: a 'where' clause on a struct is not supported yet
+// A struct with a 'where' clause (once a broken declaration, gwhere) and then a misuse of it (let s = S::A; let t = gen(s); return 0;): refused, no crash.
+// error: 'S::A' is not a value
 fn f(a: i32) -> i32 { return a; }
 const C: isize = 3;
 struct S<N: isize> where N > 0 { a: [N]i32 }

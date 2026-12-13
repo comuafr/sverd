@@ -1,5 +1,5 @@
 // A broken declaration (gunkconcept) and then a use of it (let s = S::new(); return 0;): refused with the declaration error, no crash.
-// error: a 'where' clause on a struct is not supported yet
+// error: unknown concept 'Nope'
 fn f(a: i32) -> i32 { return a; }
 const C: isize = 3;
 struct S<T> where T: Nope { a: T }

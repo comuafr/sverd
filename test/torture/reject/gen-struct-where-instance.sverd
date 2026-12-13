@@ -1,0 +1,5 @@
+// An instance of a struct that does not satisfy its 'where' clause is refused where it is named.
+struct Ring<N: isize> where N > 0 { data: [N]f64 }
+struct Holder { r: Ring<0> }
+fn main() -> i32 { return 0; }
+// error: this instance of struct 'Ring' does not satisfy its 'where' clause, with N = 0

@@ -1,0 +1,6 @@
+// A generic that names a constrained struct must state the constraint itself.
+concept Zero<T> requires Copy<T> { fn zero() -> T; }
+struct Cell<T> where T: Zero { v: T }
+fn wrap<U>(x: U) -> Cell<U> where U: Copy { return Cell { v: x }; }
+fn main() -> i32 { return 0; }
+// error: 'U' does not satisfy 'T: Zero', which struct 'Cell' requires
