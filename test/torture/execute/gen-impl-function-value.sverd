@@ -1,0 +1,20 @@
+// functions of a generic impl as values: P::<i32>::get, P::get with an expected type, own parameters, in a generic.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct P<T> { a: T }
+impl<T> P<T> {
+    fn get(p: P<T>) -> T where T: Copy { return p.a; }
+    fn make(x: T) -> P<T> { return P::<T> { a: x }; }
+    fn conv<U>(p: P<T>, u: U) -> U { return u; }
+}
+struct S { n: i32 }
+impl S { fn twice(s: S) -> i32 { return 2 * s.n; } }
+fn run(f: fn(P<i32>) -> i32, p: P<i32>) -> i32 { return f(p); }
+fn gen<T>(x: T) -> T where T: Copy { let mk = P::<T>::make; let g: fn(P<T>) -> T = P::get; return g(mk(x)); }
+fn main() -> i32 {
+    let g = P::<i32>::get;
+    let m: fn(f64) -> P<f64> = P::make;
+    let c = P::<i8>::conv::<f64>;
+    let t = S::twice;
+    unsafe { printf("%d %g %d %g %d %d\n", g(P::<i32> { a: 3 }), m(1.5).a, run(P::get, P::<i32> { a: 4 }), c(P::<i8> { a: 1 }, 2.5), t(S { n: 4 }), gen(9)); }
+    return 0;
+}

@@ -1606,3 +1606,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Une condition sur une valeur (`where N > 0`) ou un `fn(...)` restent refusés sur ce destructeur.
+
+### Tour 87 : fonction d'un `impl` générique utilisée comme valeur
+
+**Demandé** : suite de l'option 1 (M3).
+
+**Fait** :
+- `P::<i32>::get`, ou `P::get` là où un type de fonction est attendu, est une valeur ; les paramètres propres de la fonction s'écrivent après (`P::<i8>::conv::<f64>`). Dans un générique aussi (`P::<T>::make`).
+- Tests : `test/sema/generic-function-value.sverd` étendu, `test/exec/generic-impl-function-value.sverd`, torture `execute/gen-impl-function-value`.
+
+**Écarts** :
+- Aucun connu.

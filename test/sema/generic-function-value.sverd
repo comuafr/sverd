@@ -7,7 +7,7 @@ fn plain(x: i32) -> i32 { return x; }
 fn num<T>(x: T) -> T where T: Numeric { return x; }      // expected-note {{the constraint is here}}
 struct S { a: i32 }
 struct P<T> { a: T }
-impl<T> P<T> { fn get(p: P<T>) -> T { return p.a; } }
+impl<T> P<T> { fn get(p: P<T>) -> T { return p.a; } }   // expected-note {{declared here}}
 fn two<A, B>(a: A) -> B { return two::<A, B>(a); }       // expected-note {{declared here}}
 
 fn main() -> i32 {
@@ -19,7 +19,11 @@ fn main() -> i32 {
     let f: fn(i32) -> f64 = two::<i32>;
     let g = two::<i32>;                // expected-error {{cannot deduce the type parameter 'B' of 'two'; write it, as in 'two::<...>'}}
     let h: i32 = id::<i32>;            // expected-error {{expected 'i32', found 'fn(i32) -> i32'}}
-    let i = P::get;                    // expected-error {{'P::get' is not a value}}
+    let i = P::get;                    // expected-error {{cannot deduce the type parameter 'T' of 'get'; write it, as in 'Type::<...>::get'}}
+    let j = P::<i32>::get;
+    let l: fn(P<f64>) -> f64 = P::get;
+    let n: fn(P<f64>) -> f64 = P::<i32>::get;   // expected-error {{expected 'fn(P<f64>) -> f64', found 'fn(P<i32>) -> i32'}}
+    let o = P::<i32>::nope;            // expected-error {{'P::nope' is not a value}}
     let ok = id::<S>;
     let k: fn(f32) -> f32 = num;
     return 0;

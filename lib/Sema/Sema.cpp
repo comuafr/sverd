@@ -3656,12 +3656,30 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
       return Ctx.getError();
     }
     if (It == Enums.end()) {
-      if (Type *T = P->QualRepr ? nullptr : lookupNamedType(P->Qualifier))
-        if (auto Fns = ImplFunctions.find({T, P->Name});
-            Fns != ImplFunctions.end())
+      // `S::f`, and `Pair::<i32>::get` or `Pair::get` for a function of a
+      // generic impl.
+      Type *T = P->QualRepr && P->QualRepr->K == TypeRepr::Instance
+                    ? resolveType(P->QualRepr)
+                : P->QualRepr ? nullptr
+                              : lookupNamedType(P->Qualifier);
+      if (T && T->isError())
+        return T;
+      if (T) {
+        std::vector<FunctionDecl *> Fns;
+        if (auto It = ImplFunctions.find({T, P->Name});
+            It != ImplFunctions.end())
+          Fns = It->second;
+        if (const void *G = genericOf(T))
+          if (auto It = GenericImplFunctions.find({G, P->Name});
+              It != GenericImplFunctions.end())
+            Fns.insert(Fns.end(), It->second.begin(), It->second.end());
+        dropHidden(Fns);
+        if (!Fns.empty())
           return checkFunctionValue(
-              E->Loc, Ctx.intern((P->Qualifier + "::" + P->Name).str()),
-              Fns->second, Hint, P->Fn, P->TypeArgs, P->FnTypeArgs);
+              E->Loc, Ctx.intern((P->Qualifier + "::" + P->Name).str()), Fns,
+              Hint, P->Fn, P->TypeArgs, P->FnTypeArgs,
+              P->QualRepr ? T : nullptr);
+      }
       if (Structs.count(P->Qualifier) || Ctx.lookupBuiltin(P->Qualifier))
         Diags.error(P->NameLoc,
                     "'" + P->Qualifier + "::" + P->Name + "' is not a value");
@@ -5999,12 +6017,15 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
   for (size_t I = 0; I != D.Params.size(); ++I)
     if (!D.Bound[I]) {
       if (Diagnose) {
-        Diags.error(E->Loc,
-                    Twine("cannot deduce the ") +
-                        (D.Params[I]->isValueParam() ? "value" : "type") +
-                        " parameter '" + D.Params[I]->getName() + "' of '" +
-                        F->Name + "'; write it, as in '" + Name +
-                        (AsValue ? "::<...>'" : "::<...>(...)'"));
+        Diags.error(
+            E->Loc,
+            Twine("cannot deduce the ") +
+                (D.Params[I]->isValueParam() ? "value" : "type") +
+                " parameter '" + D.Params[I]->getName() + "' of '" + F->Name +
+                "'; write it, as in '" +
+                (AsValue && I < F->NumImplGenerics
+                     ? "Type::<...>::" + F->Name.str() + "'"
+                     : Name.str() + (AsValue ? "::<...>'" : "::<...>(...)'")));
         Diags.note(F->Generics[I].Loc, "declared here");
       }
       return Fail();
@@ -6832,7 +6853,7 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
                                llvm::ArrayRef<FunctionDecl *> Candidates,
                                Type *Hint, FunctionDecl *&Chosen,
                                const std::vector<TypeRepr *> &Written,
-                               std::vector<Type *> &TypeArgs) {
+                               std::vector<Type *> &TypeArgs, Type *QualTy) {
   FunctionDecl *F = nullptr;
   if (Candidates.size() == 1) {
     F = Candidates[0];
@@ -6863,12 +6884,6 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
   if (F->isGeneric()) {
     // One of its instances: the type arguments are written, `id::<i32>`,
     // or come from the function type the context expects.
-    if (F->NumImplGenerics) {
-      Diags.error(Loc, "using '" + Name +
-                           "', a function of a generic impl, as a value is "
-                           "not supported yet");
-      return Ctx.getError();
-    }
     std::vector<Type *> Explicit;
     bool Ok = true;
     for (const TypeRepr *R : Written) {
@@ -6879,7 +6894,7 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
       return Ctx.getError();
     auto *Use = Ctx.make<CallExpr>(Loc, nullptr, std::vector<Expr *>());
     std::vector<Type *> Bound;
-    if (!deduce(Use, Name, F, nullptr, Explicit,
+    if (!deduce(Use, Name, F, QualTy, Explicit,
                 dyn_cast_or_null<FunctionType>(Hint), /*Diagnose=*/true, Bound,
                 /*AsValue=*/true))
       return Ctx.getError();

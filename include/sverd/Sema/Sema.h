@@ -375,7 +375,8 @@ class Sema {
                            llvm::ArrayRef<FunctionDecl *> Candidates,
                            Type *Hint, FunctionDecl *&Chosen,
                            const std::vector<TypeRepr *> &Written,
-                           std::vector<Type *> &TypeArgs);
+                           std::vector<Type *> &TypeArgs,
+                           Type *QualTy = nullptr);
   Type *checkIndirectCall(CallExpr *E, Type *CalleeTy);
   Type *checkLambda(LambdaExpr *L);
   Type *checkElementOrSubview(IndexExpr *I, DescriptorType *D);
