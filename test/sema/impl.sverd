@@ -40,7 +40,7 @@ fn calls(v: V, r: &V, m: &mut V) -> f64 {
     let f = r.get() + m.get();        // `&mut V` coerces to `&V`
     m.set(3.0);
     r.set(3.0);                       // expected-error {{expected '&mut V', found '&V'}}
-    v.get();                          // expected-error {{expected '&V', found 'V'}}
+    v.get();                          // `v.get()` passes `&v` (D62)
     (&v).get();
     let g: f64 = 3.0.half();          // overload on the receiver: f64::half
     let h: i32 = 3i32.half();

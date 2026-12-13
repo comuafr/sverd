@@ -6409,6 +6409,42 @@ bool Sema::canAutoRef(const Expr *Arg, Type *Param) const {
   return !R->isMut() || classifyPlace(Arg) == PlaceKind::Mutable;
 }
 
+/// Whether `x.f(...)` passes `&x` or `&mut x` (plan §3.7, D62): the
+/// receiver \p Recv is a place, no function among \p Candidates takes it
+/// as it is, and one takes a reference to it. \p Mut when all those that
+/// do want a `&mut`.
+bool Sema::borrowsReceiver(const Expr *Recv,
+                           llvm::ArrayRef<FunctionDecl *> Candidates,
+                           size_t NumArgs, bool &Mut) {
+  Type *T = Recv->Ty;
+  if (!T || T->isError() || isa<ReferenceType>(T) ||
+      classifyPlace(Recv) == PlaceKind::NotPlace)
+    return false;
+  bool Shared = false, Unique = false;
+  for (FunctionDecl *F : Candidates) {
+    if (F->Params.size() != NumArgs || F->IsVariadic || !F->Params[0]->Ty)
+      continue;
+    auto Takes = [&](Type *P) {
+      if (!F->isGeneric()) {
+        bool NeedsMut;
+        return isCoercible(T, P) || canViewArg(Recv, P, NeedsMut);
+      }
+      Deduction D;
+      for (const GenericParam &G : F->Generics)
+        D.Params.push_back(G.Ty);
+      D.Bound.assign(D.Params.size(), nullptr);
+      return unify(P, T, D);
+    };
+    Type *P = F->Params[0]->Ty;
+    if (Takes(P))
+      return false;
+    if (auto *R = dyn_cast<ReferenceType>(P); R && Takes(R->getPointee()))
+      (R->isMut() ? Unique : Shared) = true;
+  }
+  Mut = !Shared;
+  return Shared || Unique;
+}
+
 /// Picks the candidate that \p Args call. With no implicit numeric
 /// conversion, a candidate is viable when each argument has exactly the
 /// parameter type (or coerces by dropping `mut`). Only unsuffixed literals
@@ -6969,8 +7005,14 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
                                      ")(...)'");
       return CheckArgsOnly();
     }
-    if (!E->IsMethodCall)
-      E->Args.insert(E->Args.begin(), Field->Base);
+    if (!E->IsMethodCall) {
+      Expr *Recv = Field->Base;
+      if (bool Mut;
+          borrowsReceiver(Recv, Candidates, E->Args.size() + 1, Mut)) {
+        Recv = Ctx.make<AddrOfExpr>(Recv->Loc, Mut, Recv);
+      }
+      E->Args.insert(E->Args.begin(), Recv);
+    }
     E->IsMethodCall = true;
   } else if (auto *Path = dyn_cast<PathExpr>(Callee);
              Path && Path->QualRepr && Path->QualRepr->K == TypeRepr::Generic) {

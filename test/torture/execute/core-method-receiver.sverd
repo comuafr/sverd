@@ -1,0 +1,53 @@
+// a call on a place borrows it (D62): variable, field, element, move-only value, type parameter, array for a view.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct C { n: i32 }
+fn get(c: &C) -> i32 { return c.n; }
+fn bump(c: &mut C) { c.n = c.n + 1; }
+fn add(c: &mut C, d: i32) -> i32 { c.n = c.n + d; return c.n; }
+
+struct W { c: C, a: [2]C }
+
+struct Res { id: i32 }
+fn drop(r: &mut Res) { unsafe { printf("drop %d\n", r.id); } }
+fn id(r: &Res) -> i32 { return r.id; }
+fn rename(r: &mut Res, id: i32) { r.id = id; }
+
+concept Counter<T> { fn up(x: &mut T); fn val(x: &T) -> i32; }
+fn up(x: &mut C) { x.n = x.n + 10; }
+fn val(x: &C) -> i32 { return x.n; }
+fn twice<T>(x: T) -> i32 where T: Counter {
+    let mut y = x;
+    y.up();
+    y.up();
+    return y.val();
+}
+fn len3<T>(a: &[3]T) -> isize { return 3; }
+fn total(v: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..v.len() { s += v[i]; }
+    return s;
+}
+
+fn main() -> i32 {
+    let mut c = C { n: 0 };
+    c.bump();
+    c.bump();
+    let k = c.add(5);
+    let mut w = W { c: C { n: 1 }, a: [C { n: 1 }, C { n: 2 }] };
+    w.c.bump();
+    w.a[1].bump();
+    let r = &mut w;
+    r.a[0].bump();
+    unsafe { printf("%d %d %d %d %d %d\n", c.get(), k, w.c.get(), w.a[0].get(), w.a[1].get(), twice(C { n: 1 })); }
+
+    let mut res = Res { id: 3 };
+    let a = res.id();
+    res.rename(4);
+    let arr: [3]i32 = [1, 2, 3];
+    let mut x = Array::<f64, 1>::new(4);
+    for i in 0..4 { x[i] = 0.5; }
+    unsafe { printf("%d %d %d %g\n", a, res.id(), arr.len3() as i32, x.total()); }
+    return 0;
+}

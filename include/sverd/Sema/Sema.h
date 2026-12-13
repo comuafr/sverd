@@ -391,6 +391,9 @@ class Sema {
                                 std::vector<Expr *> &Args, bool AutoRef,
                                 bool Diagnose);
   bool canAutoRef(const Expr *Arg, Type *Param) const;
+  bool borrowsReceiver(const Expr *Recv,
+                       llvm::ArrayRef<FunctionDecl *> Candidates,
+                       size_t NumArgs, bool &Mut);
   Type *checkOperator(SourceLoc Loc, llvm::StringRef Op,
                       std::vector<Expr *> Args, FunctionDecl *&Target,
                       bool Diagnose = true);

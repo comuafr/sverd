@@ -1500,3 +1500,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Une instance peut prendre un témoin non générique plus précis que celui vu à la définition (§13, point 45, c).
 - Quand la fonction générique existe mais que sa clause ne tient pas, le message dit seulement qu'il n'y a pas de fonction de cette signature.
 - Les six manques de M3 de l'option 1 sont traités ; le §3.9 liste encore d'autres « pas encore là » (concept à plusieurs paramètres, `T::Real::zero()`, lambda dans un générique, etc.), hors de cette liste.
+
+### Tour 78 : receveur emprunté par `x.f(...)`
+
+**Demandé** : « fais le 1 en autonomie après avoir fait le 6 de même » : d'abord les défauts connus (option 6), puis la fin de M3 (option 1).
+
+**Fait** :
+- `x.f(...)` passe `&x` ou `&mut x` quand `x` est une place qu'aucun `f` ne prend telle quelle (D62, PROPOSITION ; §3.7 ; §13, point 46). Vaut pour une variable, un champ, un élément, une valeur move-only, un paramètre de type et ses slots, une fonction générique.
+- Tests : `test/sema/method-receiver.sverd`, `test/exec/method-receiver.sverd`, torture `execute/core-method-receiver` ; `test/sema/impl.sverd` adapté (`v.get()` n'est plus refusé).
+
+**Écarts** :
+- Le plan disait `x.f(y)` « strictement équivalent » à `f(x, y)`, et un test le vérifiait : ce n'était pas un défaut mais une règle, que ce tour change. Inscrit en PROPOSITION, à confirmer.
+- Un temporaire n'est pas emprunté (`make().get()` reste refusé).
