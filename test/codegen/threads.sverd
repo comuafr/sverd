@@ -11,10 +11,10 @@
 
 // Fewer than 1000 iterations stay on the thread that is here.
 // CHECK-LABEL: define void @axpy(
-// CHECK: icmp sgt i64 %n, 999
+// CHECK: icmp sgt i64 %n, 999{{$}}
 // CHECK: call void @__kmpc_fork_call_if(ptr {{.*}}, i32 1, ptr nonnull @axpy..omp_par,
 // MIN-LABEL: define void @axpy(
-// MIN: icmp sgt i64 %n, 63
+// MIN: icmp sgt i64 %n, 63{{$}}
 pub extern "C" fn axpy(n: isize, a: f64, x: *f64, y: *mut f64) {
     unsafe {
         let xv = View::<f64, 1>::from_raw(x, n);
@@ -30,10 +30,10 @@ pub extern "C" fn axpy(n: isize, a: f64, x: *f64, y: *mut f64) {
 // CHECK: <{{[0-9]+}} x double>
 // CHECK: call void @__kmpc_for_static_fini(
 
-// A loop with a loop inside is shared out from two iterations; only the
-// first loop of the nest is.
+// A loop with a loop inside whose length the source does not give is
+// shared out from two iterations; only the first loop of the nest is.
 // CHECK-LABEL: define void @grid(
-// CHECK: icmp sgt i64 %n, 1
+// CHECK: icmp sgt i64 %n, 1{{$}}
 // CHECK: @__kmpc_fork_call_if(ptr {{.*}}, i32 1, ptr nonnull @grid..omp_par,
 pub extern "C" fn grid(m: isize, n: isize, p: *mut f64) {
     unsafe {
@@ -79,4 +79,40 @@ pub extern "C" fn sum2(n: isize, x: *f64) -> f64 {
         parallel reduce(+: s) for i in 0..n { s += V2 { x: xv[i], y: 1.0 }; }
     }
     return s.x + s.y;
+}
+
+// The threshold follows the cost of the body: `-fthreads-min=` is for the
+// simplest one. A loop of three iterations inside lowers it a little, a
+// body with calls and a branch more, never under two.
+// CHECK-LABEL: define void @vec3(
+// CHECK: icmp sgt i64 %n, 342{{$}}
+// CHECK: @__kmpc_fork_call_if(ptr {{.*}}, i32 1, ptr nonnull @vec3..omp_par,
+// MIN-LABEL: define void @vec3(
+// MIN: icmp sgt i64 %n, 21{{$}}
+pub extern "C" fn vec3(n: isize, x: *f64, y: *mut f64) {
+    unsafe {
+        let xv = View::<f64, 2>::from_raw(x, n, 3);
+        let yv = View::<mut f64, 1>::from_raw(y, n);
+        parallel for i in 0..n {
+            for k in 0..3 { yv[i] += xv[i, k]; }
+        }
+    }
+}
+
+fn work(x: f64) -> f64 { return x * x + 1.0; }
+
+// CHECK-LABEL: define void @heavy(
+// CHECK: icmp sgt i64 %n, 252{{$}}
+// CHECK: @__kmpc_fork_call_if(ptr {{.*}}, i32 1, ptr nonnull @heavy..omp_par,
+pub extern "C" fn heavy(n: isize, x: *f64, y: *mut f64) {
+    unsafe {
+        let xv = View::<f64, 1>::from_raw(x, n);
+        let yv = View::<mut f64, 1>::from_raw(y, n);
+        parallel for i in 0..n {
+            let t = work(xv[i]);
+            let u = work(t + 1.0);
+            let v = work(u * t + 2.0);
+            if v > 1.0 { yv[i] = t * u + v * v - work(v); } else { yv[i] = u / (v + 1.0) + work(t * 3.0); }
+        }
+    }
 }

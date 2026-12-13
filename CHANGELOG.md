@@ -1312,3 +1312,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Refusé avec « not supported yet » : `sizeof` d'un struct dans le type d'un champ ou d'un paramètre (`[sizeof(P)]u8`), limite déjà là pour toute expression constante qui n'est pas simple.
 - `is_copy<T>` n'est pas tenu pour vrai dans un générique quand `T` porte `Copy` : il faut l'énoncer comme toute condition.
 - Les tailles supposent une cible 64 bits ; le contrôle de CodeGen ne couvre pas les descripteurs de tableaux et de vues hors d'un struct.
+
+### Tour 64 : seuil des threads fondé sur le coût du corps
+
+**Demandé** : suite de la liste (« fais tout dans l'ordre ») : le reste de M7, d'abord le seuil de coût des threads.
+
+**Fait** :
+- Le seuil d'itérations sous lequel un `parallel for` reste sur un thread vient du coût du corps : instructions LLVM à la sortie de CodeGen, un appel compté dix, le corps d'une boucle interne multiplié par sa longueur quand la source la donne.
+- `-fthreads-min=` garde son sens pour le corps le plus simple (1000 par défaut) ; un corps k fois plus cher se partage dès k fois moins d'itérations, jamais moins de 2.
+- Une boucle interne de longueur constante (`for k in 0..3`) ne fait plus tomber le seuil à 2 : 343 itérations pour le cas du test, au lieu de 2.
+- Test : `test/codegen/threads.sverd` (deux fonctions de plus, seuils exacts). Plan §3.13 et M7, README, aide de `sverdc`.
+
+**Écarts** :
+- Une boucle interne dont la longueur n'est connue qu'à l'exécution garde la règle d'avant (seuil 2) : j'avais d'abord supposé 100 itérations, ce qui retirait les threads à un nid `n × m` de petit `n` et grand `m`. Un coût calculé à l'exécution reste à faire (noté dans M7).
+- Le coût est compté avant optimisation : les contrôles debug le gonflent (le seuil du corps simple passe de 1000 à 381 à `-O0`).
+- Aucune mesure de temps (pas d'exécution sur cette machine) : les constantes (appel = 10, corps simple = 24 instructions) sont des estimations.

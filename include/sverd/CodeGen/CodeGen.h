@@ -25,8 +25,9 @@ struct CodeGenOptions {
   /// `-fthreads` (plan §3.13, D49): the iterations of a `parallel for` are
   /// shared out between threads by the OpenMP runtime.
   bool Threads = false;
-  /// `-fthreads-min=`: a loop of fewer iterations stays on one thread. A
-  /// loop whose body has a loop of its own is shared out from two.
+  /// `-fthreads-min=`: a loop of fewer iterations stays on one thread,
+  /// when its body is the simplest; fewer are enough for a body that costs
+  /// more, two when it has a loop whose length is not known.
   uint64_t ThreadsMin = 1000;
 };
 

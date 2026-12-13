@@ -10,6 +10,7 @@
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
@@ -546,6 +547,65 @@ class CodeGenFunction {
   /// Inside a `parallel for` run by threads: the block of the variables of
   /// the region, which becomes a function of its own.
   llvm::BasicBlock *RegionAllocaBB = nullptr;
+  /// In the region of a `parallel for` on threads: how many times each
+  /// block of a loop of the body runs for one iteration of the region,
+  /// as far as the compiler can tell. A block that is not here runs once.
+  llvm::DenseMap<llvm::BasicBlock *, double> BlockRuns;
+  /// A loop of the body has a count the source does not give: the cost of
+  /// an iteration of the region is not known.
+  bool UnknownTrip = false;
+  /// What a call is counted for, in instructions.
+  static constexpr double CallCost = 10;
+  /// The cost of the body that `-fthreads-min=` is about: an element
+  /// read, computed and written, as it is before optimisation.
+  static constexpr double UnitCost = 24;
+
+  /// A loop of the body of a region was emitted: its blocks, those made
+  /// since the \p First of the function but \p Exit, run \p Trip times.
+  void scaleLoop(size_t First, llvm::BasicBlock *Exit, double Trip) {
+    if (!RegionAllocaBB)
+      return;
+    if (Trip < 0) {
+      UnknownTrip = true;
+      return;
+    }
+    size_t N = 0;
+    for (llvm::BasicBlock &BB : *Fn)
+      if (N++ >= First && &BB != Exit) {
+        double &Runs = BlockRuns.try_emplace(&BB, 1).first->second;
+        Runs = std::min(Runs * Trip, 1e12);
+      }
+  }
+
+  /// How many iterations \p S makes, when its source says so; -1 if not.
+  static double tripOf(const hir::ForStmt *S) {
+    const auto *Lo = dyn_cast<hir::IntLitExpr>(S->Lo);
+    const auto *Hi = dyn_cast<hir::IntLitExpr>(S->Hi);
+    const auto *Step = dyn_cast<hir::IntLitExpr>(S->Step);
+    if (!Lo || !Hi || !Step || Step->Value == 0)
+      return -1;
+    double Dist = double(int64_t(Hi->Value)) - double(int64_t(Lo->Value));
+    double By = double(int64_t(Step->Value));
+    double N = std::floor(Dist / By) + (S->Inclusive ? 1 : 0);
+    if (!S->Inclusive && std::fmod(Dist, By) != 0)
+      N += 1;
+    return std::max(N, 0.0);
+  }
+
+  /// The instructions one run of \p BB executes, weighted by how many
+  /// times it runs.
+  double costOf(llvm::BasicBlock &BB) {
+    double Cost = 0;
+    for (llvm::Instruction &In : BB) {
+      if (isa<llvm::PHINode>(In) || isa<llvm::AllocaInst>(In) ||
+          In.isTerminator())
+        continue;
+      const auto *Call = dyn_cast<llvm::CallBase>(&In);
+      Cost += Call && !isa<llvm::IntrinsicInst>(In) ? CallCost : 1;
+    }
+    auto It = BlockRuns.find(&BB);
+    return It == BlockRuns.end() ? Cost : Cost * It->second;
+  }
   bool UsesThreads = false;
   llvm::Value *SRetPtr = nullptr;
   std::map<const hir::Local *, Address> Locals;
@@ -2018,6 +2078,7 @@ class CodeGenFunction {
     Locals[S->Var] = Var;
 
     llvm::BasicBlock *Pre = B.GetInsertBlock();
+    size_t FirstBlock = Fn->size();
     llvm::BasicBlock *HeadBB = newBlock("for.head");
     llvm::BasicBlock *BodyBB = newBlock("for.body");
     llvm::BasicBlock *LatchBB = newBlock("for.latch");
@@ -2036,6 +2097,7 @@ class CodeGenFunction {
     emitBlock(S->Body);
     Loops.pop_back();
     B.CreateBr(LatchBB);
+    scaleLoop(FirstBlock, ExitBB, tripOf(S));
 
     // `parallel for` (plan §3.13): what the body does to memory is in an
     // access group, of which the loop says that no iteration depends on
@@ -2095,16 +2157,6 @@ class CodeGenFunction {
     llvm::MDNode *LoopID = llvm::MDNode::getDistinct(CGM.C, LoopMD);
     LoopID->replaceOperandWith(0, LoopID);
     return LoopID;
-  }
-
-  static bool hasLoop(const hir::Stmt *S) {
-    if (isa<hir::ForStmt>(S) || isa<hir::WhileStmt>(S))
-      return true;
-    if (const auto *Blk = dyn_cast<hir::BlockStmt>(S))
-      return llvm::any_of(Blk->Stmts, hasLoop);
-    if (const auto *If = dyn_cast<hir::IfStmt>(S))
-      return hasLoop(If->Then) || (If->Else && hasLoop(If->Else));
-    return false;
   }
 
   /// Whether the threads can each have their own of every reduction
@@ -2271,9 +2323,12 @@ class CodeGenFunction {
       });
     }
 
+    double BodyCost = UnitCost;
     auto Region = [&](IP AllocaIP, IP CodeGenIP,
                       llvm::ArrayRef<llvm::BasicBlock *>) -> llvm::Error {
       RegionAllocaBB = AllocaIP.getBlock();
+      BlockRuns.clear();
+      UnknownTrip = false;
       llvm::BasicBlock *Rest = Open(CodeGenIP);
       std::vector<Address> Own;
       for (const Slot &Sl : Slots) {
@@ -2311,10 +2366,14 @@ class CodeGenFunction {
             }
         }
         markAccesses(*BodyBB, Group);
+        BodyCost = costOf(*BodyBB);
         size_t N = 0;
         for (llvm::BasicBlock &BB : *Fn)
-          if (N++ >= Before)
+          if (N++ >= Before) {
             markAccesses(BB, Group);
+            BodyCost += costOf(BB);
+          }
+        BlockRuns.clear();
         return llvm::Error::success();
       };
       llvm::OpenMPIRBuilder::LocationDescription Loc(B.saveIP(), DbgLoc);
@@ -2353,10 +2412,12 @@ class CodeGenFunction {
     auto Fini = [](IP) { return llvm::Error::success(); };
 
     // Too few iterations to pay for the threads: the region runs on the
-    // one that is here.
-    uint64_t Min = hasLoop(S->Body) ? 2 : CGM.Opts.ThreadsMin;
-    llvm::Value *Enough =
-        B.CreateICmpUGE(Count, llvm::ConstantInt::get(B.getInt64Ty(), Min));
+    // one that is here. How few depends on what one costs, known once the
+    // body is emitted.
+    auto *Enough = new llvm::ICmpInst(llvm::CmpInst::ICMP_UGE, Count,
+                                      llvm::ConstantInt::get(B.getInt64Ty(), 2),
+                                      "threads.enough");
+    B.Insert(Enough);
     llvm::Instruction *EntryEnd = EntryBB->getTerminatorOrNull();
     IP OuterAlloca(EntryBB,
                    EntryEnd ? EntryEnd->getIterator() : EntryBB->end());
@@ -2367,6 +2428,14 @@ class CodeGenFunction {
     RegionAllocaBB = nullptr;
     if (!After)
       Fatal(After.takeError());
+    // `-fthreads-min=` iterations of the simplest body are the work worth
+    // threads: a body that costs more needs fewer of them, never under two.
+    // With a loop inside of which nothing says how long it is, two.
+    double Work = double(CGM.Opts.ThreadsMin) * UnitCost;
+    double Min =
+        UnknownTrip ? 2 : std::ceil(Work / std::max(BodyCost, UnitCost));
+    Enough->setOperand(1, llvm::ConstantInt::get(B.getInt64Ty(),
+                                                 uint64_t(std::max(Min, 2.0))));
     B.restoreIP(*After);
     if (Slots.empty())
       return;
@@ -2433,6 +2502,7 @@ class CodeGenFunction {
     }
     case hir::Stmt::SK_While: {
       const auto *W = cast<hir::WhileStmt>(S);
+      size_t FirstBlock = Fn->size();
       llvm::BasicBlock *CondBB = newBlock("while.cond");
       llvm::BasicBlock *BodyBB = newBlock("while.body");
       llvm::BasicBlock *EndBB = newBlock("while.end");
@@ -2444,6 +2514,7 @@ class CodeGenFunction {
       emitBlock(W->Body);
       Loops.pop_back();
       B.CreateBr(CondBB);
+      scaleLoop(FirstBlock, EndBB, -1);
       EndBB->moveAfter(B.GetInsertBlock());
       B.SetInsertPoint(EndBB);
       return;
