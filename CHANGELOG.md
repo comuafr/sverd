@@ -1183,3 +1183,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - `MATVEC_3D_STENCIL` : les portages reçoivent 14 tableaux indexés avec un décalage, le C++ 27 pointeurs ; la comparaison avec le C++ y est moins stricte.
 - Non portés : éléments finis d'`Apps` (`*3DPA`, `EDGE3D`, `FEMSWEEP`, `INTSC_*`), `Algorithm`, `Comm`, kernels à atomiques.
 - `PIN` nomme le commit `4115f44` du fork, qui n'est pas encore poussé : `fetch.sh` échoue tant qu'il ne l'est pas.
+
+## 2026-12-13
+
+### Tour 56 : `flang-23` introuvable à la compilation de RAJAPerf
+
+**Demandé** : comment compiler et lancer RAJAPerf en local ; puis l'erreur obtenue en suivant la commande du `README` (`/home/regisp/code/sverd/flang-23: not found`).
+
+**Fait** :
+- Cause : dans le fork, `FORTRAN_KERNEL_COMPILER` était une variable de cache de type `FILEPATH`, et CMake rend absolu, par rapport au répertoire courant, un chemin relatif donné par `-D`. Elle est maintenant de type `STRING` : `flang-23` reste un nom cherché dans le `PATH` (commit `e41794f` du fork).
+- `PIN` nomme ce commit.
+
+**Écarts** :
+- Je n'avais pas vu l'erreur pendant le tour 55 : la commande du `README` n'avait pas été essayée telle qu'écrite, mon répertoire de compilation ayant été configuré autrement.
+- Le fork n'est toujours pas poussé (commits `4115f44` et `e41794f`).
