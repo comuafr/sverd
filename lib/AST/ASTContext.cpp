@@ -296,6 +296,9 @@ Type *ASTContext::substitute(Type *T, const TypeMap &Map) {
     if (auto *TP = llvm::dyn_cast<TypeParamType>(It->second))
       return getAssoc(TP, A->getConcept(), A->getIndex(), A->getName());
     auto Given = AssocTypes.find({A->getConcept(), It->second});
+    if (Given == AssocTypes.end() && !It->second->isDependent() &&
+        witnessesOf(A->getConcept(), It->second))
+      Given = AssocTypes.find({A->getConcept(), It->second});
     if (Given == AssocTypes.end() || A->getIndex() >= Given->second.size())
       return getError();
     return Given->second[A->getIndex()];
@@ -458,3 +461,33 @@ std::string ASTContext::findInvalidType(const Type *T) {
 }
 
 } // namespace sverd
+
+const std::vector<Witness> *ASTContext::witnessesOf(const ConceptDecl *C,
+                                                    Type *X) {
+  if (auto It = Witnesses.find({C, X}); It != Witnesses.end())
+    return &It->second;
+  auto *ST = llvm::dyn_cast<StructType>(X);
+  if (!ST || !ST->getDecl()->GenericOf)
+    return nullptr;
+  auto G = GenericImpls.find({C, ST->getDecl()->GenericOf});
+  if (G == GenericImpls.end() || !G->second->Concept)
+    return nullptr;
+  const ConceptImplDecl *GI = G->second;
+  const StructDecl *Pattern = llvm::cast<StructType>(GI->ForTy)->getDecl();
+  TypeMap Map;
+  for (size_t I = 0; I != Pattern->TypeArgs.size(); ++I)
+    Map[llvm::cast<TypeParamType>(Pattern->TypeArgs[I])] =
+        ST->getDecl()->TypeArgs[I];
+  std::vector<Type *> Args;
+  for (const GenericParam &P : GI->Generics)
+    Args.push_back(Map[P.Ty]);
+  std::vector<Type *> Assoc;
+  for (Type *T : GI->AssocGiven)
+    Assoc.push_back(substitute(T, Map));
+  if (!Assoc.empty())
+    AssocTypes[{C, X}] = std::move(Assoc);
+  std::vector<Witness> Found;
+  for (const FunctionDecl *F : GI->Given)
+    Found.push_back({F, Witness::Operator, Args});
+  return &(Witnesses[{C, X}] = std::move(Found));
+}

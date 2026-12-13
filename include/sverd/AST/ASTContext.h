@@ -15,6 +15,7 @@ namespace sverd {
 
 class StructDecl;
 class ConceptDecl;
+class ConceptImplDecl;
 class FunctionDecl;
 /// The function that satisfies a requirement of a concept for a type
 /// (plan §3.9); null for an operator of the language, such as `+` on
@@ -150,6 +151,17 @@ public:
   /// §3.9, coherence): Sema fills it, monomorphisation reads it.
   std::map<std::pair<const ConceptDecl *, const Type *>, std::vector<Witness>>
       Witnesses;
+  /// `impl<T> C<S<T>> for S<T>`, by concept and generic struct: Sema fills
+  /// it. A generic impl gives every requirement, so the witnesses of an
+  /// instance that only monomorphisation meets (`Pair<U>` in a generic)
+  /// are made from it then.
+  std::map<std::pair<const ConceptDecl *, const StructDecl *>,
+           const ConceptImplDecl *>
+      GenericImpls;
+  /// The witnesses of \p C for \p X: those Sema found, else those of the
+  /// generic impl of its struct, made and kept with its associated types.
+  /// Null when there are none.
+  const std::vector<Witness> *witnessesOf(const ConceptDecl *C, Type *X);
 
   /// The associated types that the impl of a concept gives for a type, one
   /// per `type Name;` of the concept. `substitute` reads them: a type

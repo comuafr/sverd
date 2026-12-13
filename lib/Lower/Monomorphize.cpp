@@ -84,9 +84,9 @@ class Cloner {
     Type *Self = ty(Slot->SlotSelf, C->Loc);
     if (Self->isDependent() || Self->isError())
       return nullptr;
-    auto It = Ctx.Witnesses.find({Slot->SlotConcept, Self});
-    assert(It != Ctx.Witnesses.end() && "the constraint was checked");
-    const Witness &W = It->second[Slot->SlotIndex];
+    const std::vector<Witness> *Ws = Ctx.witnessesOf(Slot->SlotConcept, Self);
+    assert(Ws && "the constraint was checked");
+    const Witness &W = (*Ws)[Slot->SlotIndex];
     std::vector<hir::Expr *> Args = exprs(C->Args);
     Type *Ty = ty(C->Ty, C->Loc);
     if (W.Fn) {

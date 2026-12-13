@@ -1,0 +1,35 @@
+// Generic functions that use Pair<U> and Pair<Pair<U>> through concepts their struct satisfies by generic impls: zero, an operator, an associated type, for f64 and i32.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Zero<T> { fn zero() -> T; }
+concept Add<T> requires Copy<T>, Zero<T> { fn operator+(a: T, b: T) -> T; }
+concept Scalar<T> requires Copy<T> { type Real: Copy, Add; fn abs2(x: T) -> T::Real; }
+impl f64 { fn zero() -> f64 { return 0.0; } }
+impl i32 { fn zero() -> i32 { return 0; } }
+impl Scalar<f64> for f64 { type Real = f64; fn abs2(x: f64) -> f64 { return x * x; } }
+struct Pair<T> { a: T, b: T }
+struct Res { h: i32 }
+fn drop(r: &mut Res) {}
+impl<T> Zero<Pair<T>> for Pair<T> where T: Zero {
+    fn zero() -> Pair<T> { return Pair { a: T::zero(), b: T::zero() }; }
+}
+impl<T> Add<Pair<T>> for Pair<T> where T: Add {
+    fn operator+(x: Pair<T>, y: Pair<T>) -> Pair<T> { return Pair { a: x.a + y.a, b: x.b + y.b }; }
+}
+impl<T> Scalar<Pair<T>> for Pair<T> where T: Scalar {
+    type Real = T::Real;
+    fn abs2(x: Pair<T>) -> T::Real { return abs2(x.a) + abs2(x.b); }
+}
+fn z<T>() -> T where T: Zero { return T::zero(); }
+fn sum3<T>(a: T, b: T, c: T) -> T where T: Add { return a + b + c + T::zero(); }
+fn mag<T>(x: T) -> T::Real where T: Scalar { return abs2(x); }
+// Pair<U> and Pair<Pair<U>> in a generic.
+fn both<U>(x: U) -> Pair<U> where U: Add { return sum3(Pair { a: x, b: x }, z::<Pair<U>>(), Pair { a: x, b: x + x }); }
+fn deep<U>(x: U) -> Pair<Pair<U>> where U: Add { let p = both(x); return sum3(Pair { a: p, b: p }, z::<Pair<Pair<U>>>(), z::<Pair<Pair<U>>>()); }
+fn norm<U>(x: U) -> U::Real where U: Scalar { return mag(Pair { a: x, b: x }) + mag(Pair { a: Pair { a: x, b: x }, b: Pair { a: x, b: x } }); }
+fn main() -> i32 {
+    let b = both(1.5);
+    let c = both(2i32);
+    let d = deep(1.0);
+    unsafe { printf("%g %g %d %d %g %g %g\n", b.a, b.b, c.a, c.b, d.a.b, d.b.a, norm(3.0)); }
+    return 0;
+}

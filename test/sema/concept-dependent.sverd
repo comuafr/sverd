@@ -1,0 +1,31 @@
+// A type made with a type parameter satisfies a concept by the generic
+// impl of its struct, when its `where` clause holds on the arguments
+// (plan §3.9).
+// RUN: %sverdc --verify %s
+
+concept Zero<T> { fn zero() -> T; }
+concept One<T> { fn one() -> T; }
+struct Pair<T> { a: T, b: T }
+struct Box<T> { v: T }
+struct Bare<T> { v: T }
+struct Free<T> { v: T }
+impl<T> Zero<Pair<T>> for Pair<T> where T: Zero { fn zero() -> Pair<T> { return Pair { a: T::zero(), b: T::zero() }; } } // expected-note {{the impl of 'Zero' for 'Pair<T>' requires 'T: Zero', which 'U' does not satisfy: a type parameter satisfies a concept with a constraint such as 'where U: Zero'}} expected-note {{the impl of 'Zero' for 'Pair<T>' requires 'T: Zero', which 'V' does not satisfy: a type parameter satisfies a concept with a constraint such as 'where V: Zero'}}
+impl<T> Zero<Box<T>> for Box<T> where T: Zero, T: Copy { fn zero() -> Box<T> { return Box { v: T::zero() }; } } // expected-note {{the impl of 'Zero' for 'Box<T>' requires 'T: Copy', and a value of type 'U' is moved}}
+impl<T> One<Free<T>> for Free<T> { // expected-note 3 {{a type parameter without a concept may be a reference or a view, and a type that holds one satisfies no concept}}
+    fn one() -> Free<T> { return o::<Free<T>>(); } // expected-error {{'Free<T>' does not satisfy 'T: One', which 'o' requires}}
+}
+fn z<T>() -> T where T: Zero { return T::zero(); } // expected-note 5 {{the constraint is here}}
+fn o<T>() -> T where T: One { return T::one(); } // expected-note 4 {{the constraint is here}}
+
+fn g1<U>() -> Pair<U> { return z::<Pair<U>>(); } // expected-error {{'Pair<U>' does not satisfy 'T: Zero', which 'z' requires}}
+fn g2<V>() -> Pair<V> where V: One { return z::<Pair<V>>(); } // expected-error {{'Pair<V>' does not satisfy 'T: Zero', which 'z' requires}}
+fn g3<U>() -> Box<U> where U: Zero { return z::<Box<U>>(); } // expected-error {{'Box<U>' does not satisfy 'T: Zero', which 'z' requires}}
+fn g4<U>() -> Box<U> where U: Zero, U: Copy { return z::<Box<U>>(); }
+fn g5<U>() -> Bare<U> where U: Zero { return z::<Bare<U>>(); } // expected-error {{'Bare<U>' does not satisfy 'T: Zero', which 'z' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet, except by a generic impl, as in 'impl<T> Zero<S<T>> for S<T>'}}
+fn g6<U>() -> Pair<U> where U: Zero { return o::<Pair<U>>(); } // expected-error {{'Pair<U>' does not satisfy 'T: One', which 'o' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet, except by a generic impl, as in 'impl<T> One<S<T>> for S<T>'}}
+fn g7<U>() -> Pair<Pair<U>> where U: Zero { return z::<Pair<Pair<U>>>(); }
+fn g8<U>() -> [2]U where U: Zero { return z::<[2]U>(); } // expected-error {{'[2]U' does not satisfy 'T: Zero', which 'z' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet, except by a generic impl, as in 'impl<T> Zero<S<T>> for S<T>'}}
+fn g9<U>() -> Free<U> { return o::<Free<U>>(); } // expected-error {{'Free<U>' does not satisfy 'T: One', which 'o' requires}}
+fn g10<U>() -> Free<U> where U: Copy { return o::<Free<U>>(); } // expected-error {{'Free<U>' does not satisfy 'T: One', which 'o' requires}}
+fn g11<U>() -> Free<U> where U: Zero { return o::<Free<U>>(); }
+fn main() -> i32 { return 0; }

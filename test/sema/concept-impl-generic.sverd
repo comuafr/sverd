@@ -45,9 +45,9 @@ impl<T> Zero<Solo<T>> for Solo<T> where T: Nope { } // expected-error {{unknown 
 
 // ---- At a use.
 
-fn z<T>() -> T where T: Zero { return T::zero(); } // expected-note 3 {{the constraint is here}}
+fn z<T>() -> T where T: Zero { return T::zero(); } // expected-note 2 {{the constraint is here}}
 fn t<T>() -> T where T: Two { return T::one(); } // expected-note {{the constraint is here}}
-fn inner<U>() -> Pair<U> where U: Zero { return z::<Pair<U>>(); } // expected-error {{'Pair<U>' does not satisfy 'T: Zero', which 'z' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet}}
+fn inner<U>() -> Pair<U> where U: Zero { return z::<Pair<U>>(); }
 fn main() -> i32 {
     let a = z::<Pair<f64>>();
     let b = z::<Pair<bool>>(); // expected-error {{'Pair<bool>' does not satisfy 'T: Zero', which 'z' requires}}

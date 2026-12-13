@@ -1248,3 +1248,19 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Demandé : l'`impl` générique. Fait en plus, parce qu'il ne sert à rien sans : `where` sur un `impl`.
 - Toujours refusé : dire dans un générique que `Pair<U>` satisfait un concept (`z::<Pair<U>>()` avec `U: Zero`). Les témoins sont calculés par `Sema` sur des types concrets ; il faudrait les calculer à la monomorphisation. C'est la limite la plus visible de ce tour.
 - Refusés aussi : `impl` générique pour un enum générique (`Option<T>`) ou pour un paramètre seul (`impl<T> C<T> for T`), fonction générique dans un `impl` de concept.
+
+### Tour 60 : `Pair<U>` satisfait un concept dans un générique
+
+**Demandé** : « oui aux trois choix, go pour Pair<U> dans un générique ».
+
+**Fait** :
+- D52 (`impl` générique d'un concept) passe à DÉCIDÉ ; point 38 du §13 tranché.
+- Dans un générique, un type construit sur un paramètre satisfait un concept par l'`impl` générique de son struct, quand les arguments ont ce que le `where` de l'`impl` demande : `z::<Pair<U>>()` avec `U: Zero`, `Pair<Pair<U>>`, opérateurs et types associés compris.
+- Les témoins d'une instance que seule la monomorphisation rencontre (`Pair<f64>` né de `Pair<U>`) sont faits à ce moment-là depuis l'`impl` (`ASTContext::witnessesOf`), ce que permet le choix (b) du tour 59 : l'`impl` générique donne chaque exigence.
+- Entre modules et avec `--build-dir`.
+- Tests : `test/sema/concept-dependent.sverd`, `test/exec/concept-dependent.sverd`, torture (`execute/gen-concept-dependent`, `modules/gen-concept-dependent`) ; `test/sema/concepts.sverd` et `test/sema/concept-impl-generic.sverd` mis à jour.
+
+**Écarts** :
+- Un paramètre sans concept rend le type inéligible, même si l'`impl` ne demande rien (`impl<T> One<Free<T>> for Free<T>` puis `Free<U>` avec `U` libre) : `U` peut être une référence, et un type qui en contient ne satisfait aucun concept (§3.4). `where U: Copy` n'y suffit pas, seule une contrainte de concept le fait. C'est la règle existante appliquée telle quelle, pas un choix nouveau, mais elle surprendra.
+- Toujours refusée : la satisfaction structurelle d'un type dépendant (`[2]U`, ou `Pair<U>` sans `impl` générique). Le message garde « not supported yet » et dit quoi écrire.
+- Les contraintes des types associés d'un `impl` générique sont vérifiées pour chaque type concret et pour un type dépendant vu par `Sema`, pas à la définition de l'`impl`.

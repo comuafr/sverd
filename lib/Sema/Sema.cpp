@@ -4254,6 +4254,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     if (ForGeneric) {
       auto [Prev, Inserted] =
           GenericConceptImpls.emplace(std::make_pair(C, ForGeneric), I);
+      Ctx.GenericImpls.emplace(std::make_pair(C, ForGeneric), I);
       if (!Inserted) {
         Diags.error(I->Loc, "'" + C->Name + "' already has an impl for " +
                                 quote(I->ForTy));
@@ -4619,10 +4620,19 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
           AT->getName().str() + ": " + C->Name.str() + ";'";
     return false;
   }
+  // A type made with a type parameter: only by the generic impl of its
+  // struct, whose `where` clause is checked on the arguments below. The
+  // witnesses are made at monomorphisation (ASTContext::witnessesOf).
   if (X->isDependent()) {
-    Why = "telling whether a type made with a type parameter satisfies a "
-          "concept is not supported yet";
-    return false;
+    auto *ST = dyn_cast<StructType>(X);
+    if (!ST || !ST->getDecl()->GenericOf ||
+        !GenericConceptImpls.count({C, ST->getDecl()->GenericOf})) {
+      Why = "telling whether a type made with a type parameter satisfies a "
+            "concept is not supported yet, except by a generic impl, as in "
+            "'impl<T> " +
+            C->Name.str() + "<S<T>> for S<T>'";
+      return false;
+    }
   }
   if (Ctx.Witnesses.count({C, X}))
     return true;
@@ -4641,7 +4651,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
   };
   // The body of the generic was checked with this: for the guardrails of
   // plan §3.4, a value of the type points into nothing.
-  if (X->hasBorrow())
+  if (!X->isDependent() && X->hasBorrow())
     return Fail("a type that holds a reference or a view satisfies no "
                 "concept",
                 C->Loc);
@@ -4706,6 +4716,11 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
         Ctx.AssocTypes[{C, X}] = std::move(Assoc);
       Impl = GI;
     }
+  // What the `where` clause of the impl leaves free may be anything.
+  if (X->isDependent() && X->hasBorrow())
+    return Fail("a type parameter without a concept may be a reference or a "
+                "view, and a type that holds one satisfies no concept",
+                Impl ? Impl->Loc : C->Loc);
   // Only an impl says which the associated types are.
   if (!C->AssocTypes.empty() && !Impl)
     return Fail("'" + C->Name.str() + "' has the associated type '" +
@@ -4731,6 +4746,8 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
                           "': " + Inner,
                       B.Loc);
         }
+  if (X->isDependent())
+    return true;
   for (const FunctionDecl *R : C->Requirements) {
     // What `impl Concept<X> for X` gives comes first.
     if (Impl)

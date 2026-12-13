@@ -1,0 +1,14 @@
+// A generic function of another module uses Pair<U> through a concept, and this module does the same with its own generic struct over it: the witnesses are made at monomorphisation, in each object.
+import alg;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Mine<T> { v: T }
+impl<T> Zero<Mine<T>> for Mine<T> where T: Zero { fn zero() -> Mine<T> { return Mine { v: T::zero() }; } }
+impl<T> Add<Mine<T>> for Mine<T> where T: Add { fn operator+(x: Mine<T>, y: Mine<T>) -> Mine<T> { return Mine { v: x.v + y.v }; } }
+fn lift<U>(x: U) -> Mine<Pair<U>> where U: Add { return sum([Mine { v: twin(x) }, z::<Mine<Pair<U>>>(), Mine { v: twin(x) }]); }
+fn main() -> i32 {
+    let t = twin(1.5);
+    let m = lift(1.0);
+    let n = twin(Mine { v: 2.0 });
+    unsafe { printf("%g %g %g %g %g\n", t.a, t.b, m.v.a, m.v.b, n.b.v); }
+    return 0;
+}

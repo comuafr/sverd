@@ -1,0 +1,17 @@
+pub concept Zero<T> { fn zero() -> T; }
+pub concept Add<T> requires Copy<T>, Zero<T> { fn operator+(a: T, b: T) -> T; }
+impl f64 { pub fn zero() -> f64 { return 0.0; } }
+pub struct Pair<T> { pub a: T, pub b: T }
+impl<T> Zero<Pair<T>> for Pair<T> where T: Zero {
+    fn zero() -> Pair<T> { return Pair { a: T::zero(), b: T::zero() }; }
+}
+impl<T> Add<Pair<T>> for Pair<T> where T: Add {
+    fn operator+(x: Pair<T>, y: Pair<T>) -> Pair<T> { return Pair { a: x.a + y.a, b: x.b + y.b }; }
+}
+pub fn sum<T>(v: [3]T) -> T where T: Add {
+    let mut s = T::zero();
+    for i in 0..3 { s = s + v[i]; }
+    return s;
+}
+pub fn z<T>() -> T where T: Zero { return T::zero(); }
+pub fn twin<U>(x: U) -> Pair<U> where U: Add { return sum([Pair { a: x, b: x }, z::<Pair<U>>(), Pair { a: x, b: x + x }]); }
