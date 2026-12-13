@@ -314,6 +314,12 @@ class Verifier {
       const auto *BE = cast<hir::BinaryExpr>(E);
       value(BE->LHS);
       value(BE->RHS);
+      // `p.offset(n)`: a pointer and a number of elements.
+      if (BE->LHS->Ty->isPointer() && BE->Op == BinaryOp::Add) {
+        if (!BE->RHS->Ty->isInteger() || E->Ty != BE->LHS->Ty)
+          fail(E->Loc, "offset of a pointer with wrong types");
+        break;
+      }
       if (!same(BE->LHS->Ty, BE->RHS->Ty))
         fail(E->Loc, "binary operands of different types");
       if ((isComparison(BE->Op) || isLogical(BE->Op)) ? !E->Ty->isBool()

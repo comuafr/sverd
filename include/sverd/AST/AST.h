@@ -333,6 +333,7 @@ enum class BuiltinFn {
   Stride,      // x.stride(d)
   AsPtr,       // x.as_ptr()
   AsMutPtr,    // x.as_mut_ptr()
+  PtrOffset,   // p.offset(n), on a raw pointer
 };
 
 /// The functions of `math` (plan §11), known to the compiler: they map to

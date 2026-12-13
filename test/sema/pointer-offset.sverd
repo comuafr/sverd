@@ -1,0 +1,15 @@
+// `p.offset(n)` (plan §3.4, D58): what is refused.
+// RUN: %sverdc --verify %s
+
+fn f(p: *i32, q: *void, r: &i32) -> i32 {
+    let a = p.offset(1); // expected-error {{the offset of a raw pointer requires an 'unsafe' block}}
+    unsafe {
+        let b = p.offset(); // expected-error {{'offset' expects 1 argument, 0 given}}
+        let c = p.offset(1i32); // expected-error {{expected 'isize', found 'i32'}}
+        let d = q.offset(1); // expected-error {{a '*void' has no element size: 'offset' does not apply}}
+        let e = r.offset(1); // expected-error {{no function 'offset' to call on a '&i32'}}
+        let g = p.offset(1.5); // expected-error {{expected 'isize', found 'f64'}}
+        return *p.offset(2);
+    }
+}
+fn main() -> i32 { return 0; }

@@ -1,0 +1,34 @@
+// `p.offset(n)` on a raw pointer (plan §3.4, D58): forward, backward,
+// chained, over scalars and structs, read and written.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc -O0 -fno-checks --emit-llvm %s -o - | %FileCheck %s --check-prefix=IR
+
+// CHECK: 10 4 2 2 3.5 2
+// IR: getelementptr inbounds i32, ptr %{{.*}}, i64 %{{.*}}
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct P { x: f64, y: i32 }
+fn sum(p: *i32, n: isize) -> i32 {
+    let mut s = 0i32;
+    for i in 0..n { unsafe { s += *p.offset(i); } }
+    return s;
+}
+fn fill(p: *mut f64, n: isize) {
+    unsafe { for i in 0..n { *p.offset(i) = i as f64 * 0.5; } }
+}
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(4);
+    let mut b = Array::<f64, 1>::new(5);
+    let mut ps = Array::<P, 1>::new(3);
+    for i in 0..4 { a[i] = i as i32 + 1i32; }
+    for i in 0..3 { ps[i] = P { x: i as f64 + 1.5, y: i as i32 + 1i32 }; }
+    fill(b.as_mut_ptr(), 5);
+    unsafe {
+        let last = a.as_ptr().offset(3);
+        let q = ps.as_ptr().offset(1).offset(1);
+        let k: isize = -2;
+        printf("%d %d %d %g %g %d\n", sum(a.as_ptr(), 4), *last, *last.offset(k), b[4], (*q).x, (*q.offset(-1)).y);
+    }
+    return 0;
+}

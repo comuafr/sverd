@@ -334,6 +334,10 @@ class Lowering {
           lowerValue(C->Args[0]), std::move(Extents), Opts.Checks, C->Ty, Loc);
     }
     const Expr *Recv = cast<FieldExpr>(C->Callee)->Base;
+    // `p.offset(n)`: an addition the back end reads in elements.
+    if (C->Builtin == BuiltinFn::PtrOffset)
+      return Ctx.make<hir::BinaryExpr>(BinaryOp::Add, lowerValue(Recv),
+                                       lowerValue(C->Args[0]), C->Ty, Loc);
     if (C->Builtin == BuiltinFn::View || C->Builtin == BuiltinFn::ViewMut)
       return lowerView(Recv, C->Ty);
     hir::Expr *Base = lowerContainer(Recv);

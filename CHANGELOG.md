@@ -1433,3 +1433,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Entre la déclaration des fonctions et celle des `impl` de concepts, une instance d'un tel struct n'a pas encore ses champs : un `impl` qui donne pour type associé une telle instance move-only déclarée `Copy` par le concept ne serait pas refusé. Cas non testé.
+
+### Tour 73 : `p.offset(n)` sur un pointeur brut
+
+**Demandé** : option 2, rendre les noyaux de `bench/kernels` compilables par `sverdc` (début d'un `core` : `Numeric`, arithmétique de pointeurs).
+
+**Fait** :
+- `p.offset(n)` sur `*T` et `*mut T` (D58, PROPOSITION) : `n` en éléments, dans `unsafe`, émis en `getelementptr inbounds`. Refusé hors `unsafe`, sur `*void`, avec un `n` qui n'est pas `isize`.
+- Tests : `test/sema/pointer-offset.sverd`, `test/exec/pointer-offset.sverd`, torture `execute/core-pointer-offset`.
+
+**Écarts** :
+- Choix faits sans l'auteur (§13, point 42) : sémantique `inbounds`, pas de contrôle debug, pas d'autres opérations sur les pointeurs.

@@ -6726,6 +6726,32 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
              Path && Path->QualRepr && Path->QualRepr->K == TypeRepr::Generic) {
     return checkArrayNew(E, Path);
   } else if (auto *Path = dyn_cast<PathExpr>(Callee);
+    // `p.offset(n)`: the pointer `n` elements further (or before), as in
+    // C. Nothing is checked: the result must stay in the same object.
+    if (auto *P = dyn_cast<PointerType>(BaseTy);
+        P && !E->IsMethodCall && Name == "offset") {
+      requireUnsafe(E->Loc, "the offset of a raw pointer");
+      if (E->Args.size() != 1) {
+        Diags.error(E->Loc, "'offset' expects 1 argument, " +
+                                Twine(E->Args.size()) + " given");
+        return CheckArgsOnly();
+      }
+      Type *N = check(E->Args[0], Ctx.getISize());
+      if (N->isError())
+        return Ctx.getError();
+      if (N != Ctx.getISize()) {
+        mismatch(E->Args[0], Ctx.getISize(), N);
+        return Ctx.getError();
+      }
+      if (P->getPointee()->isVoid() || isa<FunctionType>(P->getPointee())) {
+        Diags.error(E->Loc, "a " + quote(BaseTy) +
+                                " has no element size: 'offset' does not "
+                                "apply");
+        return Ctx.getError();
+      }
+      E->Builtin = BuiltinFn::PtrOffset;
+      return BaseTy;
+    }
              Path && !Path->QualRepr && TypeScope.count(Path->Qualifier) &&
              !TypeScope[Path->Qualifier]->isValueParam()) {
     // `T::zero()`: a function a concept of `T` requires of the type

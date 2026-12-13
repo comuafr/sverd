@@ -1735,6 +1735,11 @@ class CodeGenFunction {
         return emitLogical(BE);
       llvm::Value *L = emitScalar(BE->LHS);
       llvm::Value *R = emitScalar(BE->RHS);
+      // `p.offset(n)`: the program promises the result is in the object.
+      if (const auto *PT = dyn_cast<PointerType>(BE->LHS->Ty);
+          PT && BE->Op == BinaryOp::Add)
+        return B.CreateInBoundsGEP(CGM.convertTypeForMem(PT->getPointee()), L,
+                                   R);
       return emitBinaryOp(BE->Op, L, R, BE->LHS->Ty, BE->Checked, E->Loc);
     }
     case hir::Expr::EK_Cast:
