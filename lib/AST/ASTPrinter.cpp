@@ -622,6 +622,7 @@ void sverd::printAST(const TranslationUnit &TU, raw_ostream &OS) {
       continue;
     OS << '(' << (E->IsPub ? "pub " : "") << "enum " << E->Name;
     P.generics(E->Generics);
+    P.where(E->Where);
     for (const auto &V : E->Variants) {
       OS << ' ' << V.Name;
       for (size_t I = 0; I != V.PayloadReprs.size(); ++I) {

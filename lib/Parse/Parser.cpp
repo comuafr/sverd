@@ -793,11 +793,8 @@ EnumDecl *Parser::parseEnum() {
   auto *E = Ctx.make<EnumDecl>(Name.Loc, Name.Text);
   if (at(TK::Less))
     E->Generics = parseGenerics();
-  if (at(TK::KwWhere)) {
-    unsupported("a 'where' clause on an enum");
-    skipToItem();
-    return nullptr;
-  }
+  if (at(TK::KwWhere))
+    E->Where = parseWhere();
   if (!expect(TK::LBrace, "after enum name")) {
     skipToItem();
     return nullptr;

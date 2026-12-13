@@ -280,8 +280,11 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
   // The concepts of the `where` clause of a struct are bound after its
   // fields are resolved.
   if (DeclStruct && !DeclsDone && !DeclStruct->Where.empty()) {
-    Diags.error(T->MemberLoc, "an associated type in a field of a struct "
-                              "with a 'where' clause is not supported yet");
+    Diags.error(T->MemberLoc,
+                Twine("an associated type in ") +
+                    (DeclStruct->IsEnum ? "a variant of an enum"
+                                        : "a field of a struct") +
+                    " with a 'where' clause is not supported yet");
     return Ctx.getError();
   }
   Diags.error(T->MemberLoc,
@@ -389,6 +392,8 @@ void Sema::declareEnums(TranslationUnit &TU) {
       continue;
     }
     E->Ty = Ctx.make<EnumType>(E, E->hasPayload());
+    if (!E->isGeneric() && !E->Where.empty())
+      Diags.error(E->Where[0].Loc, "a 'where' clause needs generic parameters");
     if (E->isGeneric()) {
       declareGenerics(E->Generics, E->Unsupported);
       // The generic is its own instance for its own parameters.
@@ -474,6 +479,7 @@ void Sema::declareStructs(TranslationUnit &TU) {
   for (EnumDecl *E : TU.Enums) {
     ModuleScope InModule(*this, E->Module);
     enterGenerics(E->Generics);
+    DeclStruct = E;
     bool Declared =
         E->Ty && !E->Unsupported && (!E->isGeneric() || E->Generics[0].Ty);
     for (EnumDecl::Variant &V : E->Variants)
@@ -485,6 +491,7 @@ void Sema::declareStructs(TranslationUnit &TU) {
         }
         V.Payload.push_back(T);
       }
+    DeclStruct = nullptr;
     TypeScope.clear();
   }
   for (EnumDecl *E : TU.Enums)
@@ -1439,6 +1446,9 @@ bool Sema::check(TranslationUnit &TU) {
   for (StructDecl *S : TU.Structs)
     if (!S->Where.empty())
       preparePredicates(S);
+  for (EnumDecl *E : TU.Enums)
+    if (!E->Where.empty())
+      preparePredicates(E);
   for (FunctionDecl *F : TU.Functions)
     checkFunction(F);
   return !Diags.hasErrors();
@@ -1698,7 +1708,7 @@ void Sema::preparePredicates(FunctionDecl *F) {
   prepareWhere(F->Generics, F->Where);
 }
 
-void Sema::preparePredicates(StructDecl *S) {
+void Sema::preparePredicates(TypeDecl *S) {
   if (S->PredicatesDone || !S->isGeneric() || S->Unsupported)
     return;
   S->PredicatesDone = true;
@@ -1897,13 +1907,21 @@ void Sema::declareStructWheres(TranslationUnit &TU) {
     bindWhere(S->Generics, S->Where, ("'" + S->Name + "'").str(), "a struct",
               false);
   }
+  for (EnumDecl *E : TU.Enums) {
+    if (!E->isGeneric() || E->Unsupported || E->Where.empty() ||
+        !E->Generics[0].Ty)
+      continue;
+    ModuleScope InModule(*this, E->Module);
+    bindWhere(E->Generics, E->Where, ("'" + E->Name + "'").str(), "an enum",
+              false);
+  }
 }
 
 /// The `where` clause of the generic struct \p G for the instance named at
 /// \p Loc with \p Args: checked like that of a function at a call. With
 /// the parameters of the declaration around for arguments, that
 /// declaration must say the same.
-bool Sema::checkInstanceWhere(SourceLoc Loc, StructDecl *G,
+bool Sema::checkInstanceWhere(SourceLoc Loc, TypeDecl *G,
                               const std::vector<Type *> &Args) {
   if (G->Where.empty() || G->Unsupported)
     return true;
@@ -1934,7 +1952,8 @@ bool Sema::checkInstanceWhere(SourceLoc Loc, StructDecl *G,
       continue;
     if (P.Ty->isCopy() && Args[I]->isMoveOnly()) {
       Diags.error(Loc, quote(Args[I]) + " does not satisfy '" + P.Name +
-                           ": Copy', which struct '" + G->Name + "' requires");
+                           ": Copy', which " + G->kind() + " '" + G->Name +
+                           "' requires");
       Diags.note(P.CopyLoc, "the constraint is here");
       return false;
     }
@@ -1944,8 +1963,8 @@ bool Sema::checkInstanceWhere(SourceLoc Loc, StructDecl *G,
       if (satisfies(Args[I], B.Concept, Why, WhyLoc))
         continue;
       Diags.error(Loc, quote(Args[I]) + " does not satisfy '" + P.Name + ": " +
-                           B.Concept->Name + "', which struct '" + G->Name +
-                           "' requires");
+                           B.Concept->Name + "', which " + G->kind() + " '" +
+                           G->Name + "' requires");
       Diags.note(B.Loc, "the constraint is here");
       Diags.note(WhyLoc, Why);
       return false;
@@ -1962,20 +1981,21 @@ bool Sema::checkInstanceWhere(SourceLoc Loc, StructDecl *G,
       if (V && V->Int)
         continue;
       if (V) {
-        Diags.error(Loc, "this instance of struct '" + G->Name +
-                             "' does not satisfy its 'where' clause, with " +
-                             Values);
+        Diags.error(
+            Loc, Twine("this instance of ") + G->kind() + " '" + G->Name +
+                     "' does not satisfy its 'where' clause, with " + Values);
         Diags.note(W.Loc, "the condition that does not hold is here");
       } else {
-        Diags.note(Loc, "in the 'where' clause of this instance of struct '" +
-                            G->Name + "', with " + Values);
+        Diags.note(Loc, Twine("in the 'where' clause of this instance of ") +
+                            G->kind() + " '" + G->Name + "', with " + Values);
       }
       return false;
     }
     if (predicateStated(W.Cond, Map))
       continue;
-    Diags.error(Loc, "nothing tells here that the 'where' clause of struct '" +
-                         G->Name + "' holds, with " + Values +
+    Diags.error(Loc, Twine("nothing tells here that the 'where' clause of ") +
+                         G->kind() + " '" + G->Name + "' holds, with " +
+                         Values +
                          ": the same condition must be in the 'where' "
                          "clause of the declaration around");
     Diags.note(W.Loc, "the condition is here");
@@ -5023,6 +5043,8 @@ Type *Sema::resolveInstance(const TypeRepr *T) {
       if (!checkArgKind(T->Args[I]->Loc, G->Generics[I], Args[I], true))
         return Ctx.getError();
     EnumDecl *D = Ctx.getEnumInstance(G, std::move(Args));
+    if (!checkInstanceWhere(T->Loc, G, D->TypeArgs))
+      return Ctx.getError();
     return checkTypeValid(T->Loc, D->Ty) ? D->Ty : Ctx.getError();
   }
   auto It = Structs.find(T->Name);
@@ -5967,7 +5989,8 @@ EnumDecl *Sema::variantEnum(PathExpr *P, EnumDecl *G, unsigned Index,
       return CheckRest();
     }
   D = Ctx.getEnumInstance(G, Dd.Bound);
-  if (!checkTypeValid(P->Loc, D->Ty))
+  if (!checkInstanceWhere(P->Loc, G, D->TypeArgs) ||
+      !checkTypeValid(P->Loc, D->Ty))
     return CheckRest();
   return D;
 }

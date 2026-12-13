@@ -1385,3 +1385,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Options pour la suite données à l'auteur.
 
 **Écarts** : aucun code ; aucune option engagée sans réponse.
+
+### Tour 69 : `where` sur un enum
+
+**Demandé** : « go pour la 1, puis la 2 » : finir M3 (ce que le §3.9 liste « pas encore là »), puis rendre les noyaux du banc compilables.
+
+**Fait** :
+- Premier manque de M3 : un enum générique prend un `where` (concepts, `Copy`, conditions sur une valeur ou une taille), vérifié à l'instance écrite, à l'instance déduite d'une variante et dans un générique, comme pour un struct (D51).
+- `StructDecl` et `EnumDecl` ont une base commune `TypeDecl` ; les messages disent « struct » ou « enum ».
+- Tests : `test/sema/enum-where.sverd`, `test/exec/enum-where.sverd`, torture `execute/gen-enum-where` et `reject/gen-enum-where-instance` ; le refus retiré de `test/parse/errors.sverd`.
+
+**Écarts** :
+- Un `impl<T> E<T>` (fonctions propres à un enum générique) reste refusé : c'est un autre manque de la liste, pas traité ici.
+- Après une annotation de type refusée par le `where`, une seconde erreur « cannot deduce » peut suivre sur le membre droit.

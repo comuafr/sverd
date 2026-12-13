@@ -292,7 +292,7 @@ class Sema {
   std::optional<ConstValue> runConst(hir::Function *F, SourceLoc Loc,
                                      const TypeMap *Values);
   void preparePredicates(FunctionDecl *F);
-  void preparePredicates(StructDecl *S);
+  void preparePredicates(TypeDecl *S);
   void prepareWhere(const std::vector<GenericParam> &Generics,
                     std::vector<WherePredicate> &Where);
   bool samePredicate(const Expr *Theirs, const Expr *Ours, const TypeMap &Map,
@@ -303,20 +303,20 @@ class Sema {
   void bindWhere(std::vector<GenericParam> &Generics,
                  std::vector<WherePredicate> &Where, llvm::StringRef Owner,
                  const char *What, bool Quiet);
-  bool checkInstanceWhere(SourceLoc Loc, StructDecl *G,
+  bool checkInstanceWhere(SourceLoc Loc, TypeDecl *G,
                           const std::vector<Type *> &Args);
   /// The declaration whose signature or fields are being resolved, outside
   /// any body: its `where` clause is what is known of its parameters.
   FunctionDecl *DeclFn = nullptr;
-  StructDecl *DeclStruct = nullptr;
+  TypeDecl *DeclStruct = nullptr;
   /// Instances named before the functions were declared, checked once
   /// they are, each with the declaration it was named in.
   struct PendingInstance {
     SourceLoc Loc;
-    StructDecl *G;
+    TypeDecl *G;
     std::vector<Type *> Args;
     FunctionDecl *Fn;
-    StructDecl *In;
+    TypeDecl *In;
   };
   std::vector<PendingInstance> PendingInstances;
   bool checkPredicates(CallExpr *E, FunctionDecl *F, const Deduction &D,

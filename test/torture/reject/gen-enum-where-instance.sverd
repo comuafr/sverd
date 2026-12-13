@@ -1,0 +1,9 @@
+// The where clause of an enum is checked at an instance deduced from a variant.
+struct Res { h: i32 }
+fn drop(r: &mut Res) {}
+enum Keep<T> where T: Copy { One(T), None }
+fn main() -> i32 {
+    let k = Keep::One(Res { h: 1 });
+    return 0;
+}
+// error: 'Res' does not satisfy 'T: Copy', which enum 'Keep' requires

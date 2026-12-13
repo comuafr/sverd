@@ -1,0 +1,32 @@
+// `where` on an enum (plan §3.9, D51): as on a struct, checked at each
+// instance, written or deduced.
+// RUN: %sverdc --verify %s
+
+concept Zero<T> { fn zero() -> T; } // expected-note {{there is no 'zero() -> i32' in an impl of 'i32'}}
+impl Zero<f64> for f64 { fn zero() -> f64 { return 0.0; } }
+struct Res { h: i32 }
+fn drop(r: &mut Res) {}
+
+enum Maybe<T> where T: Zero, T: Copy { Some(T), Nothing } // expected-note {{the constraint is here}} expected-note 3 {{the constraint is here}}
+enum Small<T, N: isize> where sizeof(T) <= 8, N > 0 { One(T), Many([N]T) } // expected-note {{the condition is here}} expected-note 2 {{the condition that does not hold is here}}
+enum Plain where Plain: Copy { A, B } // expected-error {{a 'where' clause needs generic parameters}}
+
+// What the clause gives is known where a value of the enum is.
+fn get<T>(m: &Maybe<T>) -> T where T: Zero, T: Copy {
+    match *m { Maybe::Some(x) => { return x; } Maybe::Nothing => { return T::zero(); } }
+}
+
+fn bad<U>(x: U) -> Maybe<U> { return Maybe::Some(x); } // expected-error {{'U' does not satisfy 'T: Copy', which enum 'Maybe' requires}}
+fn ok<U>(x: U) -> Small<U, 2> where sizeof(U) <= 8 { return Small::One(x); }
+fn nope<U>(x: U) -> Small<U, 2> { return Small::One(x); } // expected-error {{nothing tells here that the 'where' clause of enum 'Small' holds, with N = 2, T = U: the same condition must be in the 'where' clause of the declaration around}}
+struct Holder<T> { m: Maybe<T> } // expected-error {{'T' does not satisfy 'T: Copy', which enum 'Maybe' requires}}
+
+fn main() -> i32 {
+    let a = Maybe::Some(1.5);
+    let b = Maybe::Some(1i32); // expected-error {{'i32' does not satisfy 'T: Zero', which enum 'Maybe' requires}}
+    let c = Maybe::Some(Res { h: 1 }); // expected-error {{'Res' does not satisfy 'T: Copy', which enum 'Maybe' requires}}
+    let d = Small::<f64, 0>::One(1.0); // expected-error {{this instance of enum 'Small' does not satisfy its 'where' clause, with N = 0, T = f64}}
+    let e = Small::<[2]f64, 3>::One([1.0, 2.0]); // expected-error {{this instance of enum 'Small' does not satisfy its 'where' clause, with N = 3, T = [2]f64}}
+    let f: Small<f64, 3> = Small::One(2.0);
+    return get(&a) as i32;
+}

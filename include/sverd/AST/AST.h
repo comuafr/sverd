@@ -892,11 +892,32 @@ public:
       : Loc(Loc), Name(Name), TyRepr(TyRepr), Index(Index) {}
 };
 
-class StructDecl {
+/// What a struct and an enum share as declarations that may be generic:
+/// their parameters and their `where` clause (plan §3.9).
+class TypeDecl {
 public:
   SourceLoc Loc;
   llvm::StringRef Name;
   const ModuleInfo *Module = nullptr; // as in FunctionDecl
+  const bool IsEnum;
+  /// `struct Pair<T, U>`, `enum Option<T>`: the generic itself, whose
+  /// TypeArgs are then its own parameters.
+  std::vector<GenericParam> Generics;
+  std::vector<WherePredicate> Where;
+  /// Set by Sema: the conditions of the `where` clause are checked.
+  bool PredicatesDone = false;
+  /// Set by Sema: the declaration uses what generics do not have yet.
+  bool Unsupported = false;
+  bool isGeneric() const { return !Generics.empty(); }
+  const char *kind() const { return IsEnum ? "enum" : "struct"; }
+
+protected:
+  TypeDecl(SourceLoc Loc, llvm::StringRef Name, bool IsEnum)
+      : Loc(Loc), Name(Name), IsEnum(IsEnum) {}
+};
+
+class StructDecl : public TypeDecl {
+public:
   std::vector<FieldDecl *> Fields;
   bool IsPub = false;
   /// Set by the parser's caller (the ASTContext owns the type).
@@ -913,13 +934,6 @@ public:
   /// apart in linker names.
   LambdaExpr *ClosureOf = nullptr;
   unsigned ClosureId = 0;
-  /// `struct Pair<T, U>`: the generic itself, whose TypeArgs are then its
-  /// own parameters.
-  std::vector<GenericParam> Generics;
-  std::vector<WherePredicate> Where;
-  /// Set by Sema: the conditions of the `where` clause are checked.
-  bool PredicatesDone = false;
-  bool isGeneric() const { return !Generics.empty(); }
   /// For an instance such as `Pair<i32, f64>`, which the ASTContext makes:
   /// the generic and the arguments. The fields have the types of those of
   /// the generic, after substitution.
@@ -933,10 +947,9 @@ public:
   /// The instance needs instances without end, as `struct A<T> { a:
   /// *A<[2]T> }` does.
   bool Endless = false;
-  /// Set by Sema: the declaration uses what generics do not have yet.
-  bool Unsupported = false;
 
-  StructDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
+  StructDecl(SourceLoc Loc, llvm::StringRef Name)
+      : TypeDecl(Loc, Name, /*IsEnum=*/false) {}
   FieldDecl *findField(llvm::StringRef FieldName) const {
     for (FieldDecl *F : Fields)
       if (F->Name == FieldName)
@@ -948,7 +961,7 @@ public:
 /// `enum E { A, B(f64, i32) }`: variants are numbered from 0 in declaration
 /// order. A variant may carry values, its payload (plan §3.12). Without
 /// payloads a variant may give its value, `enum E { A = 1, B = 4 }`.
-class EnumDecl {
+class EnumDecl : public TypeDecl {
 public:
   struct Variant {
     SourceLoc Loc;
@@ -961,19 +974,12 @@ public:
     int64_t Value = 0;
     bool HasValue = false;
   };
-  SourceLoc Loc;
-  llvm::StringRef Name;
-  const ModuleInfo *Module = nullptr; // as in FunctionDecl
   std::vector<Variant> Variants;
   bool IsPub = false;
   /// Set by Sema.
   EnumType *Ty = nullptr;
   /// Set by Sema: a payload is move-only, so the enum is (plan §3.5).
   bool IsMoveOnly = false;
-  /// `enum Option<T>`: the generic itself, whose TypeArgs are then its own
-  /// parameters.
-  std::vector<GenericParam> Generics;
-  bool isGeneric() const { return !Generics.empty(); }
   /// For an instance such as `Option<f64>`, which the ASTContext makes:
   /// the generic and the arguments. The variants carry what those of the
   /// generic do, after substitution.
@@ -985,13 +991,12 @@ public:
   bool PayloadsResolved = false;
   /// The instance needs instances without end.
   bool Endless = false;
-  /// Set by Sema: the declaration uses what generics do not have yet.
-  bool Unsupported = false;
   /// Set by Sema: the `Option` of the prelude. Its instance for a
   /// reference is a pointer, null for `None` (plan §3.12).
   bool IsOption = false;
 
-  EnumDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
+  EnumDecl(SourceLoc Loc, llvm::StringRef Name)
+      : TypeDecl(Loc, Name, /*IsEnum=*/true) {}
   bool hasPayload() const {
     for (const Variant &V : Variants)
       if (!V.PayloadReprs.empty())
