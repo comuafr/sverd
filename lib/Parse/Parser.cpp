@@ -1077,6 +1077,9 @@ TypeRepr *Parser::parseType() {
       T->K = TypeRepr::Assoc;
       T->MemberLoc = tok().Loc;
       T->Member = consume().Text;
+      // `geom::Pair<i32>`: a generic type of a module (plan §3.14).
+      if (at(TK::Less))
+        T->Args = parseTypeArgs();
     }
     if (at(TK::ColonColon))
       unsupported("a qualified type");

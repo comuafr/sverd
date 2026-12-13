@@ -188,7 +188,8 @@ class Sema {
       Unsatisfied;
   void enterGenerics(const std::vector<GenericParam> &Params);
   bool checkTypeValid(SourceLoc Loc, Type *T);
-  Type *resolveInstance(const TypeRepr *T);
+  Type *resolveInstance(const TypeRepr *T, EnumDecl *QualEnum = nullptr,
+                        StructDecl *QualStruct = nullptr);
   Type *resolveGenericArg(const TypeRepr *A);
   bool checkArgKind(SourceLoc Loc, const GenericParam &P, Type *Arg,
                     bool Diagnose);

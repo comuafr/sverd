@@ -1,0 +1,7 @@
+// Generic types of a module, named through it: `boxes::Box<i32>`.
+pub struct Box<T> { pub v: T }
+pub enum Either<A, B> { Left(A), Right(B) }
+pub struct Plain { pub n: i32 }
+struct Hidden<T> { v: T }
+pub fn make<T>(v: T) -> Box<T> { return Box { v: v }; }
+pub fn left<A, B>(a: A) -> Either<A, B> { return Either::Left(a); }

@@ -1,0 +1,11 @@
+// RUN: %sverdc -I %S/Inputs --verify %s
+//
+// A generic type named through its module: what is refused.
+import boxes;
+fn a(x: boxes::Box) {} // expected-error {{'boxes::Box' takes 1 type argument, 0 given}}
+fn b(x: boxes::Box<i32, f64>) {} // expected-error {{'boxes::Box' takes 1 type argument, 2 given}}
+fn c(x: boxes::Plain<i32>) {} // expected-error {{'boxes::Plain' is not generic: it takes no type arguments}}
+fn d(x: boxes::Hidden<i32>) {} // expected-error {{the module 'boxes' exports no type 'Hidden'}}
+fn e(x: boxes::Nope<i32>) {} // expected-error {{the module 'boxes' exports no type 'Nope'}}
+fn f(x: boxes::Either<i32>) {} // expected-error {{'boxes::Either' takes 2 type arguments, 1 given}}
+fn main() -> i32 { return 0; }

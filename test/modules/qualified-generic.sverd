@@ -1,0 +1,22 @@
+// RUN: rm -rf %t.d && %sverdc -O2 -I %S/Inputs --build-dir %t.d %s -o %t.sep && %t.sep | %FileCheck %s
+// RUN: %sverdc -O0 -I %S/Inputs %s -o %t && %t | %FileCheck %s
+//
+// A generic type named through its module (plan §3.14): `boxes::Box<i32>`,
+// in fields, parameters, results, annotations and `sizeof`.
+
+// CHECK: 3 2.5 40 7 24
+import boxes;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Two { a: boxes::Box<i32>, b: boxes::Box<boxes::Box<f64>> }
+fn open(b: &boxes::Box<f64>) -> f64 { return b.v; }
+fn pick(e: boxes::Either<i32, f64>) -> f64 {
+    match e { Either::Left(a) => { return a as f64; } Either::Right(b) => { return b; } }
+}
+fn wrap<T>(x: T) -> boxes::Box<T> { return boxes::make(x); }
+fn main() -> i32 {
+    let t = Two { a: boxes::make(3i32), b: boxes::make(boxes::make(2.5)) };
+    let w: boxes::Box<i64> = wrap(40i64);
+    let l: boxes::Either<i32, f64> = boxes::left::<i32, f64>(7i32);
+    unsafe { printf("%d %g %ld %g %ld\n", t.a.v, open(&t.b.v), w.v, pick(l), sizeof(boxes::Box<[3]f64>)); }
+    return 0;
+}

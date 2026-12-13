@@ -218,10 +218,11 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
     if (auto S = Names.Structs.find(T->Member);
         S != Names.Structs.end() && S->second->Module == M &&
         S->second->IsPub && S->second->Ty) {
-      if (S->second->isGeneric()) {
-        Diags.error(T->Loc, "the qualified name of a generic type is not "
-                            "supported yet; import the module and write '" +
-                                T->Member + "<...>'");
+      if (S->second->isGeneric())
+        return resolveInstance(T, nullptr, S->second);
+      if (!T->Args.empty()) {
+        Diags.error(T->Loc, "'" + T->Name + "::" + T->Member +
+                                "' is not generic: it takes no type arguments");
         return Ctx.getError();
       }
       return S->second->Ty;
@@ -229,10 +230,11 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
     if (auto E = Names.Enums.find(T->Member);
         E != Names.Enums.end() && E->second->Module == M && E->second->IsPub &&
         E->second->Ty) {
-      if (E->second->isGeneric()) {
-        Diags.error(T->Loc, "the qualified name of a generic type is not "
-                            "supported yet; import the module and write '" +
-                                T->Member + "<...>'");
+      if (E->second->isGeneric())
+        return resolveInstance(T, E->second, nullptr);
+      if (!T->Args.empty()) {
+        Diags.error(T->Loc, "'" + T->Name + "::" + T->Member +
+                                "' is not generic: it takes no type arguments");
         return Ctx.getError();
       }
       return E->second->Ty;
@@ -5038,22 +5040,27 @@ bool Sema::checkTypeValid(SourceLoc Loc, Type *T) {
 }
 
 /// `Pair<i32, f64>`: an instance of a generic struct.
-Type *Sema::resolveInstance(const TypeRepr *T) {
+Type *Sema::resolveInstance(const TypeRepr *T, EnumDecl *QualEnum,
+                            StructDecl *QualStruct) {
+  // Named through its module, `geom::Pair<i32>`: the generic is known.
+  std::string Shown = QualEnum || QualStruct
+                          ? (T->Name + "::" + T->Member).str()
+                          : T->Name.str();
   std::vector<Type *> Args;
   bool Ok = true;
   for (const TypeRepr *A : T->Args) {
     Args.push_back(resolveGenericArg(A));
     Ok &= !Args.back()->isError();
   }
-  if (auto EIt = Enums.find(T->Name); EIt != Enums.end() &&
-                                      !TypeScope.count(T->Name) &&
-                                      EIt->second->isGeneric()) {
-    EnumDecl *G = EIt->second;
+  auto EIt = Enums.find(T->Name);
+  if (QualEnum || (!QualStruct && EIt != Enums.end() &&
+                   !TypeScope.count(T->Name) && EIt->second->isGeneric())) {
+    EnumDecl *G = QualEnum ? QualEnum : EIt->second;
     if (G->Unsupported)
       return Ctx.getError();
     if (Args.size() != G->Generics.size()) {
-      Diags.error(T->Loc, "'" + T->Name + "' takes " +
-                              Twine(G->Generics.size()) + " type argument" +
+      Diags.error(T->Loc, "'" + Shown + "' takes " + Twine(G->Generics.size()) +
+                              " type argument" +
                               (G->Generics.size() == 1 ? "" : "s") + ", " +
                               Twine(T->Args.size()) + " given");
       Diags.note(G->Loc, "declared here");
@@ -5070,8 +5077,8 @@ Type *Sema::resolveInstance(const TypeRepr *T) {
     return checkTypeValid(T->Loc, D->Ty) ? D->Ty : Ctx.getError();
   }
   auto It = Structs.find(T->Name);
-  if (It == Structs.end() || TypeScope.count(T->Name) ||
-      !It->second->isGeneric()) {
+  if (!QualStruct && (It == Structs.end() || TypeScope.count(T->Name) ||
+                      !It->second->isGeneric())) {
     if (TypeScope.count(T->Name) || lookupNamedType(T->Name))
       Diags.error(T->Loc, "'" + T->Name + "' is not a generic " +
                               (Enums.count(T->Name) && !TypeScope.count(T->Name)
@@ -5082,11 +5089,11 @@ Type *Sema::resolveInstance(const TypeRepr *T) {
       Diags.error(T->Loc, "unknown type '" + T->Name + "'");
     return Ctx.getError();
   }
-  StructDecl *G = It->second;
+  StructDecl *G = QualStruct ? QualStruct : It->second;
   if (G->Unsupported)
     return Ctx.getError();
   if (Args.size() != G->Generics.size()) {
-    Diags.error(T->Loc, "'" + T->Name + "' takes " + Twine(G->Generics.size()) +
+    Diags.error(T->Loc, "'" + Shown + "' takes " + Twine(G->Generics.size()) +
                             " type argument" +
                             (G->Generics.size() == 1 ? "" : "s") + ", " +
                             Twine(T->Args.size()) + " given");

@@ -1410,3 +1410,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Une fonction d'`impl` qui porte le nom d'une variante n'est pas signalée : `E::Nom(...)` reste la variante.
 - Vu en passant, non changé : l'UFCS ne prend pas la référence du receveur (`(&a).count()`, pas `a.count()`), pour un générique comme pour le reste ; c'est la règle du §3.7 telle qu'elle est mise en œuvre.
+
+### Tour 71 : nom qualifié d'un type générique
+
+**Demandé** : suite de l'option 1 (finir M3).
+
+**Fait** :
+- `boxes::Box<i32>`, `boxes::Either<i32, f64>` : un type générique d'un module s'écrit par son nom qualifié, partout où un type s'écrit (champ, paramètre, résultat, annotation, `sizeof`), aussi avec `--build-dir`.
+- Erreurs : nombre d'arguments, type non générique qui en reçoit, type non exporté.
+- Tests : `test/modules/qualified-generic.sverd`, `qualified-generic-errors.sverd`, entrée `Inputs/boxes.sverd` ; `visibility.sverd` adapté.
+
+**Écarts** :
+- Une variante ou un littéral par chemin de module (`boxes::Either::Left(a)`, en motif comme en expression) reste refusé : c'est le manque « chemins imbriqués » du §3.14, pas celui-ci.
