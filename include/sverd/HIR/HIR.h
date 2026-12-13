@@ -343,6 +343,9 @@ public:
 class FnAddrExpr : public Expr {
 public:
   Function *Fn;
+  /// For a generic Fn, what its type parameters stand for: the instance
+  /// is made at the monomorphisation.
+  std::vector<Type *> TypeArgs;
   FnAddrExpr(Function *Fn, Type *Ty, SourceLoc Loc)
       : Expr(EK_FnAddr, Ty, Loc), Fn(Fn) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_FnAddr; }

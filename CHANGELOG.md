@@ -1571,3 +1571,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Deux opérateurs génériques qui conviennent sont une ambiguïté : pas de choix du plus contraint, contrairement aux appels.
 - Pas de condition sur une valeur ni de `fn(...)` dans la clause `where` d'un opérateur ; pas d'exigence `operator` générique dans un concept.
 - Un test a échoué une fois sur une passe partielle sans que je voie lequel, et pas sur les trois passes suivantes ; la suite complète est le juge.
+
+### Tour 84 : fonction générique utilisée comme valeur
+
+**Demandé** : suite de l'option 1 (M3).
+
+**Fait** :
+- Une fonction générique s'utilise comme valeur : `id::<i32>`, ou `id` là où un type de fonction est attendu (annotation, argument, champ). Paramètres de valeur compris, dans un générique aussi (`scale::<U, 3>`), entre modules et avec `--build-dir`. La clause `where` est vérifiée à cet endroit.
+- Tests : `test/sema/generic-function-value.sverd`, `test/exec/generic-function-value.sverd`, torture `execute/gen-function-value`, `modules/gen-function-value` ; `test/sema/generics.sverd` adapté.
+
+**Écarts** :
+- Une fonction d'un `impl` générique (`P::get`) n'est pas encore une valeur.
+- Sans arguments écrits ni type attendu, `let f = id;` est refusé (« cannot deduce »).

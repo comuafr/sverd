@@ -201,7 +201,7 @@ class Sema {
   bool isCallableAs(Type *T, FunctionType *Sig) const;
   bool deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F, Type *QualTy,
               llvm::ArrayRef<Type *> Explicit, Type *Hint, bool Diagnose,
-              std::vector<Type *> &Out);
+              std::vector<Type *> &Out, bool AsValue = false);
   /// What the constraints of a generic say of the types of a call, for
   /// the choice of the most constrained overload (plan §3.7).
   using Facts = std::set<std::pair<const Type *, const void *>>;
@@ -373,7 +373,9 @@ class Sema {
   Type *checkArrayNew(CallExpr *E, PathExpr *Path);
   Type *checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
                            llvm::ArrayRef<FunctionDecl *> Candidates,
-                           Type *Hint, FunctionDecl *&Chosen);
+                           Type *Hint, FunctionDecl *&Chosen,
+                           const std::vector<TypeRepr *> &Written,
+                           std::vector<Type *> &TypeArgs);
   Type *checkIndirectCall(CallExpr *E, Type *CalleeTy);
   Type *checkLambda(LambdaExpr *L);
   Type *checkElementOrSubview(IndexExpr *I, DescriptorType *D);

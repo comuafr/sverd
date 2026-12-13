@@ -1,0 +1,9 @@
+// A generic function of another module used as a value here and there.
+import fns;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let f = fns::twice::<f64>;
+    let g: fn(i32) -> i32 = fns::id;
+    unsafe { printf("%g %d %d %d\n", f(1.5), g(2), fns::apply(fns::twice::<i32>, 5), fns::local()); }
+    return 0;
+}

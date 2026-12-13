@@ -299,9 +299,20 @@ class Cloner {
     }
     case hir::Expr::EK_CallValue:
       return callValue(cast<hir::CallValueExpr>(E));
-    case hir::Expr::EK_FnAddr:
-      return Ctx.make<hir::FnAddrExpr>(cast<hir::FnAddrExpr>(E)->Fn,
-                                       ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_FnAddr: {
+      const auto *A = cast<hir::FnAddrExpr>(E);
+      std::vector<Type *> TypeArgs;
+      for (Type *T : A->TypeArgs)
+        TypeArgs.push_back(ty(T, Loc));
+      hir::Function *Fn = A->Fn;
+      if (Resolve && !TypeArgs.empty()) {
+        Fn = Resolve(Fn, TypeArgs, Loc);
+        TypeArgs.clear();
+      }
+      auto *N = Ctx.make<hir::FnAddrExpr>(Fn, ty(E->Ty, Loc), Loc);
+      N->TypeArgs = std::move(TypeArgs);
+      return N;
+    }
     case hir::Expr::EK_Select: {
       const auto *S = cast<hir::SelectExpr>(E);
       return Ctx.make<hir::SelectExpr>(expr(S->Cond), expr(S->Then),

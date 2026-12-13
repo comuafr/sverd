@@ -44,7 +44,6 @@ fn calls(a: i32, arr: &Array<f64, 1>) {
     let j = length(a); // expected-error {{expected 'View<T, 1>', found 'i32'}}
     let k = isq::<i32>(1); // expected-error {{'isq' is not a generic function: it takes no type arguments}}
     let l = a::<i32>; // expected-error {{'a' takes no type arguments}}
-    let m = id; // expected-error {{using the generic function 'id' as a value is not supported yet}}
     let n = apply(isq, 1.0); // expected-error {{'fn(i32) -> i32' does not satisfy 'F: fn(f64) -> f64', which 'apply' requires}}
     let o = apply([](x: i32) -> i32 { return x; }, 1.0); // expected-error {{'closure fn(i32) -> i32' does not satisfy 'F: fn(f64) -> f64', which 'apply' requires}} expected-note {{the lambda is a 'fn(i32) -> i32'}}
     let p = apply(3, 1.0); // expected-error {{'isize' does not satisfy 'F: fn(f64) -> f64', which 'apply' requires}}

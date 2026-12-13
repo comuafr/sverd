@@ -627,8 +627,11 @@ class Lowering {
     case Expr::EK_Path:
       if (const ConstDecl *C = cast<PathExpr>(E)->Const)
         return lowerConst(C->Value, C->Ty, Loc);
-      if (const FunctionDecl *Fn = cast<PathExpr>(E)->Fn)
-        return Ctx.make<hir::FnAddrExpr>(function(Fn), E->Ty, Loc);
+      if (const FunctionDecl *Fn = cast<PathExpr>(E)->Fn) {
+        auto *A = Ctx.make<hir::FnAddrExpr>(function(Fn), E->Ty, Loc);
+        A->TypeArgs = cast<PathExpr>(E)->FnTypeArgs;
+        return A;
+      }
       if (E->Ty->isSum())
         return Ctx.make<hir::EnumMakeExpr>(
             cast<PathExpr>(E)->Variant, std::vector<hir::Expr *>(), E->Ty, Loc);
@@ -641,8 +644,11 @@ class Lowering {
         return lowerIndexOperator(I);
       [[fallthrough]];
     case Expr::EK_Name:
-      if (const auto *N = dyn_cast<NameExpr>(E); N && N->Fn)
-        return Ctx.make<hir::FnAddrExpr>(function(N->Fn), E->Ty, Loc);
+      if (const auto *N = dyn_cast<NameExpr>(E); N && N->Fn) {
+        auto *A = Ctx.make<hir::FnAddrExpr>(function(N->Fn), E->Ty, Loc);
+        A->TypeArgs = N->FnTypeArgs;
+        return A;
+      }
       if (const auto *N = dyn_cast<NameExpr>(E); N && N->Const)
         return lowerConst(N->Const->Value, N->Const->Ty, Loc);
       if (const auto *N = dyn_cast<NameExpr>(E); N && N->ValueParam)

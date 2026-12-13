@@ -3581,7 +3581,8 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
       return It->second->Ty;
     }
     if (auto It = Functions.find(N->Name); It != Functions.end())
-      return checkFunctionValue(E->Loc, N->Name, It->second, Hint, N->Fn);
+      return checkFunctionValue(E->Loc, N->Name, It->second, Hint, N->Fn,
+                                N->TypeArgs, N->FnTypeArgs);
     for (const auto &Outer : Hidden)
       for (const auto &Scope : Outer)
         if (Scope.count(N->Name)) {
@@ -3619,7 +3620,7 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
       if (!Fns.empty())
         return checkFunctionValue(
             E->Loc, Ctx.intern((P->Qualifier + "::" + P->Name).str()), Fns,
-            Hint, P->Fn);
+            Hint, P->Fn, P->TypeArgs, P->FnTypeArgs);
       Diags.error(P->NameLoc, "the module '" + M->Name +
                                   "' exports no constant nor function '" +
                                   P->Name + "'");
@@ -3631,7 +3632,7 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
             Fns != ImplFunctions.end())
           return checkFunctionValue(
               E->Loc, Ctx.intern((P->Qualifier + "::" + P->Name).str()),
-              Fns->second, Hint, P->Fn);
+              Fns->second, Hint, P->Fn, P->TypeArgs, P->FnTypeArgs);
       if (Structs.count(P->Qualifier) || Ctx.lookupBuiltin(P->Qualifier))
         Diags.error(P->NameLoc,
                     "'" + P->Qualifier + "::" + P->Name + "' is not a value");
@@ -5854,7 +5855,7 @@ bool Sema::isCallableAs(Type *T, FunctionType *Sig) const {
 /// alone.
 bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
                   Type *QualTy, llvm::ArrayRef<Type *> Explicit, Type *Hint,
-                  bool Diagnose, std::vector<Type *> &Out) {
+                  bool Diagnose, std::vector<Type *> &Out, bool AsValue) {
   auto Fail = [&] {
     if (Diagnose)
       for (Expr *A : E->Args)
@@ -5896,7 +5897,11 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
     }
     return Fail();
   }
-  size_t N = F->Params.size();
+  // The function as a value: nothing is passed, the function type the
+  // context expects says the parameters that are not written.
+  size_t N = AsValue ? 0 : F->Params.size();
+  if (AsValue && Hint)
+    unify(F->Ty, Hint, D);
   if (E->Args.size() != N) {
     if (Diagnose) {
       Diags.error(E->Loc, "function '" + F->Name + "' expects " + Twine(N) +
@@ -5970,7 +5975,7 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
                         (D.Params[I]->isValueParam() ? "value" : "type") +
                         " parameter '" + D.Params[I]->getName() + "' of '" +
                         F->Name + "'; write it, as in '" + Name +
-                        "::<...>(...)'");
+                        (AsValue ? "::<...>'" : "::<...>(...)'"));
         Diags.note(F->Generics[I].Loc, "declared here");
       }
       return Fail();
@@ -6796,7 +6801,9 @@ Type *Sema::checkMath(CallExpr *E, MathFn Fn, Type *Hint) {
 /// §3.8). Among overloads, the expected type chooses.
 Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
                                llvm::ArrayRef<FunctionDecl *> Candidates,
-                               Type *Hint, FunctionDecl *&Chosen) {
+                               Type *Hint, FunctionDecl *&Chosen,
+                               const std::vector<TypeRepr *> &Written,
+                               std::vector<Type *> &TypeArgs) {
   FunctionDecl *F = nullptr;
   if (Candidates.size() == 1) {
     F = Candidates[0];
@@ -6817,10 +6824,38 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
   }
   if (F->Ty->isError())
     return Ctx.getError();
-  if (F->isGeneric()) {
-    Diags.error(Loc, "using the generic function '" + Name +
-                         "' as a value is not supported yet");
+  if (!F->isGeneric() && !Written.empty()) {
+    Diags.error(Loc, "'" + Name +
+                         "' is not a generic function: it takes no type "
+                         "arguments");
     return Ctx.getError();
+  }
+  Type *Ty = F->Ty;
+  if (F->isGeneric()) {
+    // One of its instances: the type arguments are written, `id::<i32>`,
+    // or come from the function type the context expects.
+    if (F->NumImplGenerics) {
+      Diags.error(Loc, "using '" + Name +
+                           "', a function of a generic impl, as a value is "
+                           "not supported yet");
+      return Ctx.getError();
+    }
+    std::vector<Type *> Explicit;
+    bool Ok = true;
+    for (const TypeRepr *R : Written) {
+      Explicit.push_back(resolveGenericArg(R));
+      Ok &= !Explicit.back()->isError();
+    }
+    if (!Ok)
+      return Ctx.getError();
+    auto *Use = Ctx.make<CallExpr>(Loc, nullptr, std::vector<Expr *>());
+    std::vector<Type *> Bound;
+    if (!deduce(Use, Name, F, nullptr, Explicit,
+                dyn_cast_or_null<FunctionType>(Hint), /*Diagnose=*/true, Bound,
+                /*AsValue=*/true))
+      return Ctx.getError();
+    Ty = Ctx.substitute(F->Ty, ASTContext::makeTypeMap(F->Generics, Bound));
+    TypeArgs = std::move(Bound);
   }
   if (F->IsVariadic) {
     Diags.error(Loc, "using the variadic function '" + Name +
@@ -6840,7 +6875,7 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
   if ((F->IsExternC && !F->Body && !F->IsImported) || F->IsCWrapper)
     requireUnsafe(Loc, "using the extern function '" + Name + "' as a value");
   Chosen = F;
-  return F->Ty;
+  return Ty;
 }
 
 /// `f(args)` where `f` is a value of a function type.

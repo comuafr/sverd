@@ -1,0 +1,4 @@
+pub fn id<T>(x: T) -> T { return x; }
+pub fn twice<T>(x: T) -> T where T: Numeric { return x + x; }
+pub fn apply(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+pub fn local() -> i32 { return apply(twice, 4); }

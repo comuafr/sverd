@@ -1,0 +1,16 @@
+// generic functions as values: written arguments, expected type, value parameter, in a generic, in a field.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn id<T>(x: T) -> T { return x; }
+fn scale<T, N: isize>(x: T) -> T where T: Numeric { let mut s = T::zero(); for i in 0..N { s = s + x; } return s; }
+fn apply(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+fn applyf(f: fn(f64) -> f64, x: f64) -> f64 { return f(x); }
+fn through<U>(x: U) -> U where U: Numeric { let f = scale::<U, 3>; let g: fn(U) -> U = id; return g(f(x)); }
+struct Ops { f: fn(i32) -> i32 }
+fn main() -> i32 {
+    let f = id::<i32>;
+    let g: fn(i32) -> i32 = id;
+    let o = Ops { f: scale::<i32, 2> };
+    let a = apply(id::<i32>, 1) + f(2) + apply(id, 3) + g(4) + (o.f)(5);
+    unsafe { printf("%d %g %d %g\n", a, applyf(scale::<f64, 4>, 0.5), through(7), through(0.5)); }
+    return 0;
+}

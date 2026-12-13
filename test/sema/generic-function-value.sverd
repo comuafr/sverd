@@ -1,0 +1,26 @@
+// A generic function used as a value (plan §3.8): one of its instances,
+// from written type arguments or from the expected function type.
+// RUN: %sverdc --verify %s
+
+fn id<T>(x: T) -> T { return x; }                        // expected-note 2 {{declared here}}
+fn plain(x: i32) -> i32 { return x; }
+fn num<T>(x: T) -> T where T: Numeric { return x; }      // expected-note {{the constraint is here}}
+struct S { a: i32 }
+struct P<T> { a: T }
+impl<T> P<T> { fn get(p: P<T>) -> T { return p.a; } }
+fn two<A, B>(a: A) -> B { return two::<A, B>(a); }       // expected-note {{declared here}}
+
+fn main() -> i32 {
+    let a = id;                        // expected-error {{cannot deduce the type parameter 'T' of 'id'; write it, as in 'id::<...>'}}
+    let b = plain::<i32>;              // expected-error {{'plain' is not a generic function: it takes no type arguments}}
+    let c = num::<S>;                  // expected-error {{'S' does not satisfy 'T: Numeric', which 'num' requires}}
+    let d: fn(f64) -> i32 = id;        // expected-error {{expected 'fn(f64) -> i32', found 'fn(f64) -> f64'}}
+    let e = id::<i32, i32>;            // expected-error {{'id' takes 1 type argument, 2 given}}
+    let f: fn(i32) -> f64 = two::<i32>;
+    let g = two::<i32>;                // expected-error {{cannot deduce the type parameter 'B' of 'two'; write it, as in 'two::<...>'}}
+    let h: i32 = id::<i32>;            // expected-error {{expected 'i32', found 'fn(i32) -> i32'}}
+    let i = P::get;                    // expected-error {{'P::get' is not a value}}
+    let ok = id::<S>;
+    let k: fn(f32) -> f32 = num;
+    return 0;
+}

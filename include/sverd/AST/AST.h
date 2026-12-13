@@ -198,6 +198,8 @@ public:
   VarDecl *Var = nullptr;
   /// Set by Sema when the name is a function used as a value.
   FunctionDecl *Fn = nullptr;
+  /// What the type parameters of a generic Fn stand for.
+  std::vector<Type *> FnTypeArgs;
   /// Set by Sema when the name is a constant.
   ConstDecl *Const = nullptr;
   /// Set by Sema when the name is a value parameter of the generic around.
@@ -222,6 +224,8 @@ public:
   EnumDecl *Enum = nullptr;
   /// Set by Sema when the path is a function used as a value.
   FunctionDecl *Fn = nullptr;
+  /// What the type parameters of a generic Fn stand for.
+  std::vector<Type *> FnTypeArgs;
   /// Set by Sema when the path is a constant of a module: `geom::N`.
   ConstDecl *Const = nullptr;
   unsigned Variant = 0;
