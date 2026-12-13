@@ -1,0 +1,15 @@
+// destructor of a generic struct that has a where clause: it calls what the concept gives.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Named<T> { fn tag(x: &T) -> i32; }
+fn tag(x: &i32) -> i32 { return *x; }
+fn tag(x: &f64) -> i32 { return 64; }
+struct Loud<T> where T: Named { v: T }
+fn drop<T>(l: &mut Loud<T>) where T: Named { unsafe { printf("drop %d\n", tag(&l.v)); } }
+struct Num<T> where T: Numeric { v: T }
+fn drop<T>(n: &mut Num<T>) where T: Numeric { let z = n.v + T::zero(); unsafe { printf("num\n"); } }
+fn main() -> i32 {
+    let a = Loud::<i32> { v: 7 };
+    let b = Loud::<f64> { v: 1.0 };
+    let c = Num::<i8> { v: 1 };
+    return 0;
+}

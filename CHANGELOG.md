@@ -1595,3 +1595,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Rien de connu. Non essayé : une lambda dans un `parallel for` d'un générique, et sous `[[pure]]`.
+
+### Tour 86 : clause `where` sur le destructeur d'un struct générique
+
+**Demandé** : suite de l'option 1 (M3).
+
+**Fait** :
+- Le destructeur d'un struct générique peut porter une clause `where` (concepts, `Copy`) tant qu'elle ne demande rien de plus que celle du struct : un struct à clause `where` a donc son destructeur, qui appelle ce que ses concepts donnent (D63 complété ; §13, point 47, c).
+- Tests : `test/sema/generic-destructor.sverd` étendu, `test/exec/generic-destructor-where.sverd`, torture `execute/gen-destructor-where` ; `reject/ice-dtorgen2` adapté.
+
+**Écarts** :
+- Une condition sur une valeur (`where N > 0`) ou un `fn(...)` restent refusés sur ce destructeur.

@@ -750,10 +750,35 @@ void Sema::declareDestructor(FunctionDecl *F) {
                                  : ""));
       return;
     }
-    if (!F->Where.empty()) {
-      Diags.error(F->Loc, "a 'where' clause on the destructor of a generic "
-                          "struct is not supported yet");
-      return;
+    // Its `where` clause asks nothing that the struct does not: every
+    // instance has the destructor.
+    for (const WherePredicate &W : F->Where)
+      if (W.Cond || (W.Bound && W.Bound->K == TypeRepr::Function)) {
+        Diags.error(W.Loc, "a condition or a 'fn(...)' constraint on the "
+                           "destructor of a generic struct is not supported "
+                           "yet");
+        return;
+      }
+    for (size_t I = 0; I != F->Generics.size(); ++I) {
+      const TypeParamType *Own = F->Generics[I].Ty, *Its = G->Generics[I].Ty;
+      std::vector<ConceptDecl *> Has;
+      bool Copy = Its->isCopy();
+      for (const ConstraintEnv::Bound &B : Env.concepts(Its))
+        conceptClosure(B.Concept, Has, Copy);
+      std::string More;
+      for (const ConstraintEnv::Bound &B : Env.concepts(Own))
+        if (!llvm::is_contained(Has, B.Concept))
+          More = B.Concept->Name.str();
+      if (More.empty() && Own->isCopy() && !Copy)
+        More = "Copy";
+      if (!More.empty()) {
+        Diags.error(F->Loc, "the destructor of '" + G->Name + "' asks '" +
+                                F->Generics[I].Name + ": " + More +
+                                "', which the struct does not: every "
+                                "instance must have the destructor");
+        Diags.note(G->Loc, "the struct is declared here");
+        return;
+      }
     }
     Of = G;
   }

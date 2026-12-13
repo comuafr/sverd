@@ -5,14 +5,21 @@
 struct Box<T> { p: *mut T }
 struct Two<A, B> { a: A, b: B }
 struct Plain { n: i32 }
-struct W<T> { x: T }
+struct W<T> { x: T }                         // expected-note {{the struct is declared here}}
 struct V<T> { x: T }
 struct Arr<T, N: isize> { v: [N]T }
 
 fn drop(b: &mut Box<i32>) { }            // expected-error {{a destructor for 'Box<i32>', an instance of a generic struct, is not supported yet: the destructor of a generic struct is that of every instance, 'fn drop<...>(x: &mut Box<T>)'}}
 fn drop<A, B>(t: &mut Two<B, A>) { }     // expected-error {{a destructor for 'Two<B, A>', an instance of a generic struct, is not supported yet: the destructor of a generic struct is that of every instance, 'fn drop<...>(x: &mut Two<A, B>)'}}
 fn drop<T>(p: &mut Plain) { }            // expected-error {{a destructor for 'Plain', with parameters of its own, is not supported yet}}
-fn drop<T>(w: &mut W<T>) where T: Copy { }   // expected-error {{a 'where' clause on the destructor of a generic struct is not supported yet}}
+fn drop<T>(w: &mut W<T>) where T: Copy { }   // expected-error {{the destructor of 'W' asks 'T: Copy', which the struct does not: every instance must have the destructor}}
+concept Named<T> { fn tag(x: &T) -> i32; }
+struct Asks<T> { v: T }                      // expected-note {{the struct is declared here}}
+fn drop<T>(a: &mut Asks<T>) where T: Named { }   // expected-error {{the destructor of 'Asks' asks 'T: Named', which the struct does not: every instance must have the destructor}}
+struct Cond<T, N: isize> { v: [N]T }
+fn drop<T, N: isize>(c: &mut Cond<T, N>) where N > 0 { }   // expected-error {{a condition or a 'fn(...)' constraint on the destructor of a generic struct is not supported yet}}
+struct Has<T> where T: Named { v: T }
+fn drop<T>(h: &mut Has<T>) where T: Named { }
 fn drop<T>(v: &mut V<T>) { }             // expected-note {{previous declaration is here}}
 fn drop<U>(v: &mut V<U>) { }             // expected-error {{redefinition of function 'drop'}}
 fn drop<T, N: isize>(a: &mut Arr<T, N>) { }
