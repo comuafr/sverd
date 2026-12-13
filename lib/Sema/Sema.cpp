@@ -4411,7 +4411,9 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
           return false;
         return llvm::all_of(*Inner, [&](Type *A) { return Self(Self, A); });
       };
-      if (!ForGeneric || !Plain(Plain, I->ForTy)) {
+      // `impl<T> C<T> for T`: every type that satisfies its `where`.
+      bool ForAll = isa<TypeParamType>(I->ForTy);
+      if (!ForAll && (!ForGeneric || !Plain(Plain, I->ForTy))) {
         Diags.error(I->ForRepr->Loc,
                     "a generic impl of a concept for " + quote(I->ForTy) +
                         " is not supported yet: it is for an instance of a "
@@ -4457,7 +4459,20 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                               "both must see it");
       continue;
     }
-    if (ForGeneric) {
+    if (I->isGeneric()) {
+      // An impl for every type cannot ask the concept itself of the type.
+      if (auto *TP = dyn_cast<TypeParamType>(I->ForTy)) {
+        std::vector<ConceptDecl *> Asked;
+        bool Copy = false;
+        for (const ConstraintEnv::Bound &B : Env.concepts(TP))
+          conceptClosure(B.Concept, Asked, Copy);
+        if (llvm::is_contained(Asked, C)) {
+          Diags.error(I->Loc, "the impl of '" + C->Name + "' for every type " +
+                                  quote(I->ForTy) + " cannot require '" +
+                                  C->Name + "' of that type");
+          continue;
+        }
+      }
       // No specialization: two impls of a concept never have a type in
       // common.
       std::vector<ConceptImplDecl *> &Others =
@@ -4543,6 +4558,25 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
   // One impl per type: that of every instance of a struct leaves no room
   // for that of one of them.
   for (ConceptImplDecl *I : TU.ConceptImpls) {
+    // And that of every type, `impl<T> C<T> for T`, for no other at all.
+    if (I->Concept)
+      if (auto All = Ctx.GenericImpls.find({I->Concept, nullptr});
+          All != Ctx.GenericImpls.end() && !All->second.empty() &&
+          All->second[0] != I) {
+        const ConceptImplDecl *Over = All->second[0];
+        Diags.error(I->Loc, "'" + I->Concept->Name +
+                                "' already has an impl for " + quote(I->ForTy) +
+                                ": that of every type " + quote(Over->ForTy));
+        Diags.note(Over->Loc, "the generic impl is here");
+        const std::vector<Type *> *Unused = nullptr;
+        if (I->isGeneric())
+          llvm::erase(Ctx.GenericImpls[{I->Concept, ASTContext::instanceOf(
+                                                        I->ForTy, Unused)}],
+                      I);
+        ConceptImpls.erase({I->Concept, I->ForTy});
+        I->Concept = nullptr;
+        continue;
+      }
     const std::vector<Type *> *Args = nullptr;
     const void *Generic = I->Concept && !I->isGeneric()
                               ? ASTContext::instanceOf(I->ForTy, Args)
@@ -4814,6 +4848,24 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
                      SourceLoc &WhyLoc) {
   if (C->Unsupported || X->isError())
     return true; // said already
+  // Two impls for every type that ask each other's concept.
+  struct Guard {
+    std::set<std::pair<const ConceptDecl *, Type *>> &Set;
+    std::pair<const ConceptDecl *, Type *> Key;
+    bool Fresh;
+    Guard(std::set<std::pair<const ConceptDecl *, Type *>> &Set,
+          const ConceptDecl *C, Type *X)
+        : Set(Set), Key(C, X), Fresh(Set.insert(Key).second) {}
+    ~Guard() {
+      if (Fresh)
+        Set.erase(Key);
+    }
+  } Once(Satisfying, C, X);
+  if (!Once.Fresh) {
+    Why = "telling whether " + quote(X) + " satisfies '" + C->Name.str() +
+          "' asks the same question again";
+    return false;
+  }
   if (auto *TP = dyn_cast<TypeParamType>(X)) {
     std::vector<ConceptDecl *> Has;
     bool Copy = false;
@@ -4821,6 +4873,20 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
       conceptClosure(B.Concept, Has, Copy);
     if (llvm::is_contained(Has, C))
       return true;
+    // Or by the impl of every type, when the parameter has what it asks.
+    TypeMap AllMap;
+    if (ConceptImplDecl *GI = Ctx.genericImplFor(C, X, AllMap);
+        GI && GI->Concept) {
+      const GenericParam &P = GI->Generics[0];
+      bool Holds = !P.Ty->isCopy() || TP->isCopy();
+      for (const ConstraintEnv::Bound &B : Env.concepts(P.Ty)) {
+        std::string Inner;
+        SourceLoc InnerLoc;
+        Holds = Holds && satisfies(X, B.Concept, Inner, InnerLoc);
+      }
+      if (Holds)
+        return true;
+    }
     Why = "a type parameter satisfies a concept with a constraint such as "
           "'where " +
           X->str() + ": " + C->Name.str() + "'";

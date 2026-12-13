@@ -305,6 +305,8 @@ class Sema {
   /// The concepts of the prelude (`Zero`, `Numeric`), which a program may
   /// declare again: its own then has the name, except for the prelude.
   std::map<llvm::StringRef, ConceptDecl *> PreludeConcepts;
+  /// The questions `satisfies` is answering, innermost last.
+  std::set<std::pair<const ConceptDecl *, Type *>> Satisfying;
   ConceptDecl *findConcept(llvm::StringRef Name, SourceLoc From);
   void resolveFields(StructDecl *S);
   void resolvePayloads(EnumDecl *E);

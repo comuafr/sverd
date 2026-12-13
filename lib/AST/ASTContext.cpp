@@ -551,6 +551,13 @@ bool ASTContext::patternsOverlap(Type *A, Type *B) {
 
 ConceptImplDecl *ASTContext::genericImplFor(const ConceptDecl *C, Type *X,
                                             TypeMap &Map) {
+  // `impl<T> C<T> for T`: the impl of every type, and the only one.
+  if (auto All = GenericImpls.find({C, nullptr});
+      All != GenericImpls.end() && !All->second.empty()) {
+    Map.clear();
+    Map[llvm::cast<TypeParamType>(All->second[0]->ForTy)] = X;
+    return All->second[0];
+  }
   const std::vector<Type *> *Args = nullptr;
   const void *Generic = instanceOf(X, Args);
   if (!Generic)

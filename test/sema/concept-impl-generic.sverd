@@ -28,7 +28,6 @@ impl Zero<Pair<f64>> for Pair<f64> { // expected-error {{'Zero' already has an i
 
 // ---- For instances of a generic struct or enum (partial forms: concept-impl-partial.sverd).
 
-impl<T> Zero<T> for T { } // expected-error {{a generic impl of a concept for 'T' is not supported yet: it is for an instance of a generic struct or enum, as in 'impl<T> Zero<S<T>> for S<T>'}}
 
 // ---- It gives every requirement.
 

@@ -1,0 +1,21 @@
+// An impl of a concept for every type that is Numeric: called for i32, f64, isize and a struct, directly and from a generic that only says Numeric.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct V2 { x: f64, y: f64 }
+fn operator+(a: V2, b: V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; }
+fn operator*(a: V2, b: V2) -> V2 { return V2 { x: a.x * b.x, y: a.y * b.y }; }
+impl Zero<V2> for V2 { fn zero() -> V2 { return V2 { x: 0.0, y: 0.0 }; } }
+
+concept Square<T> { fn square(x: T) -> T; fn twice(x: T) -> T; }
+impl<T> Square<T> for T where T: Numeric {
+    fn square(x: T) -> T { return x * x; }
+    fn twice(x: T) -> T { return x + x; }
+}
+fn fourth<U>(x: U) -> U where U: Square { return square(square(x)); }
+fn double<U>(x: U) -> U where U: Square { return twice(x); }
+fn both<U>(x: U) -> U where U: Numeric { return double(fourth(x)); }
+
+fn main() -> i32 {
+    let v = both(V2 { x: 2.0, y: 3.0 });
+    unsafe { printf("%d %g %g %g %ld\n", fourth(3i32), both(1.5), v.x, v.y, double(7)); }
+    return 0;
+}

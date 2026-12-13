@@ -1,0 +1,8 @@
+concept A<T> { fn fa(x: T) -> T; }
+concept B<T> { fn fb(x: T) -> T; }
+impl<T> A<T> for T where T: B { fn fa(x: T) -> T { return x; } }
+impl<T> B<T> for T where T: A { fn fb(x: T) -> T { return x; } }
+fn ua<U>(x: U) -> U where U: A { return fa(x); }
+fn g<U>(x: U) -> U { return ua(x); }
+fn main() -> i32 { return ua(1i32); }
+// error: telling whether 'i32' satisfies 'A' asks the same question again

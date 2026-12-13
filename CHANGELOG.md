@@ -1459,3 +1459,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Option 1 non finie : `impl<T> C<T> for T`, la fonction générique dans un `impl` de concept (qui demande l'exigence générique) et la satisfaction structurelle d'un type construit sur un paramètre restent « not supported yet ». Chacun pose une question de cohérence (recouvrement des `impl`) qui revient à l'auteur.
 - `bench/run.py` n'a pas été lancé (pas de mesure sur le VPS) : seule la compilation des trois noyaux a été vérifiée.
 - Choix faits sans l'auteur (§13, point 42), dont le masquage d'un concept du prélude par celui du programme.
+
+### Tour 75 : `impl<T> C<T> for T`
+
+**Demandé** : « option 1 » : finir les manques de M3 laissés au tour précédent.
+
+**Fait** :
+- `impl<T> C<T> for T where ...` (D59, PROPOSITION) : l'`impl` d'un concept pour tout type qui satisfait sa clause. Seul `impl` de son concept ; vu aussi depuis un générique dont le paramètre a ce que la clause demande ; fonctionne entre modules et avec `--build-dir`.
+- Garde contre deux tels `impl` qui se demandent l'un l'autre.
+- Tests : `test/sema/concept-impl-all.sverd`, `test/exec/concept-impl-all.sverd`, torture `execute/gen-concept-impl-all`, `reject/gen-concept-impl-all-cycle`, `modules/gen-concept-impl-all`.
+
+**Écarts** :
+- Règle de recouvrement choisie sans l'auteur (§13, point 43) : pas de spécialisation, pas de repli structurel.
+- Un tel `impl` en erreur fait encore refuser les autres `impl` du concept (messages en cascade).

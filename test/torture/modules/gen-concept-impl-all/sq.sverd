@@ -1,0 +1,3 @@
+pub concept Square<T> { fn square(x: T) -> T; }
+impl<T> Square<T> for T where T: Numeric { fn square(x: T) -> T { return x * x; } }
+pub fn sq<U>(x: U) -> U where U: Square { return square(x); }

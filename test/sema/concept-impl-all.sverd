@@ -1,0 +1,26 @@
+struct Tag { t: i32 }
+struct Pair<T> { a: T, b: T }
+concept Square<T> { fn square(x: T) -> T; }
+impl<T> Square<T> for T where T: Numeric { fn square(x: T) -> T { return x * x; } } // expected-note {{previous impl is here}} expected-note 2 {{the generic impl is here}} expected-note {{the impl of 'Square' for 'T' requires 'T: Numeric', which 'Tag' does not satisfy: there is no 'zero() -> Tag' in an impl of 'Tag'}} expected-note {{the impl of 'Square' for 'T' requires 'T: Numeric', which 'bool' does not satisfy: there is no 'zero() -> bool' in an impl of 'bool'}}
+impl Square<Tag> for Tag { fn square(x: Tag) -> Tag { return x; } } // expected-error {{'Square' already has an impl for 'Tag': that of every type 'T'}}
+impl<T> Square<Pair<T>> for Pair<T> { fn square(x: Pair<T>) -> Pair<T> { return x; } } // expected-error {{'Square' already has an impl for 'Pair<T>': that of every type 'T'}}
+impl<U> Square<U> for U { fn square(x: U) -> U { return x; } } // expected-error {{'Square' already has an impl for 'U': that of 'T', which has types in common with it}}
+
+concept Loop<T> { fn go(x: T) -> T; }
+impl<T> Loop<T> for T where T: Loop { fn go(x: T) -> T { return x; } } // expected-error {{the impl of 'Loop' for every type 'T' cannot require 'Loop' of that type}}
+concept Half<T> { fn a(x: T) -> T; fn b(x: T) -> T; } // expected-note {{required here}}
+impl<T> Half<T> for T { fn a(x: T) -> T { return x; } } // expected-error {{a generic impl gives every requirement of the concept, and this one lacks 'b'}}
+concept Two<T> { fn f(x: T) -> T; }
+impl<T, V> Two<T> for T { fn f(x: T) -> T { return x; } } // expected-error {{the parameter 'V' of the impl is not in 'T': nothing would tell what it is}}
+
+fn sq<U>(x: U) -> U where U: Square { return square(x); } // expected-note 3 {{the constraint is here}}
+fn free<U>(x: U) -> U { return sq(x); } // expected-error {{'U' does not satisfy 'U: Square', which 'sq' requires}} expected-note {{a type parameter satisfies a concept with a constraint such as 'where U: Square'}}
+fn main() -> i32 {
+    let t = sq(Tag { t: 1 }); // expected-error {{'Tag' does not satisfy 'U: Square', which 'sq' requires}}
+    let b = sq(true); // expected-error {{'bool' does not satisfy 'U: Square', which 'sq' requires}}
+    return sq(3i32);
+}
+// RUN: %sverdc --verify %s
+//
+// `impl<T> C<T> for T` (plan §3.9, D59): it is the only impl of its
+// concept, gives every requirement, and cannot ask its own concept.

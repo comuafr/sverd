@@ -1,0 +1,6 @@
+// An impl for every Numeric type, declared in the module of its concept and used from another.
+import sq;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Show<T> { fn code(x: &T) -> i32; }
+struct Mine { v: i32 }
+fn main() -> i32 { unsafe { printf("%d %g\n", sq::sq(5i32), sq::sq(1.5)); } return 0; }
