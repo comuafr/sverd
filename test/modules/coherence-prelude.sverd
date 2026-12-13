@@ -1,0 +1,12 @@
+// RUN: %sverdc --verify -I %S/Inputs %s
+
+// The orphan rule for `Option`, which is of no module of the program
+// (plan §3.9, §3.14): its impl of a concept belongs with the concept.
+
+import shapes;
+
+concept Tag<T> { fn tag(x: &T) -> i32; }
+impl<T> Area<Option<T>> for Option<T> { fn area(x: &Option<T>) -> f64 { return 0.0; } } // expected-error {{an impl of 'Area' for 'Option<T>' belongs in the module of the concept or in that of the type: every module that uses both must see it}}
+impl<T> Tag<Option<T>> for Option<T> { fn tag(x: &Option<T>) -> i32 { return 1; } }
+
+pub fn main() -> i32 { return 0; }

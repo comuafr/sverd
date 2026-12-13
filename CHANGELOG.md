@@ -1264,3 +1264,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Un paramètre sans concept rend le type inéligible, même si l'`impl` ne demande rien (`impl<T> One<Free<T>> for Free<T>` puis `Free<U>` avec `U` libre) : `U` peut être une référence, et un type qui en contient ne satisfait aucun concept (§3.4). `where U: Copy` n'y suffit pas, seule une contrainte de concept le fait. C'est la règle existante appliquée telle quelle, pas un choix nouveau, mais elle surprendra.
 - Toujours refusée : la satisfaction structurelle d'un type dépendant (`[2]U`, ou `Pair<U>` sans `impl` générique). Le message garde « not supported yet » et dit quoi écrire.
 - Les contraintes des types associés d'un `impl` générique sont vérifiées pour chaque type concret et pour un type dépendant vu par `Sema`, pas à la définition de l'`impl`.
+
+### Tour 61 : `impl` générique d'un concept pour un enum générique
+
+**Demandé** : « oui, pousse, puis go pour Option<T> et Result<T> ».
+
+**Fait** :
+- Commit `04179a0` poussé.
+- `impl<T> Show<Option<T>> for Option<T> where T: Show`, `impl<T, E> Show<Result<T, E>> for Result<T, E> where T: Show, E: Show`, et de même pour un enum générique du programme : mêmes règles que pour un struct (D52), instances imbriquées (`Option<Result<f64, i32>>`), `Option<U>` dans un générique.
+- Règle de l'orphelin : `Option` et `Result` n'étant d'aucun module, leur `impl` va dans le module du concept (`test/modules/coherence-prelude.sverd`).
+- Tests : `test/sema/concept-impl-enum.sverd`, `test/exec/concept-impl-enum.sverd`, torture `execute/gen-concept-impl-enum`.
+
+**Écarts** :
+- « Result<T> » : `Result` a deux paramètres ; l'`impl` s'écrit sur les deux (`impl<T, E> ... for Result<T, E>`). La forme partielle `impl<T> C<Result<T, f64>> for Result<T, f64>` reste refusée (« not supported yet »).
+- Conséquence de la règle du tour 60 : avec `impl<T, E> Zero<Result<T, E>> ... where T: Zero`, `Result<U, V>` dans un générique est refusé tant que `V` n'a pas de concept, alors que `Result<f64, Res>` concret est accepté.
+- Le prélude lui-même ne donne aucun `impl` de concept à `Option` ni à `Result` (il ne déclare aucun concept hors `Clone`) : rien n'a été ajouté au prélude.

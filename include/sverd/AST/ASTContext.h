@@ -151,11 +151,15 @@ public:
   /// §3.9, coherence): Sema fills it, monomorphisation reads it.
   std::map<std::pair<const ConceptDecl *, const Type *>, std::vector<Witness>>
       Witnesses;
-  /// `impl<T> C<S<T>> for S<T>`, by concept and generic struct: Sema fills
-  /// it. A generic impl gives every requirement, so the witnesses of an
-  /// instance that only monomorphisation meets (`Pair<U>` in a generic)
-  /// are made from it then.
-  std::map<std::pair<const ConceptDecl *, const StructDecl *>,
+  /// The generic struct or enum the type \p T is an instance of, with its
+  /// arguments; null for any other type.
+  static const void *instanceOf(const Type *T,
+                                const std::vector<Type *> *&Args);
+  /// `impl<T> C<S<T>> for S<T>`, by concept and generic struct or enum
+  /// (instanceOf): Sema fills it. A generic impl gives every requirement, so
+  /// the witnesses of an instance that only monomorphisation meets (`Pair<U>`
+  /// in a generic) are made from it then.
+  std::map<std::pair<const ConceptDecl *, const void *>,
            const ConceptImplDecl *>
       GenericImpls;
   /// The witnesses of \p C for \p X: those Sema found, else those of the

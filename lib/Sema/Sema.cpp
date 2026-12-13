@@ -4220,24 +4220,24 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                                "> for " + I->ForTy->str() + "'");
       continue;
     }
-    // A generic impl is that of every instance of a generic struct.
-    const StructDecl *ForGeneric = nullptr;
+    // A generic impl is that of every instance of a generic struct or
+    // enum.
+    const void *ForGeneric = nullptr;
     if (I->isGeneric()) {
-      auto *ST = dyn_cast<StructType>(I->ForTy);
-      bool Whole = ST && ST->getDecl()->GenericOf &&
-                   ST->getDecl()->TypeArgs.size() == I->Generics.size();
+      const std::vector<Type *> *Args = nullptr;
+      ForGeneric = ASTContext::instanceOf(I->ForTy, Args);
+      bool Whole = ForGeneric && Args->size() == I->Generics.size();
       for (const GenericParam &P : I->Generics)
-        Whole = Whole && llvm::count(ST->getDecl()->TypeArgs, P.Ty) == 1;
+        Whole = Whole && llvm::count(*Args, P.Ty) == 1;
       if (!Whole) {
         Diags.error(I->ForRepr->Loc,
                     "a generic impl of a concept for " + quote(I->ForTy) +
                         " is not supported yet: it is for a generic struct "
-                        "with the parameters of the impl, each once, as in "
-                        "'impl<T> " +
+                        "or enum with the parameters of the impl, each once, "
+                        "as in 'impl<T> " +
                         C->Name + "<S<T>> for S<T>'");
         continue;
       }
-      ForGeneric = ST->getDecl()->GenericOf;
     } else if (I->ForTy->hasBorrow()) {
       Diags.error(I->ForRepr->Loc, "a type that holds a reference or a view "
                                    "satisfies no concept");
@@ -4326,11 +4326,13 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
   // One impl per type: that of every instance of a struct leaves no room
   // for that of one of them.
   for (ConceptImplDecl *I : TU.ConceptImpls) {
-    auto *ST = I->Concept && !I->isGeneric() ? dyn_cast<StructType>(I->ForTy)
-                                             : nullptr;
-    if (!ST || !ST->getDecl()->GenericOf)
+    const std::vector<Type *> *Args = nullptr;
+    const void *Generic = I->Concept && !I->isGeneric()
+                              ? ASTContext::instanceOf(I->ForTy, Args)
+                              : nullptr;
+    if (!Generic)
       continue;
-    auto It = GenericConceptImpls.find({I->Concept, ST->getDecl()->GenericOf});
+    auto It = GenericConceptImpls.find({I->Concept, Generic});
     if (It == GenericConceptImpls.end())
       continue;
     Diags.error(I->Loc, "'" + I->Concept->Name + "' already has an impl for " +
@@ -4624,9 +4626,9 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
   // struct, whose `where` clause is checked on the arguments below. The
   // witnesses are made at monomorphisation (ASTContext::witnessesOf).
   if (X->isDependent()) {
-    auto *ST = dyn_cast<StructType>(X);
-    if (!ST || !ST->getDecl()->GenericOf ||
-        !GenericConceptImpls.count({C, ST->getDecl()->GenericOf})) {
+    const std::vector<Type *> *Args = nullptr;
+    const void *Generic = ASTContext::instanceOf(X, Args);
+    if (!Generic || !GenericConceptImpls.count({C, Generic})) {
       Why = "telling whether a type made with a type parameter satisfies a "
             "concept is not supported yet, except by a generic impl, as in "
             "'impl<T> " +
@@ -4674,20 +4676,20 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
   // `impl<T> C<S<T>> for S<T>`: the impl of this instance, when what its
   // `where` clause asks of the arguments holds.
   std::vector<Type *> ImplArgs;
-  if (auto *ST = dyn_cast<StructType>(X); !Impl && ST)
-    if (auto G = GenericConceptImpls.find({C, ST->getDecl()->GenericOf});
-        ST->getDecl()->GenericOf && G != GenericConceptImpls.end()) {
+  const std::vector<Type *> *XArgs = nullptr, *Pattern = nullptr;
+  if (const void *Generic = ASTContext::instanceOf(X, XArgs); !Impl && Generic)
+    if (auto G = GenericConceptImpls.find({C, Generic});
+        G != GenericConceptImpls.end()) {
       ConceptImplDecl *GI = G->second;
       // Said: a use of the concept with this type says no more than that.
       if (!GI->Concept)
         return Fail("the impl of '" + C->Name.str() + "' for " +
                         quote(GI->ForTy) + " has an error",
                     GI->Loc);
-      const StructDecl *Pattern = cast<StructType>(GI->ForTy)->getDecl();
+      ASTContext::instanceOf(GI->ForTy, Pattern);
       TypeMap ImplMap;
-      for (size_t I = 0; I != Pattern->TypeArgs.size(); ++I)
-        ImplMap[cast<TypeParamType>(Pattern->TypeArgs[I])] =
-            ST->getDecl()->TypeArgs[I];
+      for (size_t I = 0; I != Pattern->size(); ++I)
+        ImplMap[cast<TypeParamType>((*Pattern)[I])] = (*XArgs)[I];
       for (const GenericParam &P : GI->Generics) {
         Type *A = ImplMap[P.Ty];
         ImplArgs.push_back(A);

@@ -466,18 +466,18 @@ const std::vector<Witness> *ASTContext::witnessesOf(const ConceptDecl *C,
                                                     Type *X) {
   if (auto It = Witnesses.find({C, X}); It != Witnesses.end())
     return &It->second;
-  auto *ST = llvm::dyn_cast<StructType>(X);
-  if (!ST || !ST->getDecl()->GenericOf)
+  const std::vector<Type *> *Mine = nullptr, *Pattern = nullptr;
+  const void *Generic = instanceOf(X, Mine);
+  if (!Generic)
     return nullptr;
-  auto G = GenericImpls.find({C, ST->getDecl()->GenericOf});
+  auto G = GenericImpls.find({C, Generic});
   if (G == GenericImpls.end() || !G->second->Concept)
     return nullptr;
   const ConceptImplDecl *GI = G->second;
-  const StructDecl *Pattern = llvm::cast<StructType>(GI->ForTy)->getDecl();
+  instanceOf(GI->ForTy, Pattern);
   TypeMap Map;
-  for (size_t I = 0; I != Pattern->TypeArgs.size(); ++I)
-    Map[llvm::cast<TypeParamType>(Pattern->TypeArgs[I])] =
-        ST->getDecl()->TypeArgs[I];
+  for (size_t I = 0; I != Pattern->size(); ++I)
+    Map[llvm::cast<TypeParamType>((*Pattern)[I])] = (*Mine)[I];
   std::vector<Type *> Args;
   for (const GenericParam &P : GI->Generics)
     Args.push_back(Map[P.Ty]);
@@ -490,4 +490,17 @@ const std::vector<Witness> *ASTContext::witnessesOf(const ConceptDecl *C,
   for (const FunctionDecl *F : GI->Given)
     Found.push_back({F, Witness::Operator, Args});
   return &(Witnesses[{C, X}] = std::move(Found));
+}
+
+const void *ASTContext::instanceOf(const Type *T,
+                                   const std::vector<Type *> *&Args) {
+  if (const auto *S = llvm::dyn_cast<StructType>(T)) {
+    Args = &S->getDecl()->TypeArgs;
+    return S->getDecl()->GenericOf;
+  }
+  if (const auto *E = llvm::dyn_cast<EnumType>(T)) {
+    Args = &E->getDecl()->TypeArgs;
+    return E->getDecl()->GenericOf;
+  }
+  return nullptr;
 }

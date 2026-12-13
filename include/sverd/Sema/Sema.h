@@ -168,9 +168,9 @@ class Sema {
   /// coherence).
   std::map<std::pair<const ConceptDecl *, const Type *>, ConceptImplDecl *>
       ConceptImpls;
-  /// `impl<T> Concept<S<T>> for S<T>`: one per concept and generic struct.
-  std::map<std::pair<const ConceptDecl *, const StructDecl *>,
-           ConceptImplDecl *>
+  /// `impl<T> Concept<S<T>> for S<T>`: one per concept and generic struct
+  /// or enum (ASTContext::instanceOf).
+  std::map<std::pair<const ConceptDecl *, const void *>, ConceptImplDecl *>
       GenericConceptImpls;
   /// The concept being declared: its requirements see its associated
   /// types and those of the concepts it requires.

@@ -1,0 +1,64 @@
+// A generic impl of a concept for a generic enum (plan §3.9): `Option<T>`
+// and `Result<T, E>` of the prelude and an enum of the program, nested in
+// one another, named with a type parameter in a generic.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: Some(3)
+// CHECK-NEXT: None
+// CHECK-NEXT: Err(yes)
+// CHECK-NEXT: Some(Ok(2.5))
+// CHECK-NEXT: Some(1)|None
+// CHECK-NEXT: Some(7)
+// CHECK-NEXT: Some(Some(1.5))
+// CHECK-NEXT: Some(Some(0))
+// CHECK-NEXT: 66 13
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Zero<T> { fn zero() -> T; }
+concept Show<T> { fn show(x: &T) -> i32; }
+impl f64 { fn zero() -> f64 { return 0.0; } }
+impl i32 { fn zero() -> i32 { return 0; } }
+fn show(x: &i32) -> i32 { unsafe { return printf("%d", *x); } }
+fn show(x: &f64) -> i32 { unsafe { return printf("%g", *x); } }
+fn show(x: &bool) -> i32 { if *x { unsafe { return printf("yes"); } } unsafe { return printf("no"); } }
+impl<T> Zero<Option<T>> for Option<T> where T: Zero { fn zero() -> Option<T> { return Option::Some(T::zero()); } }
+impl<T> Show<Option<T>> for Option<T> where T: Show {
+    fn show(x: &Option<T>) -> i32 {
+        match x {
+            Option::Some(v) => { unsafe { printf("Some("); } let n = show(v); unsafe { printf(")"); } return n + 6; }
+            Option::None => { unsafe { return printf("None"); } }
+        }
+    }
+}
+impl<T, E> Show<Result<T, E>> for Result<T, E> where T: Show, E: Show {
+    fn show(x: &Result<T, E>) -> i32 {
+        match x {
+            Result::Ok(v) => { unsafe { printf("Ok("); } let n = show(v); unsafe { printf(")"); } return n + 4; }
+            Result::Err(e) => { unsafe { printf("Err("); } let n = show(e); unsafe { printf(")"); } return n + 5; }
+        }
+    }
+}
+enum Tree<T> { Leaf(T), Two(T, T) }
+impl<T> Show<Tree<T>> for Tree<T> where T: Show {
+    fn show(x: &Tree<T>) -> i32 {
+        match x {
+            Tree::Leaf(v) => { return show(v); }
+            Tree::Two(a, b) => { let n = show(a); unsafe { printf("|"); } return n + 1 + show(b); }
+        }
+    }
+}
+fn line<T>(x: &T) -> i32 where T: Show { let n = show(x); unsafe { printf("\n"); } return n; }
+fn z<T>() -> T where T: Zero { return T::zero(); }
+fn wrapped<U>(x: U) -> i32 where U: Show { let o: Option<U> = Option::Some(x); return line(&o); }
+fn main() -> i32 {
+    let a: Option<i32> = Option::Some(3);
+    let b: Option<f64> = Option::None;
+    let c: Result<i32, bool> = Result::Err(true);
+    let d: Option<Result<f64, i32>> = Option::Some(Result::Ok(2.5));
+    let e: Tree<Option<i32>> = Tree::Two(Option::Some(1), Option::None);
+    let n = line(&a) + line(&b) + line(&c) + line(&d) + line(&e) + wrapped(7i32) + wrapped(Option::Some(1.5));
+    let zz = z::<Option<Option<f64>>>();
+    unsafe { printf("%d %d\n", n, line(&zz)); }
+    return 0;
+}

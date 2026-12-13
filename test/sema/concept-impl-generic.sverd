@@ -28,7 +28,7 @@ impl Zero<Pair<f64>> for Pair<f64> { // expected-error {{'Zero' already has an i
 
 // ---- For every instance of a generic struct, and nothing else yet.
 
-impl<T> Zero<Duo<T, f64>> for Duo<T, f64> { } // expected-error {{a generic impl of a concept for 'Duo<T, f64>' is not supported yet: it is for a generic struct with the parameters of the impl, each once, as in 'impl<T> Zero<S<T>> for S<T>'}}
+impl<T> Zero<Duo<T, f64>> for Duo<T, f64> { } // expected-error {{a generic impl of a concept for 'Duo<T, f64>' is not supported yet: it is for a generic struct or enum with the parameters of the impl, each once, as in 'impl<T> Zero<S<T>> for S<T>'}}
 impl<T> Zero<Duo<T, T>> for Duo<T, T> { } // expected-error {{a generic impl of a concept for 'Duo<T, T>' is not supported yet}}
 impl<T> Zero<T> for T { } // expected-error {{a generic impl of a concept for 'T' is not supported yet}}
 
