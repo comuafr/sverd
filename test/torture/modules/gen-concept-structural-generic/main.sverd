@@ -1,0 +1,8 @@
+// A type of another module satisfies a concept by a generic function there; the instance is made here.
+import shows;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn twice<U>(x: U) -> i32 where U: Show, U: Copy {
+    let p = Pair { a: Pair { a: x, b: x }, b: Pair { a: x, b: x } };
+    return code(&p);
+}
+fn main() -> i32 { unsafe { printf("%d\n", twice(3i32)); } return 0; }

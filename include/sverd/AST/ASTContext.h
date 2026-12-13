@@ -5,6 +5,7 @@
 #include "sverd/AST/Type.h"
 #include "llvm/ADT/StringRef.h"
 #include <deque>
+#include <functional>
 #include <map>
 #include <string>
 #include <tuple>
@@ -151,6 +152,10 @@ public:
   /// §3.9, coherence): Sema fills it, monomorphisation reads it.
   std::map<std::pair<const ConceptDecl *, const Type *>, std::vector<Witness>>
       Witnesses;
+  /// Finds the witnesses of a type no impl covers, as Sema does at a call:
+  /// for the instances of a generic that only knew `Pair<U>` or `[2]U`.
+  /// Set by Sema once the program is checked.
+  std::function<bool(const ConceptDecl *, Type *)> FindWitnesses;
   /// The size and the alignment in bytes of a value of type \p T in
   /// memory, on the 64-bit targets of the compiler: the layout CodeGen
   /// gives it, which checks that both agree. \p T has no type parameter.

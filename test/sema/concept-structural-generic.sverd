@@ -1,0 +1,25 @@
+struct Pair<T> { a: T, b: T }
+struct Trio<T> { a: T, b: T, c: T }
+concept Show<T> { fn show(x: &T) -> i32; } // expected-note {{a type parameter without a concept may be a reference or a view, and a type that holds one satisfies no concept}} expected-note {{there is no 'show(&[3]U) -> i32'}} expected-note {{there is no 'show(&Pair<bool>) -> i32'}}
+fn show(x: &i32) -> i32 { return *x; }
+fn show<V>(x: &Pair<V>) -> i32 where V: Show { return show(&x.a); }
+fn show<V>(x: &Trio<V>) -> i32 { return 1i32; }
+fn show<W>(x: &Trio<W>) -> i32 where W: Copy { return 2i32; } // expected-note {{two generic functions are a 'show(&Trio<i32>) -> i32': an 'impl' says which one counts}}
+fn code<U>(x: &U) -> i32 where U: Show { return show(x); } // expected-note 4 {{the constraint is here}}
+fn free<U>(x: U) -> i32 {
+    let p = Pair { a: x, b: x };
+    return code(&p); // expected-error {{'Pair<U>' does not satisfy 'U: Show', which 'code' requires}}
+}
+fn arr<U>(x: U) -> i32 where U: Show, U: Copy {
+    let a = [x, x, x];
+    return code(&a); // expected-error {{'[3]U' does not satisfy 'U: Show', which 'code' requires}}
+}
+fn main() -> i32 {
+    let b = Pair { a: true, b: false };
+    let t = Trio { a: 1i32, b: 2i32, c: 3i32 };
+    return code(&b) + code(&t); // expected-error {{'Pair<bool>' does not satisfy 'U: Show', which 'code' requires}} expected-error {{'Trio<i32>' does not satisfy 'U: Show', which 'code' requires}}
+}
+// RUN: %sverdc --verify %s
+//
+// Structural satisfaction by a generic function (plan §3.9, D61): what
+// does not satisfy.

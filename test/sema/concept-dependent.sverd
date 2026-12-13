@@ -3,8 +3,8 @@
 // (plan §3.9).
 // RUN: %sverdc --verify %s
 
-concept Zero<T> { fn zero() -> T; }
-concept One<T> { fn one() -> T; }
+concept Zero<T> { fn zero() -> T; } // expected-note {{there is no 'zero() -> Bare<U>' in an impl of 'Bare<U>'}} expected-note {{there is no 'zero() -> [2]U' in an impl of '[2]U'}}
+concept One<T> { fn one() -> T; } // expected-note {{there is no 'one() -> Pair<U>' in an impl of 'Pair<U>'}}
 struct Pair<T> { a: T, b: T }
 struct Box<T> { v: T }
 struct Bare<T> { v: T }
@@ -21,10 +21,10 @@ fn g1<U>() -> Pair<U> { return z::<Pair<U>>(); } // expected-error {{'Pair<U>' d
 fn g2<V>() -> Pair<V> where V: One { return z::<Pair<V>>(); } // expected-error {{'Pair<V>' does not satisfy 'T: Zero', which 'z' requires}}
 fn g3<U>() -> Box<U> where U: Zero { return z::<Box<U>>(); } // expected-error {{'Box<U>' does not satisfy 'T: Zero', which 'z' requires}}
 fn g4<U>() -> Box<U> where U: Zero, U: Copy { return z::<Box<U>>(); }
-fn g5<U>() -> Bare<U> where U: Zero { return z::<Bare<U>>(); } // expected-error {{'Bare<U>' does not satisfy 'T: Zero', which 'z' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet, except by a generic impl, as in 'impl<T> Zero<S<T>> for S<T>'}}
-fn g6<U>() -> Pair<U> where U: Zero { return o::<Pair<U>>(); } // expected-error {{'Pair<U>' does not satisfy 'T: One', which 'o' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet, except by a generic impl, as in 'impl<T> One<S<T>> for S<T>'}}
+fn g5<U>() -> Bare<U> where U: Zero { return z::<Bare<U>>(); } // expected-error {{'Bare<U>' does not satisfy 'T: Zero', which 'z' requires}}
+fn g6<U>() -> Pair<U> where U: Zero { return o::<Pair<U>>(); } // expected-error {{'Pair<U>' does not satisfy 'T: One', which 'o' requires}}
 fn g7<U>() -> Pair<Pair<U>> where U: Zero { return z::<Pair<Pair<U>>>(); }
-fn g8<U>() -> [2]U where U: Zero { return z::<[2]U>(); } // expected-error {{'[2]U' does not satisfy 'T: Zero', which 'z' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet, except by a generic impl, as in 'impl<T> Zero<S<T>> for S<T>'}}
+fn g8<U>() -> [2]U where U: Zero { return z::<[2]U>(); } // expected-error {{'[2]U' does not satisfy 'T: Zero', which 'z' requires}}
 fn g9<U>() -> Free<U> { return o::<Free<U>>(); } // expected-error {{'Free<U>' does not satisfy 'T: One', which 'o' requires}}
 fn g10<U>() -> Free<U> where U: Copy { return o::<Free<U>>(); } // expected-error {{'Free<U>' does not satisfy 'T: One', which 'o' requires}}
 fn g11<U>() -> Free<U> where U: Zero { return o::<Free<U>>(); }

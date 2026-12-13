@@ -1523,6 +1523,13 @@ bool Sema::check(TranslationUnit &TU) {
       preparePredicates(E);
   for (FunctionDecl *F : TU.Functions)
     checkFunction(F);
+  // For the instances of the generics: `Pair<i32>` where the definition
+  // only knew that `Pair<U>` has the functions.
+  Ctx.FindWitnesses = [this](const ConceptDecl *C, Type *X) {
+    std::string Why;
+    SourceLoc WhyLoc;
+    return satisfies(X, const_cast<ConceptDecl *>(C), Why, WhyLoc);
+  };
   return !Diags.hasErrors();
 }
 
@@ -1532,7 +1539,7 @@ bool Sema::check(TranslationUnit &TU) {
 
 Sema::Sema(ASTContext &Ctx, DiagnosticEngine &Diags)
     : Ctx(Ctx), Diags(Diags), ConstLower(new ConstLowering(Ctx)) {}
-Sema::~Sema() = default;
+Sema::~Sema() { Ctx.FindWitnesses = nullptr; }
 
 struct Sema::FreshContext {
   Sema &S;
@@ -4985,11 +4992,10 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
               " whatever its type parameters are; the nearest is that of " +
               quote(G->second[0]->ForTy);
       else
-        Why = "telling whether a type made with a type parameter satisfies a "
-              "concept is not supported yet, except by a generic impl, as in "
-              "'impl<T> " +
-              C->Name.str() + "<S<T>> for S<T>'";
-      return false;
+        Generic = nullptr;
+      // Else by its functions, generic ones, as for any type.
+      if (Generic)
+        return false;
     }
   }
   if (Ctx.Witnesses.count({C, X}))
@@ -5098,7 +5104,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
                           "': " + Inner,
                       B.Loc);
         }
-  if (X->isDependent())
+  if (X->isDependent() && Impl)
     return true;
   for (const FunctionDecl *R : C->Requirements) {
     // What `impl Concept<X> for X` gives comes first.
@@ -5135,6 +5141,11 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
     std::vector<FunctionDecl *> Candidates;
     if (auto It = ImplFunctions.find({X, R->Name}); It != ImplFunctions.end())
       Candidates = It->second;
+    if (const void *G = genericOf(X))
+      if (auto It = GenericImplFunctions.find({G, R->Name});
+          It != GenericImplFunctions.end())
+        Candidates.insert(Candidates.end(), It->second.begin(),
+                          It->second.end());
     if (!isAssociated(R)) {
       // The functions of the module of the type and of that of the
       // concept, whichever module asks; then those seen from here, to say
@@ -5185,6 +5196,51 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
         else if (F != Fn && F->Module != Fn->Module && F->Module && Fn->Module)
           Twice = F;
       }
+    // Else a generic function that has this signature for some arguments,
+    // which satisfy its constraints: `fn show<V>(x: &Pair<V>)` for
+    // `Pair<i32>`, and for `Pair<U>` in a generic.
+    std::vector<Type *> FnArgs;
+    if (!Fn && !Twice && !R->isGeneric())
+      for (const FunctionDecl *F : Candidates) {
+        if (!F->isGeneric() || F->Unsupported || F->IsExternC ||
+            F->IsDestructor || F->ConceptImpl || !F->Ty ||
+            !mayWitness(F->Module, X, C))
+          continue;
+        Deduction D;
+        for (const GenericParam &P : F->Generics)
+          D.Params.push_back(P.Ty);
+        D.Bound.assign(D.Params.size(), nullptr);
+        if (llvm::is_contained(D.Params, nullptr) || !unify(F->Ty, Sig, D) ||
+            llvm::is_contained(D.Bound, nullptr) ||
+            Ctx.substitute(F->Ty, D.map()) != Sig)
+          continue;
+        // Its `where` clause: concepts and `Copy`; a condition or a
+        // callable is not looked at here.
+        bool Holds = llvm::none_of(
+            F->Where, [](const WherePredicate &W) { return W.Cond; });
+        for (size_t I = 0; Holds && I != D.Params.size(); ++I) {
+          Holds = !Env.callable(D.Params[I]) &&
+                  !(D.Params[I]->isCopy() && D.Bound[I]->isMoveOnly());
+          for (const ConstraintEnv::Bound &B : Env.concepts(D.Params[I])) {
+            std::string Inner;
+            SourceLoc InnerLoc;
+            Holds = Holds && satisfies(D.Bound[I], B.Concept, Inner, InnerLoc);
+          }
+        }
+        if (!Holds)
+          continue;
+        if (Fn) {
+          Twice = F;
+          break;
+        }
+        Fn = F;
+        FnArgs = D.Bound;
+      }
+    if (Twice && !FnArgs.empty())
+      return Fail("two generic functions are a '" + R->Name.str() +
+                      Sig->str().substr(2) +
+                      "': an 'impl' says which one counts",
+                  Twice->Loc);
     if (Twice)
       return Fail("both the module of the type and that of the concept have "
                   "a '" +
@@ -5209,8 +5265,11 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
       return Fail("there is no '" + R->Name.str() + Sig->str().substr(2) + "'" +
                       (isAssociated(R) ? " in an impl of " + quote(X) : ""),
                   R->Loc);
-    Found.push_back({Fn});
+    Found.push_back({Fn, Witness::Operator, FnArgs});
   }
+  // The witnesses are those of each instance.
+  if (X->isDependent())
+    return true;
   Ctx.Witnesses[{C, X}] = std::move(Found);
   return true;
 }

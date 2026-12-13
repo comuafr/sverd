@@ -12,7 +12,7 @@ struct Buf { p: *u8 }
 fn drop(b: &mut Buf) { }
 extern "C" { fn fabs(x: f64) -> f64; }
 
-concept Zero<T> { fn zero() -> T; } // expected-note 2 {{there is no 'zero() -> P' in an impl of 'P'}} expected-note {{there is no 'zero() -> isize' in an impl of 'isize'}} expected-note {{there is no 'zero() -> bool' in an impl of 'bool'}}
+concept Zero<T> { fn zero() -> T; } // expected-note 2 {{there is no 'zero() -> P' in an impl of 'P'}} expected-note {{there is no 'zero() -> isize' in an impl of 'isize'}} expected-note {{there is no 'zero() -> bool' in an impl of 'bool'}} expected-note {{there is no 'zero() -> Pair<U>' in an impl of 'Pair<U>'}}
 concept Numeric<T> requires Copy<T>, Zero<T> { // expected-note {{previous definition is here}} expected-note {{a type that holds a reference or a view satisfies no concept}}
   fn operator+(a: T, b: T) -> T; // expected-note {{candidate: fn(T, T) -> T}} expected-note {{there is no 'operator+(Q, Q) -> Q'}}
 }
@@ -44,7 +44,7 @@ fn d6<T>(a: T) -> T where T: Numeric { return a + 1.0; } // expected-error {{no 
 fn d7<T>(a: T) -> f64 where T: Shape { return area(a); } // expected-error {{expected '&T', found 'T'}}
 fn d8<T, U>(a: T, b: U) -> U where T: Numeric { return twice(b); } // expected-error {{'U' does not satisfy 'T: Copy', which 'twice' requires}} expected-note {{a type parameter is 'Copy' with a constraint such as 'where U: Copy'}}
 fn d9<T, U>(a: T, b: U) -> U where T: Numeric, U: Copy { return twice(b); } // expected-error {{'U' does not satisfy 'T: Numeric', which 'twice' requires}} expected-note {{a type parameter satisfies a concept with a constraint such as 'where U: Numeric'}}
-fn d10<U>(p: Pair<U>) -> Pair<U> where U: Numeric { return twice(p); } // expected-error {{'Pair<U>' does not satisfy 'T: Numeric', which 'twice' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet, except by a generic impl, as in 'impl<T> Numeric<S<T>> for S<T>'}}
+fn d10<U>(p: Pair<U>) -> Pair<U> where U: Numeric { return twice(p); } // expected-error {{'Pair<U>' does not satisfy 'T: Numeric', which 'twice' requires}}
 fn d11<T>(a: T) -> T where T: Zero { return zero(); } // expected-error {{expected 'T', found 'P'}}
 fn d12<T>(a: T) -> T where T: Shape { return U::unit(); } // expected-error {{unknown type 'U'}}
 

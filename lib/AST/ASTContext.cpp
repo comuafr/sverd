@@ -469,7 +469,14 @@ const std::vector<Witness> *ASTContext::witnessesOf(const ConceptDecl *C,
     return &It->second;
   TypeMap Map;
   const ConceptImplDecl *GI = genericImplFor(C, X, Map);
-  if (!GI || !GI->Concept)
+  if (!GI) {
+    // By its functions, which only Sema knows how to find.
+    if (!X->isDependent() && FindWitnesses && FindWitnesses(C, X))
+      if (auto It = Witnesses.find({C, X}); It != Witnesses.end())
+        return &It->second;
+    return nullptr;
+  }
+  if (!GI->Concept)
     return nullptr;
   std::vector<Type *> Args;
   for (const GenericParam &P : GI->Generics)

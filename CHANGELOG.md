@@ -1486,3 +1486,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Pas de contrainte sur les paramètres propres (ni dans l'exigence, ni dans la fonction qui la satisfait), pas d'opérateur générique.
 - Les messages écrivent la signature requise sans ses paramètres (`fold(&A, R, ...)`, pas `fold<R>(...)`).
 - Reste de l'option 1 : la satisfaction structurelle d'un type construit sur un paramètre.
+
+### Tour 77 : satisfaction structurelle par une fonction générique
+
+**Demandé** : fin de l'option 1.
+
+**Fait** :
+- Une fonction générique satisfait une exigence (D61, PROPOSITION) : `fn show<V>(x: &Pair<V>) -> i32 where V: Show` fait de `Pair<i32>` un `Show`. Dans un générique, `Pair<U>` et `[2]U` satisfont le concept d'après les contraintes de `U` ; les témoins de chaque instance sont cherchés à la monomorphisation (`ASTContext::FindWitnesses`), entre modules et avec `--build-dir` aussi.
+- Les fonctions d'un `impl<T> S<T>` comptent pour une exigence appelée `T::nom`.
+- Tests : `test/sema/concept-structural-generic.sverd`, `test/exec/concept-structural-generic.sverd`, torture `execute/` et `modules/gen-concept-structural-generic`.
+
+**Écarts** :
+- Une instance peut prendre un témoin non générique plus précis que celui vu à la définition (§13, point 45, c).
+- Quand la fonction générique existe mais que sa clause ne tient pas, le message dit seulement qu'il n'y a pas de fonction de cette signature.
+- Les six manques de M3 de l'option 1 sont traités ; le §3.9 liste encore d'autres « pas encore là » (concept à plusieurs paramètres, `T::Real::zero()`, lambda dans un générique, etc.), hors de cette liste.

@@ -1,0 +1,43 @@
+// Structural satisfaction by a generic function (plan §3.9, D61):
+// `fn show<V>(x: &Pair<V>) where V: Show` makes `Pair<i32>` a `Show`, and
+// `Pair<U>` or `[2]U` in a generic whose `U` is one; the instances find
+// their witnesses when they are made.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: 304 721 515 20402 10201
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Pair<T> { a: T, b: T }
+concept Show<T> { fn show(x: &T) -> i32; }
+concept Unit<T> { fn unit() -> T; }
+fn show(x: &i32) -> i32 { return *x; }
+fn show(x: &f64) -> i32 { return (*x * 10.0) as i32; }
+// Generic functions as witnesses.
+fn show<V>(x: &Pair<V>) -> i32 where V: Show { return show(&x.a) * 100i32 + show(&x.b); }
+fn show<V>(x: &[2]V) -> i32 where V: Show { return show(&x[0]) + show(&x[1]); }
+impl i32 { fn unit() -> i32 { return 1i32; } }
+impl<T> Pair<T> where T: Unit { fn unit() -> Pair<T> { return Pair { a: T::unit(), b: T::unit() }; } }
+
+fn code<U>(x: &U) -> i32 where U: Show { return show(x); }
+// The definition only knows `Pair<U>` and `[2]U`.
+fn twice<U>(x: U) -> i32 where U: Show, U: Copy {
+    let p = Pair { a: x, b: x };
+    let a = [x, x];
+    return code(&p) + code(&a);
+}
+fn nested<U>(x: U) -> i32 where U: Show, U: Copy {
+    let p = Pair { a: Pair { a: x, b: x }, b: Pair { a: x, b: x } };
+    return code(&p);
+}
+fn units<U>() -> Pair<Pair<U>> where U: Unit { return make::<Pair<Pair<U>>>(); }
+fn make<W>() -> W where W: Unit { return W::unit(); }
+
+fn main() -> i32 {
+    let p = Pair { a: 3i32, b: 4i32 };
+    let u = units::<i32>();
+    unsafe {
+        printf("%d %d %d %d %d\n", code(&p), twice(7i32), twice(0.5), nested(2i32), code(&u));
+    }
+    return 0;
+}

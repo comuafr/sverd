@@ -1044,11 +1044,14 @@ int compile(Options O, const char *Argv0) {
   }
 
   // Sema needs a syntactically valid tree.
+  // It lives until the instances are made: the monomorphisation asks it
+  // for the witnesses of the types it meets (ASTContext::FindWitnesses).
+  std::optional<Sema> S;
   if (!Diags.hasErrors()) {
-    Sema S(Ctx, Diags);
-    S.WarnTemporary = O.WarnTemporary;
-    S.WarnArrayCopy = O.WarnArrayCopy;
-    S.check(TU);
+    S.emplace(Ctx, Diags);
+    S->WarnTemporary = O.WarnTemporary;
+    S->WarnArrayCopy = O.WarnArrayCopy;
+    S->check(TU);
   }
   // Moves are checked on the HIR, where the destructions are inserted too.
   hir::Module HIR;

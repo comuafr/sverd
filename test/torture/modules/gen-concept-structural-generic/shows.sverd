@@ -1,0 +1,5 @@
+pub struct Pair<T> { pub a: T, pub b: T }
+pub concept Show<T> { fn show(x: &T) -> i32; }
+pub fn show(x: &i32) -> i32 { return *x; }
+pub fn show<V>(x: &Pair<V>) -> i32 where V: Show { return show(&x.a) * 100i32 + show(&x.b); }
+pub fn code<U>(x: &U) -> i32 where U: Show { return show(x); }
