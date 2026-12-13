@@ -113,3 +113,15 @@ Suite rejouée sur un Ryzen 5 PRO 5675U (résultats sur la branche `bench-avx512
 - Contre le meilleur Fortran IEEE : 1,33 ; fast-math compris : 0,94. Le critère A de M-1 y est de 95 % (IEEE) et 94 % (fast-math compris, sous le seuil de 95 %).
 - gfortran y gagne sur `dgemm` (0,77 en cache, 0,83 hors cache). Cause établie par mesure : il applique *unroll-and-jam* à la boucle `k` (deux `k` par passe, une écriture de `c` pour deux multiplications-additions). Avec `-fno-loop-unroll-and-jam`, il retombe au temps de clang. LLVM a une passe équivalente, désactivée par défaut.
 - gfortran y gagne aussi sur `daxpy` en cache (0,76). L'entrelacement par 4 de LLVM n'en est pas la cause (le retirer n'y change rien) ; l'écart, du même ordre que le bruit de la mesure faite, n'a pas été expliqué et disparaît hors cache.
+
+## Rejeu du 2026-12-13 : machine de l'auteur (AVX2)
+
+Suite rejouée par l'auteur sur sa machine, à vecteurs de 256 bits, après les tours 55 (threads des réductions, vectoriseur SLP à partir de `-O2`). Fichier brut : [results/results-2026-12-13-avx2.csv](results/results-2026-12-13-avx2.csv). Le modèle du processeur n'est pas dans le fichier ; `RESULTS.md` reste celui du VPS.
+
+- **Sommes de contrôle** : identiques au dernier chiffre sur `daxpy`, `dgemm`, `prefix`, `stencil`, `transpose`. Sur les kernels à réduction (`dot`, `expsum`, `integrate`, `norm`) les variantes qui vectorisent la somme s'écartent de la variante 1 de 10⁻¹⁶ (1000 termes) à 9·10⁻¹⁴ (8 millions de termes) : l'ordre des additions. Sverd donne sur les 22 lignes la somme exacte de l'IR oracle (variante 4).
+- **Sverd contre l'IR oracle** : moyenne géométrique 1,00, chaque kernel entre 0,95 et 1,03. Allumer SLP n'a rien déplacé ici.
+- **Contre le C++** : 1,65 fois plus rapide que le C++ idiomatique (moyenne géométrique ; ×12 sur `dot` et `norm` en cache, ×4 sur `expsum`, ×3 sur `integrate`), à égalité avec le C++ expert (1,00).
+- **Contre le meilleur Fortran IEEE** : 1,25 ; fast-math compris : 0,96. Sverd est à 95 % ou mieux du meilleur Fortran IEEE sur 18 lignes sur 22, fast-math compris sur 17.
+- **Où Fortran est devant**, les mêmes cas que sur les deux autres machines, l'IR oracle y ayant le même retard que Sverd : `transpose` en cache (flang, 0,80), `dgemm` hors cache (gfortran, 0,89 : *unroll-and-jam*), `stencil` en cache (gfortran, 0,91), `spmv` en cache (flang, 0,91), `nbody` (flang, 0,95).
+- **Plafonds** : le tuilage à la main reste 2,4 fois plus rapide sur `dgemm` et 2,1 fois sur `stencil` hors cache.
+- Limite : une seule exécution, deux passes ; les écarts de moins de 5 % entre variantes ne sont pas significatifs.
