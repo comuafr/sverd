@@ -1375,3 +1375,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Pas de module `linalg` : les wrappers `gemm` et `gemv` sont dans le test. Où vit `linalg` reste à décider avec l'auteur (point 41).
 - Choix fait sans l'auteur : des méthodes plutôt qu'un paramètre `View` éclaté par le compilateur ; `as_ptr` hors `unsafe`.
 - Pas de `from_raw` avec `lda`, pas de complexes.
+
+### Tour 68 : D53 à D56 décidés
+
+**Demandé** : « oui aux quatre choix ; pas encore de linalg. Quelles sont les options pour la suite ? »
+
+**Fait** :
+- D53 (`sizeof`, `is_copy`), D54 (*unroll-and-jam*), D55 (`extern "fortran"`) et D56 (`as_ptr`, `as_mut_ptr`, `stride`) passent à DÉCIDÉ dans la table §2 ; points 39 à 41 du §13 tranchés ; `linalg` noté comme remis à plus tard.
+- Options pour la suite données à l'auteur.
+
+**Écarts** : aucun code ; aucune option engagée sans réponse.
