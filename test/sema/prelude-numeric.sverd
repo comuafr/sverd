@@ -1,0 +1,26 @@
+// `Zero` and `Numeric` of the prelude (plan §3.9, D57): what does not
+// satisfy them, and a program that declares its own.
+// RUN: %sverdc --verify %s
+// RUN: not %sverdc %s -o %t 2>&1 | %FileCheck %s
+
+struct Tag { t: i32 }
+fn total<T>(x: View<T, 1>) -> T where T: Numeric { return T::zero(); } // expected-note 2 {{the constraint is here}}
+
+// The concept of the program has the name here.
+concept Zero<T> { fn zero() -> T; fn is_zero(x: &T) -> bool; } // expected-note {{there is no 'zero() -> f64' in an impl of 'f64'}}
+impl Zero<i32> for i32 {
+    fn zero() -> i32 { return 0i32; }
+    fn is_zero(x: &i32) -> bool { return *x == 0i32; }
+}
+fn check<T>(x: T) -> bool where T: Zero { return is_zero(&x); } // expected-note {{the constraint is here}}
+
+fn main() -> i32 {
+    let a = Array::<bool, 1>::new(2);
+    let b = Array::<Tag, 1>::new(2);
+    let t = total(a.view()); // expected-error {{'bool' does not satisfy 'T: Numeric', which 'total' requires}}
+    let u = total(b.view()); // expected-error {{'Tag' does not satisfy 'T: Numeric', which 'total' requires}}
+    let ok = check(3i32);
+    let no = check(1.5); // expected-error {{'f64' does not satisfy 'T: Zero', which 'check' requires}}
+    return 0;
+}
+// CHECK: <prelude>:{{.*}}: note: there is no 'zero() -> bool' in an impl of 'bool'

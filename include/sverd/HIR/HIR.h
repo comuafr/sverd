@@ -795,6 +795,11 @@ public:
   bool IsCold = false;
   /// Declared `[[pure]]`, or the body of a lambda of such a function.
   bool IsPure = false;
+  /// A function of an impl of the prelude (`zero` of `f64`): kept only
+  /// when an instance calls it as a witness (`Used`, set by the
+  /// monomorphisation).
+  bool PreludeWitness = false;
+  bool Used = false;
   /// For each declared parameter, `[[may_alias]]` and `[[replaces]]`: what
   /// a call needs to know, also of a function without a body, which has
   /// no `Params`.

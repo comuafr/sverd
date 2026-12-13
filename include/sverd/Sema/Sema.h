@@ -302,6 +302,10 @@ class Sema {
   bool predicateStated(const Expr *Theirs, const TypeMap &Map);
   // `where` on a struct (plan §3.9).
   void declareStructWheres(TranslationUnit &TU);
+  /// The concepts of the prelude (`Zero`, `Numeric`), which a program may
+  /// declare again: its own then has the name, except for the prelude.
+  std::map<llvm::StringRef, ConceptDecl *> PreludeConcepts;
+  ConceptDecl *findConcept(llvm::StringRef Name, SourceLoc From);
   void resolveFields(StructDecl *S);
   void resolvePayloads(EnumDecl *E);
   void completeLateFields(TranslationUnit &TU);

@@ -835,25 +835,25 @@ void Sema::declareFunctions(TranslationUnit &TU) {
         continue;
       }
       if (W.Bound->K == TypeRepr::Named) {
-        auto It = Concepts.find(W.Bound->Name);
-        if (It == Concepts.end()) {
+        ConceptDecl *Named = findConcept(W.Bound->Name, W.Bound->Loc);
+        if (!Named) {
           Diags.error(W.Bound->Loc, "unknown concept '" + W.Bound->Name + "'");
           F->Unsupported = true;
           continue;
         }
-        if (It->second->Unsupported) {
+        if (Named->Unsupported) {
           F->Unsupported = true;
           continue;
         }
         bool Again = false;
         for (const ConstraintEnv::Bound &B : Env.concepts(GP->Ty))
-          Again |= B.Concept == It->second;
+          Again |= B.Concept == Named;
         if (Again) {
           Diags.error(W.Loc, "'" + W.Param + "' already has the '" +
                                  W.Bound->Name + "' constraint");
           continue;
         }
-        bindConcept(*GP, It->second, W.Loc);
+        bindConcept(*GP, Named, W.Loc);
         continue;
       }
       if (W.Bound->K != TypeRepr::Function) {
@@ -1438,8 +1438,13 @@ void Sema::seedImportedNames(TranslationUnit &TU) {
           Clash(It->second->Module, E->Module, E->Name);
     for (ConceptDecl *C : TU.Concepts)
       if (Sees(C->Module, C->IsPub))
-        if (auto [It, New] = NS.Concepts.emplace(C->Name, C); !New)
-          Clash(It->second->Module, C->Module, C->Name);
+        if (auto [It, New] = NS.Concepts.emplace(C->Name, C); !New) {
+          // The concept of a module comes before that of the prelude.
+          if (It->second->Loc.isPrelude())
+            It->second = C;
+          else
+            Clash(It->second->Module, C->Module, C->Name);
+        }
     for (ConstDecl *C : TU.Consts)
       if (Sees(C->Module, C->IsPub))
         if (auto [It, New] = NS.Consts.emplace(C->Name, C); !New)
@@ -1912,6 +1917,14 @@ bool Sema::predicateStated(const Expr *Theirs, const TypeMap &Map) {
   return false;
 }
 
+ConceptDecl *Sema::findConcept(llvm::StringRef Name, SourceLoc From) {
+  if (From.isPrelude())
+    if (auto It = PreludeConcepts.find(Name); It != PreludeConcepts.end())
+      return It->second;
+  auto It = Concepts.find(Name);
+  return It == Concepts.end() ? nullptr : It->second;
+}
+
 /// The constraints of a `where` clause that is not that of a function (of
 /// a struct, of the impl of a concept): what each gives to its parameter
 /// (plan §3.9). The conditions are left alone.
@@ -1949,22 +1962,22 @@ void Sema::bindWhere(std::vector<GenericParam> &Generics,
         Error(W.Bound->Loc, "a constraint is a concept, 'Copy' or 'fn(...)'");
       continue;
     }
-    auto It = Concepts.find(W.Bound->Name);
-    if (It == Concepts.end()) {
+    ConceptDecl *Named = findConcept(W.Bound->Name, W.Bound->Loc);
+    if (!Named) {
       Error(W.Bound->Loc, "unknown concept '" + W.Bound->Name + "'");
       continue;
     }
-    if (It->second->Unsupported)
+    if (Named->Unsupported)
       continue;
     bool Again = false;
     for (const ConstraintEnv::Bound &B : Env.concepts(GP->Ty))
-      Again |= B.Concept == It->second;
+      Again |= B.Concept == Named;
     if (Again) {
       Error(W.Loc, "'" + W.Param + "' already has the '" + W.Bound->Name +
                        "' constraint");
       continue;
     }
-    bindConcept(*GP, It->second, W.Loc);
+    bindConcept(*GP, Named, W.Loc);
   }
 }
 
@@ -4174,7 +4187,14 @@ void Sema::declareConcepts(TranslationUnit &TU) {
       Diags.error(C->Loc, "'" + C->Name + "' is already the name of a type");
       continue;
     }
+    if (C->Loc.isPrelude())
+      PreludeConcepts[C->Name] = C;
     auto [It, Inserted] = Concepts.emplace(C->Name, C);
+    // A concept of the program takes the name of one of the prelude.
+    if (!Inserted && It->second->Loc.isPrelude() && !C->Loc.isPrelude()) {
+      It->second = C;
+      Inserted = true;
+    }
     if (!Inserted) {
       Diags.error(C->Loc, "redefinition of concept '" + C->Name + "'");
       Diags.note(It->second->Loc, "previous definition is here");
@@ -4218,8 +4238,8 @@ void Sema::declareConcepts(TranslationUnit &TU) {
         C->Unsupported = true;
       } else if (R.Name == "Copy") {
         R.IsCopy = true;
-      } else if (auto It = Concepts.find(R.Name); It != Concepts.end()) {
-        R.Concept = It->second;
+      } else if (ConceptDecl *Named = findConcept(R.Name, R.Loc)) {
+        R.Concept = Named;
       } else {
         Diags.error(R.Loc, "unknown concept '" + R.Name + "'");
         C->Unsupported = true;
@@ -4299,19 +4319,19 @@ void Sema::declareConcepts(TranslationUnit &TU) {
     for (ConceptDecl::Associated &A : C->AssocTypes)
       for (ConceptDecl::Associated::Bound &B : A.Bounds) {
         ModuleScope InModule(*this, C->Module);
-        auto It = Concepts.find(B.Name);
-        if (It == Concepts.end()) {
+        ConceptDecl *Named = findConcept(B.Name, B.Loc);
+        if (!Named) {
           Diags.error(B.Loc, "unknown concept '" + B.Name + "'");
           C->Unsupported = true;
           continue;
         }
-        if (It->second->Unsupported) {
+        if (Named->Unsupported) {
           C->Unsupported = true;
           continue;
         }
         std::vector<ConceptDecl *> All;
         bool Copy = false;
-        conceptClosure(It->second, All, Copy);
+        conceptClosure(Named, All, Copy);
         const ConceptDecl *Has = nullptr;
         for (const ConceptDecl *D : All)
           if (!D->AssocTypes.empty() && !Has)
@@ -4324,7 +4344,7 @@ void Sema::declareConcepts(TranslationUnit &TU) {
           C->Unsupported = true;
           continue;
         }
-        B.Concept = It->second;
+        B.Concept = Named;
         A.IsCopy |= Copy;
       }
 }
@@ -4351,10 +4371,9 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                 /*Quiet=*/!I->Functions.empty());
     }
     TypeRepr *CR = I->ConceptRepr;
-    auto It = Concepts.find(CR->Name);
+    ConceptDecl *Named = findConcept(CR->Name, CR->Loc);
     bool IsConcept =
-        (CR->K == TypeRepr::Instance || CR->K == TypeRepr::Named) &&
-        It != Concepts.end();
+        (CR->K == TypeRepr::Instance || CR->K == TypeRepr::Named) && Named;
     I->ForTy = resolveType(I->ForRepr);
     if (!IsConcept) {
       if (CR->K == TypeRepr::Instance || CR->K == TypeRepr::Named)
@@ -4364,7 +4383,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                              "X'");
       continue;
     }
-    ConceptDecl *C = It->second;
+    ConceptDecl *C = Named;
     if (C->Unsupported || I->ForTy->isError())
       continue;
     Type *Arg = CR->Args.size() == 1 ? resolveType(CR->Args[0]) : nullptr;
@@ -6707,25 +6726,6 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
          Name == "view_mut" || Name == "split_at" || Name == "stride" ||
          Name == "as_ptr" || Name == "as_mut_ptr"))
       return checkDescriptorMethod(E, Field, D);
-    Candidates = visibleFunctions(Name);
-    if (Candidates.empty()) {
-      Diags.error(Field->Loc,
-                  "no function '" + Name + "' to call on a " + quote(BaseTy));
-      if (auto *S = dyn_cast<StructType>(stripReferences(BaseTy)))
-        if (FieldDecl *FD = S->getDecl()->findField(Name);
-            FD && isa<FunctionType>(FD->Ty))
-          Diags.note(Field->Loc, "to call the field '" + Name +
-                                     "', put it in parentheses: '(x." + Name +
-                                     ")(...)'");
-      return CheckArgsOnly();
-    }
-    if (!E->IsMethodCall)
-      E->Args.insert(E->Args.begin(), Field->Base);
-    E->IsMethodCall = true;
-  } else if (auto *Path = dyn_cast<PathExpr>(Callee);
-             Path && Path->QualRepr && Path->QualRepr->K == TypeRepr::Generic) {
-    return checkArrayNew(E, Path);
-  } else if (auto *Path = dyn_cast<PathExpr>(Callee);
     // `p.offset(n)`: the pointer `n` elements further (or before), as in
     // C. Nothing is checked: the result must stay in the same object.
     if (auto *P = dyn_cast<PointerType>(BaseTy);
@@ -6752,6 +6752,25 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       E->Builtin = BuiltinFn::PtrOffset;
       return BaseTy;
     }
+    Candidates = visibleFunctions(Name);
+    if (Candidates.empty()) {
+      Diags.error(Field->Loc,
+                  "no function '" + Name + "' to call on a " + quote(BaseTy));
+      if (auto *S = dyn_cast<StructType>(stripReferences(BaseTy)))
+        if (FieldDecl *FD = S->getDecl()->findField(Name);
+            FD && isa<FunctionType>(FD->Ty))
+          Diags.note(Field->Loc, "to call the field '" + Name +
+                                     "', put it in parentheses: '(x." + Name +
+                                     ")(...)'");
+      return CheckArgsOnly();
+    }
+    if (!E->IsMethodCall)
+      E->Args.insert(E->Args.begin(), Field->Base);
+    E->IsMethodCall = true;
+  } else if (auto *Path = dyn_cast<PathExpr>(Callee);
+             Path && Path->QualRepr && Path->QualRepr->K == TypeRepr::Generic) {
+    return checkArrayNew(E, Path);
+  } else if (auto *Path = dyn_cast<PathExpr>(Callee);
              Path && !Path->QualRepr && TypeScope.count(Path->Qualifier) &&
              !TypeScope[Path->Qualifier]->isValueParam()) {
     // `T::zero()`: a function a concept of `T` requires of the type

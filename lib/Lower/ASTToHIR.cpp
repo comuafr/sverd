@@ -1452,6 +1452,8 @@ public:
       for (const GenericParam &P : FD->Generics)
         F->TypeParams.push_back(P.Ty);
       bool IsMain = FD->Name == "main" && !FD->IsExternC && !FD->ImplOf;
+      F->PreludeWitness =
+          FD->Loc.isPrelude() && FD->ConceptImpl && !FD->isGeneric();
       if (!FD->ExportName.empty())
         F->Symbol = FD->ExportName.str();
       else if (FD->IsFortran)

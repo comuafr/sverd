@@ -95,21 +95,10 @@ def build_ir(src, obj, log):
 SVERDC = Path(os.environ.get("SVERDC", ROOT.parent / "build" / "sverdc"))
 
 # What the kernels take from a `core` library that is not written yet.
-SVERD_CORE = """\
-concept Zero<T> { fn zero() -> T; }
-concept Numeric<T> requires Copy<T>, Zero<T> {
-    fn operator+(a: T, b: T) -> T;
-    fn operator*(a: T, b: T) -> T;
-}
-impl Zero<f64> for f64 { [[pure]] fn zero() -> f64 { return 0.0; } }
-"""
-
 # What `sverdc` does not compile yet, and what stands for it meanwhile
-# (plan §9, M4). Each line removed from this table is a step forward.
-SVERD_GAPS = [
-    (r"\*(\w+)\.offset\((\w+)\)",
-     r"*((\1 as usize + (\2 as usize) * 4usize) as *i32)"),
-]
+# (plan §9, M4). Each line removed from this table is a step forward: it is
+# empty since `Numeric` is in the prelude and pointers have `offset`.
+SVERD_GAPS = []
 
 
 def build_sverdc(src, obj, log):
@@ -120,9 +109,6 @@ def build_sverdc(src, obj, log):
         text, n = re.subn(pattern, repl, text, flags=re.M)
         if n:
             used.append(f"{n} x {pattern}")
-    if "Numeric" in text:
-        text = SVERD_CORE + text
-        used.append("core: Numeric")
     adapted = obj.with_suffix(".sverd")
     adapted.write_text(text)
     log.write_text("\n".join(used) + "\n")

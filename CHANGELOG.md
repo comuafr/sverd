@@ -1444,3 +1444,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Choix faits sans l'auteur (§13, point 42) : sémantique `inbounds`, pas de contrôle debug, pas d'autres opérations sur les pointeurs.
+
+### Tour 74 : `Zero` et `Numeric` dans le prélude
+
+**Demandé** : suite de l'option 2.
+
+**Fait** :
+- Le prélude déclare `Zero` et `Numeric` (D57, PROPOSITION), avec `zero()` pour les douze types numériques. `daxpy`, `dot` et `spmv` de `bench/kernels` compilent tels quels : `SVERD_GAPS` est vide, `SVERD_CORE` retiré de `bench/run.py`.
+- Un programme qui déclare son propre `Zero` ou `Numeric` garde le sien (les tests existants le font).
+- Les `zero` du prélude que rien n'appelle ne sont pas émis.
+- Tests : `test/sema/prelude-numeric.sverd`, `test/exec/prelude-numeric.sverd`, torture `execute/core-numeric`.
+
+**Écarts** :
+- Option 1 non finie : `impl<T> C<T> for T`, la fonction générique dans un `impl` de concept (qui demande l'exigence générique) et la satisfaction structurelle d'un type construit sur un paramètre restent « not supported yet ». Chacun pose une question de cohérence (recouvrement des `impl`) qui revient à l'auteur.
+- `bench/run.py` n'a pas été lancé (pas de mesure sur le VPS) : seule la compilation des trois noyaux a été vérifiée.
+- Choix faits sans l'auteur (§13, point 42), dont le masquage d'un concept du prélude par celui du programme.

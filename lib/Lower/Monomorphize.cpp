@@ -92,6 +92,7 @@ class Cloner {
     if (W.Fn) {
       // A function of a generic impl: its instance for this type.
       hir::Function *Callee = M.Decls.at(W.Fn);
+      Callee->Used = true;
       std::vector<Type *> TypeArgs = W.TypeArgs;
       if (Resolve && !TypeArgs.empty()) {
         Callee = Resolve(Callee, TypeArgs, C->Loc);
@@ -617,6 +618,10 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
                  "in the instantiation of '" + Inst.F->Name + "'");
     }
   }
+  // What the prelude gives the builtin types and no instance called.
+  llvm::erase_if(Concrete, [](const hir::Function *F) {
+    return F->PreludeWitness && !F->Used;
+  });
   M.Functions = std::move(Concrete);
   return Diags.getNumErrors() == Before;
 }

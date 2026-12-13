@@ -135,6 +135,24 @@ fn unwrap<T, E>(r: Result<T, E>) -> T {
         Result::Err(_) => { panic("unwrap of a Result that is Err"); }
     }
 }
+
+pub concept Zero<T> { fn zero() -> T; }
+pub concept Numeric<T> requires Copy<T>, Zero<T> {
+    fn operator+(a: T, b: T) -> T;
+    fn operator*(a: T, b: T) -> T;
+}
+impl Zero<f64> for f64 { [[pure]] fn zero() -> f64 { return 0.0; } }
+impl Zero<f32> for f32 { [[pure]] fn zero() -> f32 { return 0.0; } }
+impl Zero<i8> for i8 { [[pure]] fn zero() -> i8 { return 0; } }
+impl Zero<i16> for i16 { [[pure]] fn zero() -> i16 { return 0; } }
+impl Zero<i32> for i32 { [[pure]] fn zero() -> i32 { return 0; } }
+impl Zero<i64> for i64 { [[pure]] fn zero() -> i64 { return 0; } }
+impl Zero<isize> for isize { [[pure]] fn zero() -> isize { return 0; } }
+impl Zero<u8> for u8 { [[pure]] fn zero() -> u8 { return 0; } }
+impl Zero<u16> for u16 { [[pure]] fn zero() -> u16 { return 0; } }
+impl Zero<u32> for u32 { [[pure]] fn zero() -> u32 { return 0; } }
+impl Zero<u64> for u64 { [[pure]] fn zero() -> u64 { return 0; } }
+impl Zero<usize> for usize { [[pure]] fn zero() -> usize { return 0; } }
 )sverd";
 
 const char *const Usage =
