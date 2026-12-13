@@ -29,6 +29,10 @@ struct CodeGenOptions {
   /// when its body is the simplest; fewer are enough for a body that costs
   /// more, two when it has a loop whose length is not known.
   uint64_t ThreadsMin = 1000;
+  /// At `-O3`, unless `-fno-unroll-and-jam`: two passes of the outer loop
+  /// of a pair are fused in the inner one, where that saves a read and a
+  /// write of an element (plan §7).
+  bool UnrollAndJam = false;
 };
 
 /// Lowers a verified HIR module to LLVM IR, following plan §7.

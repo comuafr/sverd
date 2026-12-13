@@ -1,0 +1,84 @@
+// Unroll-and-jam (plan §7): at -O3, two passes of the outer loop of a
+// pair are fused in the inner one when the body writes an element the
+// outer loop does not move. CodeGen marks the loop, the pass of LLVM does
+// it before the vectorizer.
+//
+// RUN: %sverdc -O0 -fno-checks -funroll-and-jam %s --emit-llvm -o - | %FileCheck %s --check-prefix=MARK
+// RUN: %sverdc -O3 %s --emit-llvm -o - | %FileCheck %s
+// RUN: %sverdc -O3 -fno-unroll-and-jam %s --emit-llvm -o - | %FileCheck %s --check-prefix=OFF
+// RUN: %sverdc -O2 %s --emit-llvm -o - | %FileCheck %s --check-prefix=OFF
+// RUN: %sverdc -O3 %s -S -o %t.s 2>&1 | %FileCheck %s --check-prefix=QUIET --allow-empty
+
+// QUIET-NOT: warning
+// OFF-NOT: llvm.loop.unroll_and_jam
+
+// One loop is marked in all the file, the `k` of `gemm`, the first.
+// MARK: distinct !{{[{]}}{{![0-9]+}}, {{![0-9]+}}, [[J:![0-9]+]], {{.*}}}
+// MARK: [[J]] = !{!"llvm.loop.unroll_and_jam.count", i32 2}
+// MARK-NOT: , [[J]],
+
+// `c[i, j]` is read once and written once for two products.
+// CHECK-LABEL: define void @k_gemm(
+// CHECK: vector.body
+// CHECK: [[S1:%.*]] = fadd contract <2 x double> %wide.load{{[0-9]*}}, %
+// CHECK: [[S2:%.*]] = fadd contract <2 x double> [[S1]], %
+// CHECK: store <2 x double> [[S2]],
+fn gemm(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+    for j in 0..c.extent(1), k in 0..a.extent(1), i in 0..c.extent(0) {
+        c[i, j] += a[i, k] * b[k, j];
+    }
+}
+
+pub extern "C" fn k_gemm(n: isize, a: *f64, b: *f64, c: *mut f64) {
+    unsafe {
+        gemm(View::<f64, 2>::from_raw(a, n, n), View::<f64, 2>::from_raw(b, n, n),
+             View::<mut f64, 2>::from_raw(c, n, n));
+    }
+}
+
+// The outer loop moves the element written: nothing to share.
+pub extern "C" fn scale(n: isize, a: *f64, c: *mut f64) {
+    unsafe {
+        let av = View::<f64, 2>::from_raw(a, n, n);
+        let cv = View::<mut f64, 2>::from_raw(c, n, n);
+        for k in 0..n, i in 0..n { cv[i, k] = 2.0 * av[i, k]; }
+    }
+}
+
+// A variable of outside would be summed in another order.
+pub extern "C" fn total(n: isize, a: *f64) -> f64 {
+    let mut s = 0.0;
+    unsafe {
+        let av = View::<f64, 2>::from_raw(a, n, n);
+        for k in 0..n, i in 0..n { s += av[i, k]; }
+    }
+    return s;
+}
+
+// A subscript computed by hand: nothing says it stays under `n`.
+pub extern "C" fn flat(n: isize, m: isize, a: *f64, c: *mut f64) {
+    unsafe {
+        let av = View::<f64, 1>::from_raw(a, n * n);
+        let cv = View::<mut f64, 1>::from_raw(c, n * n);
+        for k in 0..n, i in 0..m { cv[i] += av[k * n + i]; }
+    }
+}
+
+// A call in the body.
+fn half(x: f64) -> f64 { return x / 2.0; }
+pub extern "C" fn called(n: isize, a: *f64, c: *mut f64) {
+    unsafe {
+        let av = View::<f64, 2>::from_raw(a, n, n);
+        let cv = View::<mut f64, 1>::from_raw(c, n);
+        for k in 0..n, i in 0..n { cv[i] += half(av[i, k]); }
+    }
+}
+
+// The inner loop depends on the outer one.
+pub extern "C" fn triangle(n: isize, a: *f64, c: *mut f64) {
+    unsafe {
+        let av = View::<f64, 2>::from_raw(a, n, n);
+        let cv = View::<mut f64, 1>::from_raw(c, n);
+        for k in 0..n { for i in 0..k { cv[i] += av[i, k]; } }
+    }
+}

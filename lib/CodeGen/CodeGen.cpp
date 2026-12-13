@@ -2114,7 +2114,7 @@ class CodeGenFunction {
     llvm::Value *Next = B.CreateAdd(K, One, "for.k.next", true, true);
     K->addIncoming(Next, LatchBB);
     llvm::Instruction *Back = B.CreateBr(HeadBB);
-    Back->setMetadata(llvm::LLVMContext::MD_loop, loopID(Group));
+    Back->setMetadata(llvm::LLVMContext::MD_loop, loopID(Group, jams(S)));
 
     B.SetInsertPoint(ExitBB);
   }
@@ -2144,12 +2144,185 @@ class CodeGenFunction {
     }
   }
 
+  /// What the body of the inner loop of a pair does, for unroll-and-jam.
+  struct JamScan {
+    const hir::Local *Outer, *Inner;
+    /// The variables declared in the body.
+    llvm::SmallPtrSet<const hir::Local *, 8> Own;
+    /// An element is written whose place the outer loop does not move.
+    bool Saves = false;
+
+    struct Uses {
+      bool Outer = false, Inner = false, Own = false;
+      bool none() const { return !Outer && !Inner && !Own; }
+    };
+
+    /// A variable of the pair, give or take a constant.
+    bool isVar(const hir::Expr *E) const {
+      if (const auto *C = dyn_cast<hir::CopyExpr>(E))
+        E = C->Place;
+      if (const auto *L = dyn_cast<hir::LocalExpr>(E))
+        return L->L == Outer || L->L == Inner;
+      const auto *Bin = dyn_cast<hir::BinaryExpr>(E);
+      if (!Bin || (Bin->Op != BinaryOp::Add && Bin->Op != BinaryOp::Sub))
+        return false;
+      if (isa<hir::IntLitExpr>(Bin->RHS))
+        return isVar(Bin->LHS);
+      return Bin->Op == BinaryOp::Add && isa<hir::IntLitExpr>(Bin->LHS) &&
+             isVar(Bin->RHS);
+    }
+
+    /// A subscript: a variable of the pair, or what the pair does not
+    /// change. Nothing else: the dependence analysis of LLVM is told that
+    /// each subscript stays in its extent, which the language says of
+    /// those and of no product written by hand.
+    bool subscript(const hir::Expr *E, Uses &U) {
+      Uses Mine;
+      if (!expr(E, Mine) || !(Mine.none() || isVar(E)))
+        return false;
+      U.Outer |= Mine.Outer;
+      U.Inner |= Mine.Inner;
+      return true;
+    }
+
+    /// Whether \p E is made of what the transformation allows: reads of
+    /// variables and of elements, and arithmetic.
+    bool expr(const hir::Expr *E, Uses &U) {
+      // The dimension of `len()`.
+      if (!E)
+        return true;
+      switch (E->getKind()) {
+      case hir::Expr::EK_Local: {
+        const hir::Local *L = cast<hir::LocalExpr>(E)->L;
+        U.Outer |= L == Outer;
+        U.Inner |= L == Inner;
+        U.Own |= Own.count(L) != 0;
+        return true;
+      }
+      case hir::Expr::EK_IntLit:
+      case hir::Expr::EK_FloatLit:
+      case hir::Expr::EK_BoolLit:
+      case hir::Expr::EK_EnumLit:
+        return true;
+      case hir::Expr::EK_Field:
+        return expr(cast<hir::FieldExpr>(E)->Base, U);
+      case hir::Expr::EK_Index:
+        return expr(cast<hir::IndexExpr>(E)->Base, U) &&
+               subscript(cast<hir::IndexExpr>(E)->Index, U);
+      case hir::Expr::EK_Element: {
+        const auto *El = cast<hir::ElementExpr>(E);
+        if (!expr(El->Base, U))
+          return false;
+        for (const hir::Expr *I : El->Indices)
+          if (!subscript(I, U))
+            return false;
+        return true;
+      }
+      case hir::Expr::EK_Deref:
+        // Of a reference: what a raw pointer reaches has no extents.
+        return cast<hir::DerefExpr>(E)->Ref->Ty->isReference() &&
+               expr(cast<hir::DerefExpr>(E)->Ref, U);
+      case hir::Expr::EK_Materialize:
+        return expr(cast<hir::MaterializeExpr>(E)->Value, U);
+      case hir::Expr::EK_Copy:
+        return expr(cast<hir::CopyExpr>(E)->Place, U);
+      case hir::Expr::EK_Unary:
+        return expr(cast<hir::UnaryExpr>(E)->Sub, U);
+      case hir::Expr::EK_Binary:
+        return expr(cast<hir::BinaryExpr>(E)->LHS, U) &&
+               expr(cast<hir::BinaryExpr>(E)->RHS, U);
+      case hir::Expr::EK_Cast:
+        return expr(cast<hir::CastExpr>(E)->Sub, U);
+      case hir::Expr::EK_Coerce:
+        return expr(cast<hir::CoerceExpr>(E)->Sub, U);
+      case hir::Expr::EK_Select: {
+        const auto *Sel = cast<hir::SelectExpr>(E);
+        return expr(Sel->Cond, U) && expr(Sel->Then, U) && expr(Sel->Else, U);
+      }
+      case hir::Expr::EK_Math:
+        return llvm::all_of(cast<hir::MathExpr>(E)->Args,
+                            [&](const hir::Expr *A) { return expr(A, U); });
+      case hir::Expr::EK_Extent:
+        return expr(cast<hir::ExtentExpr>(E)->Base, U) &&
+               expr(cast<hir::ExtentExpr>(E)->Dim, U);
+      default:
+        return false;
+      }
+    }
+
+    bool stmt(const hir::Stmt *S) {
+      Uses U;
+      if (const auto *Blk = dyn_cast<hir::BlockStmt>(S))
+        return llvm::all_of(Blk->Stmts,
+                            [&](const hir::Stmt *X) { return stmt(X); });
+      if (const auto *Let = dyn_cast<hir::LetStmt>(S)) {
+        Own.insert(Let->L);
+        return (Let->L->Ty->isNumeric() || Let->L->Ty->isBool()) &&
+               (!Let->Init || expr(Let->Init, U));
+      }
+      if (const auto *If = dyn_cast<hir::IfStmt>(S))
+        return expr(If->Cond, U) && stmt(If->Then) &&
+               (!If->Else || stmt(If->Else));
+      const auto *As = dyn_cast<hir::AssignStmt>(S);
+      if (!As || As->DropOld != hir::AssignStmt::DO_No || !expr(As->Value, U))
+        return false;
+      // Written: a variable of the body, or an element. A variable of
+      // outside would be updated in another order.
+      const hir::Expr *Place = As->Place;
+      while (const auto *F = dyn_cast<hir::FieldExpr>(Place))
+        Place = F->Base;
+      if (const auto *L = dyn_cast<hir::LocalExpr>(Place))
+        return Own.count(L->L) != 0;
+      if (!isa<hir::ElementExpr>(Place) && !isa<hir::IndexExpr>(Place))
+        return false;
+      Uses P;
+      if (!expr(Place, P))
+        return false;
+      Saves |= P.Inner && !P.Outer;
+      return true;
+    }
+  };
+
+  /// Whether two passes of \p S are to be fused in the loop that is its
+  /// body (unroll-and-jam, plan §7): the pair is perfect, the body of the
+  /// inner loop only computes on elements with plain subscripts, and it
+  /// writes one that the outer loop does not move, `c[i, j]` under `k`:
+  /// fused, the two passes share its read and its write. The pass of LLVM
+  /// does the rest, and checks the dependences again.
+  bool jams(const hir::ForStmt *S) {
+    if (!CGM.Opts.UnrollAndJam || S->Body->Stmts.size() != 1)
+      return false;
+    const auto *In = dyn_cast<hir::ForStmt>(S->Body->Stmts[0]);
+    if (!In)
+      return false;
+    JamScan Scan{S->Var, In->Var, {}};
+    JamScan::Uses Bounds;
+    if (!Scan.expr(In->Lo, Bounds) || !Scan.expr(In->Hi, Bounds) ||
+        !Scan.expr(In->Step, Bounds) || Bounds.Outer)
+      return false;
+    return Scan.stmt(In->Body) && Scan.Saves;
+  }
+
   /// The `llvm.loop` of a `for`, which is finite by construction: only it
   /// carries mustprogress. \p Group is the access group of a `parallel for`.
-  llvm::MDNode *loopID(llvm::MDNode *Group) {
+  llvm::MDNode *loopID(llvm::MDNode *Group, bool Jam = false) {
     llvm::Metadata *MustProgress = llvm::MDNode::get(
         CGM.C, llvm::MDString::get(CGM.C, "llvm.loop.mustprogress"));
     std::vector<llvm::Metadata *> LoopMD = {nullptr, MustProgress};
+    if (Jam) {
+      LoopMD.push_back(llvm::MDNode::get(
+          CGM.C, {llvm::MDString::get(CGM.C, "llvm.loop.unroll_and_jam.count"),
+                  llvm::ConstantAsMetadata::get(B.getInt32(2))}));
+      // Once: the loops the pass leaves are not asked for it again.
+      llvm::Metadata *Done = llvm::MDNode::get(
+          CGM.C,
+          llvm::MDString::get(CGM.C, "llvm.loop.unroll_and_jam.disable"));
+      for (const char *Which :
+           {"llvm.loop.unroll_and_jam.followup_outer",
+            "llvm.loop.unroll_and_jam.followup_remainder_outer"})
+        LoopMD.push_back(llvm::MDNode::get(
+            CGM.C, {llvm::MDString::get(CGM.C, Which), Done}));
+    }
     if (Group)
       LoopMD.push_back(llvm::MDNode::get(
           CGM.C,

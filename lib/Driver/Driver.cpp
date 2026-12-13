@@ -11,12 +11,15 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/IR/DiagnosticHandler.h"
+#include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/SystemLibraries.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/Linker/Linker.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Passes/OptimizationLevel.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
@@ -29,6 +32,11 @@
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/TargetParser/Host.h"
+#include "llvm/Transforms/Scalar/DeadStoreElimination.h"
+#include "llvm/Transforms/Scalar/EarlyCSE.h"
+#include "llvm/Transforms/Scalar/IndVarSimplify.h"
+#include "llvm/Transforms/Scalar/LoopPassManager.h"
+#include "llvm/Transforms/Scalar/LoopUnrollAndJamPass.h"
 
 using namespace sverd;
 using llvm::StringRef;
@@ -65,6 +73,8 @@ struct Options {
   llvm::VectorLibrary VecLib = llvm::VectorLibrary::NoLibrary;
   /// -1: follow the optimisation level (on at -O0).
   int Checks = -1;
+  /// `-f[no-]unroll-and-jam`: -1 follows the optimisation level.
+  int UnrollAndJam = -1;
   LowerOptions Lower;
   CodeGenOptions CG;
 };
@@ -140,6 +150,9 @@ const char *const Usage =
     "  -ffp-contract=on|off  allow fused multiply-add (default: on)\n"
     "  -fthreads           run the iterations of 'parallel for' on threads\n"
     "                      (OpenMP runtime; OMP_NUM_THREADS sets how many)\n"
+    "  -f[no-]unroll-and-jam  fuse two passes of the outer loop of a pair in\n"
+    "                      the inner one, where they write the same\n"
+    "                      elements (default: at -O3)\n"
     "  -fthreads-min=<n>   fewest iterations that are worth threads, for\n"
     "                      the simplest body; a body that costs more needs\n"
     "                      fewer (default: 1000)\n"
@@ -230,6 +243,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.CG.DebugInfo = true;
     } else if (A == "-fthreads" || A == "-fno-threads") {
       O.CG.Threads = A == "-fthreads";
+    } else if (A == "-funroll-and-jam" || A == "-fno-unroll-and-jam") {
+      O.UnrollAndJam = A == "-funroll-and-jam";
     } else if (A.consume_front("-fthreads-min=")) {
       if (A.getAsInteger(10, O.CG.ThreadsMin) || O.CG.ThreadsMin == 0)
         return Fail("-fthreads-min= takes a positive number");
@@ -277,6 +292,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
   if (O.Input.empty())
     return Fail("no input file");
   O.Lower.Checks = O.Checks < 0 ? O.OptLevel == 0 : O.Checks != 0;
+  O.CG.UnrollAndJam =
+      O.UnrollAndJam < 0 ? O.OptLevel >= 3 : O.UnrollAndJam != 0;
   if (O.Act == Action::Link && O.Output == "-")
     return Fail("a program cannot be written to standard output ('-o -')");
   if (!O.March.empty() && O.March != "native") {
@@ -641,8 +658,17 @@ std::unique_ptr<llvm::TargetMachine> createTargetMachine(Options &O) {
                              llvm::Reloc::PIC_, std::nullopt, Level));
 }
 
+/// LLVM warns when it does not do a transformation a loop asks for. Here
+/// the loop asks because CodeGen thought it worth trying (unroll-and-jam),
+/// not because the program said so: nothing to tell the user.
+struct QuietHints : llvm::DiagnosticHandler {
+  bool handleDiagnostics(const llvm::DiagnosticInfo &DI) override {
+    return DI.getKind() == llvm::DK_OptimizationFailure;
+  }
+};
+
 void optimize(llvm::Module &M, llvm::TargetMachine &TM, unsigned OptLevel,
-              llvm::VectorLibrary VecLib) {
+              llvm::VectorLibrary VecLib, bool UnrollAndJam) {
   // GVN replaces the load of `y[i]` by the value `y[i + 1]` had one
   // iteration earlier whenever nothing in the loop writes `y`, which the
   // views of Sverd nearly always prove. The vectorizer then keeps a
@@ -652,12 +678,32 @@ void optimize(llvm::Module &M, llvm::TargetMachine &TM, unsigned OptLevel,
   if (auto It = Registered.find("enable-load-in-loop-pre");
       It != Registered.end())
     It->second->addOccurrence(0, "enable-load-in-loop-pre", "false");
+  // The dependence analysis, which only unroll-and-jam uses here, and only
+  // on the loops CodeGen marked: a subscript stays in its extent, as the
+  // language has it. LLVM cannot prove it of an extent it does not know.
+  if (auto It = Registered.find("da-disable-delinearization-checks");
+      UnrollAndJam && It != Registered.end())
+    It->second->addOccurrence(0, "da-disable-delinearization-checks", "true");
 
   // The SLP vectorizer is off in the default tuning: Clang and Flang turn
   // it on from -O2, and so does this.
   llvm::PipelineTuningOptions PTO;
   PTO.SLPVectorization = OptLevel >= 2;
   llvm::PassBuilder PB(&TM, PTO);
+  // Unroll-and-jam before the vectorizer, which then sees one inner loop
+  // (plan §7). The pass of the default pipeline comes after, too late.
+  if (UnrollAndJam)
+    PB.registerVectorizerStartEPCallback([](llvm::FunctionPassManager &FPM,
+                                            llvm::OptimizationLevel Level) {
+      FPM.addPass(llvm::createFunctionToLoopPassAdaptor(
+          llvm::LoopUnrollAndJamPass(static_cast<int>(Level))));
+      // The fused passes each have their counter, and read and write
+      // the same element: one counter, one read, one write.
+      FPM.addPass(
+          llvm::createFunctionToLoopPassAdaptor(llvm::IndVarSimplifyPass()));
+      FPM.addPass(llvm::EarlyCSEPass(/*UseMemorySSA=*/true));
+      FPM.addPass(llvm::DSEPass());
+    });
   llvm::LoopAnalysisManager LAM;
   llvm::FunctionAnalysisManager FAM;
   llvm::CGSCCAnalysisManager CGAM;
@@ -1015,6 +1061,7 @@ int compile(Options O, const char *Argv0) {
   if (!TM)
     return 1;
   llvm::LLVMContext Context;
+  Context.setDiagnosticHandler(std::make_unique<QuietHints>());
   std::unique_ptr<llvm::Module> M = generateLLVM(HIR, Context, *TM, O.CG, SM);
   // The thunks of the C functions that pass structs by value (plan §6.7):
   // compiled by Clang, private to this object, and only those it calls.
@@ -1063,7 +1110,7 @@ int compile(Options O, const char *Argv0) {
         << "sverdc: internal error: invalid LLVM IR; please report it\n";
     return 3;
   }
-  optimize(*M, *TM, O.OptLevel, O.VecLib);
+  optimize(*M, *TM, O.OptLevel, O.VecLib, O.CG.UnrollAndJam);
 
   switch (O.Act) {
   case Action::EmitLLVM:
@@ -1316,8 +1363,8 @@ public:
        << O.OptLevel << ' ' << O.March << ' ' << int(O.VecLib) << ' '
        << O.Prelude << O.WarnTemporary << O.WarnArrayCopy << O.Lower.Checks
        << O.Lower.CheckAlias << O.Lower.Asserts << O.CG.FPContract
-       << O.CG.DebugInfo << O.CG.NoAlias << O.CG.Threads << ' '
-       << O.CG.ThreadsMin << '\n';
+       << O.CG.DebugInfo << O.CG.NoAlias << O.CG.Threads << O.CG.UnrollAndJam
+       << ' ' << O.CG.ThreadsMin << '\n';
   }
 
   int run() {

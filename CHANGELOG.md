@@ -1327,3 +1327,21 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Une boucle interne dont la longueur n'est connue qu'à l'exécution garde la règle d'avant (seuil 2) : j'avais d'abord supposé 100 itérations, ce qui retirait les threads à un nid `n × m` de petit `n` et grand `m`. Un coût calculé à l'exécution reste à faire (noté dans M7).
 - Le coût est compté avant optimisation : les contrôles debug le gonflent (le seuil du corps simple passe de 1000 à 381 à `-O0`).
 - Aucune mesure de temps (pas d'exécution sur cette machine) : les constantes (appel = 10, corps simple = 24 instructions) sont des estimations.
+
+### Tour 65 : *unroll-and-jam*
+
+**Demandé** : suite de la liste (« fais tout dans l'ordre ») : le reste de M7, l'*unroll-and-jam* qui explique l'écart de `dgemm` avec gfortran.
+
+**Fait** :
+- À `-O3`, CodeGen marque la boucle externe d'une paire qui s'y prête, et la passe de LLVM, placée avant le vectoriseur, fond deux de ses passes dans la boucle interne (D54, PROPOSITION).
+- Sur `dgemm`, l'assembleur AVX-512 a la forme de gfortran : une lecture et une écriture de `c` pour deux multiplications-additions. Aucun autre noyau de `bench/kernels` ne change.
+- Options `-funroll-and-jam` et `-fno-unroll-and-jam`.
+- Tests : `test/codegen/unroll-and-jam.sverd` (la boucle marquée, cinq qui ne le sont pas, la forme du code, aucun avertissement), torture `execute/opt-unroll-and-jam` (comptes pairs, impairs, nuls, pas, indices décalés, une boucle que LLVM doit refuser).
+- Plan (M7, D54, point 40 du §13), README, CLAUDE.md, `bench/ANALYSE.md`.
+
+**Écarts** :
+- Pas de mesure de temps : le gain n'est établi que par la lecture de l'assembleur. À mesurer par l'auteur (`bench/run.py`, avec et sans `-fno-unroll-and-jam`).
+- La passe de LLVM seule ne faisait rien : son analyse de dépendances ne prouve pas qu'un indice reste sous un extent inconnu. J'ai levé ce contrôle (`da-disable-delinearization-checks`) et restreint en échange les indices admis ; c'est un choix de sûreté à relire (point 40, d).
+- Trois passes de nettoyage ajoutées avant le vectoriseur à `-O3` (`indvars`, `early-cse`, `dse`) : sans elles l'écriture intermédiaire restait. Le code des autres programmes à `-O3` peut en changer un peu.
+- L'avertissement de LLVM sur une boucle marquée qu'il refuse est tu (`QuietHints`).
+- Les noyaux RAJAPerf n'ont pas été relus.

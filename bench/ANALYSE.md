@@ -125,3 +125,7 @@ Suite rejouée par l'auteur sur sa machine, à vecteurs de 256 bits, après les 
 - **Où Fortran est devant**, les mêmes cas que sur les deux autres machines, l'IR oracle y ayant le même retard que Sverd : `transpose` en cache (flang, 0,80), `dgemm` hors cache (gfortran, 0,89 : *unroll-and-jam*), `stencil` en cache (gfortran, 0,91), `spmv` en cache (flang, 0,91), `nbody` (flang, 0,95).
 - **Plafonds** : le tuilage à la main reste 2,4 fois plus rapide sur `dgemm` et 2,1 fois sur `stencil` hors cache.
 - Limite : une seule exécution, deux passes ; les écarts de moins de 5 % entre variantes ne sont pas significatifs.
+
+## *Unroll-and-jam* sur `dgemm` (2026-12-13, assembleur seulement)
+
+`sverdc -O3` applique maintenant *unroll-and-jam* à la boucle `k` de `dgemm` (D54). Lu dans l'assembleur produit pour `-march=skylake-avx512` (pas de mesure : la machine de développement ne s'y prête pas) : la boucle vectorielle traite deux `k` par passe, avec pour chaque vecteur de `c` une lecture (fondue dans le premier `vfmadd213pd`), un second `vfmadd231pd` et une écriture, là où il y avait une lecture et une écriture par `k`. C'est la forme que gfortran produit et qui expliquait son avance (0,77 en cache). Un reste scalaire et la boucle d'un seul `k` (compte impair) suivent. À mesurer sur une vraie machine : `bench/run.py`, variante S, avec et sans `-fno-unroll-and-jam`.
