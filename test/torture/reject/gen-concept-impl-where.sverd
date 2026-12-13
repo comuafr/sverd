@@ -1,0 +1,7 @@
+// An instance satisfies the concept of a generic impl only when its arguments satisfy the 'where' clause of the impl.
+concept Zero<T> { fn zero() -> T; }
+struct Pair<T> { a: T, b: T }
+impl<T> Zero<Pair<T>> for Pair<T> where T: Zero { fn zero() -> Pair<T> { return Pair { a: T::zero(), b: T::zero() }; } }
+fn z<T>() -> T where T: Zero { return T::zero(); }
+fn main() -> i32 { let p = z::<Pair<bool>>(); return 0; }
+// error: 'Pair<bool>' does not satisfy 'T: Zero', which 'z' requires

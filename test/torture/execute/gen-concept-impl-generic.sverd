@@ -1,0 +1,38 @@
+// Generic impls of concepts for a generic struct (a function, an operator, an associated type), used through generic functions on two element types and on a nested instance; 'where' on the impl of the struct.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Zero<T> { fn zero() -> T; }
+concept Add<T> requires Copy<T>, Zero<T> { fn operator+(a: T, b: T) -> T; }
+concept Scalar<T> requires Copy<T> { type Real: Copy; fn abs2(x: T) -> T::Real; }
+impl f64 { fn zero() -> f64 { return 0.0; } }
+impl i32 { fn zero() -> i32 { return 0; } }
+impl Scalar<f64> for f64 { type Real = f64; fn abs2(x: f64) -> f64 { return x * x; } }
+
+struct Pair<T> { a: T, b: T }
+impl<T> Zero<Pair<T>> for Pair<T> where T: Zero {
+    fn zero() -> Pair<T> { return Pair { a: T::zero(), b: T::zero() }; }
+}
+impl<T> Add<Pair<T>> for Pair<T> where T: Add {
+    fn operator+(x: Pair<T>, y: Pair<T>) -> Pair<T> { return Pair { a: x.a + y.a, b: x.b + y.b }; }
+}
+impl<T> Scalar<Pair<T>> for Pair<T> where T: Scalar {
+    type Real = T::Real;
+    fn abs2(x: Pair<T>) -> T::Real { return abs2(x.a); }
+}
+fn sum<T>(v: [3]T) -> T where T: Add {
+    let mut s = T::zero();
+    for i in 0..3 { s = s + v[i]; }
+    return s;
+}
+fn mag<T>(x: T) -> T::Real where T: Scalar { return abs2(x); }
+// `where` on the impl of a struct: the clause of each of its functions.
+impl<T> Pair<T> where T: Add {
+    fn total(self: &Pair<T>) -> T { return self.a + self.b; }
+}
+fn main() -> i32 {
+    let p = sum([Pair { a: 1.0, b: 2.0 }, Pair { a: 3.0, b: 4.0 }, Pair { a: 5.0, b: 6.0 }]);
+    let q = sum([Pair { a: 1i32, b: 2i32 }, Pair { a: 3i32, b: 4i32 }, Pair { a: 5i32, b: 6i32 }]);
+    let n = sum([Pair { a: p, b: p }, Pair { a: p, b: p }, Pair { a: p, b: p }]);
+    unsafe { printf("%g %g %d %d %g %g\n", p.a, p.b, q.a, q.b, n.b.b, mag(Pair { a: 3.0, b: 0.0 })); }
+    unsafe { printf("%g %d\n", (&p).total(), (&q).total()); }
+    return 0;
+}

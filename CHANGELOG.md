@@ -1230,3 +1230,21 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Le fichier de RAJAPerf lui-même n'est pas dans le dépôt : « tous PASSED » est rapporté d'après l'auteur, et j'ai supposé les quatre variantes de la commande que j'avais donnée. Les temps de RAJAPerf ne m'ont pas été transmis ; seuls ceux de `bench/run.py` sont intégrés.
 - Le modèle du processeur de la machine de l'auteur n'est pas dans le fichier de résultats ; `bench/RESULTS.md` reste celui du VPS.
 - L'autre reste de M3, `impl` générique d'un concept, n'est pas fait.
+
+### Tour 59 : `impl` générique d'un concept, `where` sur un `impl`
+
+**Demandé** : « oui aux deux choix, go pour l'impl générique d'un concept ».
+
+**Fait** :
+- D51 (`where` sur un struct) passe à DÉCIDÉ ; point 37 du §13 tranché.
+- `impl<T> Zero<Pair<T>> for Pair<T> where T: Zero { ... }` (D52, PROPOSITION) : chaque instance du struct dont les arguments satisfont le `where` de l'`impl` satisfait le concept. Fonctions, opérateurs et types associés ; instances imbriquées (`Pair<Pair<f64>>`) ; entre modules et avec `--build-dir` ; règle de l'orphelin appliquée.
+- `where` sur un `impl`, de concept ou de struct (`impl<T> Pair<T> where T: Add`) : la clause de chaque fonction du bloc.
+- Un opérateur est admis dans un `impl` générique de concept (il n'est appelé que par le concept) ; ailleurs un opérateur générique reste refusé.
+- Tests : `test/sema/concept-impl-generic.sverd`, `test/sema/impl-where.sverd`, `test/exec/concept-impl-generic.sverd`, torture (`execute/gen-concept-impl-generic`, `reject/gen-concept-impl-overlap`, `reject/gen-concept-impl-where`, `modules/gen-concept-impl-generic`), `test/modules/coherence-generic.sverd` (règle de l'orphelin), `test/parse/errors.sverd` mis à jour.
+- `README.md` et plan corrigés : le critère 6 de M3 (règle de l'orphelin) était atteint depuis les modules, et encore noté en attente.
+
+**Écarts** :
+- Trois choix faits sans l'auteur (point 38 du §13) : l'`impl` générique vaut pour toutes les instances d'un struct, sans spécialisation ni forme partielle (`Duo<T, f64>` refusé) ; il donne lui-même chaque exigence ; le `where` d'un `impl` ne prend que des contraintes, pas de condition sur une valeur.
+- Demandé : l'`impl` générique. Fait en plus, parce qu'il ne sert à rien sans : `where` sur un `impl`.
+- Toujours refusé : dire dans un générique que `Pair<U>` satisfait un concept (`z::<Pair<U>>()` avec `U: Zero`). Les témoins sont calculés par `Sema` sur des types concrets ; il faudrait les calculer à la monomorphisation. C'est la limite la plus visible de ce tour.
+- Refusés aussi : `impl` générique pour un enum générique (`Option<T>`) ou pour un paramètre seul (`impl<T> C<T> for T`), fonction générique dans un `impl` de concept.

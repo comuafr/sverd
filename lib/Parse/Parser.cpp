@@ -446,20 +446,30 @@ void Parser::parseImpl(TranslationUnit &TU) {
   ConceptImplDecl *OfConcept = nullptr;
   if (at(TK::KwFor)) {
     // `impl Concept<X> for X { ... }` (plan §3.9).
-    SourceLoc ForLoc = consume().Loc;
+    consume();
     TypeRepr *For = parseType();
-    if (!Generics.empty()) {
-      Diags.error(ForLoc, "a generic impl of a concept is not supported yet");
-      skipToItem();
-      return;
-    }
     OfConcept = Ctx.make<ConceptImplDecl>(Ty->Loc, Ty, For);
+    OfConcept->Generics = Generics;
     Ty = For;
   }
+  // `impl<T> ... where T: C`: the clause of each function of the block.
+  std::vector<WherePredicate> Where;
   if (at(TK::KwWhere)) {
-    unsupported("a 'where' clause on an impl");
-    skipToItem();
-    return;
+    SourceLoc WhereLoc = tok().Loc;
+    Where = parseWhere();
+    if (Generics.empty()) {
+      Diags.error(WhereLoc, "a 'where' clause needs generic parameters");
+      Where.clear();
+    }
+    for (const WherePredicate &W : Where)
+      if (W.Cond) {
+        Diags.error(W.Loc, "a condition in the 'where' clause of an impl is "
+                           "not supported yet; write it on each function");
+        Where.clear();
+        break;
+      }
+    if (OfConcept)
+      OfConcept->Where = Where;
   }
   if (!expect(TK::LBrace, "to open the impl block")) {
     skipToItem();
@@ -513,6 +523,7 @@ void Parser::parseImpl(TranslationUnit &TU) {
       // The parameters of the block are those of each of its functions.
       F->NumImplGenerics = Generics.size();
       F->Generics.insert(F->Generics.begin(), Generics.begin(), Generics.end());
+      F->Where.insert(F->Where.begin(), Where.begin(), Where.end());
       F->ConceptImpl = OfConcept;
       if (OfConcept)
         OfConcept->Functions.push_back(F);

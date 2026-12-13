@@ -1,0 +1,59 @@
+// A generic impl of a concept (plan §3.9): what it is for, what it gives,
+// and what its `where` clause asks of each instance.
+// RUN: %sverdc --verify %s
+
+concept Zero<T> { fn zero() -> T; } // expected-note {{required here}}
+concept Two<T> { fn zero() -> T; fn one() -> T; } // expected-note {{required here}}
+impl f64 { fn zero() -> f64 { return 0.0; } }
+struct Res { h: i32 }
+fn drop(r: &mut Res) {}
+struct Pair<T> { a: T, b: T }
+struct Duo<T, U> { a: T, b: U }
+struct Box<T> { v: T }
+struct Bag<T> { v: T }
+struct Solo<T> { v: T }
+
+impl<T> Zero<Pair<T>> for Pair<T> where T: Zero { // expected-note {{previous impl is here}} expected-note {{the generic impl is here}} expected-note {{the impl of 'Zero' for 'Pair<T>' requires 'T: Zero', which 'bool' does not satisfy: there is no 'zero() -> bool' in an impl of 'bool'}}
+    fn zero() -> Pair<T> { return Pair { a: T::zero(), b: T::zero() }; }
+}
+
+// ---- One impl per type.
+
+impl<T> Zero<Pair<T>> for Pair<T> where T: Zero { // expected-error {{'Zero' already has an impl for 'Pair<T>'}}
+    fn zero() -> Pair<T> { return Pair { a: T::zero(), b: T::zero() }; }
+}
+impl Zero<Pair<f64>> for Pair<f64> { // expected-error {{'Zero' already has an impl for 'Pair<f64>': that of 'Pair<T>'}}
+    fn zero() -> Pair<f64> { return Pair { a: 0.0, b: 0.0 }; }
+}
+
+// ---- For every instance of a generic struct, and nothing else yet.
+
+impl<T> Zero<Duo<T, f64>> for Duo<T, f64> { } // expected-error {{a generic impl of a concept for 'Duo<T, f64>' is not supported yet: it is for a generic struct with the parameters of the impl, each once, as in 'impl<T> Zero<S<T>> for S<T>'}}
+impl<T> Zero<Duo<T, T>> for Duo<T, T> { } // expected-error {{a generic impl of a concept for 'Duo<T, T>' is not supported yet}}
+impl<T> Zero<T> for T { } // expected-error {{a generic impl of a concept for 'T' is not supported yet}}
+
+// ---- It gives every requirement.
+
+impl<T> Two<Bag<T>> for Bag<T> where T: Zero { // expected-error {{a generic impl gives every requirement of the concept, and this one lacks 'one'}} expected-note {{the impl of 'Two' for 'Bag<T>' has an error}}
+    fn zero() -> Bag<T> { return Bag { v: T::zero() }; }
+}
+impl<T> Zero<Box<T>> for Box<T> where T: Zero, T: Copy { // expected-note {{the impl of 'Zero' for 'Box<T>' requires 'T: Copy', and a value of type 'Res' is moved}}
+    fn zero() -> Box<T> { return Box { v: T::zero() }; }
+    fn extra<U>(x: U) {} // expected-error {{a generic function in the impl of a concept is not supported yet}}
+}
+impl<T> Zero<Solo<T>> for Solo<T> where T: Nope { } // expected-error {{unknown concept 'Nope'}} expected-error {{a generic impl gives every requirement of the concept, and this one lacks 'zero'}}
+
+// ---- At a use.
+
+fn z<T>() -> T where T: Zero { return T::zero(); } // expected-note 3 {{the constraint is here}}
+fn t<T>() -> T where T: Two { return T::one(); } // expected-note {{the constraint is here}}
+fn inner<U>() -> Pair<U> where U: Zero { return z::<Pair<U>>(); } // expected-error {{'Pair<U>' does not satisfy 'T: Zero', which 'z' requires}} expected-note {{telling whether a type made with a type parameter satisfies a concept is not supported yet}}
+fn main() -> i32 {
+    let a = z::<Pair<f64>>();
+    let b = z::<Pair<bool>>(); // expected-error {{'Pair<bool>' does not satisfy 'T: Zero', which 'z' requires}}
+    let c = z::<Pair<Pair<f64>>>();
+    let d = z::<Box<Res>>(); // expected-error {{'Box<Res>' does not satisfy 'T: Zero', which 'z' requires}}
+    let e = z::<Box<f64>>();
+    let f = t::<Bag<f64>>(); // expected-error {{'Bag<f64>' does not satisfy 'T: Two', which 't' requires}}
+    return 0;
+}

@@ -1,0 +1,12 @@
+// Generic impls of concepts across modules: those of a struct of the imported module, and those of a struct of this one for the concepts of the other.
+import alg;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Mine<T> { v: T }
+impl<T> Zero<Mine<T>> for Mine<T> where T: Zero { fn zero() -> Mine<T> { return Mine { v: T::zero() }; } }
+impl<T> Add<Mine<T>> for Mine<T> where T: Add { fn operator+(x: Mine<T>, y: Mine<T>) -> Mine<T> { return Mine { v: x.v + y.v }; } }
+fn main() -> i32 {
+    let p = sum([Pair { a: 1.0, b: 2.0 }, Pair { a: 3.0, b: 4.0 }, Pair { a: 5.0, b: 6.0 }]);
+    let m = sum([Mine { v: p }, Mine { v: p }, Mine { v: p }]);
+    unsafe { printf("%g %g %g\n", p.a, p.b, m.v.b); }
+    return 0;
+}

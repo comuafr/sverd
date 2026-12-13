@@ -90,9 +90,16 @@ class Cloner {
     std::vector<hir::Expr *> Args = exprs(C->Args);
     Type *Ty = ty(C->Ty, C->Loc);
     if (W.Fn) {
-      auto *N = Ctx.make<hir::CallExpr>(M.Decls.at(W.Fn), std::move(Args), Ty,
-                                        C->Loc);
+      // A function of a generic impl: its instance for this type.
+      hir::Function *Callee = M.Decls.at(W.Fn);
+      std::vector<Type *> TypeArgs = W.TypeArgs;
+      if (Resolve && !TypeArgs.empty()) {
+        Callee = Resolve(Callee, TypeArgs, C->Loc);
+        TypeArgs.clear();
+      }
+      auto *N = Ctx.make<hir::CallExpr>(Callee, std::move(Args), Ty, C->Loc);
       N->InUnsafe = C->InUnsafe;
+      N->TypeArgs = std::move(TypeArgs);
       return N;
     }
     if (W.K != Witness::Operator) {

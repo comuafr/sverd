@@ -1,0 +1,15 @@
+// RUN: %sverdc --verify -I %S/Inputs %s
+
+// The orphan rule for a generic impl of a concept (plan §3.9, §3.14): it
+// belongs in the module of the concept or in that of the generic struct.
+
+import shapes;
+import crates;
+
+struct Mine<T> { v: T }
+// Neither the concept nor the struct is of this module.
+impl<T> Area<Crate<T>> for Crate<T> { fn area(x: &Crate<T>) -> f64 { return 1.0; } } // expected-error {{an impl of 'Area' for 'Crate<T>' belongs in the module of the concept or in that of the type: every module that uses both must see it}}
+// The struct is.
+impl<T> Area<Mine<T>> for Mine<T> { fn area(x: &Mine<T>) -> f64 { return 2.0; } }
+
+pub fn main() -> i32 { return 0; }

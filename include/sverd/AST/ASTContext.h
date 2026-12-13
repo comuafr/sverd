@@ -24,6 +24,9 @@ struct Witness {
   /// When Fn is null: an operator of the language, or what `clone` is for
   /// a type whose values are copied and for an `Array` (plan §3.5).
   enum Kind { Operator, Copy, ArrayClone } K = Operator;
+  /// When Fn is a function of a generic impl (`impl<T> C<S<T>> for S<T>`):
+  /// what its parameters stand for, for this type.
+  std::vector<Type *> TypeArgs;
 };
 /// What each type parameter stands for.
 using TypeMap = std::map<const TypeParamType *, Type *>;

@@ -1100,6 +1100,14 @@ public:
     TypeRepr *Repr;
   };
   std::vector<Associated> AssocTypes;
+  /// `impl<T> Concept<S<T>> for S<T> where T: Other`: the parameters of
+  /// the block and its `where` clause, which each function has too.
+  std::vector<GenericParam> Generics;
+  std::vector<WherePredicate> Where;
+  bool isGeneric() const { return !Generics.empty(); }
+  /// Set by Sema for a generic impl: the associated types, in the order
+  /// of the concept, on the parameters of the block.
+  std::vector<Type *> AssocGiven;
   /// Set by Sema; null when the impl has an error.
   ConceptDecl *Concept = nullptr;
   Type *ForTy = nullptr;

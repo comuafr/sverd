@@ -168,6 +168,10 @@ class Sema {
   /// coherence).
   std::map<std::pair<const ConceptDecl *, const Type *>, ConceptImplDecl *>
       ConceptImpls;
+  /// `impl<T> Concept<S<T>> for S<T>`: one per concept and generic struct.
+  std::map<std::pair<const ConceptDecl *, const StructDecl *>,
+           ConceptImplDecl *>
+      GenericConceptImpls;
   /// The concept being declared: its requirements see its associated
   /// types and those of the concepts it requires.
   ConceptDecl *CurConcept = nullptr;
@@ -300,6 +304,9 @@ class Sema {
   bool predicateStated(const Expr *Theirs, const TypeMap &Map);
   // `where` on a struct (plan §3.9).
   void declareStructWheres(TranslationUnit &TU);
+  void bindWhere(std::vector<GenericParam> &Generics,
+                 std::vector<WherePredicate> &Where, llvm::StringRef Owner,
+                 const char *What, bool Quiet);
   bool checkInstanceWhere(SourceLoc Loc, StructDecl *G,
                           const std::vector<Type *> &Args);
   /// The declaration whose signature or fields are being resolved, outside

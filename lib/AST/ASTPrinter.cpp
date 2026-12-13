@@ -556,10 +556,13 @@ public:
   }
 
   void conceptImpl(const ConceptImplDecl *I) {
-    OS << "(impl ";
+    OS << "(impl";
+    generics(I->Generics);
+    OS << ' ';
     type(I->ConceptRepr);
     OS << " for ";
     type(I->ForRepr);
+    where(I->Where);
     OS << '\n';
     Nest N(*this);
     for (const ConceptImplDecl::Associated &A : I->AssocTypes) {

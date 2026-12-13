@@ -1,0 +1,2 @@
+// A generic struct of its own module, for the impls other modules give it.
+pub struct Crate<T> { pub v: T }

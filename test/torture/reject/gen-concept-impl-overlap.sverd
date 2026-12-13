@@ -1,0 +1,8 @@
+// A generic impl of a concept leaves no room for the impl of one instance.
+concept Zero<T> { fn zero() -> T; }
+impl f64 { fn zero() -> f64 { return 0.0; } }
+struct Pair<T> { a: T, b: T }
+impl<T> Zero<Pair<T>> for Pair<T> where T: Zero { fn zero() -> Pair<T> { return Pair { a: T::zero(), b: T::zero() }; } }
+impl Zero<Pair<f64>> for Pair<f64> { fn zero() -> Pair<f64> { return Pair { a: 1.0, b: 1.0 }; } }
+fn main() -> i32 { return 0; }
+// error: 'Zero' already has an impl for 'Pair<f64>': that of 'Pair<T>'

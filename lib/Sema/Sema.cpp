@@ -727,7 +727,8 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       const char *What = F->IsExternC ? "an extern \"C\" function"
                          : F->Name == "main" && !F->ImplOf ? "'main'"
                                                            : nullptr;
-      const char *Later = F->IsOperator       ? "a generic operator"
+      const char *Later = F->IsOperator && !F->ConceptImpl
+                              ? "a generic operator"
                           : F->Name == "drop" ? "a generic destructor"
                           : F->IsConst        ? "a generic const fn"
                                               : nullptr;
@@ -1805,59 +1806,70 @@ bool Sema::predicateStated(const Expr *Theirs, const TypeMap &Map) {
   return false;
 }
 
-/// The constraints of the `where` clause of the struct: what each gives
-/// to its parameter (plan §3.9). The conditions wait for the functions.
+/// The constraints of a `where` clause that is not that of a function (of
+/// a struct, of the impl of a concept): what each gives to its parameter
+/// (plan §3.9). The conditions are left alone.
+void Sema::bindWhere(std::vector<GenericParam> &Generics,
+                     std::vector<WherePredicate> &Where, llvm::StringRef Owner,
+                     const char *What, bool Quiet) {
+  auto Error = [&](SourceLoc Loc, const Twine &Msg) {
+    if (!Quiet)
+      Diags.error(Loc, Msg);
+  };
+  for (WherePredicate &W : Where) {
+    if (W.Cond)
+      continue;
+    GenericParam *GP = nullptr;
+    for (GenericParam &P : Generics)
+      if (P.Name == W.Param)
+        GP = &P;
+    if (!GP || GP->isValue()) {
+      Error(W.Loc, "'" + W.Param + "' is not a type parameter of " + Owner);
+      continue;
+    }
+    if (W.Bound->K == TypeRepr::Named && W.Bound->Name == "Copy" &&
+        !lookupNamedType("Copy")) {
+      if (GP->Ty->isCopy())
+        Error(W.Loc, "'" + W.Param + "' already has the 'Copy' constraint");
+      GP->Ty->setCopy();
+      GP->CopyLoc = W.Loc;
+      continue;
+    }
+    if (W.Bound->K != TypeRepr::Named) {
+      if (W.Bound->K == TypeRepr::Function)
+        Diags.error(W.Bound->Loc, Twine("a 'fn' constraint on ") + What +
+                                      " is not supported yet");
+      else
+        Error(W.Bound->Loc, "a constraint is a concept, 'Copy' or 'fn(...)'");
+      continue;
+    }
+    auto It = Concepts.find(W.Bound->Name);
+    if (It == Concepts.end()) {
+      Error(W.Bound->Loc, "unknown concept '" + W.Bound->Name + "'");
+      continue;
+    }
+    if (It->second->Unsupported)
+      continue;
+    bool Again = false;
+    for (const ConstraintEnv::Bound &B : Env.concepts(GP->Ty))
+      Again |= B.Concept == It->second;
+    if (Again) {
+      Error(W.Loc, "'" + W.Param + "' already has the '" + W.Bound->Name +
+                       "' constraint");
+      continue;
+    }
+    bindConcept(*GP, It->second, W.Loc);
+  }
+}
+
 void Sema::declareStructWheres(TranslationUnit &TU) {
   for (StructDecl *S : TU.Structs) {
     if (!S->isGeneric() || S->Unsupported || S->Where.empty() ||
         !S->Generics[0].Ty)
       continue;
     ModuleScope InModule(*this, S->Module);
-    for (WherePredicate &W : S->Where) {
-      if (W.Cond)
-        continue;
-      GenericParam *GP = nullptr;
-      for (GenericParam &P : S->Generics)
-        if (P.Name == W.Param)
-          GP = &P;
-      if (!GP || GP->isValue()) {
-        Diags.error(W.Loc, "'" + W.Param + "' is not a type parameter of '" +
-                               S->Name + "'");
-        continue;
-      }
-      if (W.Bound->K == TypeRepr::Named && W.Bound->Name == "Copy" &&
-          !lookupNamedType("Copy")) {
-        if (GP->Ty->isCopy())
-          Diags.error(W.Loc,
-                      "'" + W.Param + "' already has the 'Copy' constraint");
-        GP->Ty->setCopy();
-        GP->CopyLoc = W.Loc;
-        continue;
-      }
-      if (W.Bound->K != TypeRepr::Named) {
-        Diags.error(W.Bound->Loc,
-                    W.Bound->K == TypeRepr::Function
-                        ? "a 'fn' constraint on a struct is not supported yet"
-                        : "a constraint is a concept, 'Copy' or 'fn(...)'");
-        continue;
-      }
-      auto It = Concepts.find(W.Bound->Name);
-      if (It == Concepts.end()) {
-        Diags.error(W.Bound->Loc, "unknown concept '" + W.Bound->Name + "'");
-        continue;
-      }
-      if (It->second->Unsupported)
-        continue;
-      bool Again = false;
-      for (const ConstraintEnv::Bound &B : Env.concepts(GP->Ty))
-        Again |= B.Concept == It->second;
-      if (Again) {
-        Diags.error(W.Loc, "'" + W.Param + "' already has the '" +
-                               W.Bound->Name + "' constraint");
-        continue;
-      }
-      bindConcept(*GP, It->second, W.Loc);
-    }
+    bindWhere(S->Generics, S->Where, ("'" + S->Name + "'").str(), "a struct",
+              false);
   }
 }
 
@@ -4167,6 +4179,21 @@ void Sema::declareConcepts(TranslationUnit &TU) {
 void Sema::declareConceptImpls(TranslationUnit &TU) {
   for (ConceptImplDecl *I : TU.ConceptImpls) {
     ModuleScope InModule(*this, I->Module);
+    // `impl<T> ...`: the parameters of the block, with what its `where`
+    // clause gives them. Each function has its own.
+    struct LeaveGenerics {
+      Sema &S;
+      ~LeaveGenerics() { S.TypeScope.clear(); }
+    } Leave{*this};
+    bool BadGenerics = false;
+    if (I->isGeneric()) {
+      declareGenerics(I->Generics, BadGenerics);
+      if (BadGenerics)
+        continue;
+      enterGenerics(I->Generics);
+      bindWhere(I->Generics, I->Where, "the impl", "the impl of a concept",
+                /*Quiet=*/!I->Functions.empty());
+    }
     TypeRepr *CR = I->ConceptRepr;
     auto It = Concepts.find(CR->Name);
     bool IsConcept =
@@ -4193,7 +4220,25 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                                "> for " + I->ForTy->str() + "'");
       continue;
     }
-    if (I->ForTy->hasBorrow()) {
+    // A generic impl is that of every instance of a generic struct.
+    const StructDecl *ForGeneric = nullptr;
+    if (I->isGeneric()) {
+      auto *ST = dyn_cast<StructType>(I->ForTy);
+      bool Whole = ST && ST->getDecl()->GenericOf &&
+                   ST->getDecl()->TypeArgs.size() == I->Generics.size();
+      for (const GenericParam &P : I->Generics)
+        Whole = Whole && llvm::count(ST->getDecl()->TypeArgs, P.Ty) == 1;
+      if (!Whole) {
+        Diags.error(I->ForRepr->Loc,
+                    "a generic impl of a concept for " + quote(I->ForTy) +
+                        " is not supported yet: it is for a generic struct "
+                        "with the parameters of the impl, each once, as in "
+                        "'impl<T> " +
+                        C->Name + "<S<T>> for S<T>'");
+        continue;
+      }
+      ForGeneric = ST->getDecl()->GenericOf;
+    } else if (I->ForTy->hasBorrow()) {
       Diags.error(I->ForRepr->Loc, "a type that holds a reference or a view "
                                    "satisfies no concept");
       continue;
@@ -4205,6 +4250,16 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                               "that of the type: every module that uses "
                               "both must see it");
       continue;
+    }
+    if (ForGeneric) {
+      auto [Prev, Inserted] =
+          GenericConceptImpls.emplace(std::make_pair(C, ForGeneric), I);
+      if (!Inserted) {
+        Diags.error(I->Loc, "'" + C->Name + "' already has an impl for " +
+                                quote(I->ForTy));
+        Diags.note(Prev->second->Loc, "previous impl is here");
+        continue;
+      }
     }
     auto [Prev, Inserted] =
         ConceptImpls.emplace(std::make_pair(C, I->ForTy), I);
@@ -4264,7 +4319,25 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
       I->Concept = nullptr;
       continue;
     }
+    I->AssocGiven = Assoc;
     Ctx.AssocTypes[{C, I->ForTy}] = std::move(Assoc);
+  }
+  // One impl per type: that of every instance of a struct leaves no room
+  // for that of one of them.
+  for (ConceptImplDecl *I : TU.ConceptImpls) {
+    auto *ST = I->Concept && !I->isGeneric() ? dyn_cast<StructType>(I->ForTy)
+                                             : nullptr;
+    if (!ST || !ST->getDecl()->GenericOf)
+      continue;
+    auto It = GenericConceptImpls.find({I->Concept, ST->getDecl()->GenericOf});
+    if (It == GenericConceptImpls.end())
+      continue;
+    Diags.error(I->Loc, "'" + I->Concept->Name + "' already has an impl for " +
+                            quote(I->ForTy) + ": that of " +
+                            quote(It->second->ForTy));
+    Diags.note(It->second->Loc, "the generic impl is here");
+    ConceptImpls.erase({I->Concept, I->ForTy});
+    I->Concept = nullptr;
   }
   // The functions, once every associated type is known: a requirement may
   // mention those of a concept that this one requires.
@@ -4280,10 +4353,18 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
           llvm::any_of(F->Ty->getParams(),
                        [](Type *T) { return T->isError(); }))
         continue;
-      if (F->isGeneric()) {
+      if (F->Generics.size() > F->NumImplGenerics) {
         Diags.error(F->Loc, "a generic function in the impl of a concept is "
                             "not supported yet");
         continue;
+      }
+      // The signature, on the parameters of the block.
+      FunctionType *FTy = F->Ty;
+      if (I->isGeneric()) {
+        TypeMap Mine;
+        for (size_t G = 0; G != I->Generics.size(); ++G)
+          Mine[F->Generics[G].Ty] = I->Generics[G].Ty;
+        FTy = cast<FunctionType>(Ctx.substitute(F->Ty, Mine));
       }
       bool Named = false, Matched = false;
       for (size_t R = 0; R != C->Requirements.size(); ++R) {
@@ -4291,7 +4372,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
         if (Req->Name != F->Name)
           continue;
         Named = true;
-        if (Ctx.substitute(Req->Ty, Map) != F->Ty)
+        if (Ctx.substitute(Req->Ty, Map) != FTy)
           continue;
         Matched = true;
         if (I->Given[R]) {
@@ -4323,6 +4404,20 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     ModuleScope InModule(*this, I->Module);
     if (!I->Concept)
       continue;
+    if (I->isGeneric()) {
+      // Nothing is known of the functions of every instance: the impl
+      // gives each requirement itself.
+      for (size_t R = 0; R != I->Given.size(); ++R)
+        if (!I->Given[R]) {
+          Diags.error(I->Loc, "a generic impl gives every requirement of the "
+                              "concept, and this one lacks '" +
+                                  I->Concept->Requirements[R]->Name + "'");
+          Diags.note(I->Concept->Requirements[R]->Loc, "required here");
+          I->Concept = nullptr;
+          break;
+        }
+      continue;
+    }
     std::string Why;
     SourceLoc WhyLoc = I->Loc;
     if (satisfies(I->ForTy, I->Concept, Why, WhyLoc))
@@ -4563,9 +4658,56 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
   TypeMap Map;
   Map[C->Generics[0].Ty] = X;
   std::vector<Witness> Found;
-  auto Explicit = ConceptImpls.find({C, X});
+  ConceptImplDecl *Impl = nullptr;
+  if (auto Explicit = ConceptImpls.find({C, X}); Explicit != ConceptImpls.end())
+    Impl = Explicit->second;
+  // `impl<T> C<S<T>> for S<T>`: the impl of this instance, when what its
+  // `where` clause asks of the arguments holds.
+  std::vector<Type *> ImplArgs;
+  if (auto *ST = dyn_cast<StructType>(X); !Impl && ST)
+    if (auto G = GenericConceptImpls.find({C, ST->getDecl()->GenericOf});
+        ST->getDecl()->GenericOf && G != GenericConceptImpls.end()) {
+      ConceptImplDecl *GI = G->second;
+      // Said: a use of the concept with this type says no more than that.
+      if (!GI->Concept)
+        return Fail("the impl of '" + C->Name.str() + "' for " +
+                        quote(GI->ForTy) + " has an error",
+                    GI->Loc);
+      const StructDecl *Pattern = cast<StructType>(GI->ForTy)->getDecl();
+      TypeMap ImplMap;
+      for (size_t I = 0; I != Pattern->TypeArgs.size(); ++I)
+        ImplMap[cast<TypeParamType>(Pattern->TypeArgs[I])] =
+            ST->getDecl()->TypeArgs[I];
+      for (const GenericParam &P : GI->Generics) {
+        Type *A = ImplMap[P.Ty];
+        ImplArgs.push_back(A);
+        if (P.isValue())
+          continue;
+        std::string Head = "the impl of '" + C->Name.str() + "' for " +
+                           quote(GI->ForTy) + " requires '" + P.Name.str() +
+                           ": ";
+        if (P.Ty->isCopy() && A->isMoveOnly())
+          return Fail(Head + "Copy', and a value of type " + quote(A) +
+                          " is moved",
+                      GI->Loc);
+        for (const ConstraintEnv::Bound &B : Env.concepts(P.Ty)) {
+          std::string Inner;
+          SourceLoc InnerLoc = GI->Loc;
+          if (!satisfies(A, B.Concept, Inner, InnerLoc))
+            return Fail(Head + B.Concept->Name.str() + "', which " + quote(A) +
+                            " does not satisfy: " + Inner,
+                        GI->Loc);
+        }
+      }
+      std::vector<Type *> Assoc;
+      for (Type *T : GI->AssocGiven)
+        Assoc.push_back(Ctx.substitute(T, ImplMap));
+      if (!Assoc.empty())
+        Ctx.AssocTypes[{C, X}] = std::move(Assoc);
+      Impl = GI;
+    }
   // Only an impl says which the associated types are.
-  if (!C->AssocTypes.empty() && Explicit == ConceptImpls.end())
+  if (!C->AssocTypes.empty() && !Impl)
     return Fail("'" + C->Name.str() + "' has the associated type '" +
                     C->AssocTypes[0].Name.str() +
                     "': a type satisfies it with an impl that gives it, "
@@ -4573,7 +4715,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
                     C->Name.str() + "<" + X->str() + "> for " + X->str() + "'",
                 C->AssocTypes[0].Loc);
   // Each associated type satisfies what its declaration asks.
-  if (Explicit != ConceptImpls.end())
+  if (Impl)
     if (auto Given = Ctx.AssocTypes.find({C, X}); Given != Ctx.AssocTypes.end())
       for (size_t I = 0; I != C->AssocTypes.size(); ++I)
         for (const ConceptDecl::Associated::Bound &B :
@@ -4591,9 +4733,9 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
         }
   for (const FunctionDecl *R : C->Requirements) {
     // What `impl Concept<X> for X` gives comes first.
-    if (Explicit != ConceptImpls.end())
-      if (FunctionDecl *Given = Explicit->second->Given[Found.size()]) {
-        Found.push_back({Given});
+    if (Impl)
+      if (FunctionDecl *Given = Impl->Given[Found.size()]) {
+        Found.push_back({Given, Witness::Operator, ImplArgs});
         continue;
       }
     auto *Sig = cast<FunctionType>(Ctx.substitute(R->Ty, Map));
