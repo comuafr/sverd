@@ -14,10 +14,11 @@ cmake -S bench/rajaperf/src -B bench/rajaperf/build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++-23 -DCMAKE_C_COMPILER=clang-23 \
   -DCMAKE_CXX_FLAGS_RELEASE="-O3 -march=native -DNDEBUG" \
   -DENABLE_OPENMP=Off -DENABLE_TESTS=Off -DENABLE_EXAMPLES=Off \
-  -DENABLE_SVERD=On -DSVERDC=$PWD/build/sverdc
+  -DENABLE_SVERD=On -DSVERDC=$PWD/build/sverdc \
+  -DENABLE_FORTRAN_KERNELS=On -DFORTRAN_KERNEL_COMPILER=flang-23
 ninja -C bench/rajaperf/build          # une demi-heure de CPU la première fois
 taskset -c 2 bench/rajaperf/build/bin/raja-perf.exe \
-  -k Stream Basic_DAXPY -v Base_Seq RAJA_Seq Sverd_Seq --npasses 5 -od out
+  -k Stream Basic_DAXPY -v Base_Seq RAJA_Seq Sverd_Seq Fortran_Seq --npasses 5 -od out
 ```
 
 Les temps sont dans `out/RAJAPerf-timing-Average.csv`, les sommes de contrôle dans `out/RAJAPerf-checksum.txt`. `SVERD_FLAGS` (défaut `-O3;-march=native`) donne les options de `sverdc`.
@@ -69,4 +70,23 @@ Dix kernels `Basic` de plus sont portés (`COPY8`, `IF_QUAD`, `INIT3`, `INIT_VIE
 
 Ce que le portage a appris sur le langage : un pointeur brut ne s'indexe pas (un tableau de pointeurs venu de C se lit par `View::<*f64, 1>::from_raw`) ; `reduce` ne prend qu'un opérateur par boucle (somme et minimum de flottants dans la même boucle ne s'écrivent pas) ; une vue de rang 3 a son premier indice le plus rapide en mémoire, comme en Fortran.
 
-Ce n'est qu'un point de départ : vingt-six kernels sur une centaine, les plus simples, une seule machine, ni Fortran ni variantes parallèles.
+## Cinquante et un kernels, contre le C++, RAJA et Fortran, en AVX-512
+
+Vingt-cinq kernels de plus sont portés : les treize `Polybench`, dix `Apps` (`DEL_DOT_VEC_2D`, `ENERGY`, `FIR`, `LTIMES`, `LTIMES_NOVIEW`, `MATVEC_3D_STENCIL`, `NODAL_ACCUMULATION_3D`, `PRESSURE`, `VOL3D`, `ZONAL_ACCUMULATION_3D`), `Lcals_HYDRO_2D` et `Basic_REDUCE_STRUCT`. Le fork a aussi une variante `Fortran_Seq` : chacun des 51 kernels est écrit une seconde fois en Fortran (`KERNEL.f90`, `bind(C)`, même interface C que le kernel Sverd, `src/common/ForeignKernel.hpp`), compilé par le compilateur donné à `-DENABLE_FORTRAN_KERNELS=On -DFORTRAN_KERNEL_COMPILER=flang-23`.
+
+**Les sommes de contrôle de ces vingt-cinq kernels et de toutes les variantes Fortran n'ont pas été exécutées** : seules celles des vingt-six premiers kernels Sverd l'avaient été. Tout compile et se lie ; la vérification est une exécution de la suite à taille réduite (`--checkrun 1 --size 20000 -v Base_Seq Sverd_Seq Fortran_Seq`), à faire avant de se fier aux portages.
+
+`asm.py` fait la comparaison sans rien exécuter : pour chaque kernel il compile pour `-march=znver4` le C++ de la suite (clang++-23 `-O3`), le Sverd (`sverdc -O3`) et le Fortran (flang-23 et gfortran, `-O3`), trouve les boucles internes de chaque objet et attribue celles du C++ à `Base_Seq` ou `RAJA_Seq` par les informations de debug. Le résultat est dans [`ASM.md`](ASM.md) ; `asm.py groupe/KERNEL -v` montre le désassemblage. `znver4` est la cible AVX-512 choisie parce que c'est celle où les quatre compilateurs prennent des vecteurs de 512 bits : pour `x86-64-v4` et les cibles Intel (`skylake-avx512`, `sapphirerapids`), LLVM reste à 256 bits par réglage.
+
+Ce que la lecture a donné, sur la boucle la plus large de chaque variante :
+
+- **Sverd n'est nulle part plus étroit que le C++ de la suite ni que flang.** Sur 51 kernels, 43 ont leur boucle en 512 bits côté Sverd, 31 côté `Base_Seq` et `RAJA_Seq`, 35 côté flang, 37 côté gfortran (dont dix où la somme reste additionnée dans l'ordre).
+- **Réductions** (`Stream_DOT`, `PI_REDUCE`, `TRAP_INT`, `FIR`, `2MM`, `3MM`, `GEMM`, `ATAX`, `MVT`, `GESUMMV`, `GEMVER`) : `reduce(+: s)` donne une somme vectorisée sur plusieurs accumulateurs (`vfmadd231pd` sur quatre registres `zmm`). Le C++ et flang, sans `-ffast-math`, restent scalaires. gfortran vectorise les produits mais additionne les huit voies une par une (`ASM.md` le signale : « somme dans l'ordre ») : la chaîne d'additions est celle du code scalaire.
+- **Boucles à travers une liste d'indices** (`DEL_DOT_VEC_2D`, `MATVEC_3D_STENCIL`, `ZONAL_ACCUMULATION_3D`) : `parallel for` dit que les zones sont distinctes, la boucle est vectorisée avec des `gather` ; flang y arrive aussi (les tableaux muets de Fortran ne se recouvrent pas), le C++ et gfortran non. Réserve pour `MATVEC_3D_STENCIL` : les portages reçoivent les 14 tableaux alloués et les indexent avec un décalage, là où le C++ reçoit 27 pointeurs dont 13 sont ces tableaux décalés.
+- **`IF_QUAD`, `PLANCKIAN`** : vectorisés par Sverd, flang et gfortran, scalaires en C++ (`sqrt` et `exp` peuvent écrire `errno`).
+- **`NODAL_ACCUMULATION_3D` a montré un manque de `sverdc`** : le C++ et flang regroupaient deux à deux les huit mises à jour voisines (`vaddpd` sur 128 bits), Sverd non. Le vectoriseur SLP de LLVM, éteint par défaut dans le pipeline, n'était jamais lancé par `sverdc` ; Clang et Flang l'allument à partir de `-O2`. Corrigé (`test/codegen/slp.sverd`) : la boucle est maintenant celle de flang, instruction pour instruction.
+- **`REDUCE_STRUCT` est le seul kernel où Sverd est derrière un autre compilateur** : somme, minimum et maximum de flottants dans la même boucle. gfortran fait les minimums et maximums en une instruction par vecteur (`vminpd`), parce que `MIN` de Fortran n'y dit rien d'un NaN ; `sverdc` reste scalaire, comme flang et le C++ (plan §13, point 36 : `llvm.minnum` à côté d'une autre réduction).
+- **`COPY`, `COPY8`** : Sverd et gfortran appellent `memcpy`, le C++ et flang gardent une boucle vectorielle.
+- **Égalité** sur les stencils et les boucles simples (`Stream`, `DAXPY`, `EOS`, `HYDRO_1D`, `HYDRO_2D`, `HEAT_3D`, `JACOBI_1D`, `JACOBI_2D`, `FDTD_2D`, `VOL3D`, `PRESSURE`, `ENERGY`...) : mêmes boucles en 512 bits, aux facteurs de déroulage près. `ADI`, `LTIMES` et `FIRST_MIN` (récurrences, recherche du premier minimum) ne sont vectorisés par personne.
+
+Ces constats portent sur la forme du code, pas sur des temps : une boucle plus large n'est pas toujours plus rapide (les `gather`, la fréquence en 512 bits), et les kernels bornés par la mémoire ne distinguent pas les variantes. Restent non portés : les éléments finis d'`Apps` (`*3DPA`, `EDGE3D`, `FEMSWEEP`, `INTSC_*`), `Algorithm`, `Comm`, et les kernels à atomiques.

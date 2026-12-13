@@ -1168,3 +1168,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Une réduction par un opérateur du programme (`operator+` sur un struct) reste sur un thread : pas de neutre connu.
 - Le point 3 est compris, pas corrigé : `minnum` est tranché (§13, point 7), le changer revient à l'auteur.
 - Les boucles sur les cases des threads sont déroulées par LLVM comme n'importe quelle boucle : quelques dizaines d'instructions de trop autour de la région.
+
+**Fait** (RAJAPerf, fork `comuafr/RAJAPerf` branche `sverd`, commit local `4115f44`) :
+- Vingt-cinq kernels de plus en Sverd : les treize `Polybench`, dix `Apps`, `HYDRO_2D`, `REDUCE_STRUCT` (51 en tout). Portés par trois agents en parallèle, sur un cahier des charges commun ; relus par moi pour `ADI`.
+- Variante `Fortran_Seq` : les 51 kernels écrits aussi en Fortran (`KERNEL.f90`, même interface C), option `ENABLE_FORTRAN_KERNELS`. La suite compile et se lie avec les deux.
+- `bench/rajaperf/asm.py` : compile chaque kernel pour `-march=znver4` avec clang++ (Base_Seq, RAJA_Seq), `sverdc`, flang et gfortran, et décrit les boucles internes de chaque variante ; résultat dans `bench/rajaperf/ASM.md`, synthèse dans `bench/rajaperf/README.md`.
+- Un manque de `sverdc` trouvé par cette comparaison (`NODAL_ACCUMULATION_3D`) et corrigé : le vectoriseur SLP de LLVM n'était jamais lancé ; il l'est à partir de `-O2` (`test/codegen/slp.sverd`).
+
+**Écarts** (RAJAPerf) :
+- **Les sommes de contrôle des vingt-cinq nouveaux kernels et de toutes les variantes Fortran ne sont pas vérifiées.** J'ai voulu lancer la suite une fois à taille réduite ; l'exécution a été refusée par le garde-fou (« ne runne pas »), et je ne l'ai pas contournée. Les portages compilent, c'est tout ce qui est établi sur leur justesse.
+- « Cible avx512 » : j'ai pris `-march=znver4`. Avec `x86-64-v4` ou une cible Intel, LLVM (clang, flang, `sverdc`) reste à des vecteurs de 256 bits par réglage ; seul gfortran passait à 512.
+- « contre raja fortran » lu comme : contre RAJA (C++) et contre Fortran. RAJAPerf n'a pas de Fortran : c'est moi qui l'ai écrit, avec flang et gfortran comme compilateurs.
+- La comparaison porte sur la forme des boucles (largeur, nombre d'instructions), pas sur des temps. La largeur « xmm » de `asm.py` mélange vrai code vectoriel sur 128 bits et code scalaire avec quelques opérations groupées.
+- `MATVEC_3D_STENCIL` : les portages reçoivent 14 tableaux indexés avec un décalage, le C++ 27 pointeurs ; la comparaison avec le C++ y est moins stricte.
+- Non portés : éléments finis d'`Apps` (`*3DPA`, `EDGE3D`, `FEMSWEEP`, `INTSC_*`), `Algorithm`, `Comm`, kernels à atomiques.
+- `PIN` nomme le commit `4115f44` du fork, qui n'est pas encore poussé : `fetch.sh` échoue tant qu'il ne l'est pas.
