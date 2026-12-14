@@ -122,6 +122,42 @@ ViewType *ASTContext::getView(Type *Element, bool Mut, unsigned Rank,
   return T;
 }
 
+Type *ASTContext::rankValue(const DescriptorType *D) {
+  return D->getRankParam() ? D->getRankParam() : getConstInt(D->getRank());
+}
+
+Type *ASTContext::getHeapArrayOf(Type *Element, Type *Rank) {
+  // A constant that is no rank stays in the type, for findInvalidType
+  // to say so where the instance is asked.
+  if (auto *N = llvm::dyn_cast<ConstIntType>(Rank);
+      N && N->getValue() >= 1 && N->getValue() <= 7)
+    return getHeapArray(Element, unsigned(N->getValue()));
+  if (Rank->isError())
+    return Rank;
+  HeapArrayType *&T = RankedArrays[{Element, Rank}];
+  if (!T) {
+    T = make<HeapArrayType>(Element, 0, getPointer(Element, true), getISize());
+    T->setRankParam(Rank);
+  }
+  return T;
+}
+
+Type *ASTContext::getViewOf(Type *Element, bool Mut, Type *Rank,
+                            ViewLayout Layout) {
+  if (auto *N = llvm::dyn_cast<ConstIntType>(Rank);
+      N && N->getValue() >= 1 && N->getValue() <= 7)
+    return getView(Element, Mut, unsigned(N->getValue()), Layout);
+  if (Rank->isError())
+    return Rank;
+  ViewType *&T = RankedViews[{Element, Mut, Rank, Layout}];
+  if (!T) {
+    T = make<ViewType>(Element, Mut, 0, Layout, getPointer(Element, Mut),
+                       getISize());
+    T->setRankParam(Rank);
+  }
+  return T;
+}
+
 FunctionType *ASTContext::getFunction(std::vector<Type *> Params, Type *Result,
                                       bool Variadic) {
   FunctionType *&T = Functions[{Params, Result, Variadic}];
@@ -429,10 +465,16 @@ Type *ASTContext::substitute(Type *T, const TypeMap &Map) {
   }
   case Type::TK_HeapArray: {
     auto *A = llvm::cast<HeapArrayType>(T);
+    if (A->getRankParam())
+      return getHeapArrayOf(substitute(A->getElement(), Map),
+                            substitute(A->getRankParam(), Map));
     return getHeapArray(substitute(A->getElement(), Map), A->getRank());
   }
   case Type::TK_View: {
     auto *V = llvm::cast<ViewType>(T);
+    if (V->getRankParam())
+      return getViewOf(substitute(V->getElement(), Map), V->isMut(),
+                       substitute(V->getRankParam(), Map), V->getLayout());
     return getView(substitute(V->getElement(), Map), V->isMut(), V->getRank(),
                    V->getLayout());
   }
@@ -518,6 +560,9 @@ static std::string findInvalid(const Type *T, std::set<const Type *> &Seen) {
   case Type::TK_HeapArray:
   case Type::TK_View: {
     const Type *Elem = llvm::cast<DescriptorType>(T)->getElement();
+    if (const Type *R = llvm::cast<DescriptorType>(T)->getRankParam();
+        R && llvm::isa<ConstIntType>(R))
+      return "in '" + T->str() + "', the rank is not between 1 and 7";
     if (Elem->isReference())
       return "in '" + T->str() +
              "', references cannot be the elements of an array or a view";

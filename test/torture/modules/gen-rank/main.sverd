@@ -1,0 +1,16 @@
+// Functions generic over the rank from another module, with ranks only this one uses.
+import arr;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn spread<R: isize>(v: View<mut f64, R>) -> f64 { fill(v, 2.0); scale(v, 1.5); return mean(v) + R as f64; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(3, 4);
+    let mut c = Array::<f64, 1>::new(5);
+    let mut d = Array::<f64, 4>::new(2, 2, 2, 2);
+    let mut n = Array::<i32, 3>::new(2, 2, 2);
+    fill(n, 4);
+    let mut k = 0;
+    for x in n { k = k + x as isize; }
+    let sa = spread(a); let sc = spread(c); let sd = spread(d);
+    unsafe { printf("%g %g %g %g %g %g %ld\n", sa, sc, sd, sum(a), total2(&a), sum(d), k); }
+    return 0;
+}

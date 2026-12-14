@@ -1,0 +1,5 @@
+pub fn scale<R: isize>(v: View<mut f64, R>, k: f64) { v = v * k; }
+pub fn fill<T, R: isize>(v: View<mut T, R>, x: T) where T: Copy { v = x; }
+pub fn sum<R: isize>(v: View<f64, R>) -> f64 { let mut s = 0.0; reduce(+: s) for x in v { s += x; } return s; }
+pub fn mean<R: isize>(v: View<f64, R>) -> f64 { return sum(v) / (v.len() as f64); }
+pub fn total2(a: &Array<f64, 2>) -> f64 { return sum(*a); }

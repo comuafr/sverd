@@ -1,0 +1,9 @@
+// In a generic over the rank, the arrays of an assignment have the same extents in every dimension.
+fn copy<R: isize>(d: View<mut f64, R>, s: View<f64, R>) { d = s; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 3>::new(2, 3, 4);
+    let mut b = Array::<f64, 3>::new(2, 3, 5);
+    copy(a, b);
+    return 0;
+}
+// panic: the arrays of an assignment have different extents

@@ -132,7 +132,9 @@ bool Type::isDependent() const {
            cast<ArrayType>(this)->getSizeValue()->isDependent();
   case TK_HeapArray:
   case TK_View:
-    return cast<DescriptorType>(this)->getElement()->isDependent();
+    return (cast<DescriptorType>(this)->getRankParam() &&
+            cast<DescriptorType>(this)->getRankParam()->isDependent()) ||
+           cast<DescriptorType>(this)->getElement()->isDependent();
   case TK_Struct:
     for (const Type *A : cast<StructType>(this)->getDecl()->TypeArgs)
       if (A->isDependent())
@@ -195,12 +197,16 @@ std::string Type::str() const {
   case TK_HeapArray: {
     const auto *A = cast<HeapArrayType>(this);
     return "Array<" + A->getElement()->str() + ", " +
-           std::to_string(A->getRank()) + ">";
+           (A->getRankParam() ? A->getRankParam()->str()
+                              : std::to_string(A->getRank())) +
+           ">";
   }
   case TK_View: {
     const auto *V = cast<ViewType>(this);
     return std::string("View<") + (V->isMut() ? "mut " : "") +
-           V->getElement()->str() + ", " + std::to_string(V->getRank()) +
+           V->getElement()->str() + ", " +
+           (V->getRankParam() ? V->getRankParam()->str()
+                              : std::to_string(V->getRank())) +
            (V->isStrided() ? ", Strided>" : ">");
   }
   case TK_Struct: {

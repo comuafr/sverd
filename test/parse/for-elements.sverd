@@ -1,0 +1,11 @@
+// `for x in v`: the loop over the elements of an array or a view (D68).
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+fn sum<R: isize>(v: View<f64, R>) -> f64 {
+    let mut s = 0.0;
+    // CHECK: (for reduce(+: s)
+    // CHECK-NEXT: (iter x in
+    // CHECK-NEXT: (name v))
+    reduce(+: s) for x in v { s += x; }
+    return s;
+}

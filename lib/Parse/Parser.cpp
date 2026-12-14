@@ -1488,6 +1488,13 @@ Stmt *Parser::parseFor() {
     It.Var = Ctx.make<VarDecl>(Name.Loc, Name.Text, nullptr, nullptr);
     It.Lo = parseCond();
     It.Inclusive = at(TK::DotDotEq);
+    // `for x in v { ... }`: the elements of an array or a view.
+    if (at(TK::LBrace) && Iters.empty()) {
+      It.Hi = It.Step = nullptr;
+      It.Elements = true;
+      Iters.push_back(It);
+      break;
+    }
     if (!tryConsume(TK::DotDot) && !tryConsume(TK::DotDotEq)) {
       Diags.error(tok().Loc, "expected '..' or '..=' in loop range");
       skipToStmtEnd();

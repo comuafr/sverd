@@ -1,0 +1,31 @@
+// A generic over the rank (D68): one loop stands for the nest in the
+// generic, and each instance has the loops of its rank, the first index
+// innermost.
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+fn scale<R: isize>(v: View<mut f64, R>, k: f64) { v = v * k; }
+fn sum<R: isize>(v: View<f64, R>) -> f64 { let mut s = 0.0; reduce(+: s) for x in v { s += x; } return s; }
+
+pub fn use1(v: View<mut f64, 1>) -> f64 { scale(v, 3.0); return sum(v); }
+pub fn use3(v: View<mut f64, 3>) -> f64 { scale(v, 3.0); return sum(v); }
+
+// CHECK-LABEL: scale{{.*}}(v: View<mut f64, 1>, k: f64) -> void {
+// CHECK: for [[I:i(#[0-9]+)?]] in 0isize..extent(copy dst, 0isize) step 1isize {
+// CHECK-NEXT: (copy dst)[copy [[I]]] = (copy (copy src)[copy [[I]]] * copy val);
+
+// CHECK-LABEL: sum{{.*}}(v: View<f64, 1>) -> f64 {
+// CHECK: for [[I:i(#[0-9]+)?]] in 0isize..extent(copy src, 0isize) step 1isize {
+// CHECK-NEXT: let x: f64 = copy (copy src)[copy [[I]]];
+
+// CHECK-LABEL: scale{{.*}}(v: View<mut f64, 3>, k: f64) -> void {
+// CHECK: for [[K:i(#[0-9]+)?]] in 0isize..extent(copy dst, 2isize) step 1isize {
+// CHECK-NEXT: for [[J:i(#[0-9]+)?]] in 0isize..extent(copy dst, 1isize) step 1isize {
+// CHECK-NEXT: for [[I:i(#[0-9]+)?]] in 0isize..extent(copy dst, 0isize) step 1isize {
+// CHECK-NEXT: (copy dst)[copy [[I]], copy [[J]], copy [[K]]] = (copy (copy src)[copy [[I]], copy [[J]], copy [[K]]] * copy val);
+
+// CHECK-LABEL: sum{{.*}}(v: View<f64, 3>) -> f64 {
+// CHECK: for [[K:i(#[0-9]+)?]] in 0isize..extent(copy src, 2isize) step 1isize {
+// CHECK-NEXT: for [[J:i(#[0-9]+)?]] in 0isize..extent(copy src, 1isize) step 1isize {
+// CHECK-NEXT: for [[I:i(#[0-9]+)?]] in 0isize..extent(copy src, 0isize) step 1isize {
+// CHECK-NEXT: let x: f64 = copy (copy src)[copy [[I]], copy [[J]], copy [[K]]];
+// CHECK: reduce s += copy x;

@@ -490,13 +490,25 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
   }
   // Fortran allows 15 dimensions; 7 was its limit for long and is plenty.
   std::optional<int64_t> Rank;
-  if (mentionsValueParam(T->Size))
+  // `View<T, R>`: the rank is a value parameter, each instance has its
+  // own (D68). Not yet a value computed from one.
+  Type *RankParam = nullptr;
+  if (const auto *N = dyn_cast<NameExpr>(T->Size);
+      N && mentionsValueParam(T->Size))
+    RankParam = TypeScope.find(N->Name)->second;
+  else if (mentionsValueParam(T->Size))
     Diags.error(T->Size->Loc,
-                "a rank that depends on a generic parameter is not "
-                "supported yet");
+                "a rank computed from a generic parameter is not supported "
+                "yet: it is a constant or a parameter, 'View<T, R>'");
   else
     Rank = evalConstISize(T->Size);
-  if (!Rank) {
+  if (RankParam) {
+    if (IsSplit) {
+      Diags.error(T->Size->Loc, "'Split' with a rank that is a generic "
+                                "parameter is not supported yet");
+      Ok = false;
+    }
+  } else if (!Rank) {
     Ok = false;
   } else if (*Rank < 1 || *Rank > 7) {
     Diags.error(T->Size->Loc, "the rank must be an integer constant between "
@@ -515,6 +527,13 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
   }
   if (!Ok)
     return Ctx.getError();
+  if (RankParam) {
+    if (IsView)
+      return Ctx.getViewOf(Elem, T->Mut, RankParam,
+                           T->Layout == "Strided" ? ViewLayout::Strided
+                                                  : ViewLayout::ColMajor);
+    return Ctx.getHeapArrayOf(Elem, RankParam);
+  }
   if (IsView) {
     ViewType *V = Ctx.getView(Elem, T->Mut, *Rank,
                               T->Layout == "Strided" ? ViewLayout::Strided
@@ -2824,6 +2843,12 @@ void Sema::checkStmt(Stmt *S) {
                   Twine("'") + (isa<BreakStmt>(S) ? "break" : "continue") +
                       "' is not allowed in a '" + WholeLoops.back().second +
                       "': the loop runs every iteration to its end");
+    // The elements are visited by a nest of loops: leaving it whole is
+    // not written yet.
+    else if (isa<BreakStmt>(S) && !ElementLoops.empty() &&
+             ElementLoops.back() == LoopDepth)
+      Diags.error(S->Loc, "'break' in a loop over the elements of an array "
+                          "is not supported yet");
     return;
   case Stmt::SK_If: {
     auto *I = cast<IfStmt>(S);
@@ -3209,7 +3234,12 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
     if (F->IsParallel || F->HasReduce)
       WholeLoops.push_back(
           {LoopDepth, F->IsParallel ? "parallel for" : "reduce(...) for"});
+    bool OverElements = !F->Iters.empty() && F->Iters[0].Elements;
+    if (OverElements)
+      ElementLoops.push_back(LoopDepth);
     checkBlock(F->Body);
+    if (OverElements)
+      ElementLoops.pop_back();
     if (F->IsParallel || F->HasReduce)
       WholeLoops.pop_back();
     if (F->IsParallel)
@@ -3219,6 +3249,45 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
     return;
   }
   ForStmt::Iter &It = F->Iters[IterIndex];
+  if (It.Elements) {
+    // The variable is a copy of each element: nothing is written through
+    // it.
+    Type *T = check(It.Lo, nullptr);
+    auto *D = dyn_cast<DescriptorType>(stripReferences(T));
+    Type *Elem = D ? D->getElement() : Ctx.getError();
+    if (!D && !T->isError())
+      Diags.error(It.Lo->Loc, "'for " + It.Var->Name +
+                                  " in' is followed by a range, 'a..b', or "
+                                  "by an 'Array' or a 'View' whose elements "
+                                  "it visits; found " +
+                                  quote(T));
+    else if (D && inConst())
+      Diags.error(F->Loc, Twine("a loop over the elements of an array is "
+                                "not supported in ") +
+                              constContext());
+    else if (D && isa<HeapArrayType>(T) &&
+             classifyPlace(It.Lo) == PlaceKind::NotPlace) {
+      Diags.error(It.Lo->Loc, "cannot visit the elements of a temporary "
+                              "array: give it a name first");
+      Elem = Ctx.getError();
+    }
+    // Each element is copied into the variable.
+    if (!Elem->isError() && Elem->isMoveOnly()) {
+      Diags.error(It.Lo->Loc, "'for " + It.Var->Name +
+                                  " in' copies each element, and a value of "
+                                  "type " +
+                                  quote(Elem) +
+                                  " is moved: the type needs 'Copy'");
+      Elem = Ctx.getError();
+    }
+    It.Var->Ty = Elem;
+    It.Var->Mutable = false;
+    Scopes.emplace_back();
+    declareVar(It.Var);
+    checkFor(F, IterIndex + 1);
+    Scopes.pop_back();
+    return;
+  }
   expectType(It.Lo, Ctx.getISize());
   expectType(It.Hi, Ctx.getISize());
   if (It.Step) {
@@ -3265,7 +3334,9 @@ bool Sema::isCoercible(Type *From, Type *To) const {
     if (auto *TV = dyn_cast<ViewType>(To))
       // A view also loses the static knowledge of its layout.
       return FV->getElement() == TV->getElement() &&
-             FV->getRank() == TV->getRank() && (FV->isMut() || !TV->isMut()) &&
+             FV->getRank() == TV->getRank() &&
+             FV->getRankParam() == TV->getRankParam() &&
+             (FV->isMut() || !TV->isMut()) &&
              (FV->getLayout() == TV->getLayout() || TV->isStrided());
   return false;
 }
@@ -3291,7 +3362,7 @@ bool Sema::canViewArg(const Expr *Arg, Type *Param, bool &NeedsMut) const {
   auto *A = dyn_cast_or_null<HeapArrayType>(Arg->Ty ? stripReferences(Arg->Ty)
                                                     : nullptr);
   if (!V || !A || V->getElement() != A->getElement() ||
-      V->getRank() != A->getRank())
+      V->getRank() != A->getRank() || V->getRankParam() != A->getRankParam())
     return false;
   if (classifyPlace(Arg) == PlaceKind::NotPlace && !isa<ReferenceType>(Arg->Ty))
     return false; // a temporary array would die with the call
@@ -3489,9 +3560,9 @@ Type *Sema::check(Expr *E, Type *Hint) {
     if (!D)
       return T;
     if (D->getElement() != Elementwise.Elem ||
-        D->getRank() != Elementwise.Rank) {
+        Ctx.rankValue(D) != Elementwise.Rank) {
       Diags.error(E->Loc, "expected an array or a view of rank " +
-                              Twine(Elementwise.Rank) + " of " +
+                              Elementwise.Rank->str() + " of " +
                               quote(Elementwise.Elem) +
                               ", like the left-hand side, found " + quote(T));
       return Ctx.getError();
@@ -4426,12 +4497,18 @@ Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
     check(A->RHS, nullptr);
     return Ctx.getVoid();
   }
-  if (!Elem->isNumeric()) {
+  // Elements that are not numbers are only copied, `a = b` or `a = x`:
+  // no operation on them is element by element yet.
+  bool CopyOnly = !Elem->isNumeric();
+  if (CopyOnly && (Elem->isError() || Elem->isMoveOnly() || A->HasOp)) {
     if (!Elem->isError())
       Diags.error(A->Loc, "an array assignment of elements of type " +
                               quote(Elem) +
-                              " is not supported yet; write the loop over "
-                              "the elements");
+                              (Elem->isMoveOnly()
+                                   ? ", whose values are moved, is not "
+                                     "supported"
+                                   : " is not supported yet, but for a copy; "
+                                     "write the loop over the elements"));
     check(A->RHS, nullptr);
     return Ctx.getVoid();
   }
@@ -4439,13 +4516,13 @@ Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
     if (!V->isMut())
       Diags.error(A->LHS->Loc, "cannot assign to the elements of a " +
                                    quote(LT) + "; it needs a 'View<mut " +
-                                   Elem->str() + ", " + Twine(V->getRank()) +
-                                   ">'");
+                                   Elem->str() + ", " +
+                                   Ctx.rankValue(V)->str() + ">'");
   } else {
     requireMutablePlace(A->LHS, /*IsAssignment=*/true);
   }
   Elementwise.Elem = Elem;
-  Elementwise.Rank = LD->getRank();
+  Elementwise.Rank = Ctx.rankValue(LD);
   Elementwise.Any = false;
   Type *RT = check(A->RHS, Elem);
   bool Any = Elementwise.Any;
@@ -4469,12 +4546,23 @@ Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
                                  quote(RT));
     return Ctx.getVoid();
   }
+  if (CopyOnly && Any && !ignoreParens(A->RHS)->Elementwise) {
+    Diags.error(A->RHS->Loc,
+                "an operation on arrays of elements of type " + quote(Elem) +
+                    " is not supported yet: only 'a = b' and 'a = x' are");
+    return Ctx.getVoid();
+  }
   if (A->HasOp && !isBuiltinBinary(A->Op, Elem)) {
     Diags.error(A->Loc, Twine("operator '") + getSpelling(A->Op) +
                             "=' does not apply to " + quote(Elem));
     return Ctx.getVoid();
   }
   planArrayAssign(A);
+  // Through a temporary, whose extents are as many as the rank.
+  if (LD->getRankParam() && A->Array == AssignExpr::AK_Temporary)
+    Diags.error(A->Loc, "an array assignment whose two sides may overlap "
+                        "is not supported yet when the rank is a generic "
+                        "parameter");
   return Ctx.getVoid();
 }
 
@@ -4560,6 +4648,17 @@ Type *Sema::checkElementOrSubview(IndexExpr *I, DescriptorType *D) {
           Lo && Hi && *Lo > *Hi)
         Diags.error(R->Loc, "range " + Twine(*Lo) + ".." + Twine(*Hi) +
                                 " ends before it starts");
+  }
+  // The number of indices is that of each instance: not written once.
+  if (D->getRankParam()) {
+    Diags.error(I->Loc,
+                "a " + quote(D) +
+                    " is not indexed: its rank is the "
+                    "parameter '" +
+                    D->getRankParam()->str() +
+                    "'; its elements are reached by an array assignment "
+                    "or by 'for x in v'");
+    return Ctx.getError();
   }
   if (I->Indices.size() != D->getRank()) {
     Diags.error(I->Loc, quote(D) + " takes " + Twine(D->getRank()) +
@@ -5465,10 +5564,10 @@ void Sema::makeSlots(TypeParamType *Owner, Type *Self, ConceptDecl *D,
       if (auto *A = dyn_cast<ArrayType>(T))
         return Ctx.getArrayOfSize(Rec(A->getElement(), Rec), A->getSizeValue());
       if (auto *H = dyn_cast<HeapArrayType>(T))
-        return Ctx.getHeapArray(Rec(H->getElement(), Rec), H->getRank());
+        return Ctx.getHeapArrayOf(Rec(H->getElement(), Rec), Ctx.rankValue(H));
       if (auto *V = dyn_cast<ViewType>(T))
-        return Ctx.getView(Rec(V->getElement(), Rec), V->isMut(), V->getRank(),
-                           V->getLayout());
+        return Ctx.getViewOf(Rec(V->getElement(), Rec), V->isMut(),
+                             Ctx.rankValue(V), V->getLayout());
       if (auto *F = dyn_cast<FunctionType>(T)) {
         std::vector<Type *> Ps;
         for (Type *P : F->getParams())
@@ -6494,7 +6593,7 @@ bool Sema::unify(Type *P, Type *A, Deduction &D) {
   case Type::TK_HeapArray: {
     auto *PA = cast<HeapArrayType>(P);
     auto *AA = dyn_cast<HeapArrayType>(A);
-    return AA && AA->getRank() == PA->getRank() &&
+    return AA && unify(Ctx.rankValue(PA), Ctx.rankValue(AA), D) &&
            unify(PA->getElement(), AA->getElement(), D);
   }
   case Type::TK_View: {
@@ -6503,7 +6602,7 @@ bool Sema::unify(Type *P, Type *A, Deduction &D) {
     auto *PV = cast<ViewType>(P);
     auto *AD =
         dyn_cast<DescriptorType>(isa<ViewType>(A) ? A : stripReferences(A));
-    return AD && AD->getRank() == PV->getRank() &&
+    return AD && unify(Ctx.rankValue(PV), Ctx.rankValue(AD), D) &&
            unify(PV->getElement(), AD->getElement(), D);
   }
   case Type::TK_Function: {
@@ -7683,6 +7782,14 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
                   Twine("'from_raw' is not supported in ") + constContext());
       return Ctx.getError();
     }
+    if (V->getRankParam()) {
+      Diags.error(E->Loc, "'from_raw' of " + quote(T) +
+                              ", whose rank is a generic parameter, is not "
+                              "supported yet");
+      for (Expr *A : E->Args)
+        check(A, nullptr);
+      return Ctx.getError();
+    }
     if (E->Args.size() != 1 + V->getRank()) {
       Diags.error(E->Loc, "'from_raw' of " + quote(T) +
                               " expects a pointer and " + Twine(V->getRank()) +
@@ -7717,6 +7824,14 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
                      : V ? "; a view is made from an array, or from a raw "
                            "pointer by 'from_raw'"
                          : "; a view is made from an array"));
+    return Ctx.getError();
+  }
+  if (A->getRankParam()) {
+    Diags.error(E->Loc, "'new' of " + quote(T) +
+                            ", whose rank is a generic parameter, is not "
+                            "supported yet");
+    for (Expr *Arg : E->Args)
+      check(Arg, nullptr);
     return Ctx.getError();
   }
   if (E->Args.size() != A->getRank()) {
@@ -7756,13 +7871,22 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
     E->Builtin = BuiltinFn::Len;
     return Ctx.getISize();
   }
+  if (D->getRankParam() && Name == "split_at") {
+    Diags.error(E->Loc, "'split_at' of " + quote(D) +
+                            ", whose rank is a generic parameter, is not "
+                            "supported yet");
+    for (Expr *A : E->Args)
+      check(A, nullptr);
+    return Ctx.getError();
+  }
   if (Name == "extent" || Name == "stride") {
     // `stride(d)`: how many elements apart two neighbours along `d` are;
     // for the second dimension of a matrix, the `lda` of BLAS (plan §3.15).
     E->Builtin = Name == "extent" ? BuiltinFn::Extent : BuiltinFn::Stride;
     expectType(E->Args[0], Ctx.getISize());
+    // With a rank that is a parameter, each instance has its own bound.
     if (auto C = evalConstInt(E->Args[0]);
-        C && (*C < 0 || *C >= int64_t(D->getRank())))
+        C && (*C < 0 || (!D->getRankParam() && *C >= int64_t(D->getRank()))))
       Diags.error(E->Args[0]->Loc, "dimension " + Twine(*C) +
                                        " is out of bounds for " + quote(D));
     return Ctx.getISize();
@@ -7818,8 +7942,8 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
   }
   if (Name == "view") {
     E->Builtin = BuiltinFn::View;
-    return Ctx.getView(D->getElement(), false, D->getRank(),
-                       V ? V->getLayout() : ViewLayout::ColMajor);
+    return Ctx.getViewOf(D->getElement(), false, Ctx.rankValue(D),
+                         V ? V->getLayout() : ViewLayout::ColMajor);
   }
   bool Ptr = Name == "as_mut_ptr";
   E->Builtin = Ptr ? BuiltinFn::AsMutPtr : BuiltinFn::ViewMut;
@@ -7839,8 +7963,8 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
   }
   if (Ptr)
     return Ctx.getPointer(D->getElement(), /*Mut=*/true);
-  return Ctx.getView(D->getElement(), true, D->getRank(),
-                     V ? V->getLayout() : ViewLayout::ColMajor);
+  return Ctx.getViewOf(D->getElement(), true, Ctx.rankValue(D),
+                       V ? V->getLayout() : ViewLayout::ColMajor);
 }
 
 /// `clone(&x)` when neither the program nor a concept in scope has a

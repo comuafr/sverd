@@ -1,0 +1,37 @@
+// A rank that is a value parameter (D68; plan §3.9) and `for x in v`:
+// what is refused.
+// RUN: %sverdc --verify %s
+
+fn scale<R: isize>(v: View<mut f64, R>, k: f64) { v = v * k; }
+fn axpy<R: isize>(y: View<mut f64, R>, a: f64, x: View<f64, R>) { y = y + a * x; }
+struct Hold<R: isize> { v: View<f64, R> }
+fn held<R: isize>(h: &Hold<R>) -> isize { return R; }
+
+// The number of indices is that of each instance.
+fn idx<R: isize>(v: View<f64, R>) -> f64 { return v[0]; } // expected-error {{a 'View<f64, R>' is not indexed: its rank is the parameter 'R'; its elements are reached by an array assignment or by 'for x in v'}}
+fn sec<R: isize>(v: View<mut f64, R>) { v[..] = 0.0; } // expected-error {{a 'View<mut f64, R>' is not indexed: its rank is the parameter 'R'; its elements are reached by an array assignment or by 'for x in v'}}
+fn spl<R: isize>(v: View<mut f64, R>) { let s = v.split_at(1); } // expected-error {{'split_at' of 'View<mut f64, R>', whose rank is a generic parameter, is not supported yet}}
+fn mk<R: isize>() { let a = Array::<f64, R>::new(3); } // expected-error {{'new' of 'Array<f64, R>', whose rank is a generic parameter, is not supported yet}}
+fn comp<N: isize>(v: View<f64, (N + 1)>) { } // expected-error {{a rank computed from a generic parameter is not supported yet: it is a constant or a parameter, 'View<T, R>'}}
+fn two<R: isize, S: isize>(a: View<mut f64, R>, b: View<f64, S>) { a = b; } // expected-error {{expected an array or a view of rank R of 'f64', like the left-hand side, found 'View<f64, S>'}}
+fn over<R: isize>(v: View<mut f64, R>, w: View<mut f64, R>) { let u = w; v = u; } // expected-error {{an array assignment whose two sides may overlap is not supported yet when the rank is a generic parameter}}
+fn elems<T, R: isize>(v: View<mut T, R>, w: View<T, R>) where T: Numeric { v = v + w; } // expected-error {{no overload of 'operator+' accepts arguments (View<mut T, R>, View<T, R>)}}
+fn moved<T, R: isize>(v: View<mut T, R>, w: View<T, R>) { v = w; } // expected-error {{an array assignment of elements of type 'T', whose values are moved, is not supported}}
+
+// The loop over the elements.
+fn brk<R: isize>(v: View<f64, R>) { for x in v { break; } } // expected-error {{'break' in a loop over the elements of an array is not supported yet}}
+fn rng(n: isize) { for x in n { } } // expected-error {{'for x in' is followed by a range, 'a..b', or by an 'Array' or a 'View' whose elements it visits; found 'isize'}}
+fn tmp() { for x in Array::<f64, 1>::new(3) { } } // expected-error {{cannot visit the elements of a temporary array: give it a name first}}
+fn wr<R: isize>(v: View<mut f64, R>) { for x in v { x = 1.0; } } // expected-error {{cannot assign to 'x', which is not declared 'mut'}} expected-note {{declared here}}
+fn mv<T, R: isize>(v: View<T, R>) { for x in v { } } // expected-error {{'for x in' copies each element, and a value of type 'T' is moved: the type needs 'Copy'}}
+fn red(v: View<f64, 2>) -> f64 { let mut s = 0.0; reduce(+: s) for x in v { continue; } return s; } // expected-error {{'continue' is not allowed in a 'reduce(...) for': the loop runs every iteration to its end}}
+
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(3, 4);
+    let mut c = Array::<f64, 1>::new(5);
+    scale(a, 2.0);
+    axpy(a, 1.0, c); // expected-error {{expected 'View<f64, 2>', found 'Array<f64, 1>'}}
+    scale::<9>(a, 2.0); // expected-error {{expected 'View<mut f64, 9>', found 'Array<f64, 2>'}}
+    return 0;
+}
+fn nine(h: &Hold<9>) -> isize { return held(h); } // expected-error 2 {{in 'View<f64, 9>', the rank is not between 1 and 7}}

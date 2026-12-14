@@ -1,0 +1,4 @@
+// A view whose rank is a parameter is not indexed.
+// error: is not indexed: its rank is the parameter 'R'
+fn first<R: isize>(v: View<f64, R>) -> f64 { return v[0]; }
+fn main() -> i32 { let mut a = Array::<f64, 1>::new(3); let x = first(a); return 0; }

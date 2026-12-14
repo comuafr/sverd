@@ -1,0 +1,4 @@
+// The two views of a call have one rank.
+// error: expected 'View<f64, 2>', found 'Array<f64, 1>'
+fn axpy<R: isize>(y: View<mut f64, R>, a: f64, x: View<f64, R>) { y = y + a * x; }
+fn main() -> i32 { let mut a = Array::<f64, 2>::new(3, 4); let mut c = Array::<f64, 1>::new(5); axpy(a, 1.0, c); return 0; }

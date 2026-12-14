@@ -496,11 +496,15 @@ public:
         OS << ')';
       }
       for (const ForStmt::Iter &It : cast<ForStmt>(S)->Iters) {
-        line() << "(iter " << It.Var->Name << (It.Inclusive ? " ..=" : " ..");
+        line() << "(iter " << It.Var->Name
+               << (It.Elements    ? " in"
+                   : It.Inclusive ? " ..="
+                                  : " ..");
         {
           Nest N2(*this);
           expr(It.Lo);
-          expr(It.Hi);
+          if (It.Hi)
+            expr(It.Hi);
           if (It.Step)
             expr(It.Step);
         }

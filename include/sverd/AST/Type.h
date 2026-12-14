@@ -189,6 +189,9 @@ class DescriptorType : public Type {
   unsigned Rank;
   Type *DataPtr;
   Type *IndexTy;
+  /// `View<T, R>` in a generic over the rank: the value parameter `R`.
+  /// The rank is then 0, and only an instance has a layout.
+  Type *RankParam = nullptr;
 
 protected:
   DescriptorType(Kind K, Type *Element, unsigned Rank, Type *DataPtr,
@@ -199,6 +202,8 @@ protected:
 public:
   Type *getElement() const { return Element; }
   unsigned getRank() const { return Rank; }
+  Type *getRankParam() const { return RankParam; }
+  void setRankParam(Type *R) { RankParam = R; }
   /// Type of the first leaf, a raw pointer to the elements.
   Type *getDataPointer() const { return DataPtr; }
   /// `isize`, the type of the other leaves.

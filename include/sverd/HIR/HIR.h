@@ -141,6 +141,10 @@ public:
   Expr *Base;
   std::vector<Expr *> Indices;
   bool Checked;
+  /// In a generic over the rank: the one index is the variable of a loop
+  /// that stands for a nest (ForStmt::NestRank), and each instance has
+  /// the indices of its nest here.
+  bool NestIndices = false;
   ElementExpr(Expr *Base, std::vector<Expr *> Indices, bool Checked, Type *Ty,
               SourceLoc Loc)
       : Expr(EK_Element, Ty, Loc), Base(Base), Indices(std::move(Indices)),
@@ -558,6 +562,10 @@ public:
   /// What is read of the descriptor: an extent (or their product, without
   /// `Dim`), the stride of a dimension in elements, or the data pointer.
   enum Query { Extent, Stride, Data } What = Extent;
+  /// In a generic over the rank: `Dim` is the dimension of the loop of
+  /// the nest, or of the turn of the block (BlockStmt::PerDim), being
+  /// made for an instance.
+  bool NestDim = false;
   ExtentExpr(Expr *Base, Expr *Dim, Type *ISizeTy, SourceLoc Loc)
       : Expr(EK_Extent, ISizeTy, Loc), Base(Base), Dim(Dim) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Extent; }
@@ -595,6 +603,9 @@ public:
 class BlockStmt : public Stmt {
 public:
   std::vector<Stmt *> Stmts;
+  /// In a generic over the rank: the statements are those of one
+  /// dimension, and an instance has them once per dimension.
+  Type *PerDim = nullptr;
   BlockStmt(std::vector<Stmt *> Stmts, SourceLoc Loc)
       : Stmt(SK_Block, Loc), Stmts(std::move(Stmts)) {}
   static bool classof(const Stmt *S) { return S->getKind() == SK_Block; }
@@ -688,6 +699,11 @@ public:
     bool Checked = false;
   };
   std::vector<Reduction> Reductions;
+  /// In a generic over the rank (`View<T, R>`, D68): this loop stands for
+  /// one loop per dimension, the first innermost, and `Var` for all their
+  /// variables; `Hi` is the extent of each (ExtentExpr::NestDim). An
+  /// instance has the nest (lib/Lower/Monomorphize.cpp).
+  Type *NestRank = nullptr;
   BlockStmt *Body;
   ForStmt(Local *Var, Expr *Lo, Expr *Hi, Expr *Step, bool Inclusive,
           BlockStmt *Body, SourceLoc Loc)

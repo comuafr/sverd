@@ -48,6 +48,9 @@ class ASTContext {
       Assocs;
   std::map<std::tuple<int, Type *, Type *>, ConstExprType *> ConstExprs;
   std::map<std::pair<Type *, unsigned>, HeapArrayType *> HeapArrays;
+  std::map<std::pair<Type *, Type *>, HeapArrayType *> RankedArrays;
+  std::map<std::tuple<Type *, bool, Type *, ViewLayout>, ViewType *>
+      RankedViews;
   std::map<std::tuple<Type *, bool, unsigned, ViewLayout>, ViewType *> Views;
   std::map<std::tuple<std::vector<Type *>, Type *, bool>, FunctionType *>
       Functions;
@@ -100,6 +103,12 @@ public:
   PointerType *getPointer(Type *Pointee, bool Mut);
   ReferenceType *getReference(Type *Pointee, bool Mut);
   HeapArrayType *getHeapArray(Type *Element, unsigned Rank);
+  /// The same with a rank that is a value, `2` or the parameter `R`. A
+  /// constant that is no rank gives a type findInvalidType refuses.
+  Type *getHeapArrayOf(Type *Element, Type *Rank);
+  Type *getViewOf(Type *Element, bool Mut, Type *Rank, ViewLayout Layout);
+  /// The rank of \p D as a value: a constant, or its parameter.
+  Type *rankValue(const DescriptorType *D);
   ViewType *getView(Type *Element, bool Mut, unsigned Rank,
                     ViewLayout Layout = ViewLayout::ColMajor);
   /// `Split<T, R>`: the struct of two views of type \p Half that

@@ -55,6 +55,13 @@ class Cloner {
   /// Null to leave the calls of generic functions as they are.
   const Resolver &Resolve;
   std::map<const hir::Local *, hir::Local *> Locals;
+  /// A generic over the rank (D68): the dimension being made, the
+  /// variables of the nest that stands for each loop over every
+  /// dimension, and the locals these nests add to the function.
+  int NestDim = -1;
+  std::map<const hir::Local *, std::vector<hir::Local *>> NestVars;
+  std::vector<hir::Local *> Extra;
+  unsigned NextId = 0;
   std::set<const Type *> Validated;
 
   /// A type the substitution made is one the language has (a view of
@@ -209,8 +216,25 @@ class Cloner {
     }
     case hir::Expr::EK_Element: {
       const auto *El = cast<hir::ElementExpr>(E);
-      return Ctx.make<hir::ElementExpr>(expr(El->Base), exprs(El->Indices),
-                                        El->Checked, ty(E->Ty, Loc), Loc);
+      // The indices of the nest made for this rank.
+      if (El->NestIndices) {
+        const hir::Expr *I = El->Indices[0];
+        if (const auto *C = dyn_cast<hir::CopyExpr>(I))
+          I = C->Place;
+        if (auto It = NestVars.find(cast<hir::LocalExpr>(I)->L);
+            It != NestVars.end()) {
+          std::vector<hir::Expr *> Is;
+          for (hir::Local *L : It->second)
+            Is.push_back(
+                Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(L, Loc), Loc));
+          return Ctx.make<hir::ElementExpr>(expr(El->Base), std::move(Is),
+                                            El->Checked, ty(E->Ty, Loc), Loc);
+        }
+      }
+      auto *N = Ctx.make<hir::ElementExpr>(expr(El->Base), exprs(El->Indices),
+                                           El->Checked, ty(E->Ty, Loc), Loc);
+      N->NestIndices = El->NestIndices;
+      return N;
     }
     case hir::Expr::EK_Deref:
       return Ctx.make<hir::DerefExpr>(expr(cast<hir::DerefExpr>(E)->Ref),
@@ -408,9 +432,17 @@ class Cloner {
     }
     case hir::Expr::EK_Extent: {
       const auto *X = cast<hir::ExtentExpr>(E);
+      if (X->NestDim && NestDim >= 0) {
+        auto *Copy = Ctx.make<hir::ExtentExpr>(
+            expr(X->Base), Ctx.make<hir::IntLitExpr>(NestDim, X->Dim->Ty, Loc),
+            ty(E->Ty, Loc), Loc);
+        Copy->What = X->What;
+        return Copy;
+      }
       auto *Copy = Ctx.make<hir::ExtentExpr>(expr(X->Base), opt(X->Dim),
                                              ty(E->Ty, Loc), Loc);
       Copy->What = X->What;
+      Copy->NestDim = X->NestDim;
       return Copy;
     }
     }
@@ -421,9 +453,57 @@ class Cloner {
     if (!B)
       return nullptr;
     std::vector<hir::Stmt *> Stmts;
+    // Once per dimension, now that the rank is known.
+    if (B->PerDim) {
+      Type *Rank = Ctx.substitute(B->PerDim, Map);
+      if (const auto *N = dyn_cast<ConstIntType>(Rank)) {
+        int Saved = NestDim;
+        for (NestDim = 0; NestDim < N->getValue(); ++NestDim)
+          for (const hir::Stmt *S : B->Stmts)
+            Stmts.push_back(stmt(S));
+        NestDim = Saved;
+        return Ctx.make<hir::BlockStmt>(std::move(Stmts), B->Loc);
+      }
+      for (const hir::Stmt *S : B->Stmts)
+        Stmts.push_back(stmt(S));
+      auto *Same = Ctx.make<hir::BlockStmt>(std::move(Stmts), B->Loc);
+      Same->PerDim = Rank;
+      return Same;
+    }
     for (const hir::Stmt *S : B->Stmts)
       Stmts.push_back(stmt(S));
     return Ctx.make<hir::BlockStmt>(std::move(Stmts), B->Loc);
+  }
+
+  /// The nest of loops a loop over every dimension is for this rank: the
+  /// first dimension innermost, as an array assignment visits its elements.
+  hir::Stmt *nest(const hir::ForStmt *F, int64_t Rank) {
+    SourceLoc Loc = F->Loc;
+    std::vector<hir::Local *> Vars = {Locals.at(F->Var)};
+    for (int64_t D = 1; D < Rank; ++D) {
+      auto *L = Ctx.make<hir::Local>(*Vars[0]);
+      L->Id = NextId++;
+      Extra.push_back(L);
+      Vars.push_back(L);
+    }
+    NestVars[F->Var] = Vars;
+    hir::BlockStmt *Body = block(F->Body);
+    hir::Stmt *Loop = nullptr;
+    int Saved = NestDim;
+    for (NestDim = 0; NestDim < Rank; ++NestDim) {
+      auto *N = Ctx.make<hir::ForStmt>(Vars[NestDim], expr(F->Lo), expr(F->Hi),
+                                       expr(F->Step), F->Inclusive, Body, Loc);
+      N->Parallel = F->Parallel;
+      N->HasReduce = F->HasReduce;
+      // The variables of a `reduce` are those of the outermost loop.
+      if (NestDim + 1 == Rank)
+        for (const hir::ForStmt::Reduction &R : F->Reductions)
+          N->Reductions.push_back({Locals.at(R.Var), R.Op, R.Checked});
+      Loop = N;
+      Body = Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Loop}, Loc);
+    }
+    NestDim = Saved;
+    return Loop;
   }
 
   hir::Stmt *stmt(const hir::Stmt *S) {
@@ -457,6 +537,9 @@ class Cloner {
     }
     case hir::Stmt::SK_For: {
       const auto *F = cast<hir::ForStmt>(S);
+      Type *NestRank = F->NestRank ? Ctx.substitute(F->NestRank, Map) : nullptr;
+      if (const auto *R = llvm::dyn_cast_or_null<ConstIntType>(NestRank))
+        return nest(F, R->getValue());
       auto *N = Ctx.make<hir::ForStmt>(Locals.at(F->Var), expr(F->Lo),
                                        expr(F->Hi), expr(F->Step), F->Inclusive,
                                        block(F->Body), Loc);
@@ -464,6 +547,7 @@ class Cloner {
       N->CheckRange = F->CheckRange;
       N->Parallel = F->Parallel;
       N->HasReduce = F->HasReduce;
+      N->NestRank = NestRank;
       for (const hir::ForStmt::Reduction &R : F->Reductions)
         N->Reductions.push_back({Locals.at(R.Var), R.Op, R.Checked});
       return N;
@@ -522,6 +606,7 @@ public:
       N->Ty = L->IsParam ? ty(L->Ty, From.Loc) : Ctx.substitute(L->Ty, Map);
       NewLocals.push_back(N);
       Locals[L] = N;
+      NextId = std::max(NextId, L->Id + 1);
     }
     for (const hir::Local *P : From.Params)
       NewParams.push_back(Locals.at(P));
@@ -530,6 +615,7 @@ public:
     for (const hir::Local *L : From.Locals)
       if (!L->IsParam)
         ty(L->Ty, From.Loc);
+    NewLocals.insert(NewLocals.end(), Extra.begin(), Extra.end());
     To.Locals = std::move(NewLocals);
     To.Params = std::move(NewParams);
     To.Body = Body;

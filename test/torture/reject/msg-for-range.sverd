@@ -1,4 +1,4 @@
-// error: expected '..' or '..=' in loop range
+// error: is followed by a range, 'a..b', or by an 'Array' or a 'View' whose elements it visits; found 'isize'
 // a for over a plain integer.
 fn main() -> i32 {
     for i in 0 { }

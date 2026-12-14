@@ -63,7 +63,12 @@ void sverd::mangleType(const Type *T, std::string &Out, bool Qualify,
     const auto *D = cast<DescriptorType>(T);
     const auto *V = dyn_cast<ViewType>(T);
     Out += !V ? 'H' : "VWXY"[V->isMut() + 2 * V->isStrided()];
-    Out += std::to_string(D->getRank()) + '_';
+    // The rank of a generic over it, in the name of the generic only.
+    if (D->getRankParam())
+      mangleType(D->getRankParam(), Out, Qualify, Unstable);
+    else
+      Out += std::to_string(D->getRank());
+    Out += '_';
     mangleType(D->getElement(), Out, Qualify, Unstable);
     return;
   }
@@ -867,6 +872,10 @@ class Lowering {
     auto *LD = cast<DescriptorType>(A->LHS->Ty);
     Type *Elem = LD->getElement();
     unsigned Rank = LD->getRank();
+    // In a generic over the rank, one loop stands for the nest and one
+    // dimension for all: each instance has its own (hir::ForStmt::NestRank).
+    Type *RankParam = LD->getRankParam();
+    Type *RankTy = Ctx.rankValue(LD);
     Type *ISize = Ctx.getISize();
     std::vector<hir::Stmt *> Stmts;
     auto Read = [&](hir::Local *L) -> hir::Expr * {
@@ -879,9 +888,15 @@ class Lowering {
       return Ctx.make<hir::ExtentExpr>(Read(V), Int(D), ISize, Loc);
     };
 
-    Type *DstTy = isa<ViewType>(A->LHS->Ty)
-                      ? A->LHS->Ty
-                      : Ctx.getView(Elem, /*Mut=*/true, Rank);
+    auto EachDim = [&](hir::Local *V) -> hir::Expr * {
+      auto *X = Ctx.make<hir::ExtentExpr>(Read(V), Int(0), ISize, Loc);
+      X->NestDim = true;
+      return X;
+    };
+    Type *DstTy =
+        isa<ViewType>(A->LHS->Ty)
+            ? A->LHS->Ty
+            : Ctx.getViewOf(Elem, /*Mut=*/true, RankTy, ViewLayout::ColMajor);
     hir::Local *Dst = makeTemp("dst", DstTy);
     Stmts.push_back(Ctx.make<hir::LetStmt>(Dst, lowerView(A->LHS, DstTy), Loc));
 
@@ -923,7 +938,7 @@ class Lowering {
       }
       Type *Ty = E->Ty;
       if (!isa<ViewType>(Ty))
-        Ty = Ctx.getView(Elem, /*Mut=*/false, Rank);
+        Ty = Ctx.getViewOf(Elem, /*Mut=*/false, RankTy, ViewLayout::ColMajor);
       hir::Local *L = makeTemp("src", Ty);
       Stmts.push_back(Ctx.make<hir::LetStmt>(L, lowerView(E, Ty), E->Loc));
       Operands[E] = L;
@@ -931,6 +946,25 @@ class Lowering {
     };
     Collect(A->RHS);
 
+    auto DifferentExtents = [&](hir::Expr *Differ) -> hir::Stmt * {
+      hir::Expr *Message = Ctx.make<hir::StringLitExpr>(
+          "the arrays of an assignment have different extents", stringType(),
+          Loc);
+      hir::Stmt *Panic = Ctx.make<hir::ExprStmt>(makePanic(Message, Loc), Loc);
+      return Ctx.make<hir::IfStmt>(
+          Differ,
+          Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Panic}, Loc),
+          nullptr, Loc);
+    };
+    if (Opts.Checks && RankParam && !Arrays.empty()) {
+      std::vector<hir::Stmt *> Each;
+      for (hir::Local *Src : Arrays)
+        Each.push_back(DifferentExtents(Ctx.make<hir::BinaryExpr>(
+            BinaryOp::Ne, EachDim(Src), EachDim(Dst), Ctx.getBool(), Loc)));
+      auto *Block = Ctx.make<hir::BlockStmt>(std::move(Each), Loc);
+      Block->PerDim = RankParam;
+      Stmts.push_back(Block);
+    }
     if (Opts.Checks)
       for (hir::Local *Src : Arrays)
         for (unsigned D = 0; D != Rank; ++D) {
@@ -953,8 +987,10 @@ class Lowering {
       std::vector<hir::Expr *> Is;
       for (hir::Local *I : Idx)
         Is.push_back(Read(I));
-      return Ctx.make<hir::ElementExpr>(Base, std::move(Is), /*Checked=*/false,
-                                        Elem, Loc);
+      auto *El = Ctx.make<hir::ElementExpr>(Base, std::move(Is),
+                                            /*Checked=*/false, Elem, Loc);
+      El->NestIndices = RankParam != nullptr;
+      return El;
     };
     auto Nest = [&](llvm::function_ref<hir::Expr *(const Indices &)> Target,
                     llvm::function_ref<hir::Expr *(const Indices &)> Value,
@@ -962,8 +998,19 @@ class Lowering {
       Indices Idx;
       for (unsigned D = 0; D != Rank; ++D)
         Idx.push_back(makeTemp("i", ISize));
+      if (RankParam)
+        Idx.push_back(makeTemp("i", ISize));
       hir::Stmt *Body = Ctx.make<hir::AssignStmt>(Target(Idx), Value(Idx),
                                                   false, BinaryOp::Add, Loc);
+      if (RankParam) {
+        auto *Block =
+            Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Body}, Loc);
+        auto *Loop =
+            Ctx.make<hir::ForStmt>(Idx[0], Int(0), EachDim(Dst), Int(1),
+                                   /*Inclusive=*/false, Block, Loc);
+        Loop->NestRank = RankParam;
+        Body = Loop;
+      }
       for (unsigned D = 0; D != Rank; ++D) {
         auto *Block =
             Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Body}, Loc);
@@ -1145,8 +1192,75 @@ class Lowering {
     return Value(Ok, Ahead, "ok");
   }
 
+  /// `for x in v`: a nest over the extents of a view of `v`, the first
+  /// index innermost, whose body starts by copying the element (D68). In a
+  /// generic over the rank, one loop stands for the nest.
+  hir::Stmt *lowerElementsFor(const ForStmt *F) {
+    const ForStmt::Iter &It = F->Iters[0];
+    SourceLoc Loc = F->Loc;
+    auto *D = cast<DescriptorType>(stripReferences(It.Lo->Ty));
+    Type *Elem = D->getElement();
+    Type *ISize = Ctx.getISize();
+    Type *RankParam = D->getRankParam();
+    Type *SrcTy = isa<ViewType>(It.Lo->Ty)
+                      ? It.Lo->Ty
+                      : Ctx.getViewOf(Elem, /*Mut=*/false, Ctx.rankValue(D),
+                                      ViewLayout::ColMajor);
+    hir::Local *Src = makeTemp("src", SrcTy);
+    std::vector<hir::Stmt *> Stmts;
+    Stmts.push_back(Ctx.make<hir::LetStmt>(Src, lowerView(It.Lo, SrcTy), Loc));
+    auto Read = [&](hir::Local *L) -> hir::Expr * {
+      return Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(L, Loc), Loc);
+    };
+    auto Int = [&](int64_t V) -> hir::Expr * {
+      return Ctx.make<hir::IntLitExpr>(V, ISize, Loc);
+    };
+    unsigned Loops = RankParam ? 1 : D->getRank();
+    std::vector<hir::Local *> Idx;
+    std::vector<hir::Expr *> Is;
+    for (unsigned I = 0; I != Loops; ++I) {
+      Idx.push_back(makeTemp("i", ISize));
+      Is.push_back(Read(Idx.back()));
+    }
+    auto *El = Ctx.make<hir::ElementExpr>(Read(Src), std::move(Is),
+                                          /*Checked=*/false, Elem, Loc);
+    El->NestIndices = RankParam != nullptr;
+    hir::Local *Var = makeLocal(It.Var);
+    hir::BlockStmt *User = lowerBlock(F->Body);
+    hir::BlockStmt *Body = Ctx.make<hir::BlockStmt>(
+        std::vector<hir::Stmt *>{
+            Ctx.make<hir::LetStmt>(Var, Ctx.make<hir::CopyExpr>(El, Loc), Loc),
+            User},
+        Loc);
+    hir::Stmt *Loop = nullptr;
+    for (unsigned I = 0; I != Loops; ++I) {
+      auto *Hi = Ctx.make<hir::ExtentExpr>(Read(Src), Int(I), ISize, Loc);
+      Hi->NestDim = RankParam != nullptr;
+      auto *For = Ctx.make<hir::ForStmt>(Idx[I], Int(0), Hi, Int(1),
+                                         /*Inclusive=*/false, Body, Loc);
+      For->NestRank = RankParam;
+      For->Parallel = F->IsParallel;
+      For->HasReduce = F->HasReduce;
+      // The variables of a `reduce` are those of the outermost loop.
+      if (I + 1 == Loops)
+        for (const ForStmt::Reduction &R : F->Reductions) {
+          BinaryOp Op = R.Op == ReduceOp::Mul ? BinaryOp::Mul : BinaryOp::Add;
+          bool Arith = R.Op == ReduceOp::Add || R.Op == ReduceOp::Mul;
+          For->Reductions.push_back(
+              {Locals.at(R.Var), R.Op,
+               Opts.Checks && Arith && isCheckedOp(Op, R.Var->Ty)});
+        }
+      Loop = For;
+      Body = Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Loop}, Loc);
+    }
+    Stmts.push_back(Loop);
+    return Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc);
+  }
+
   hir::Stmt *lowerFor(const ForStmt *F, size_t Index) {
     const ForStmt::Iter &It = F->Iters[Index];
+    if (It.Elements)
+      return lowerElementsFor(F);
     hir::Expr *Lo = lowerValue(It.Lo);
     hir::Expr *Hi = lowerValue(It.Hi);
     hir::Expr *Step =

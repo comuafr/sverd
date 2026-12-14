@@ -688,6 +688,9 @@ public:
     Expr *Lo, *Hi;
     Expr *Step; // null when absent
     bool Inclusive;
+    /// `for x in v`: `Lo` is an `Array` or a `View`, and the variable is
+    /// each of its elements in turn, the first index fastest (D68).
+    bool Elements = false;
   };
   std::vector<Iter> Iters;
   BlockStmt *Body;

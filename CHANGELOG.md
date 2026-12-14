@@ -1811,3 +1811,22 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Pas encore : `requires Mul<T, ...>` dans un concept, `type X: Mul<...>`, un paramètre d'`impl` présent dans les seuls arguments (`impl<V> Mul<Mat, V> for Mat`), l'appel direct `mul(&m, &v)` sur des types connus (D66), `Mat::Out`.
 - Un argument présent dans la seule contrainte ne se déduit pas (`h::<f32, f64>(x)` s'écrit, même avec un type attendu).
 - Corrigé en passant : l'unification de deux motifs d'`impl` n'avait pas de test d'occurrence (`T` contre `Vec<T>` passait pour un recouvrement) ; la clause `where` d'un struct ne voyait pas ses autres paramètres.
+
+### Tour 102 : vues génériques sur le rang (D68) et `for x in v` (D69)
+
+**Demandé** : point 8, option A (rang opaque, opérations en bloc), avec `Array<T, R>` aussi, la disposition fixée par la signature et le rang refusé hors de 1 à 7 à l'instance.
+
+**Fait** :
+- `View<T, R>`, `View<mut T, R>`, `Array<T, R>` avec `R: isize` : rang déduit de l'argument ou écrit, passé d'un générique à l'autre, dans un champ de struct générique.
+- Dans le générique : `len`, `extent(d)`, `stride(d)`, `view()`, `R` comme valeur, affectation de tableaux (`v = v * k`, `y = y + a * x`, `v = x`, `d = s`), avec le contrôle debug des extents sur chaque dimension. Indexation et sections refusées avec un message qui dit quoi faire.
+- `for x in v` : boucle sur les éléments d'un `Array` ou d'une `View`, de rang connu ou paramètre ; `reduce(...)` et `parallel` (aussi avec `-fthreads`).
+- Le HIR générique porte une boucle marquée, développée en nid à la monomorphisation. Assembleur comparé à `-O2 -march=skylake-avx512` : l'instance de rang 2 de `scale` et de `sum` a les mêmes instructions vectorielles que les versions écrites à la main (5 `vmulpd`, 10 `vaddpd`).
+- La copie et le remplissage d'un tableau d'éléments copiés non numériques (`a = b`, `a = x` sur des structs ou sur `T: Copy`) sont permis : sans cela un générique sur le rang et sur l'élément ne pouvait rien écrire.
+- D68 DÉCIDÉ, D69 PROPOSITION (table §2 ; §13, points 53 et 54 ; §3.8, §3.9, §3.6).
+- Tests : `test/sema|exec|hir/rank-generic.sverd`, `test/parse/for-elements.sverd`, torture `execute/gen-rank`, `modules/gen-rank`, `reject/gen-rank-index`, `reject/gen-rank-mismatch`, `panic/gen-rank-extents` ; `test/sema/array-assign.sverd` et `test/sema/generics-values.sverd` adaptés.
+
+**Écarts** :
+- `for x in v` est une syntaxe nouvelle : son principe était dans l'option retenue, ses détails (copie immuable, ordre du stockage, pas sur `[N]T`, une seule variable, `break` refusé) sont mes choix, d'où D69 en PROPOSITION.
+- L'extension de l'affectation de tableaux aux éléments copiés non numériques (copie seule) n'était pas demandée ; elle retire une partie d'un « pas encore là » du §3.6.
+- Pas encore avec un rang paramètre : rang calculé, `Array::<T, R>::new`, `from_raw`, `split_at`, `Split`, affectation dont les deux côtés peuvent se recouvrir, opérations élément par élément sur un élément de type paramètre (`v = v + w` avec `T: Numeric`).
+- Les options B (indexation par `[R]isize`) et D (`match` sur le rang) restent à faire si le besoin se montre.

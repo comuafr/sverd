@@ -1,0 +1,71 @@
+// A view or an array whose rank is a value parameter (D68; plan §3.9):
+// each instance has its own nest of loops. And `for x in v`, the loop
+// over the elements, with a rank that is known or not.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc -O2 -fthreads %s -o %t.thr && %t.thr | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+fn count<T, R: isize>(v: View<T, R>) -> isize { return v.len() + R; }
+fn first<T, R: isize>(v: View<T, R>) -> isize { return v.extent(0); }
+fn pass<T, R: isize>(v: View<T, R>) -> isize { return count(v) + first(v); }
+fn own<R: isize>(a: &Array<f64, R>) -> isize { return a.len() * R; }
+
+// Array assignments: the nest is that of the rank of each instance.
+fn scale<R: isize>(v: View<mut f64, R>, k: f64) { v = v * k; }
+fn axpy<R: isize>(y: View<mut f64, R>, a: f64, x: View<f64, R>) { y = y + a * x; }
+fn fill<T, R: isize>(v: View<mut T, R>, x: T) where T: Copy { v = x; }
+fn copy<T, R: isize>(d: View<mut T, R>, s: View<T, R>) where T: Copy { d = s; }
+fn zero<R: isize>(a: &mut Array<f64, R>) { *a = 0.0; }
+fn both<R: isize>(a: &mut Array<f64, R>, b: &Array<f64, R>) { scale(*a, 2.0); axpy(*a, 1.0, *b); }
+
+// The elements, one by one, the first index fastest.
+concept Less<T> requires Copy<T> { fn operator<(a: T, b: T) -> bool; }
+fn sum<R: isize>(v: View<f64, R>) -> f64 { let mut s = 0.0; reduce(+: s) for x in v { s += x; } return s; }
+fn psum<R: isize>(v: View<f64, R>) -> f64 { let mut s = 0.0; parallel reduce(+: s) for x in v { s += x; } return s; }
+fn biggest<T, R: isize>(v: View<T, R>, lo: T) -> T where T: Less {
+    let mut m = lo;
+    for x in v { if m < x { m = x; } }
+    return m;
+}
+fn elements<T, R: isize>(a: &Array<T, R>) -> isize where T: Copy {
+    let mut n = 0;
+    for x in *a { if n < 0 { continue; } n = n + 1; }
+    return n;
+}
+struct P { a: i32, b: i32 }
+
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(3, 4);
+    let mut b = Array::<f64, 2>::new(3, 4);
+    let mut c = Array::<f64, 1>::new(5);
+    let mut d = Array::<f64, 3>::new(2, 3, 2);
+    let mut n = Array::<i32, 2>::new(2, 2);
+    let mut ps = Array::<P, 2>::new(2, 3);
+    // CHECK: 14 6 17 24 36
+    unsafe { printf("%ld %ld %ld %ld %ld\n", count(a.view()), count(c), pass(d), own(&a), own(&d)); }
+    fill(a, 1.5); fill(b, 2.0); fill(c, 4.0); fill(d, 1.0); fill(n, 7);
+    fill(ps, P { a: 3, b: 4 });
+    scale(a, 2.0); axpy(a, 0.5, b); scale(c, 0.25); scale(d, 3.0);
+    both(&mut a, &b);
+    // CHECK: 10 2 1 3 7 4
+    unsafe { printf("%g %g %g %g %d %d\n", a[2, 3], b[0, 0], c[4], d[1, 2, 1], n[1, 1], ps[1, 2].b); }
+    copy(a, b); zero(&mut d);
+    // CHECK: 2 0
+    unsafe { printf("%g %g\n", a[1, 1], d[0, 0, 0]); }
+
+    for j in 0..4, i in 0..3 { a[i, j] = (i + 10 * j) as f64; }
+    for i in 0..5 { c[i] = -(i as f64); }
+    for k in 0..2, j in 0..3, i in 0..2 { n[i % 2, k] = (i + j * k) as i32; }
+    // With a rank that is known too: in the order of storage.
+    let mut t = 0.0; let mut head = -1.0; let mut last = 0.0;
+    for x in a { if head < 0.0 { head = x + 100.0; } last = x; t = t + x; }
+    let col = a[.., 2];
+    let mut tc = 0.0;
+    for x in col { tc = tc + x; }
+    // CHECK: 192 192 -10 32 3 12 192 100 32 63
+    unsafe { printf("%g %g %g %g %d %ld %g %g %g %g\n", sum(a), psum(a), sum(c), biggest(a.view(), -1.0), biggest(n.view(), -5), elements(&d), t, head, last, tc); }
+    return 0;
+}

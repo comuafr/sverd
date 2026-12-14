@@ -255,6 +255,8 @@ class Sema {
   /// checked, by loop depth and kind: each runs all its iterations whole,
   /// `break` and `continue` are refused there (D50).
   std::vector<std::pair<unsigned, const char *>> WholeLoops;
+  /// The depths of the loops over the elements of an array, `for x in v`.
+  std::vector<unsigned> ElementLoops;
   /// In a `parallel for`, a variable declared outside the loop is only
   /// read: reports a write to the place \p E, or a `&mut` borrow of it.
   void checkParallelWrite(const Expr *E, bool IsAssignment);
@@ -265,7 +267,8 @@ class Sema {
   /// as one of its elements (plan §3.6).
   struct {
     Type *Elem = nullptr;
-    unsigned Rank = 0;
+    /// A constant, or the parameter of a generic over the rank.
+    Type *Rank = nullptr;
     bool Any = false;
   } Elementwise;
   bool isElementwiseOp(const Expr *E);
