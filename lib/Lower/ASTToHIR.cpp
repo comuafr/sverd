@@ -1165,6 +1165,17 @@ class Lowering {
           Scan(B->LHS);
           return Scan(B->RHS);
         }
+        if (const auto *T = dyn_cast<TernaryExpr>(E)) {
+          if (!T->PerElement)
+            return;
+          Scan(T->Cond);
+          Scan(T->Then);
+          return Scan(T->Else);
+        }
+        if (const auto *C = dyn_cast<CallExpr>(E))
+          if (C->Builtin == BuiltinFn::Math)
+            for (const Expr *Arg : C->Args)
+              Scan(Arg);
       };
       Scan(A->RHS);
       Holds |= A->HasOp && TakesRef(A->OpTarget);
@@ -1199,8 +1210,25 @@ class Lowering {
       C->TypeArgs = TypeArgs;
       return C;
     };
-    std::function<hir::Expr *(const Expr *, const Indices &)> Value =
-        [&](const Expr *E, const Indices &Idx) -> hir::Expr * {
+    std::function<hir::Expr *(const Expr *, const Indices &)> Value;
+    // An operand that is not always evaluated, a branch of `?:` or the
+    // right of `&&` and `||`: the variables its operators need are made
+    // only when it is.
+    auto Lazy = [&](const Expr *E, const Indices &Idx) -> hir::Expr * {
+      if (!Holds)
+        return Value(E, Idx);
+      std::vector<hir::Stmt *> Outer;
+      std::swap(Outer, Pre);
+      hir::Expr *V = Value(E, Idx);
+      std::swap(Outer, Pre);
+      if (Outer.empty())
+        return V;
+      hir::Local *L = makeTemp("opd", V->Ty);
+      Outer.push_back(Ctx.make<hir::LetStmt>(L, V, V->Loc));
+      return Ctx.make<hir::BlockValueExpr>(
+          Ctx.make<hir::BlockStmt>(std::move(Outer), V->Loc), Read(L), V->Loc);
+    };
+    Value = [&](const Expr *E, const Indices &Idx) -> hir::Expr * {
       if (auto It = Operands.find(E); It != Operands.end()) {
         if (!E->Elementwise)
           return Read(It->second);
@@ -1228,7 +1256,8 @@ class Lowering {
                       E->Loc);
         }
         L = Held(L);
-        hir::Expr *R = Value(B->RHS, Idx);
+        hir::Expr *R =
+            isLogical(B->Op) ? Lazy(B->RHS, Idx) : Value(B->RHS, Idx);
         auto *N = Ctx.make<hir::BinaryExpr>(B->Op, L, R, TypeOf(E), E->Loc);
         N->Checked = Opts.Checks && isCheckedOp(B->Op, L->Ty);
         return N;
@@ -1236,10 +1265,10 @@ class Lowering {
       case Expr::EK_Ternary: {
         // For each element, the branch chosen and no other.
         const auto *T = cast<TernaryExpr>(E);
-        hir::Expr *Cond = Value(T->Cond, Idx);
-        hir::Expr *Then = coerce(Value(T->Then, Idx), TypeOf(E));
+        hir::Expr *Cond = Held(Value(T->Cond, Idx));
+        hir::Expr *Then = coerce(Lazy(T->Then, Idx), TypeOf(E));
         return Ctx.make<hir::SelectExpr>(
-            Cond, Then, coerce(Value(T->Else, Idx), TypeOf(E)), E->Loc);
+            Cond, Then, coerce(Lazy(T->Else, Idx), TypeOf(E)), E->Loc);
       }
       case Expr::EK_Call: {
         const auto *C = cast<CallExpr>(E);

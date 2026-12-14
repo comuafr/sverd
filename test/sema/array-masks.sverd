@@ -8,7 +8,7 @@ fn f(a: View<mut f64, 1>, b: View<f64, 1>, n: View<i32, 1>, c: View<mut C, 1>, m
   a = a < b; // expected-error {{expected 'f64', the type of the elements, found 'bool'}}
   a = n > 0 ? a : n; // expected-error {{expected an array or a view of rank 1 of 'f64', like the left-hand side, found 'View<i32, 1>'}}
   a = b ? a : b; // expected-error {{expected 'bool', found 'f64'}}
-  c = c < c ? c + c : c; // expected-error {{an expression on arrays with '?:', '&&' or '||' and an operator that takes a reference is not supported yet}}
+  c = c < c ? c + c : c;
   let x = any(a); // expected-error {{'any' expects an expression on arrays that gives a 'bool' for each element, found 'f64'}}
   let y = any(1.0 < 2.0); // expected-error {{'any' expects an expression on arrays that gives a 'bool' for each element, found 'bool'}}
   let z = count(a < b, a); // expected-error {{'count' expects one expression on arrays, 2 arguments given}} // expected-error {{an expression on arrays makes a new array, which needs a name: it is the value of a 'let' or of a 'return', or the right-hand side of an assignment to an array}}

@@ -1934,3 +1934,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Choisi sans l'auteur : la valeur pour aucun élément (`0`, `1`, `+inf` ou le plus grand entier, l'inverse pour `maxval`), où Fortran donne `HUGE` pour un réel ; c'est le neutre de `reduce`, sauf pour la somme, qui part de `0.0` et non de `-0.0`.
 - Éléments d'un type paramètre (`sum(v)` avec `T: Numeric`) : « not supported yet ».
+
+### Tour 110 : `?:`, `&&`, `||` élément par élément avec un opérateur par référence
+
+**Demandé** : finir le §3.6 (suite).
+
+**Fait** :
+- Le refus « not supported yet » du tour 107 est levé : dans une branche d'un `?:` par élément ou à droite d'un `&&` / `||`, les variables que demandent les opérateurs par référence sont faites dans la branche (un `BlockValueExpr`, que CodeGen sait maintenant émettre aussi pour un agrégat), donc seulement pour les éléments qui la prennent, dans l'ordre du source.
+- Tests : `test/exec/array-masks-operators.sverd` (la trace des appels d'opérateurs y est vérifiée), torture `execute/array-masks-operators` ; `test/sema/array-masks.sverd` adapté.
+
+**Écarts** : aucun.

@@ -292,7 +292,6 @@ class Sema {
   bool misplacedArrayExpr(const Expr *E, llvm::StringRef Op, Type *T);
   Type *checkArrayValue(Expr *E, Type *Hint);
   Type *checkArrayReduce(CallExpr *E, llvm::StringRef Name);
-  bool lazyElementsSupported(const Expr *Root, const FunctionDecl *Op);
   /// The `?:` whose condition check() has just checked, to see whether
   /// it has an array: checkImpl does not check it again.
   const TernaryExpr *CondDone = nullptr;

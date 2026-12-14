@@ -3582,53 +3582,6 @@ bool Sema::mayMakeArray(const Expr *E) {
   return Plain(Root);
 }
 
-/// In an expression on arrays, an operand that is not always evaluated
-/// (a branch of `?:`, the right of `&&` and `||`) with an operator of the
-/// program that takes a reference: its operands would go to variables
-/// ahead of the choice. Refused for now.
-bool Sema::lazyElementsSupported(const Expr *Root, const FunctionDecl *Op) {
-  bool Lazy = false, ByRef = false;
-  auto TakesRef = [](const FunctionDecl *F) {
-    if (F)
-      for (const VarDecl *P : F->Params)
-        if (P->Ty && isa<ReferenceType>(P->Ty))
-          return true;
-    return false;
-  };
-  ByRef = TakesRef(Op);
-  std::function<void(const Expr *)> Scan = [&](const Expr *E) {
-    if (E->Elementwise)
-      return;
-    if (const auto *P = dyn_cast<ParenExpr>(E))
-      return Scan(P->Sub);
-    if (const auto *U = dyn_cast<UnaryExpr>(E)) {
-      ByRef |= TakesRef(U->OpTarget);
-      return Scan(U->Sub);
-    }
-    if (const auto *B = dyn_cast<BinaryExpr>(E)) {
-      ByRef |= TakesRef(B->OpTarget);
-      Lazy |= isLogical(B->Op);
-      Scan(B->LHS);
-      return Scan(B->RHS);
-    }
-    if (const auto *T = dyn_cast<TernaryExpr>(E)) {
-      if (!T->PerElement)
-        return;
-      Lazy = true;
-      Scan(T->Cond);
-      Scan(T->Then);
-      return Scan(T->Else);
-    }
-  };
-  Scan(Root);
-  if (!Lazy || !ByRef)
-    return true;
-  Diags.error(Root->Loc, "an expression on arrays with '?:', '&&' or '||' "
-                         "and an operator that takes a reference is not "
-                         "supported yet");
-  return false;
-}
-
 /// `any(a < 0.0)`, `all(a == b)`, `count(a > t)` (plan §3.6, D72): one
 /// loop over the elements of the arrays of the expression, which makes
 /// no array.
@@ -3674,8 +3627,6 @@ Type *Sema::checkArrayReduce(CallExpr *E, llvm::StringRef Name) {
     Diags.error(E->Loc, "'" + Name + "' is not supported in " + constContext());
     return Ctx.getError();
   }
-  if (!lazyElementsSupported(Arg, nullptr))
-    return Ctx.getError();
   auto *Dst = Ctx.make<NameExpr>(E->Loc, "mask");
   Dst->Ty = Ctx.getHeapArrayOf(RT, Mine.Rank);
   auto *A = Ctx.make<AssignExpr>(E->Loc, Dst, Arg);
@@ -3727,8 +3678,6 @@ Type *Sema::checkArrayValue(Expr *E, Type *Hint) {
                             quote(RT) + " is not copied");
     return E->Ty = Ctx.getError();
   }
-  if (!lazyElementsSupported(E, nullptr))
-    return E->Ty = Ctx.getError();
   Type *ArrayTy = Ctx.getHeapArrayOf(RT, Mine.Rank);
   // What the lowering reads: the assignment of the expression to the
   // array it makes.
@@ -4817,8 +4766,6 @@ Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
   for (auto &[Leaf, ArrayTy] : llvm::reverse(Elementwise.Leaves))
     Leaf->Ty = ArrayTy;
   Elementwise.Leaves = std::move(SavedLeaves);
-  if (!RT->isError() && !lazyElementsSupported(A->RHS, A->OpTarget))
-    return Ctx.getVoid();
   if (RT->isError() || (OpResult && OpResult->isError()))
     return Ctx.getVoid();
   if (UserOp) {

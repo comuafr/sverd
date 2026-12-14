@@ -1,0 +1,17 @@
+// lazy branches of element-wise ?:, && and || with by-reference operators.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct C { re: f64 }
+fn operator+(a: &C, b: &C) -> C { unsafe { printf("+"); } return C { re: a.re + b.re }; }
+fn operator*(a: &C, b: &C) -> C { unsafe { printf("*"); } return C { re: a.re * b.re }; }
+fn operator<(a: &C, b: &C) -> bool { return a.re < b.re; }
+fn main() -> i32 {
+  let mut a = Array::<C, 1>::new(3); let mut b = Array::<C, 1>::new(3);
+  for i in 0..3 { a[i] = C { re: i as f64 }; b[i] = C { re: 1.0 }; }
+  a = a < b ? a + b * b : a * (a + b);
+  unsafe { printf(" M "); }
+  let m = a < b + b && b * b < a + a;
+  unsafe { printf(" N "); }
+  let n = count(a + a < b * a || a < b);
+  unsafe { printf(" | %g %g %g | %d %d %d | %ld\n", a[0].re, a[1].re, a[2].re, m[0] as i32, m[1] as i32, m[2] as i32, n); }
+  return 0;
+}

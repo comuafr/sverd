@@ -1808,6 +1808,9 @@ class CodeGenFunction {
 
   void emitAggregate(const hir::Expr *E, Address Dest) {
     switch (E->getKind()) {
+    case hir::Expr::EK_BlockValue:
+      emitBlock(cast<hir::BlockValueExpr>(E)->Body);
+      return emitAggregate(cast<hir::BlockValueExpr>(E)->Value, Dest);
     case hir::Expr::EK_Copy:
       copyAggregate(Dest, emitPlace(cast<hir::CopyExpr>(E)->Place), E->Ty);
       noteMove(cast<hir::CopyExpr>(E));

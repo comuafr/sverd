@@ -613,7 +613,7 @@ public:
 };
 
 /// Statements run for a value: `Body`, then `Value`, which reads a
-/// variable of a scalar type that `Body` declares. The loop of `any`,
+/// variable of a type that is copied, which `Body` declares. The loop of `any`,
 /// `all` and `count` (plan §3.6, D72), where the call is.
 class BlockValueExpr : public Expr {
 public:
