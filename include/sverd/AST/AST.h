@@ -334,6 +334,7 @@ enum class BuiltinFn {
   Clone, // clone(&x), when the program has no `clone` for the type
   // The operations of `Array` and `View` (plan §3.6).
   ArrayNew,    // Array::<T, R>::new(n0, ...)
+  ArrayLike,   // Array::<T, R>::like(v)
   ViewFromRaw, // View::<T, R>::from_raw(p, n0, ...)
   Len,         // x.len()
   Extent,      // x.extent(d)

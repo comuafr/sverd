@@ -1,0 +1,22 @@
+// `Array::<T, R>::like(v)` (D70): what is refused.
+// RUN: %sverdc --verify %s
+
+fn make() -> Array<f64, 1> { return Array::<f64, 1>::new(3); }
+fn gen<R: isize>(v: View<f64, R>) -> Array<f64, R> {
+    let a = Array::<f64, R>::new(3); // expected-error {{'new' of 'Array<f64, R>', whose rank is a generic parameter, cannot list its extents: 'like(v)' takes those of an array or a view of that rank}}
+    return Array::<f64, R>::like(v);
+}
+fn two<R: isize, S: isize>(v: View<f64, R>) -> Array<f64, S> {
+    return Array::<f64, S>::like(v); // expected-error {{expected an array or a view of rank S, whose extents the new 'Array<f64, S>' takes, found 'View<f64, R>'}}
+}
+fn main() -> i32 {
+    let a = Array::<f64, 2>::new(2, 3);
+    let ok = Array::<i32, 2>::like(a);
+    let b = Array::<f64, 1>::like(a); // expected-error {{expected an array or a view of rank 1, whose extents the new 'Array<f64, 1>' takes, found 'Array<f64, 2>'}}
+    let c = Array::<f64, 2>::like(3); // expected-error {{expected an array or a view of rank 2, whose extents the new 'Array<f64, 2>' takes, found 'isize'}}
+    let d = Array::<f64, 2>::like(a, a); // expected-error {{'like' of 'Array<f64, 2>' expects one array or view, 2 arguments given}}
+    let e = Array::<f64, 1>::like(make()); // expected-error {{cannot take the extents of a temporary array: give it a name first}}
+    let f = Array::<f64, 2>::zeros(2, 2); // expected-error {{no function 'zeros' in 'Array<f64, 2>'; an array is created by 'new' or by 'like'}}
+    let v = View::<f64, 2>::like(a); // expected-error {{expected 'isize', found 'Array<f64, 2>'}} expected-error {{no function 'like' in 'View<f64, 2>'; a view is made from an array, or from a raw pointer by 'from_raw'}}
+    return 0;
+}

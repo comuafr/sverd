@@ -1,0 +1,8 @@
+// `like` is an array made with the extents of its argument, as many as
+// the rank of the instance.
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+fn work<R: isize>(v: View<f64, R>) -> Array<f64, R> { return Array::<f64, R>::like(v); }
+pub fn use3(v: View<f64, 3>) -> isize { let a = work(v); return a.len(); }
+// CHECK-LABEL: work{{.*}}(v: View<f64, 3>) -> Array<f64, 3> {
+// CHECK: Array<f64, 3>::new(extent(copy v, 0isize), extent(copy v, 1isize), extent(copy v, 2isize))

@@ -1855,3 +1855,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - L'extension vaut aussi pour un rang connu et pour les structs, au-delà du seul cas `T: Numeric` demandé : c'est le même mécanisme, et le §3.6 le listait en « pas encore là ».
 - Les règles suivies sont celles du §3.7 et de D39 (ordre de gauche à droite, `op=` d'abord) ; aucune décision nouvelle dans la table.
 - Restent refusés : les éléments move-only, les fonctions de `math` sur un élément qui n'est pas un nombre, les comparaisons élément par élément.
+
+### Tour 105 : `Array::<T, R>::like(v)` (D70)
+
+**Demandé** : pousser le tour 104 ; option A pour créer un `Array<T, R>` de rang paramètre ; proposer la suite.
+
+**Fait** :
+- Tour 104 poussé (suite complète verte, 2509 tests).
+- `Array::<T, R>::like(v)` : un tableau neuf aux extents de `v`, `Array` ou `View` (ou référence à l'un d'eux) de même rang. Rang paramètre ou connu.
+- `new` avec un rang paramètre garde son refus, dont le message renvoie maintenant à `like`.
+- D70 DÉCIDÉ (table §2 ; §13, point 55 ; §3.6, §3.9), CLAUDE.md, README.
+- Tests : `test/exec|sema|hir/array-like.sverd`, torture `execute/array-like` ; messages adaptés dans `test/sema/arrays.sverd`, `view-from-raw.sverd`, `rank-generic.sverd`.
+
+**Écarts** :
+- Détails choisis sans l'auteur, notés au point 55 : l'élément de `v` est quelconque (`Array::<i32, R>::like(v)` d'une vue de `f64`), `like` vaut aussi pour un rang connu, `v` doit être nommé (un tableau temporaire est refusé), `like` est refusé dans une `const fn`.

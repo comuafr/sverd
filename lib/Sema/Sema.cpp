@@ -7788,6 +7788,44 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
   // `View::<T, R>::from_raw(p, n0, ...)`: the view of memory that the
   // program vouches for, as that of a C caller (plan §3.6).
   bool FromRaw = V && Path->Name == "from_raw";
+  // `Array::<T, R>::like(v)`: a new array with the extents of `v`, the
+  // `allocate(a, mold=v)` of Fortran (D70). The only way to make one
+  // when the rank is a parameter.
+  if (isa<HeapArrayType>(T) && Path->Name == "like") {
+    auto *A = cast<HeapArrayType>(T);
+    if (E->Args.size() != 1) {
+      Diags.error(E->Loc, "'like' of " + quote(T) +
+                              " expects one array or view, " +
+                              Twine(E->Args.size()) + " arguments given");
+      for (Expr *Arg : E->Args)
+        check(Arg, nullptr);
+      return Ctx.getError();
+    }
+    Type *MT = check(E->Args[0], nullptr);
+    if (MT->isError())
+      return MT;
+    auto *M = dyn_cast<DescriptorType>(stripReferences(MT));
+    if (!M || Ctx.rankValue(M) != Ctx.rankValue(A)) {
+      Diags.error(E->Args[0]->Loc, "expected an array or a view of rank " +
+                                       Ctx.rankValue(A)->str() +
+                                       ", whose extents the new " + quote(T) +
+                                       " takes, found " + quote(MT));
+      return Ctx.getError();
+    }
+    if (!isa<ReferenceType>(MT) && !isa<ViewType>(MT) &&
+        classifyPlace(E->Args[0]) == PlaceKind::NotPlace) {
+      Diags.error(E->Args[0]->Loc, "cannot take the extents of a temporary "
+                                   "array: give it a name first");
+      return Ctx.getError();
+    }
+    if (inConst()) {
+      Diags.error(E->Loc,
+                  Twine("'like' is not supported in ") + constContext());
+      return Ctx.getError();
+    }
+    E->Builtin = BuiltinFn::ArrayLike;
+    return T;
+  }
   Type *PtrTy = nullptr;
   for (size_t I = 0; I != E->Args.size(); ++I) {
     if (FromRaw && I == 0)
@@ -7842,7 +7880,7 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
   if (!A || Path->Name != "new") {
     Diags.error(Path->NameLoc,
                 "no function '" + Path->Name + "' in " + quote(T) +
-                    (A   ? "; an array is created by 'new'"
+                    (A   ? "; an array is created by 'new' or by 'like'"
                      : V ? "; a view is made from an array, or from a raw "
                            "pointer by 'from_raw'"
                          : "; a view is made from an array"));
@@ -7850,8 +7888,9 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
   }
   if (A->getRankParam()) {
     Diags.error(E->Loc, "'new' of " + quote(T) +
-                            ", whose rank is a generic parameter, is not "
-                            "supported yet");
+                            ", whose rank is a generic parameter, cannot "
+                            "list its extents: 'like(v)' takes those of an "
+                            "array or a view of that rank");
     for (Expr *Arg : E->Args)
       check(Arg, nullptr);
     return Ctx.getError();

@@ -1,0 +1,13 @@
+// Array like: a new array with the extents of another, in generics over the rank and outside.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn doubled<R: isize>(v: View<f64, R>) -> Array<f64, R> { let mut t = Array::<f64, R>::like(v); t = v * 2.0; return t; }
+fn sq<T, R: isize>(a: &Array<T, R>) -> Array<T, R> where T: Numeric { let mut t = Array::<T, R>::like(*a); t = *a * *a; return t; }
+fn mask<R: isize>(v: View<f64, R>) -> Array<i32, R> { let mut m = Array::<i32, R>::like(v); m = 7; return m; }
+struct H { a: Array<f64, 2> }
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(2, 3); let mut c = Array::<f64, 3>::new(2, 1, 2); a = 1.5; c = 2.0;
+  let d = doubled(a); let e = sq(&c); let m = mask(a[.., 1]); let f = Array::<i32, 2>::like(a);
+  let h = H { a: Array::<f64, 2>::new(4, 5) }; let g = Array::<f64, 2>::like(h.a);
+  unsafe { printf("%g %ld %ld | %g %ld | %d %ld | %ld %ld | %ld %d\n", d[1, 2], d.extent(0), d.extent(1), e[1, 0, 1], e.len(), m[1], m.len(), f.extent(1), g.len(), g.extent(1), f[1, 2]); }
+  return 0;
+}

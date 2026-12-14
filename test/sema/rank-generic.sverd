@@ -11,7 +11,7 @@ fn held<R: isize>(h: &Hold<R>) -> isize { return R; }
 fn idx<R: isize>(v: View<f64, R>) -> f64 { return v[0]; } // expected-error {{a 'View<f64, R>' is not indexed: its rank is the parameter 'R'; its elements are reached by an array assignment or by 'for x in v'}}
 fn sec<R: isize>(v: View<mut f64, R>) { v[..] = 0.0; } // expected-error {{a 'View<mut f64, R>' is not indexed: its rank is the parameter 'R'; its elements are reached by an array assignment or by 'for x in v'}}
 fn spl<R: isize>(v: View<mut f64, R>) { let s = v.split_at(1); } // expected-error {{'split_at' of 'View<mut f64, R>', whose rank is a generic parameter, is not supported yet}}
-fn mk<R: isize>() { let a = Array::<f64, R>::new(3); } // expected-error {{'new' of 'Array<f64, R>', whose rank is a generic parameter, is not supported yet}}
+fn mk<R: isize>() { let a = Array::<f64, R>::new(3); } // expected-error {{'new' of 'Array<f64, R>', whose rank is a generic parameter, cannot list its extents: 'like(v)' takes those of an array or a view of that rank}}
 fn comp<N: isize>(v: View<f64, (N + 1)>) { } // expected-error {{a rank computed from a generic parameter is not supported yet: it is a constant or a parameter, 'View<T, R>'}}
 fn two<R: isize, S: isize>(a: View<mut f64, R>, b: View<f64, S>) { a = b; } // expected-error {{expected an array or a view of rank R of 'f64', like the left-hand side, found 'View<f64, S>'}}
 fn elems<T, R: isize>(v: View<mut T, R>, w: View<T, R>) where T: Copy { v = v + w; } // expected-error {{operator '+' does not apply to 'T'}}

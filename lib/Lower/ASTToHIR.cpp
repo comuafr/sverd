@@ -356,6 +356,22 @@ class Lowering {
         Extents.push_back(lowerValue(A));
       return Ctx.make<hir::ArrayNewExpr>(std::move(Extents), C->Ty, Loc);
     }
+    if (C->Builtin == BuiltinFn::ArrayLike) {
+      // The extents of the argument, a place: one read per dimension, or
+      // one marked for all of them when the rank is a parameter.
+      Type *ISize = Ctx.getISize();
+      auto *D = cast<DescriptorType>(C->Ty);
+      std::vector<hir::Expr *> Extents;
+      for (unsigned I = 0, N = D->getRankParam() ? 1 : D->getRank(); I != N;
+           ++I) {
+        auto *X = Ctx.make<hir::ExtentExpr>(
+            lowerContainer(C->Args[0]),
+            Ctx.make<hir::IntLitExpr>(I, ISize, Loc), ISize, Loc);
+        X->NestDim = D->getRankParam() != nullptr;
+        Extents.push_back(X);
+      }
+      return Ctx.make<hir::ArrayNewExpr>(std::move(Extents), C->Ty, Loc);
+    }
     if (C->Builtin == BuiltinFn::ViewFromRaw) {
       std::vector<hir::Expr *> Extents;
       for (const Expr *A : llvm::ArrayRef(C->Args).drop_front())
