@@ -54,7 +54,7 @@ ArrayType *ASTContext::getArrayOfSize(Type *Element, Type *Size) {
   return T;
 }
 
-AssocType *ASTContext::getAssoc(TypeParamType *Base, const ConceptDecl *C,
+AssocType *ASTContext::getAssoc(Type *Base, const ConceptDecl *C,
                                 unsigned Index, llvm::StringRef Name) {
   AssocType *&T = Assocs[{Base, C, Index}];
   if (!T)
@@ -300,16 +300,19 @@ Type *ASTContext::substitute(Type *T, const TypeMap &Map) {
   case Type::TK_Assoc: {
     // Of another type parameter, the same associated type; of a type,
     // what its impl of the concept says.
+    // The base may be an associated type itself (`T::Real::Real`).
     auto *A = llvm::cast<AssocType>(T);
-    auto It = Map.find(A->getBase());
-    if (It == Map.end())
+    Type *Base = substitute(A->getBase(), Map);
+    if (Base == A->getBase())
       return T;
-    if (auto *TP = llvm::dyn_cast<TypeParamType>(It->second))
-      return getAssoc(TP, A->getConcept(), A->getIndex(), A->getName());
-    auto Given = AssocTypes.find({A->getConcept(), It->second});
-    if (Given == AssocTypes.end() && !It->second->isDependent() &&
-        witnessesOf(A->getConcept(), It->second))
-      Given = AssocTypes.find({A->getConcept(), It->second});
+    if (Base->isError())
+      return Base;
+    if (llvm::isa<TypeParamType>(Base) || llvm::isa<AssocType>(Base))
+      return getAssoc(Base, A->getConcept(), A->getIndex(), A->getName());
+    auto Given = AssocTypes.find({A->getConcept(), Base});
+    if (Given == AssocTypes.end() && !Base->isDependent() &&
+        witnessesOf(A->getConcept(), Base))
+      Given = AssocTypes.find({A->getConcept(), Base});
     if (Given == AssocTypes.end() || A->getIndex() >= Given->second.size())
       return getError();
     return Given->second[A->getIndex()];

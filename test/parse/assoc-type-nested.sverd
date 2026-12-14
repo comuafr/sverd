@@ -1,0 +1,11 @@
+// `T::Real::Real`: the associated type of an associated type, as a type
+// and before the function it is asked for (plan §3.9).
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+concept S<T> { type Real: S; fn re(x: T) -> T::Real; fn one() -> T; }
+// CHECK: (fn f<T> (x: T) -> T::Real::Real where T: S
+fn f<T>(x: T) -> T::Real::Real where T: S {
+    // CHECK: (let y: T::Real::Real::Real
+    let y: T::Real::Real::Real = T::Real::Real::Real::one();
+    return re(re(x));
+}

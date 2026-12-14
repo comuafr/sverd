@@ -126,8 +126,12 @@ void sverd::mangleType(const Type *T, std::string &Out, bool Qualify,
   case Type::TK_Assoc: {
     // As a type parameter, in the name of a generic only.
     const auto *A = cast<AssocType>(T);
-    Out += 'A' + std::to_string(A->getBase()->getIndex()) + '_' +
-           std::to_string(A->getName().size()) + A->getName().str();
+    Out += 'A';
+    if (const auto *TP = dyn_cast<TypeParamType>(A->getBase()))
+      Out += std::to_string(TP->getIndex()) + '_';
+    else
+      mangleType(A->getBase(), Out, Qualify, Unstable);
+    Out += std::to_string(A->getName().size()) + A->getName().str();
     return;
   }
   case Type::TK_Error:

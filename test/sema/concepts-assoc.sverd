@@ -151,4 +151,6 @@ impl Measured<Q> for Q { // expected-error {{with this impl, 'Q' still does not 
   fn tag(x: Q) -> Tag { return Tag { id: 0 }; }
 }
 concept Unknown<T> { type A: Nope; } // expected-error {{unknown concept 'Nope'}}
-concept Nested<T> { type A: Scalar; } // expected-error {{constraining an associated type with 'Scalar', a concept that has associated types itself, is not supported yet}}
+// A concept that has associated types itself: `T::A::Real`
+// (test/sema/assoc-type-nested.sverd).
+concept Nested<T> { type A: Scalar; }

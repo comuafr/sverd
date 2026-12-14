@@ -177,6 +177,7 @@ class Sema {
   Type *resolveAssocOf(const TypeRepr *T, Type *X);
   bool asksNoMore(const TypeParamType *Mine, const TypeParamType *Req) const;
   FunctionDecl *slotFor(ConceptDecl *C, Type *X, size_t I);
+  void ensureAssocSlots(Type *T);
   bool witnessNeedsSlot(const ConceptDecl *C, Type *X, size_t I) const;
   std::vector<FunctionDecl *> requirementsFor(CallExpr *E, llvm::StringRef Name,
                                               bool &Failed, bool All = false);

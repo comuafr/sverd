@@ -1,0 +1,19 @@
+// The associated type of an associated type across modules, with a type of this one.
+import sc;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Q { a: C64, b: C64 }
+impl Scalar<Q> for Q {
+    type Real = C64;
+    fn re(x: Q) -> C64 { return x.a; }
+    fn one() -> Q { return Q { a: C64::one(), b: C64::one() }; }
+    fn show(x: Q) -> f64 { return show(x.a) * 100.0; }
+}
+fn thrice<T>(x: T) -> T::Real::Real::Real where T: Scalar { return re(twice(x)); }
+fn sum<T>(x: T) -> f64 where T: Scalar { return show(x) + show(re(x)) + show(twice(x)) + show(T::Real::Real::one()); }
+fn main() -> i32 {
+    let c = C64 { r: 2.0, i: 3.0 };
+    let q = Q { a: c, b: c };
+    let t: Q::Real::Real = twice(q);
+    unsafe { printf("%g %g %g %g %g %g\n", t, twice(c), thrice(q), sum(q), sum(c), sum(0.5)); }
+    return 0;
+}

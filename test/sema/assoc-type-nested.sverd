@@ -1,0 +1,38 @@
+// The associated type of an associated type (plan §3.9): what is
+// accepted, and what is refused.
+// RUN: %sverdc --verify %s
+
+concept Scalar<T> requires Copy<T> {
+    type Real: Scalar; // expected-note 2 {{'Real' is 'i32', which does not satisfy 'Scalar': 'Scalar' has the associated type 'Real': a type satisfies it with an impl that gives it, 'impl Scalar<i32> for i32'}}
+    fn re(x: T) -> T::Real;
+    fn one() -> T;
+}
+concept Plain<T> { fn id(x: T) -> T; }
+concept Two<T> { type Real: Plain; }
+concept Both<T> { type Part: Scalar, Two; }
+struct C64 { r: f64, i: f64 }
+struct Bad { k: i32 }
+impl Scalar<f64> for f64 { type Real = f64; fn re(x: f64) -> f64 { return x; } fn one() -> f64 { return 1.0; } }
+impl Scalar<C64> for C64 { type Real = f64; fn re(x: C64) -> f64 { return x.r; } fn one() -> C64 { return C64 { r: 1.0, i: 0.0 }; } }
+impl Scalar<Bad> for Bad { type Real = i32; fn re(x: Bad) -> i32 { return x.k; } fn one() -> Bad { return Bad { k: 1 }; } } // expected-error {{with this impl, 'Bad' still does not satisfy 'Scalar'}}
+
+fn ok<T>(x: T) -> T::Real::Real::Real::Real where T: Scalar { return re(re(re(re(x)))); } // expected-note {{the constraint is here}}
+fn ok2<T>(x: T) -> T::Real::Real where T: Scalar { let y: T::Real::Real = T::Real::Real::one(); return y; }
+fn ok3() -> C64::Real::Real { return 1.0; }
+
+fn a<T>(x: T) -> T::Real::Imag where T: Scalar { return x; } // expected-error {{no associated type 'Imag' among what the concepts of 'T::Real' declare}}
+fn c<T>(x: T) -> T::Real::Real where T: Scalar { return re(x); } // expected-error {{expected 'T::Real::Real', found 'T::Real'}}
+fn d<T>(x: T) -> T::Part::Real where T: Both { return x; } // expected-error {{'T::Part::Real' is ambiguous: 'Scalar' and 'Two' both have an associated type 'Real'}}
+fn e<T>(x: T) -> f64 where T: Scalar {
+    let y = T::Real::Real::two(); // expected-error {{no function 'two' among what the concepts of 'T::Real::Real' require of the type}}
+    return 0.0;
+}
+fn f<T>(x: T) -> T::Real::Real where T: Scalar { return re(re(x)) + re(re(x)); } // expected-error {{operator '+' does not apply to 'T::Real::Real': no concept in the declaration of the associated type requires it}}
+fn g() -> C64::Real::Real::Real { return 1; } // expected-error {{expected 'f64', found 'isize'}}
+
+fn main() -> i32 {
+    let k = Bad { k: 1 };
+    ok(k); // expected-error {{'Bad' does not satisfy 'T: Scalar', which 'ok' requires}}
+    ok(C64 { r: 1.0, i: 2.0 });
+    return 0;
+}

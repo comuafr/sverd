@@ -1,0 +1,72 @@
+// An associated type constrained by a concept that has associated types
+// itself, its own included (plan §3.9): `T::Real::Real`, as far as the
+// program goes.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Scalar<T> requires Copy<T> {
+    type Real: Scalar;
+    fn re(x: T) -> T::Real;
+    fn operator+(a: T, b: T) -> T;
+    fn one() -> T;
+    fn show(x: T) -> f64;
+}
+struct C64 { r: f64, i: f64 }
+fn cadd(a: C64, b: C64) -> C64 { return C64 { r: a.r + b.r, i: a.i + b.i }; }
+struct Q { a: C64, b: C64 }
+impl Scalar<f64> for f64 {
+    type Real = f64;
+    fn re(x: f64) -> f64 { return x; }
+    fn one() -> f64 { return 1.0; }
+    fn show(x: f64) -> f64 { return x; }
+}
+impl Scalar<C64> for C64 {
+    type Real = f64;
+    fn re(x: C64) -> f64 { return x.r; }
+    fn operator+(a: C64, b: C64) -> C64 { return cadd(a, b); }
+    fn one() -> C64 { return C64 { r: 1.0, i: 0.0 }; }
+    fn show(x: C64) -> f64 { return x.r * 10.0 + x.i; }
+}
+impl Scalar<Q> for Q {
+    type Real = C64;
+    fn re(x: Q) -> C64 { return x.a; }
+    fn operator+(a: Q, b: Q) -> Q { return Q { a: cadd(a.a, b.a), b: cadd(a.b, b.b) }; }
+    fn one() -> Q { return Q { a: C64::one(), b: C64 { r: 0.0, i: 0.0 } }; }
+    fn show(x: Q) -> f64 { return show(x.a) * 100.0; }
+}
+// A generic struct: its part is its argument, one more step for each.
+struct Wrap<T> { v: T }
+impl<T> Scalar<Wrap<T>> for Wrap<T> where T: Scalar {
+    type Real = T;
+    fn re(x: Wrap<T>) -> T { return x.v; }
+    fn operator+(a: Wrap<T>, b: Wrap<T>) -> Wrap<T> { return Wrap::<T> { v: a.v + b.v }; }
+    fn one() -> Wrap<T> { return Wrap::<T> { v: T::one() }; }
+    fn show(x: Wrap<T>) -> f64 { return show(x.v) + 0.5; }
+}
+
+fn deep<T>(x: T) -> T::Real::Real where T: Scalar {
+    let a: T::Real = re(x);
+    let b: T::Real::Real = re(a) + T::Real::Real::one();
+    return b + re(re(x));
+}
+fn deeper<T>(x: T) -> f64 where T: Scalar { return show(re(re(re(x)))) + show(re(x)); }
+struct Parts<T> where T: Scalar { whole: T, part: T::Real, last: T::Real::Real }
+fn parts<T>(x: T) -> Parts<T> where T: Scalar {
+    return Parts::<T> { whole: x, part: re(x), last: re(re(x)) };
+}
+fn last() -> Q::Real::Real { return 7.5; }
+
+fn main() -> i32 {
+    let c = C64 { r: 2.0, i: 3.0 };
+    let q = Q { a: c, b: c };
+    // CHECK: 5 5 4 25 4
+    unsafe { printf("%g %g %g %g %g\n", deep(q), deep(c), deep(1.5), deeper(q), deeper(c)); }
+    let w = Wrap::<Wrap<Q>> { v: Wrap::<Q> { v: q } };
+    let p = parts(q);
+    // CHECK: 5600 2323.5 2 2 7.5
+    unsafe { printf("%g %g %g %g %g\n", show(deep(w)), deeper(w), p.part.r, p.last, last()); }
+    return 0;
+}

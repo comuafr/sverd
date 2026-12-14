@@ -130,7 +130,11 @@ public:
       OS << T->Name;
       return;
     case TypeRepr::Assoc:
-      OS << T->Name << "::" << T->Member;
+      if (T->Inner)
+        type(T->Inner);
+      else
+        OS << T->Name;
+      OS << "::" << T->Member;
       return;
     case TypeRepr::Array:
       OS << "[";

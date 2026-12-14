@@ -44,8 +44,7 @@ class ASTContext {
   std::map<std::pair<Type *, bool>, ReferenceType *> References;
   std::map<std::pair<Type *, Type *>, ArrayType *> Arrays;
   std::map<int64_t, ConstIntType *> ConstInts;
-  std::map<std::tuple<TypeParamType *, const ConceptDecl *, unsigned>,
-           AssocType *>
+  std::map<std::tuple<Type *, const ConceptDecl *, unsigned>, AssocType *>
       Assocs;
   std::map<std::tuple<int, Type *, Type *>, ConstExprType *> ConstExprs;
   std::map<std::pair<Type *, unsigned>, HeapArrayType *> HeapArrays;
@@ -108,7 +107,7 @@ public:
   /// on value parameters.
   ArrayType *getArrayOfSize(Type *Element, Type *Size);
   /// `Base::Name`, the associated type number \p Index of \p C.
-  AssocType *getAssoc(TypeParamType *Base, const ConceptDecl *C, unsigned Index,
+  AssocType *getAssoc(Type *Base, const ConceptDecl *C, unsigned Index,
                       llvm::StringRef Name);
   /// The value \p V, an `isize`.
   ConstIntType *getConstInt(int64_t V);

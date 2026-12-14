@@ -211,7 +211,72 @@ Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
 
 /// `T::Real`: the associated type `Real` of a concept that constrains the
 /// type parameter `T`, or of one it requires (plan §3.9).
+/// How the type before the last `::` of \p T is written.
+static std::string assocBase(const TypeRepr *T) {
+  return T->Inner ? assocBase(T->Inner) + "::" + T->Inner->Member.str()
+                  : T->Name.str();
+}
+
+/// The slots of an associated type of an associated type, made when the
+/// type first appears: `type Real: Scalar;` in `Scalar` has no end.
+void Sema::ensureAssocSlots(Type *T) {
+  auto *A = dyn_cast<AssocType>(T);
+  if (!A || !isa<AssocType>(A->getBase()))
+    return;
+  TypeParamType *Root = A->getRoot();
+  for (const FunctionDecl *S : Env.slots(Root))
+    if (S->SlotSelf == A)
+      return;
+  std::vector<ConceptDecl *> Of;
+  bool Copy = false;
+  for (const ConceptDecl::Associated::Bound &B :
+       A->getConcept()->AssocTypes[A->getIndex()].Bounds)
+    if (B.Concept)
+      conceptClosure(B.Concept, Of, Copy);
+  for (ConceptDecl *E : Of)
+    makeSlots(Root, A, E, A->getConcept()->AssocTypes[A->getIndex()].Loc);
+}
+
 Type *Sema::resolveAssoc(const TypeRepr *T) {
+  // `T::Real::Real`: among what the declaration of `Real` asks of it.
+  if (T->Inner) {
+    Type *Base = resolveType(T->Inner);
+    if (Base->isError())
+      return Base;
+    auto *BA = dyn_cast<AssocType>(Base);
+    if (!BA)
+      return resolveAssocOf(T, Base);
+    std::vector<ConceptDecl *> All;
+    bool Ignored = false;
+    for (const ConceptDecl::Associated::Bound &B :
+         BA->getConcept()->AssocTypes[BA->getIndex()].Bounds)
+      if (B.Concept)
+        conceptClosure(B.Concept, All, Ignored);
+    AssocType *Found = nullptr;
+    const ConceptDecl *In = nullptr;
+    for (ConceptDecl *C : All)
+      for (size_t I = 0; I != C->AssocTypes.size(); ++I) {
+        if (C->AssocTypes[I].Name != T->Member)
+          continue;
+        if (Found) {
+          Diags.error(T->MemberLoc,
+                      "'" + assocBase(T) + "::" + T->Member +
+                          "' is ambiguous: '" + In->Name + "' and '" + C->Name +
+                          "' both have an associated type '" + T->Member + "'");
+          return Ctx.getError();
+        }
+        Found = Ctx.getAssoc(BA, C, I, C->AssocTypes[I].Name);
+        In = C;
+      }
+    if (Found) {
+      ensureAssocSlots(Found);
+      return Found;
+    }
+    Diags.error(T->MemberLoc, "no associated type '" + T->Member +
+                                  "' among what the concepts of '" +
+                                  assocBase(T) + "' declare");
+    return Ctx.getError();
+  }
   // `geom::Point`: a type the module exports (plan §3.14).
   if (const ModuleInfo *M = importedModule(T->Name)) {
     auto &Names = ModuleNames[M];
@@ -297,8 +362,8 @@ Type *Sema::resolveAssocOf(const TypeRepr *T, Type *X) {
     return Ctx.getError();
   }
   if (!AssocOf.insert({X, T->Member}).second) {
-    Diags.error(T->Loc,
-                "'" + T->Name + "::" + T->Member + "' is defined by itself");
+    Diags.error(T->Loc, "'" + assocBase(T) + "::" + T->Member +
+                            "' is defined by itself");
     return Ctx.getError();
   }
   struct Leave {
@@ -311,7 +376,7 @@ Type *Sema::resolveAssocOf(const TypeRepr *T, Type *X) {
   bool Named = false;
   auto Take = [&](llvm::StringRef C, Type *Ty) {
     if (Found && In != C) {
-      Diags.error(T->MemberLoc, "'" + T->Name + "::" + T->Member +
+      Diags.error(T->MemberLoc, "'" + assocBase(T) + "::" + T->Member +
                                     "' is ambiguous: '" + In + "' and '" + C +
                                     "' both have an associated type '" +
                                     T->Member + "'");
@@ -346,8 +411,7 @@ Type *Sema::resolveAssocOf(const TypeRepr *T, Type *X) {
     // In a signature or a field, before the impls are declared: the impl
     // is found by what it writes.
     for (ConceptImplDecl *I : Unit->ConceptImpls) {
-      if (I->isGeneric() || I->ForRepr->K != TypeRepr::Named ||
-          I->ForRepr->Name != T->Name)
+      if (I->isGeneric() || I->ForRepr->K != TypeRepr::Named)
         continue;
       for (const ConceptImplDecl::Associated &A : I->AssocTypes) {
         if (A.Name != T->Member)
@@ -355,7 +419,8 @@ Type *Sema::resolveAssocOf(const TypeRepr *T, Type *X) {
         Named = true;
         ModuleScope InModule(*this, I->Module);
         // The concepts may not be declared yet: the name stands for one.
-        if (lookupNamedType(T->Name) != X || (Found && Found->isError()))
+        if (lookupNamedType(I->ForRepr->Name) != X ||
+            (Found && Found->isError()))
           continue;
         Take(I->ConceptRepr->Name, resolveType(A.Repr));
       }
@@ -3371,6 +3436,7 @@ Type *Sema::check(Expr *E, Type *Hint) {
     return Elementwise.Elem;
   }
   E->Ty = checkImpl(E, Hint);
+  ensureAssocSlots(stripReferences(E->Ty));
   SawErrorType |= E->Ty->isError();
   if (inConst() && !ConstTypeReported && !E->Ty->isError() &&
       !E->Ty->isVoid() && !isConstType(E->Ty)) {
@@ -3595,7 +3661,7 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
         if (!Diagnose)
           return nullptr;
         auto *AT = dyn_cast<AssocType>(T);
-        auto *TP = AT ? AT->getBase() : cast<TypeParamType>(T);
+        auto *TP = AT ? AT->getRoot() : cast<TypeParamType>(T);
         Diags.error(Loc, "operator '" + Op + "' does not apply to " + quote(T) +
                              (Env.concepts(TP).empty() ? ""
                               : AT ? ": no concept in the declaration of "
@@ -4800,18 +4866,6 @@ void Sema::declareConcepts(TranslationUnit &TU) {
         std::vector<ConceptDecl *> All;
         bool Copy = false;
         conceptClosure(Named, All, Copy);
-        const ConceptDecl *Has = nullptr;
-        for (const ConceptDecl *D : All)
-          if (!D->AssocTypes.empty() && !Has)
-            Has = D;
-        if (Has) {
-          Diags.error(B.Loc, "constraining an associated type with '" +
-                                 Has->Name +
-                                 "', a concept that has associated types "
-                                 "itself, is not supported yet");
-          C->Unsupported = true;
-          continue;
-        }
         B.Concept = Named;
         A.IsCopy |= Copy;
       }
@@ -5296,6 +5350,13 @@ void Sema::makeSlots(TypeParamType *Owner, Type *Self, ConceptDecl *D,
         return Self;
       if (isa<TypeParamType>(Self) || !T->isDependent())
         return T;
+      // `T::Real` of the concept, for the associated type Self.
+      if (auto *A = dyn_cast<AssocType>(T)) {
+        Type *Base = Rec(A->getBase(), Rec);
+        return Base == A->getBase() ? T
+                                    : Ctx.getAssoc(Base, A->getConcept(),
+                                                   A->getIndex(), A->getName());
+      }
       if (auto *R = dyn_cast<ReferenceType>(T))
         return Ctx.getReference(Rec(R->getPointee(), Rec), R->isMut());
       if (auto *P = dyn_cast<PointerType>(T))
@@ -5810,7 +5871,9 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
              C->AssocTypes[I].Bounds) {
           std::string Inner;
           SourceLoc InnerLoc = B.Loc;
-          if (!B.Concept ||
+          // Being asked already (`type Real: Scalar;`, and `f64::Real` is
+          // `f64`): it holds if the rest does.
+          if (!B.Concept || Satisfying.count({B.Concept, Given->second[I]}) ||
               satisfies(Given->second[I], B.Concept, Inner, InnerLoc))
             continue;
           return Fail("'" + C->AssocTypes[I].Name.str() + "' is " +
@@ -7820,11 +7883,11 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     if (T->isError())
       return CheckArgsOnly();
     std::string Spelt =
-        (Path->QualRepr->Name + "::" + Path->QualRepr->Member).str();
+        assocBase(Path->QualRepr) + "::" + Path->QualRepr->Member.str();
     Name = Ctx.intern(Spelt + "::" + Path->Name.str());
     if (auto *AT = dyn_cast<AssocType>(T))
       Candidates =
-          slotsNamed(Path->Name, AT->getBase(), /*Associated=*/true, T);
+          slotsNamed(Path->Name, AT->getRoot(), /*Associated=*/true, T);
     if (Candidates.empty()) {
       Diags.error(Path->NameLoc, "no function '" + Path->Name +
                                      "' among what the concepts of '" + Spelt +
@@ -7915,6 +7978,22 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     auto It = Functions.find(Name);
     // A function that a concept of a type parameter in scope requires.
     std::vector<FunctionDecl *> Required = slotsNamed(Name, nullptr, false);
+    // One of an associated type: that of an argument may be an associated
+    // type further on (`re(re(x))`), whose slots are made when it appears.
+    if (llvm::any_of(Required, [](const FunctionDecl *S) {
+          return isa<AssocType>(S->SlotSelf);
+        })) {
+      bool Any = false;
+      for (Expr *A : E->Args)
+        if (!A->Ty && literalClass(A) == LitClass::None) {
+          check(A, nullptr);
+          Any = true;
+        }
+      if (Any) {
+        PreChecked = E;
+        Required = slotsNamed(Name, nullptr, false);
+      }
+    }
     // Or of the type of an argument, which satisfies the concept (D66).
     if (N->TypeArgs.empty()) {
       bool Failed = false;

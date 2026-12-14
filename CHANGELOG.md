@@ -1767,3 +1767,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Cela change une règle écrite du plan (D27, précisions) : demandé par l'auteur, mais les cinq choix du point 51 sont les miens.
 - Pas encore : une exigence générique appelée ainsi, `v.total()`, `tot::total(&v)` par le chemin d'un module.
 - Quand un concept a une exigence du nom appelé, les arguments simples (variable, champ, élément) sont vérifiés une fois d'avance pour connaître le type ; s'ils ne désignent aucun `impl`, l'appel est vérifié comme avant.
+
+### Tour 99 : le type associé d'un type associé (`T::Real::Real`)
+
+**Demandé** : le point 1 de la proposition : un type associé contraint par un concept qui a lui-même des types associés.
+
+**Fait** :
+- `type Real: Scalar;` est accepté quand `Scalar` a des types associés, y compris dans `Scalar` lui-même. `T::Real::Real` s'écrit en type, à toute profondeur, et `T::Real::Real::one()` en appel ; `re(re(re(x)))` a le type `T::Real::Real::Real`.
+- `AssocType` a pour base un paramètre ou un autre type associé ; `substitute` suit la chaîne jusqu'au type que chaque `impl` donne. Les slots d'un type associé imbriqué sont faits quand le type apparaît (la chaîne n'a pas de fin quand un concept se contraint lui-même).
+- `impl Scalar<f64> for f64 { type Real = f64; }` : la vérification de la contrainte se demandait elle-même ; la question en cours est tenue pour vraie.
+- `C64::Real::Real` pour un type connu, dans une signature aussi (l'`impl` est trouvé par le type qu'il nomme).
+- Tests : `test/sema/assoc-type-nested.sverd`, `test/exec/assoc-type-nested.sverd`, torture `execute/gen-assoc-type-nested`, `modules/gen-assoc-type-nested`, `reject/gen-assoc-type-nested` ; `test/sema/concepts-assoc.sverd` adapté (le refus « not supported yet » disparaît).
+
+**Écarts** :
+- Aucune décision du plan n'est touchée (D30 dit où s'écrit la contrainte, pas ce qu'elle peut nommer) ; la limite sort de la liste « pas encore là » du §3.9.
+- Un appel d'exigence dont une candidate est celle d'un type associé vérifie maintenant ses arguments d'avance, sans type attendu (ce que faisait déjà le choix entre plusieurs candidates).

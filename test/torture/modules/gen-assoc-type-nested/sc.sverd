@@ -1,0 +1,20 @@
+pub concept Scalar<T> requires Copy<T> {
+    type Real: Scalar;
+    fn re(x: T) -> T::Real;
+    fn one() -> T;
+    fn show(x: T) -> f64;
+}
+pub struct C64 { pub r: f64, pub i: f64 }
+impl Scalar<f64> for f64 {
+    type Real = f64;
+    fn re(x: f64) -> f64 { return x; }
+    fn one() -> f64 { return 1.0; }
+    fn show(x: f64) -> f64 { return x; }
+}
+impl Scalar<C64> for C64 {
+    type Real = f64;
+    fn re(x: C64) -> f64 { return x.r; }
+    fn one() -> C64 { return C64 { r: 1.0, i: 0.0 }; }
+    fn show(x: C64) -> f64 { return x.r * 10.0 + x.i; }
+}
+pub fn twice<T>(x: T) -> T::Real::Real where T: Scalar { return re(re(x)); }

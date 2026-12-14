@@ -317,17 +317,20 @@ public:
 /// in the body of a generic but that it holds no reference nor view; an
 /// instance has the type itself.
 class AssocType : public Type {
-  TypeParamType *Base;
+  /// A type parameter, or an associated type again (`T::Real::Real`).
+  Type *Base;
   const ConceptDecl *Concept;
   unsigned Index;
   llvm::StringRef Name;
 
 public:
-  AssocType(TypeParamType *Base, const ConceptDecl *Concept, unsigned Index,
+  AssocType(Type *Base, const ConceptDecl *Concept, unsigned Index,
             llvm::StringRef Name)
       : Type(TK_Assoc), Base(Base), Concept(Concept), Index(Index), Name(Name) {
   }
-  TypeParamType *getBase() const { return Base; }
+  Type *getBase() const { return Base; }
+  /// The type parameter it all starts from.
+  TypeParamType *getRoot() const;
   /// The concept that declares it, and its position there.
   const ConceptDecl *getConcept() const { return Concept; }
   unsigned getIndex() const { return Index; }

@@ -1094,6 +1094,17 @@ TypeRepr *Parser::parseType() {
       // `geom::Pair<i32>`: a generic type of a module (plan §3.14).
       if (at(TK::Less))
         T->Args = parseTypeArgs();
+      // `T::Real::Real`: the associated type of an associated type.
+      while (T->Args.empty() && at(TK::ColonColon) &&
+             peek().is(TK::Identifier)) {
+        consume();
+        auto *Outer = Ctx.make<TypeRepr>(TypeRepr::Assoc, Loc);
+        Outer->Name = T->Name;
+        Outer->Inner = T;
+        Outer->MemberLoc = tok().Loc;
+        Outer->Member = consume().Text;
+        T = Outer;
+      }
     }
     if (at(TK::ColonColon))
       unsupported("a qualified type");
@@ -1855,6 +1866,17 @@ Expr *Parser::parsePrimary() {
         Qual->Member = Member.Text;
         Qual->MemberLoc = Member.Loc;
         Token Fn = consume();
+        // `T::Real::Real::zero()`: every name but the last is the type.
+        while (at(TK::ColonColon) && peek().is(TK::Identifier)) {
+          consume();
+          auto *Outer = Ctx.make<TypeRepr>(TypeRepr::Assoc, T.Loc);
+          Outer->Name = T.Text;
+          Outer->Inner = Qual;
+          Outer->Member = Fn.Text;
+          Outer->MemberLoc = Fn.Loc;
+          Qual = Outer;
+          Fn = consume();
+        }
         P = Ctx.make<PathExpr>(T.Loc, T.Text, Fn.Text, Fn.Loc);
         P->QualRepr = Qual;
         if (at(TK::ColonColon) && peek().is(TK::Less)) {

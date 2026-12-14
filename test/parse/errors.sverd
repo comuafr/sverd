@@ -42,8 +42,8 @@ impl bool { type Scalar = f64; }
 // CHECK: errors.sverd:[[@LINE-1]]:13: error: an associated type belongs to the impl of a concept, 'impl Concept<X> for X'
 fn assoc_bound<T>(x: T) where T: Assoc, T::Scalar: Zero { }
 // CHECK: errors.sverd:[[@LINE-1]]:41: error: an associated type is constrained where its concept declares it: 'type Scalar: ...;'
-fn qualified(x: T::Scalar::More) { }
-// CHECK: errors.sverd:[[@LINE-1]]:26: error: a qualified type is not supported yet
+fn qualified(x: geom::Pair<i32>::More) { }
+// CHECK: errors.sverd:[[@LINE-1]]:32: error: a qualified type is not supported yet
 
 impl Zero<bool> for bool where bool: Copy { }
 // CHECK: errors.sverd:[[@LINE-1]]:26: error: a 'where' clause needs generic parameters

@@ -1,0 +1,8 @@
+// The impl gives an associated type that does not satisfy the concept asked of it.
+// error: with this impl, 'Bad' still does not satisfy 'Scalar'
+concept Scalar<T> requires Copy<T> { type Real: Scalar; fn re(x: T) -> T::Real; }
+struct Bad { k: i32 }
+impl Scalar<f64> for f64 { type Real = f64; fn re(x: f64) -> f64 { return x; } }
+impl Scalar<Bad> for Bad { type Real = i32; fn re(x: Bad) -> i32 { return x.k; } }
+fn twice<T>(x: T) -> T::Real::Real where T: Scalar { return re(re(x)); }
+fn main() -> i32 { let b = Bad { k: 1 }; let n = twice(b); return 0; }

@@ -89,6 +89,13 @@ bool Type::isMoveOnly() const {
   return K == TK_HeapArray;
 }
 
+TypeParamType *AssocType::getRoot() const {
+  const AssocType *A = this;
+  while (auto *B = dyn_cast<AssocType>(A->Base))
+    A = B;
+  return cast<TypeParamType>(A->Base);
+}
+
 bool AssocType::isCopy() const { return Concept->AssocTypes[Index].IsCopy; }
 
 bool Type::isValue() const {
@@ -247,7 +254,7 @@ std::string Type::str() const {
   case TK_TypeParam:
     return cast<TypeParamType>(this)->getName().str();
   case TK_Assoc:
-    return cast<AssocType>(this)->getBase()->getName().str() +
+    return cast<AssocType>(this)->getBase()->str() +
            "::" + cast<AssocType>(this)->getName().str();
   case TK_Error:
     return "<error>";
