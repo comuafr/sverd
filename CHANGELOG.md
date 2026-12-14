@@ -1830,3 +1830,11 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - L'extension de l'affectation de tableaux aux éléments copiés non numériques (copie seule) n'était pas demandée ; elle retire une partie d'un « pas encore là » du §3.6.
 - Pas encore avec un rang paramètre : rang calculé, `Array::<T, R>::new`, `from_raw`, `split_at`, `Split`, affectation dont les deux côtés peuvent se recouvrir, opérations élément par élément sur un élément de type paramètre (`v = v + w` avec `T: Numeric`).
 - Les options B (indexation par `[R]isize`) et D (`match` sur le rang) restent à faire si le besoin se montre.
+
+### Tour 103 : D69 tranché
+
+**Demandé** : pousser ; D69 accepté ; proposer la suite.
+
+**Fait** : D69 (`for x in v`) passe de PROPOSITION à DÉCIDÉ dans la table §2, au §3.8 et au §13 (point 54). Les commits D67 et D68/D69 sont poussés, la suite complète étant verte sur `1ec5956` (2504 tests).
+
+**Écarts** : aucun.
