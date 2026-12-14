@@ -440,8 +440,9 @@ class Verifier {
       break;
     case hir::Stmt::SK_Let: {
       const auto *L = cast<hir::LetStmt>(S);
-      value(L->Init);
-      if (L->Init->Ty != L->L->Ty)
+      if (L->Init)
+        value(L->Init);
+      if (!L->Init ? L->L->Ty->isMoveOnly() : L->Init->Ty != L->L->Ty)
         fail(S->Loc, "initializer type differs from the variable type");
       Declared.insert(L->L);
       break;

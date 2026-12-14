@@ -153,6 +153,20 @@ impl Zero<u16> for u16 { [[pure]] fn zero() -> u16 { return 0; } }
 impl Zero<u32> for u32 { [[pure]] fn zero() -> u32 { return 0; } }
 impl Zero<u64> for u64 { [[pure]] fn zero() -> u64 { return 0; } }
 impl Zero<usize> for usize { [[pure]] fn zero() -> usize { return 0; } }
+pub concept One<T> { fn one() -> T; }
+pub concept Ordered<T> requires Copy<T> { fn operator<(a: T, b: T) -> bool; }
+impl One<f64> for f64 { [[pure]] fn one() -> f64 { return 1.0; } }
+impl One<f32> for f32 { [[pure]] fn one() -> f32 { return 1.0; } }
+impl One<i8> for i8 { [[pure]] fn one() -> i8 { return 1; } }
+impl One<i16> for i16 { [[pure]] fn one() -> i16 { return 1; } }
+impl One<i32> for i32 { [[pure]] fn one() -> i32 { return 1; } }
+impl One<i64> for i64 { [[pure]] fn one() -> i64 { return 1; } }
+impl One<isize> for isize { [[pure]] fn one() -> isize { return 1; } }
+impl One<u8> for u8 { [[pure]] fn one() -> u8 { return 1; } }
+impl One<u16> for u16 { [[pure]] fn one() -> u16 { return 1; } }
+impl One<u32> for u32 { [[pure]] fn one() -> u32 { return 1; } }
+impl One<u64> for u64 { [[pure]] fn one() -> u64 { return 1; } }
+impl One<usize> for usize { [[pure]] fn one() -> usize { return 1; } }
 pub concept ConstZero<T> { const fn zero() -> T; }
 pub concept ConstNumeric<T> requires Copy<T>, ConstZero<T> {
     const fn operator+(a: T, b: T) -> T;

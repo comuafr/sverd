@@ -2660,7 +2660,8 @@ class CodeGenFunction {
       const auto *L = cast<hir::LetStmt>(S);
       Address A = createAlloca(L->L->Ty, L->L->Name);
       // The initializer cannot refer to the variable: bind it afterwards.
-      emitInit(L->Init, A);
+      if (L->Init)
+        emitInit(L->Init, A);
       Locals[L->L] = A;
       setLive(L->L, true);
       return;

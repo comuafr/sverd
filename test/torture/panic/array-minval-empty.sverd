@@ -1,0 +1,9 @@
+// minval by operator< of an array that has no element.
+struct F { n: i64 }
+[[pure]] fn operator<(a: F, b: F) -> bool { return a.n < b.n; }
+fn main() -> i32 {
+    let e = Array::<F, 1>::new(0);
+    let m = minval(e);
+    return m.n as i32;
+}
+// panic: 'minval' of an array that has no element

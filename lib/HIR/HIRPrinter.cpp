@@ -337,8 +337,11 @@ public:
       const auto *L = cast<hir::LetStmt>(S);
       OS << "let " << (L->L->Mutable ? "mut " : "");
       local(L->L);
-      OS << ": " << L->L->Ty->str() << " = ";
-      expr(L->Init);
+      OS << ": " << L->L->Ty->str();
+      if (L->Init) {
+        OS << " = ";
+        expr(L->Init);
+      }
       OS << ';';
       break;
     }

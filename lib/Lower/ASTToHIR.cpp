@@ -1024,7 +1024,7 @@ class Lowering {
     auto TypeOf = [&](const Expr *E) -> Type * {
       return Made && !Reduce && E == A->RHS ? Elem : E->Ty;
     };
-    hir::Local *Acc = nullptr;
+    hir::Local *Acc = nullptr, *Seen = nullptr;
     if (Reduce) {
       // The extents are those of the first array, and nothing is written
       // but the variable.
@@ -1067,6 +1067,15 @@ class Lowering {
                                              ? Edge.getZExtValue()
                                              : 0,
                                          T, Loc);
+      }
+      // `minval` and `maxval` by `operator<` start from the first
+      // element met: nothing stands for no element.
+      if (Reduce->SumOp && !Reduce->SumZero) {
+        Init = nullptr;
+        Seen = makeTemp("seen", Ctx.getBool());
+        Seen->Mutable = true;
+        Stmts.push_back(Ctx.make<hir::LetStmt>(
+            Seen, Ctx.make<hir::BoolLitExpr>(false, Ctx.getBool(), Loc), Loc));
       }
       Stmts.push_back(Ctx.make<hir::LetStmt>(Acc, Init, Loc));
       *Made = Acc;
@@ -1375,6 +1384,43 @@ class Lowering {
             BuiltinFn Fn = Reduce->Builtin;
             Type *T = Acc->Ty;
             // By the operator of the type, in the order of the elements.
+            // `if !seen { acc = e; seen = true; } else if e < acc { acc = e; }`
+            if (Seen) {
+              hir::Local *El = makeTemp("elem", T);
+              Pre.push_back(Ctx.make<hir::LetStmt>(El, V, Loc));
+              std::vector<hir::Stmt *> Outer;
+              std::swap(Outer, Pre);
+              auto Take = [&]() -> hir::Stmt * {
+                return Ctx.make<hir::AssignStmt>(
+                    Ctx.make<hir::LocalExpr>(Acc, Loc), Read(El), false,
+                    BinaryOp::Add, Loc);
+              };
+              bool Min = Fn == BuiltinFn::ArrayMinval;
+              hir::Expr *Less =
+                  Call(Reduce->SumOp, Reduce->SumOpTypeArgs,
+                       Min ? std::vector<hir::Expr *>{Read(El), Old}
+                           : std::vector<hir::Expr *>{Old, Read(El)},
+                       Loc);
+              std::vector<hir::Stmt *> Else;
+              std::swap(Else, Pre);
+              std::swap(Outer, Pre);
+              Else.push_back(Ctx.make<hir::IfStmt>(
+                  Less,
+                  Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Take()},
+                                           Loc),
+                  nullptr, Loc));
+              return Ctx.make<hir::IfStmt>(
+                  Read(Seen), Ctx.make<hir::BlockStmt>(std::move(Else), Loc),
+                  Ctx.make<hir::BlockStmt>(
+                      std::vector<hir::Stmt *>{
+                          Take(), Ctx.make<hir::AssignStmt>(
+                                      Ctx.make<hir::LocalExpr>(Seen, Loc),
+                                      Ctx.make<hir::BoolLitExpr>(
+                                          true, Ctx.getBool(), Loc),
+                                      false, BinaryOp::Add, Loc)},
+                      Loc),
+                  Loc);
+            }
             // In an instance where it is the addition of the language, a
             // reduction like the others.
             if (Reduce->SumOp) {
@@ -1455,6 +1501,20 @@ class Lowering {
             return Store(DstElement(Idx), V, A->HasOp, Idx);
           },
           A->Array == AssignExpr::AK_Backward ? int(A->ArrayDim) : -1);
+    }
+    if (Seen && Opts.Checks) {
+      hir::Expr *Message = Ctx.make<hir::StringLitExpr>(
+          Reduce->Builtin == BuiltinFn::ArrayMinval
+              ? "'minval' of an array that has no element"
+              : "'maxval' of an array that has no element",
+          stringType(), Loc);
+      Stmts.push_back(Ctx.make<hir::IfStmt>(
+          Ctx.make<hir::UnaryExpr>(UnaryOp::Not, Read(Seen), Loc),
+          Ctx.make<hir::BlockStmt>(
+              std::vector<hir::Stmt *>{
+                  Ctx.make<hir::ExprStmt>(makePanic(Message, Loc), Loc)},
+              Loc),
+          nullptr, Loc));
     }
     if (Made && !Reduce) {
       Ahead.insert(Ahead.end(), Stmts.begin(), Stmts.end());

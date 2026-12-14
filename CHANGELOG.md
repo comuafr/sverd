@@ -2036,3 +2036,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Le message « more than 256 nested calls; is this an endless recursion? » pour 257 `const fn` non récursives est laissé : c'est une question, et la limite est celle du plan.
 - Sans core dump, un panic ne laisse plus de quoi l'inspecter après coup : choisi sans l'auteur, à revoir s'il préfère un réglage.
 - Plusieurs corrections dans un seul commit (une par reste, toutes petites).
+
+### Tour 117 : `One`, `Ordered` (D77) ; `break` dans un nid (D76)
+
+**Demandé** : `break` dans la boucle interne d'un nid multi-indice : très bien ainsi ; `one()` et l'ordre : go. Réponses aux questions : `One` et `Ordered` à part ; tableau vide : panic en debug.
+
+**Fait** :
+- Prélude : `concept One<T>` (avec ses `impl` pour les nombres) et `concept Ordered<T>`.
+- `product` d'un type du programme ou d'un paramètre : depuis `one()`, par `operator*`. `minval` / `maxval` : par `operator<`, depuis le premier élément ; tableau vide : panic avec les contrôles debug.
+- D76 (le comportement existant de `break` devient la règle) et D77 DÉCIDÉS ; §13, point 59 ; §3.6, §3.13.
+- Tests : `test/exec/array-reduce-concepts.sverd`, torture `execute/array-reduce-concepts`, `panic/array-minval-empty` ; `test/sema/array-sum-generic.sverd` adapté.
+
+**Écarts** :
+- L'instance pour `f64` d'un `minval` générique passe par le drapeau et l'`operator<` : elle n'est pas la réduction vectorisée de `minval` sur un `f64` écrit directement.
+- Le HIR admet maintenant un `let` sans valeur initiale, pour un type copié, à l'usage du seul lowering.

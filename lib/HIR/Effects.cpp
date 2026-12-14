@@ -305,6 +305,8 @@ class Analysis {
         stmt(Sub);
       return;
     case Stmt::SK_Let:
+      if (!cast<LetStmt>(S)->Init)
+        return;
       return value(cast<LetStmt>(S)->Init);
     case Stmt::SK_Assign: {
       const auto *A = cast<AssignStmt>(S);

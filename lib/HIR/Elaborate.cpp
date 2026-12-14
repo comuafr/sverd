@@ -1636,7 +1636,8 @@ class Elaborator {
       break;
     case Stmt::SK_Let: {
       auto *L = cast<LetStmt>(St);
-      value(L->Init);
+      if (L->Init)
+        value(L->Init);
       declare(L->L, L->Init);
       break;
     }

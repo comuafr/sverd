@@ -420,8 +420,10 @@ public:
   bool SplitLast = false;
   /// Set by Sema when Builtin is Math.
   MathFn Math = MathFn::Sqrt;
-  /// Set by Sema for `sum` of elements that are not numbers of the
-  /// language (D73): the `zero()` and the `operator+` of their type.
+  /// Set by Sema for a reduction of elements that are not numbers of the
+  /// language (D73, D77): the `zero()` and the `operator+` of their type
+  /// for `sum`, `one()` and `operator*` for `product`, and `operator<`
+  /// alone for `minval` and `maxval`.
   FunctionDecl *SumZero = nullptr;
   FunctionDecl *SumOp = nullptr;
   std::vector<Type *> SumOpTypeArgs;

@@ -3775,36 +3775,45 @@ Type *Sema::checkArrayReduce(CallExpr *E, llvm::StringRef Name) {
   bool ByOperator = false;
   if (OfNumbers && Mine.Any && !RT->isNumeric() && !RT->isBool() &&
       !RT->isMoveOnly() && !isa<DescriptorType>(RT)) {
-    if (Name != "sum") {
-      Diags.error(Arg->Loc, "'" + Name + "' of elements of type " + quote(RT) +
-                                ", which is not a number of the language, is "
-                                "not supported yet");
-      return Ctx.getError();
-    }
+    // `sum` from `zero()` by `operator+`, `product` from `one()` by
+    // `operator*`, `minval` and `maxval` by `operator<` from the first
+    // element (D77).
+    bool Extreme = Name == "minval" || Name == "maxval";
+    llvm::StringRef Neutral = Name == "sum" ? "zero" : "one";
     bool Param = isa<TypeParamType>(RT) || isa<AssocType>(RT);
     auto *AT = dyn_cast<AssocType>(RT);
-    std::vector<FunctionDecl *> Zeros =
-        Param ? slotsNamed("zero", AT ? AT->getRoot() : cast<TypeParamType>(RT),
-                           true, RT)
-              : associatedFor(RT, "zero", E->Loc);
-    llvm::erase_if(Zeros, [&](const FunctionDecl *Z) {
-      return !Z->Params.empty() || Z->Ty->getResult() != RT;
-    });
-    auto *L = Ctx.make<NameExpr>(E->Loc, "sum");
+    std::vector<FunctionDecl *> Neutrals;
+    if (!Extreme) {
+      Neutrals = Param
+                     ? slotsNamed(Neutral,
+                                  AT ? AT->getRoot() : cast<TypeParamType>(RT),
+                                  true, RT)
+                     : associatedFor(RT, Neutral, E->Loc);
+      llvm::erase_if(Neutrals, [&](const FunctionDecl *Z) {
+        return !Z->Params.empty() || Z->Ty->getResult() != RT;
+      });
+    }
+    auto *L = Ctx.make<NameExpr>(E->Loc, "value");
     auto *R = Ctx.make<NameExpr>(E->Loc, "element");
     L->Ty = R->Ty = RT;
-    Type *OT = Zeros.size() == 1
-                   ? checkOperator(E->Loc, "+", {L, R}, E->SumOp,
+    llvm::StringRef Op = Name == "sum" ? "+" : Name == "product" ? "*" : "<";
+    Type *OT = Extreme || Neutrals.size() == 1
+                   ? checkOperator(E->Loc, Op, {L, R}, E->SumOp,
                                    E->SumOpTypeArgs, /*Diagnose=*/false)
                    : nullptr;
-    if (!OT || OT != RT || !E->SumOp) {
+    if (!OT || OT != (Extreme ? Ctx.getBool() : RT) || !E->SumOp) {
       Diags.error(Arg->Loc,
-                  "'sum' of elements of type " + quote(RT) +
-                      " needs its 'zero()' and its 'operator+', as the "
-                      "concept 'Numeric' requires");
+                  "'" + Name + "' of elements of type " + quote(RT) +
+                      (Extreme ? " needs its 'operator<', as the concept "
+                                 "'Ordered' requires"
+                       : Name == "sum"
+                           ? " needs its 'zero()' and its 'operator+', as "
+                             "the concept 'Numeric' requires"
+                           : " needs its 'one()', as the concept 'One' "
+                             "requires, and its 'operator*'"));
       return Ctx.getError();
     }
-    E->SumZero = Zeros[0];
+    E->SumZero = Extreme ? nullptr : Neutrals[0];
     ByOperator = true;
   }
   if (!Mine.Any || (ByOperator  ? false

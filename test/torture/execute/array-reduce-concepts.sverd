@@ -1,0 +1,19 @@
+// product, minval and maxval on a struct of the program and on a type parameter.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct F { n: i64, d: i64 }
+[[pure]] fn operator*(a: F, b: F) -> F { return F { n: a.n * b.n, d: a.d * b.d }; }
+[[pure]] fn operator<(a: &F, b: &F) -> bool { return a.n * b.d < b.n * a.d; }
+[[pure]] fn operator+(a: F, b: F) -> F { return F { n: a.n * b.d + b.n * a.d, d: a.d * b.d }; }
+impl Zero<F> for F { fn zero() -> F { return F { n: 0, d: 1 }; } }
+impl One<F> for F { fn one() -> F { return F { n: 1, d: 1 }; } }
+fn prod<T, R: isize>(v: View<T, R>) -> T where T: One, T: Numeric { return product(v); }
+fn span<T, R: isize>(v: View<T, R>) -> T where T: Ordered, T: Numeric { return maxval(v) + minval(v + v); }
+fn main() -> i32 {
+  let mut a = Array::<F, 1>::new(3);
+  a[0] = F { n: 1, d: 2 }; a[1] = F { n: 3, d: 4 }; a[2] = F { n: 1, d: 3 };
+  let p = product(a); let lo = minval(a); let hi = maxval(a);
+  let mut x = Array::<f64, 2>::new(2, 2); x[0, 0] = 2.0; x[1, 0] = -3.0; x[0, 1] = 5.0; x[1, 1] = 0.5;
+  let q = prod(a);
+  unsafe { printf("%ld/%ld %ld/%ld %ld/%ld | %ld/%ld %g %g\n", p.n, p.d, lo.n, lo.d, hi.n, hi.d, q.n, q.d, prod(x), span(x)); }
+  return 0;
+}
