@@ -1,6 +1,7 @@
-pub const fn twice<T>(x: T) -> T where T: Numeric { return x + x; }
+pub concept Num<T> requires Copy<T> { const fn operator+(a: T, b: T) -> T; }
+pub const fn twice<T>(x: T) -> T where T: Num { return x + x; }
 pub const fn bytes<T>() -> isize { return sizeof(T) as isize; }
-pub concept Unit<T> { fn unit() -> T; }
+pub concept Unit<T> { const fn unit() -> T; }
 pub struct V2 { pub x: i32, pub y: i32 }
 impl Unit<V2> for V2 { const fn unit() -> V2 { return V2 { x: 1, y: 2 }; } }
 impl Unit<i32> for i32 { const fn unit() -> i32 { return 7; } }

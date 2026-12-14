@@ -432,6 +432,10 @@ void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
       C->AssocTypes.push_back(A);
       continue;
     }
+    // `const fn add(a: T, b: T) -> T;`: required as a `const fn` (D65).
+    bool IsConst = at(TK::KwConst) && peek().is(TK::KwFn);
+    if (IsConst)
+      consume();
     if (!at(TK::KwFn)) {
       Diags.error(tok().Loc, "expected 'fn' or 'type' in a concept");
       skipToStmtEnd();
@@ -440,6 +444,7 @@ void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
     if (FunctionDecl *F = parseFunction(/*IsProto=*/true)) {
       if (F->IsVariadic)
         Diags.error(F->Loc, "only extern declarations can be variadic");
+      F->IsConst = IsConst;
       C->Requirements.push_back(F);
     }
   }

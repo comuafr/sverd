@@ -4,15 +4,25 @@
 
 struct V2 { x: i32, y: i32 }
 struct W { x: i32 }
-concept Add2<T> { fn add(a: T, b: T) -> T; }
-impl Add2<V2> for V2 { fn add(a: V2, b: V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; } } // expected-note {{declared here}}
-fn add(a: W, b: W) -> W { return a; } // expected-note {{declared here}}
+struct U { x: i32 }
+// A requirement is a `const fn` when the concept says so (D65): then a
+// generic `const fn` may call it, and every witness is a `const fn`.
+concept Add2<T> { const fn add(a: T, b: T) -> T; } // expected-note {{the requirement is here}}
+concept Plain<T> { fn mix(a: T, b: T) -> T; } // expected-note {{the requirement is here}}
+concept Num<T> requires Copy<T> { const fn operator*(a: T, b: T) -> T; }
 impl Add2<i32> for i32 { const fn add(a: i32, b: i32) -> i32 { return a + b; } }
+impl Add2<V2> for V2 { fn add(a: V2, b: V2) -> V2 { return a; } } // expected-error {{'Add2' requires 'add' as a 'const fn'}}
+fn add(a: W, b: W) -> W { return a; } // expected-note {{'add(W, W) -> W' is required as a 'const fn', and this one is not}}
+const fn add(a: U, b: U) -> U { return a; }
+// A `const fn` may give a requirement that is a plain `fn`.
+impl Plain<i32> for i32 { const fn mix(a: i32, b: i32) -> i32 { return a; } }
 
-const fn sum<T>(a: T) -> T where T: Add2, T: Copy { return add(a, a); } // expected-error 2 {{cannot call 'add' in a constant expression: it is not a 'const fn'}} expected-note {{in the instantiation of 'sum<V2>'}} expected-note {{in the instantiation of 'sum<W>'}}
+const fn sum<T>(a: T) -> T where T: Add2, T: Copy { return add(a, a); } // expected-note {{the constraint is here}}
+const fn mixed<T>(a: T) -> T where T: Plain, T: Copy { return mix(a, a); } // expected-error {{cannot call 'mix' in a const fn: 'Plain' does not require it as a 'const fn'}}
+const fn twice<T>(a: T) -> T where T: Numeric { return a + a; } // expected-error {{cannot call 'operator+' in a const fn: 'Numeric' does not require it as a 'const fn'}}
 const OK: i32 = sum(21);
-const A: V2 = sum(V2 { x: 1, y: 2 }); // expected-note {{needed by this constant expression}}
-const B: W = sum(W { x: 1 }); // expected-note {{needed by this constant expression}}
+const OK2: U = sum(U { x: 1 });
+const B: W = sum(W { x: 1 }); // expected-error {{'W' does not satisfy 'T: Add2', which 'sum' requires}}
 
 // The body is that of a `const fn`.
 fn plain<T>(a: T) -> T { return a; } // expected-note {{declared here}}
@@ -23,7 +33,7 @@ const fn bad<T>(a: T) -> T { return a + 1; } // expected-error {{operator '+' do
 // An instantiation that does not end, an overflow in an instance.
 const fn grow<T>(a: T, n: isize) -> isize where T: Copy { if n == 0 { return 0; } return grow([a, a], n); } // expected-error {{the instantiation of 'grow' does not end: each instance needs another}} expected-note {{declared here}}
 const E: isize = grow(1, 3); // expected-note {{needed by this constant expression}}
-const fn sq<T>(a: T) -> T where T: Numeric { return a * a; } // expected-error {{constant evaluation failed: overflow of 'i8' in '*'}}
+const fn sq<T>(a: T) -> T where T: Num { return a * a; } // expected-error {{constant evaluation failed: overflow of 'i8' in '*'}}
 const O: i8 = sq(100 as i8); // expected-note {{in this call to 'sq<i8>'}}
 
 // Its own body in one of its constants.

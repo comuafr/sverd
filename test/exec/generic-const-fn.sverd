@@ -6,9 +6,10 @@
 
 extern "C" { fn printf(fmt: *u8, ...) -> i32; }
 
-const fn twice<T>(x: T) -> T where T: Numeric { return x + x; }
+concept Num<T> requires Copy<T> { const fn operator+(a: T, b: T) -> T; const fn operator*(a: T, b: T) -> T; }
+const fn twice<T>(x: T) -> T where T: Num { return x + x; }
 const fn pick<T>(c: bool, a: T, b: T) -> T where T: Copy { if c { return a; } return b; }
-const fn pow<T>(x: T, n: isize) -> T where T: Numeric {
+const fn pow<T>(x: T, n: isize) -> T where T: Num {
     let mut r = x;
     for i in 1..n { r = r * x; }
     return r;
@@ -17,33 +18,32 @@ const fn len<T, N: isize>(a: [N]T) -> isize { return N; }
 const fn bytes<T>() -> isize { return sizeof(T) as isize; }
 const fn two<K: isize>() -> isize { return K + K; }
 // Recursion, and a generic that calls another.
-const fn fib<T>(n: isize, one: T) -> T where T: Numeric {
+const fn fib<T>(n: isize, one: T) -> T where T: Num {
     if n <= 2 { return one; }
     return fib(n - 1, one) + fib(n - 2, one);
 }
-const fn quad<T>(x: T) -> T where T: Numeric { return twice(twice(x)); }
+const fn quad<T>(x: T) -> T where T: Num { return twice(twice(x)); }
 
 // A generic struct, and the functions of its impl.
 struct P<T> { a: T, b: T }
-const fn sum<T>(p: P<T>) -> T where T: Numeric { return p.a + p.b; }
-impl<T> P<T> where T: Numeric {
+const fn sum<T>(p: P<T>) -> T where T: Num { return p.a + p.b; }
+impl<T> P<T> where T: Num {
     const fn make(v: T) -> P<T> { return P::<T> { a: v, b: v + v }; }
     const fn dot(p: P<T>, q: P<T>) -> T { return p.a * q.a + p.b * q.b; }
 }
 
 // What a type gives a concept: `const fn` too.
 struct V2 { x: i32, y: i32 }
-concept Add2<T> { fn add(a: T, b: T) -> T; fn unit() -> T; }
+concept Add2<T> { const fn add(a: T, b: T) -> T; const fn unit() -> T; }
 impl Add2<V2> for V2 {
     const fn add(a: V2, b: V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; }
     const fn unit() -> V2 { return V2 { x: 1, y: 1 }; }
 }
-// One that is not: fine at run time.
+// A `const fn` may give what a concept requires as a plain `fn`.
 struct W { k: i32 }
-impl Add2<W> for W {
-    fn add(a: W, b: W) -> W { return W { k: a.k + b.k }; }
-    fn unit() -> W { return W { k: 100 }; }
-}
+concept Join<T> { fn join(a: T, b: T) -> T; }
+impl Join<W> for W { const fn join(a: W, b: W) -> W { return W { k: a.k + b.k + 100 }; } }
+fn join3<T>(a: T) -> T where T: Join, T: Copy { return join(a, a); }
 const fn sum3<T>(a: T) -> T where T: Add2, T: Copy { return add(add(a, a), T::unit()); }
 
 const N: isize = twice(4);
@@ -70,7 +70,7 @@ fn main() -> i32 {
     // At run time, with values that are not constants.
     let mut v = 2.5;
     v = v + 1.0;
-    let w = sum3(W { k: 3 });
+    let w = join3(W { k: 3 });
     // CHECK: 7 106 12 3 8 8
     unsafe { printf("%g %d %d %ld %ld %ld\n", twice(v), w.k, quad(3), at_least3([1, 2, 3]), wide(1.5), through(2 as i64)); }
     return 0;

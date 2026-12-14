@@ -1724,3 +1724,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Restent au §3.9, non commencés : concept à plusieurs paramètres, rang d'une vue qui dépend d'un paramètre (`View<T, R>`), paramètre de valeur d'un autre type qu'`isize`, type associé contraint par un concept qui a des types associés, `sizeof` d'un struct dans le type d'un champ, opérateur générique comme exigence d'un concept, contrainte `fn(...)` sur un struct, sur un opérateur générique ou sur un destructeur générique. Les deux premiers demandent des choix de conception qui reviennent à l'auteur (le plan ne dit pas leur sémantique).
+
+### Tour 96 : réponses de l'auteur, et D65 par le concept
+
+**Demandé** : « oui pousse; D65 : exigence dans le concept; D60 : OK; D52 : très bien; D63/64 : parfait; ensuite propose la suite ».
+
+**Fait** :
+- Les huit commits des tours 88 à 95 poussés sur `origin/main`.
+- D65 refait selon le choix de l'auteur : un concept déclare `const fn` une exigence (`concept Add2<T> { const fn add(a: T, b: T) -> T; }`) ; une `const fn` générique n'appelle que celles-là (« 'Plain' does not require it as a 'const fn' ») ; le témoin d'une exigence `const fn` est une `const fn` ou un opérateur du langage, contrôlé à l'`impl` et à la satisfaction structurelle. D65 devient DÉCIDÉ.
+- D60 devient DÉCIDÉ ; les extensions de D52, D63 et D64 sont notées confirmées (§13, points 38, 44, 47, 48, 49).
+- Tests de la `const fn` générique réécrits pour la règle : `test/sema/generic-const-fn.sverd`, `test/exec/generic-const-fn.sverd`, torture `execute/gen-const-fn`, `modules/gen-const-fn`, `reject/gen-const-fn-witness`.
+
+**Écarts** :
+- Conséquence à trancher, inscrite OUVERT au §13 (point 50) : `Numeric` et `Zero` du prélude n'ont pas d'exigence `const fn`, donc une `const fn` générique ne peut pas écrire `x + x` sous `where T: Numeric`. Je ne les ai pas changés : cela obligerait tout type du programme qui satisfait `Numeric` à des opérateurs `const fn`.
+- Le contrôle à l'évaluation (témoin non `const`) reste dans le `Cloner` comme garde, il n'est plus atteignable par un programme accepté.

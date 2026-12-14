@@ -1843,10 +1843,20 @@ bool Sema::isConstType(const Type *T) const {
 }
 
 void Sema::requireConstCallee(SourceLoc Loc, const FunctionDecl *Target) {
-  // What a concept requires is called through the witness of each
-  // instance, checked when the constant expression makes it.
-  if (!inConst() || Target->IsConst || Target->SlotConcept)
+  if (!inConst() || Target->IsConst)
     return;
+  // What a concept requires is a `const fn` when the concept says so, and
+  // then so is the witness of every type (D65).
+  if (Target->SlotConcept) {
+    const FunctionDecl *R =
+        Target->SlotConcept->Requirements[Target->SlotIndex];
+    Diags.error(Loc, "cannot call '" + Target->Name + "' in " + constContext() +
+                         ": '" + Target->SlotConcept->Name +
+                         "' does not require it as a 'const fn'");
+    if (R->Loc.isValid())
+      Diags.note(R->Loc, "the requirement is here");
+    return;
+  }
   Diags.error(Loc, "cannot call '" + Target->Name + "' in " + constContext() +
                        ": it is not a 'const fn'");
   Diags.note(Target->Loc, "declared here");
@@ -5135,6 +5145,13 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
           break;
         }
         Matched = true;
+        if (Req->IsConst && !F->IsConst) {
+          Diags.error(F->Loc, "'" + C->Name + "' requires '" + F->Name +
+                                  "' as a 'const fn'");
+          Diags.note(Req->Loc, "the requirement is here");
+          Broken.insert(I);
+          break;
+        }
         if (I->Given[R]) {
           Diags.error(F->Loc, "redefinition of function '" + F->Name + "'");
           Diags.note(I->Given[R]->Loc, "previous declaration is here");
@@ -5336,6 +5353,7 @@ void Sema::makeSlots(TypeParamType *Owner, Type *Self, ConceptDecl *D,
       auto *S =
           Ctx.make<FunctionDecl>(R->Loc.isValid() ? R->Loc : Loc, R->Name);
       S->IsOperator = R->IsOperator;
+      S->IsConst = R->IsConst;
       for (const VarDecl *P : R->Params) {
         auto *V = Ctx.make<VarDecl>(P->Loc, P->Name, P->TyRepr, nullptr);
         V->IsParam = true;
@@ -5810,6 +5828,11 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
       return Fail("there is no '" + Asked + "'" +
                       (isAssociated(R) ? " in an impl of " + quote(X) : ""),
                   R->Loc);
+    if (R->IsConst && !Fn->IsConst)
+      return Fail("'" + Asked +
+                      "' is required as a 'const fn', and this "
+                      "one is not",
+                  Fn->Loc);
     Found.push_back({Fn, Witness::Operator, FnArgs});
   }
   // The witnesses are those of each instance.
