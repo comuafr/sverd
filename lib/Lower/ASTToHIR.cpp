@@ -1023,7 +1023,12 @@ class Lowering {
       // `reduce` (plan §3.13).
       hir::Expr *Init;
       bool Low = Fn == BuiltinFn::ArrayMaxval;
-      if (T->isBool()) {
+      if (Reduce->SumZero) {
+        auto *Zero = Ctx.make<hir::CallExpr>(
+            function(Reduce->SumZero), std::vector<hir::Expr *>(), T, Loc);
+        Zero->InUnsafe = UnsafeDepth != 0;
+        Init = Zero;
+      } else if (T->isBool()) {
         Init = Ctx.make<hir::BoolLitExpr>(Fn == BuiltinFn::ArrayAll, T, Loc);
       } else if (T->isFloat()) {
         double Inf = std::numeric_limits<double>::infinity();
@@ -1204,6 +1209,8 @@ class Lowering {
               Scan(Arg);
       };
       Scan(A->RHS);
+      if (Reduce)
+        Holds |= TakesRef(Reduce->SumOp);
       Holds |= A->HasOp && TakesRef(A->OpTarget);
     }
     auto Held = [&](hir::Expr *V, bool ForRef = false) -> hir::Expr * {
@@ -1350,6 +1357,17 @@ class Lowering {
             hir::Expr *New;
             BuiltinFn Fn = Reduce->Builtin;
             Type *T = Acc->Ty;
+            // By the operator of the type, in the order of the elements.
+            // In an instance where it is the addition of the language, a
+            // reduction like the others.
+            if (Reduce->SumOp) {
+              auto *AS = Ctx.make<hir::AssignStmt>(
+                  Ctx.make<hir::LocalExpr>(Acc, Loc),
+                  Call(Reduce->SumOp, Reduce->SumOpTypeArgs, {Old, V}, Loc),
+                  false, BinaryOp::Add, Loc);
+              AS->Reduce = true;
+              return AS;
+            }
             // The order of the elements is not told: a reduction.
             if (Fn == BuiltinFn::ArraySum || Fn == BuiltinFn::ArrayProduct) {
               BinaryOp Op =

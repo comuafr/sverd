@@ -6,6 +6,7 @@
 #include "sverd/AST/ASTContext.h"
 #include "sverd/Basic/Diagnostics.h"
 #include "sverd/Lower/ASTToHIR.h"
+#include "llvm/ADT/StringSet.h"
 #include <map>
 #include <memory>
 #include <optional>
@@ -238,6 +239,8 @@ class Sema {
   FunctionDecl *CurFn = nullptr;
   unsigned LoopDepth = 0;
   /// The assignment of a `where` being checked, with its mask (D75).
+  /// The names of the `[[elemental]]` functions of `impl` blocks.
+  llvm::StringSet<> ElementalInImpls;
   const AssignExpr *WhereAssign = nullptr;
   const Expr *WhereMask = nullptr;
   bool WhereNot = false;

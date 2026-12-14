@@ -1976,3 +1976,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Choisi sans l'auteur : pas de `else where m2` en chaîne ; le masque ne peut pas être écrit dans son `where` (Fortran l'admet, en évaluant le masque d'avance, ce qui demanderait la copie cachée que l'auteur a écartée).
 - Restent hors §3.6 mais notés dans le plan : `[[elemental]]` générique, dans un `impl` ou en méthode ; `sum` et consorts sur un élément de type paramètre ; `from_raw` avec strides (M6).
 - Les quatre commits des tours 109 à 112 sont locaux, non poussés.
+
+### Tour 113 : `sum` et `[[elemental]]` génériques
+
+**Demandé** : les points 1, 2 et 3 de la proposition (restes génériques du §3.6 ; limites de placement de `try` et `break` ; suite du rang générique). Tours 109 à 112 poussés (2545 tests).
+
+**Fait** (point 1) :
+- `sum` d'éléments qui ne sont pas des nombres du langage : depuis le `zero()` du type, par son `operator+`. Vaut pour un paramètre `T: Numeric` et pour un struct du programme. L'instance pour `f64` de `dot<T, R>` est vectorisée (vérifié dans l'assembleur, avx512).
+- `[[elemental]]` : fonction générique (arguments déduits de l'élément ou écrits), fonction d'un `impl` de type (`S::twice(a)`), appel en méthode (`a.sq()`).
+- Tests : `test/exec|sema/array-sum-generic.sverd`, `test/exec|sema/elemental-generic.sverd`, `test/exec/elemental-impl.sverd`, torture `execute/array-sum-generic`, `elemental-generic`, `elemental-impl` ; `test/sema/array-sum.sverd` et `elemental.sverd` adaptés.
+
+**Écarts** :
+- `product`, `minval`, `maxval` d'un type qui n'est pas un nombre du langage restent « not supported yet » : le prélude n'a ni `one()` ni concept d'ordre ; en ajouter est une décision de l'auteur.
+- `[[elemental]]` dans l'`impl` d'un concept reste « not supported yet ».
+- La somme par `operator+` d'un struct se fait dans l'ordre des éléments ; seule l'instance où l'opérateur est celui du langage est une réduction réordonnable.

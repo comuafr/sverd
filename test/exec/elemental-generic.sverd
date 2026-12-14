@@ -1,0 +1,27 @@
+// Generic `[[elemental]]` functions, as functions and as methods (D74).
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: 9 13 16 | 243 24 32 | 3 9 | 9 6562
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct C { re: f64 }
+[[pure]] fn operator+(a: C, b: C) -> C { return C { re: a.re + b.re }; }
+[[pure]] fn operator*(a: C, b: C) -> C { return C { re: a.re * b.re }; }
+impl Zero<C> for C { fn zero() -> C { return C { re: 0.0 }; } }
+[[elemental]] fn sq<T>(x: T) -> T where T: Numeric { return x * x; }
+[[elemental]] fn pick<T, U>(c: bool, a: T, b: U) -> T where T: Copy, U: Copy { return a; }
+[[elemental]] fn scale<N: isize>(x: f64) -> f64 { return x * (N as f64); }
+fn norm2<T, R: isize>(v: View<T, R>) -> T where T: Numeric { return sum(sq(v)); }
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(3); a = 3.0;
+  let mut n = Array::<i32, 2>::new(3, 2); n = 2;
+  let mut c = Array::<C, 1>::new(2); c = C { re: 4.0 };
+  let s = sq(a); let t = sq(n) + sq(3); let u = sq(c);
+  let p = pick(a > 1.0, a, n[.., 0] * 0 + 1);
+  let k = scale::<3>(a);
+  a = a.sq();
+  let w = a.sq().sq() + 1.0;
+  unsafe { printf("%g %d %g | %g %d %g | %g %g | %g %g\n", s[0], t[1, 1], u[1].re, norm2(a), norm2(n), norm2(c).re, p[2], k[0], a[1], w[0]); }
+  return 0;
+}

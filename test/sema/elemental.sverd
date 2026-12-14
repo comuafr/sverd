@@ -6,7 +6,7 @@ extern "C" { fn printf(fmt: *u8, ...) -> i32; }
 fn plain(x: f64) -> f64 { return x; }
 [[elemental]] fn bad1(x: &f64) -> f64 { return *x; } // expected-error {{an '[[elemental]]' function takes values that are copied, one at least, and returns one: no reference, pointer, array or view}}
 [[elemental]] fn bad2() -> f64 { return 1.0; } // expected-error {{an '[[elemental]]' function takes values that are copied, one at least, and returns one: no reference, pointer, array or view}}
-[[elemental]] fn bad3<T>(x: T) -> T where T: Copy { return x; } // expected-error {{an '[[elemental]]' function that is generic or in an 'impl' is not supported yet}}
+[[elemental]] fn bad3<T>(x: T) -> T where T: Copy { return x; }
 [[elemental]] fn bad4(x: f64) -> f64 { unsafe { printf("x"); } return x; } // expected-error {{an 'unsafe' block is not allowed in a pure function}}
 [[elemental]] fn bad5(x: View<f64, 1>) -> f64 { return x[0]; } // expected-error {{an '[[elemental]]' function takes values that are copied, one at least, and returns one: no reference, pointer, array or view}}
 fn take(v: View<f64, 1>) -> f64 { return v[0]; }

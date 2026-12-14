@@ -1293,9 +1293,11 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                (!T->isVoid() && !T->isMoveOnly() && !T->isReference() &&
                 !isa<DescriptorType>(T) && !isa<PointerType>(T));
       };
-      if (F->isGeneric() || F->ImplOf)
-        Diags.error(F->Loc, "an '[[elemental]]' function that is generic or "
-                            "in an 'impl' is not supported yet");
+      if (F->ImplOf && !F->ConceptImpl)
+        ElementalInImpls.insert(F->Name);
+      if (F->ConceptImpl)
+        Diags.error(F->Loc, "an '[[elemental]]' function in the 'impl' of a "
+                            "concept is not supported yet");
       else if (F->IsExternC || F->IsVariadic || (!F->Body && !F->IsImported))
         Diags.error(F->Loc, "'[[elemental]]' applies to a function of the "
                             "program, with a body");
@@ -3593,11 +3595,29 @@ bool Sema::isElementwiseOp(const Expr *E) {
     return true;
   case Expr::EK_Call: {
     auto *N = dyn_cast<NameExpr>(cast<CallExpr>(E)->Callee);
-    // A function of the program that is `[[elemental]]` (D74).
-    if (N && N->TypeArgs.empty() && !lookupVar(N->Name))
-      if (auto It = Functions.find(N->Name); It != Functions.end())
-        return llvm::any_of(
-            It->second, [](const FunctionDecl *F) { return F->IsElemental; });
+    // A function of the program that is `[[elemental]]` (D74), also as
+    // `a.f()` and with its type arguments written.
+    auto Elemental = [&](llvm::StringRef Name, bool InImpl = true) {
+      if (InImpl && ElementalInImpls.count(Name))
+        return true;
+      auto It = Functions.find(Name);
+      return It != Functions.end() &&
+             llvm::any_of(It->second,
+                          [](const FunctionDecl *F) { return F->IsElemental; });
+    };
+    if (auto *P = dyn_cast<PathExpr>(cast<CallExpr>(E)->Callee))
+      return ElementalInImpls.count(P->Name) != 0;
+    if (auto *F = dyn_cast<FieldExpr>(cast<CallExpr>(E)->Callee);
+        F && !isa<ParenExpr>(cast<CallExpr>(E)->Callee))
+      return F->Name != "len" && F->Name != "extent" && F->Name != "view" &&
+             F->Name != "view_mut" && F->Name != "split_at" &&
+             F->Name != "stride" && F->Name != "as_ptr" &&
+             F->Name != "as_mut_ptr" && Elemental(F->Name);
+    if (N && !lookupVar(N->Name) && Elemental(N->Name, false))
+      return true;
+    if (N && N->TypeArgs.empty() && !lookupVar(N->Name) &&
+        Functions.count(N->Name))
+      return false;
     if (!N || !N->TypeArgs.empty() || lookupVar(N->Name) ||
         Functions.count(N->Name) ||
         !slotsNamed(N->Name, nullptr, false).empty())
@@ -3673,12 +3693,46 @@ Type *Sema::checkArrayReduce(CallExpr *E, llvm::StringRef Name) {
     Leaf->Ty = ArrayTy;
   if (RT->isError())
     return RT;
-  if (OfNumbers && Mine.Any && (isa<TypeParamType>(RT) || isa<AssocType>(RT))) {
-    Diags.error(Arg->Loc, "'" + Name + "' of elements of type " + quote(RT) +
-                              ", a type parameter, is not supported yet");
-    return Ctx.getError();
+  // The sum of values of another type (D73): from its `zero()`, by its
+  // `operator+`, in the order of the elements.
+  bool ByOperator = false;
+  if (OfNumbers && Mine.Any && !RT->isNumeric() && !RT->isBool() &&
+      !RT->isMoveOnly() && !isa<DescriptorType>(RT)) {
+    if (Name != "sum") {
+      Diags.error(Arg->Loc, "'" + Name + "' of elements of type " + quote(RT) +
+                                ", which is not a number of the language, is "
+                                "not supported yet");
+      return Ctx.getError();
+    }
+    bool Param = isa<TypeParamType>(RT) || isa<AssocType>(RT);
+    auto *AT = dyn_cast<AssocType>(RT);
+    std::vector<FunctionDecl *> Zeros =
+        Param ? slotsNamed("zero", AT ? AT->getRoot() : cast<TypeParamType>(RT),
+                           true, RT)
+              : associatedFor(RT, "zero", E->Loc);
+    llvm::erase_if(Zeros, [&](const FunctionDecl *Z) {
+      return !Z->Params.empty() || Z->Ty->getResult() != RT;
+    });
+    auto *L = Ctx.make<NameExpr>(E->Loc, "sum");
+    auto *R = Ctx.make<NameExpr>(E->Loc, "element");
+    L->Ty = R->Ty = RT;
+    Type *OT = Zeros.size() == 1
+                   ? checkOperator(E->Loc, "+", {L, R}, E->SumOp,
+                                   E->SumOpTypeArgs, /*Diagnose=*/false)
+                   : nullptr;
+    if (!OT || OT != RT || !E->SumOp) {
+      Diags.error(Arg->Loc,
+                  "'sum' of elements of type " + quote(RT) +
+                      " needs its 'zero()' and its 'operator+', as the "
+                      "concept 'Numeric' requires");
+      return Ctx.getError();
+    }
+    E->SumZero = Zeros[0];
+    ByOperator = true;
   }
-  if (!Mine.Any || (OfNumbers ? !RT->isNumeric() : !RT->isBool())) {
+  if (!Mine.Any || (ByOperator  ? false
+                    : OfNumbers ? !RT->isNumeric()
+                                : !RT->isBool())) {
     Diags.error(Arg->Loc, "'" + Name +
                               "' expects an expression on arrays that gives "
                               "a " +

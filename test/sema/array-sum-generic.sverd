@@ -1,0 +1,14 @@
+// `sum` on other types than numbers (D73): what is refused.
+// RUN: %sverdc --verify %s
+
+struct P { x: f64 }
+struct Q { x: f64 }
+impl Zero<Q> for Q { fn zero() -> Q { return Q { x: 0.0 }; } }
+fn f<T>(a: View<T, 1>) -> T where T: Copy { return sum(a); } // expected-error {{'sum' of elements of type 'T' needs its 'zero()' and its 'operator+', as the concept 'Numeric' requires}}
+fn g<T>(a: View<T, 1>) -> T where T: Numeric { return product(a); } // expected-error {{'product' of elements of type 'T', which is not a number of the language, is not supported yet}}
+fn h(p: View<P, 1>, q: View<Q, 1>) {
+  let a = sum(p); // expected-error {{'sum' of elements of type 'P' needs its 'zero()' and its 'operator+', as the concept 'Numeric' requires}}
+  let b = sum(q); // expected-error {{'sum' of elements of type 'Q' needs its 'zero()' and its 'operator+', as the concept 'Numeric' requires}}
+  let c = minval(p); // expected-error {{'minval' of elements of type 'P', which is not a number of the language, is not supported yet}}
+}
+fn main() -> i32 { return 0; }

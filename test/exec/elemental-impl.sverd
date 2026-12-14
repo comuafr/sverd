@@ -1,0 +1,21 @@
+// `[[elemental]]` functions of an `impl` block, by path and as methods (D74).
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: 3 7.5 3 8
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct S { x: f64 }
+impl S {
+  [[elemental]] fn twice(s: S) -> S { return S { x: s.x * 2.0 }; }
+  [[elemental]] fn plus(s: S, k: f64) -> f64 { return s.x + k; }
+}
+fn main() -> i32 {
+  let mut a = Array::<S, 1>::new(3); a = S { x: 1.5 };
+  let b = S::twice(a);
+  let c = a.twice().plus(1.0) + S::plus(b, 0.5);
+  a = a.twice();
+  let one = S::twice(S { x: 4.0 });
+  unsafe { printf("%g %g %g %g\n", b[0].x, c[2], a[1].x, one.x); }
+  return 0;
+}

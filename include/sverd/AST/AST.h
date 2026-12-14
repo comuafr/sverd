@@ -413,6 +413,11 @@ public:
   unsigned SplitDim = 0;
   /// Set by Sema when Builtin is Math.
   MathFn Math = MathFn::Sqrt;
+  /// Set by Sema for `sum` of elements that are not numbers of the
+  /// language (D73): the `zero()` and the `operator+` of their type.
+  FunctionDecl *SumZero = nullptr;
+  FunctionDecl *SumOp = nullptr;
+  std::vector<Type *> SumOpTypeArgs;
   /// Set by Sema in an expression on arrays: the call of an
   /// `[[elemental]]` function with an array among its arguments, made for
   /// each element.

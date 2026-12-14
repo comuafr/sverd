@@ -1,0 +1,14 @@
+// Generic `[[elemental]]` functions (D74): what is refused.
+// RUN: %sverdc --verify %s
+
+struct S { x: f64 }
+concept Dbl<T> { fn twice(s: T) -> T; }
+impl Dbl<S> for S { [[elemental]] fn twice(s: S) -> S { return S { x: s.x * 2.0 }; } } // expected-error {{an '[[elemental]]' function in the 'impl' of a concept is not supported yet}}
+[[elemental]] fn keep<T>(x: T) -> T { return x; } // expected-error {{an '[[elemental]]' function takes values that are copied, one at least, and returns one: no reference, pointer, array or view}}
+[[elemental]] fn sq<T>(x: T) -> T where T: Numeric { return x * x; } // expected-note {{the constraint is here}}
+fn f(a: View<f64, 1>, m: View<bool, 1>) {
+  let b = sq(m); // expected-error {{'bool' does not satisfy 'T: Numeric', which 'sq' requires}}
+  let c = a.len().sq();
+  let d = sq::<i32>(a); // expected-error {{expected 'i32', found 'f64'}}
+}
+fn main() -> i32 { return 0; }

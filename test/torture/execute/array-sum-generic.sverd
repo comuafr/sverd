@@ -1,0 +1,22 @@
+// sum over a type parameter with Numeric, and over structs with zero() and operator+.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct C { re: f64, im: f64 }
+fn operator+(a: C, b: C) -> C { return C { re: a.re + b.re, im: a.im + b.im }; }
+fn operator*(a: C, b: C) -> C { return C { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }; }
+impl Zero<C> for C { fn zero() -> C { return C { re: 0.0, im: 0.0 }; } }
+struct V { x: f64 }
+fn operator+(a: &V, b: &V) -> V { return V { x: a.x + b.x }; }
+impl Zero<V> for V { fn zero() -> V { return V { x: 0.5 }; } }
+fn dot<T, R: isize>(a: View<T, R>, b: View<T, R>) -> T where T: Numeric { return sum(a * b); }
+fn total<T>(a: View<T, 1>) -> T where T: Numeric { let s = sum(a) + sum(a + a); return s; }
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(2, 2); a = 3.0;
+  let mut n = Array::<i32, 1>::new(4); n = 2;
+  let mut c = Array::<C, 1>::new(3); c = C { re: 1.0, im: 2.0 };
+  let e = Array::<C, 1>::new(0);
+  let d = dot(c, c); let s = sum(c); let z = sum(e); let t = total(c);
+  let mut v = Array::<V, 2>::new(2, 2); v = V { x: 1.0 };
+  unsafe { printf("%g ", sum(v + v).x); }
+  unsafe { printf("%g %d %d | %g %g | %g %g | %g %g | %g\n", dot(a, a), dot(n, n), total(n), d.re, d.im, s.re, s.im, z.re, z.im, t.re); }
+  return 0;
+}
