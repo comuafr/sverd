@@ -774,6 +774,25 @@ static bool isAssociated(const FunctionDecl *Requirement) {
 }
 
 void Sema::checkOperatorDecl(FunctionDecl *F) {
+  // The operands alone say what the parameters of a generic operator are
+  // (D64): each one is in the type of an operand.
+  if (F->isGeneric() && !F->ConceptImpl && !F->Unsupported)
+    for (size_t G = F->NumImplGenerics; G != F->Generics.size(); ++G) {
+      const GenericParam &P = F->Generics[G];
+      if (!P.Ty)
+        continue;
+      TypeMap Probe;
+      Probe[P.Ty] =
+          P.isValue() ? static_cast<Type *>(Ctx.getConstInt(0)) : Ctx.getBool();
+      if (llvm::none_of(F->Params, [&](const VarDecl *V) {
+            return V->Ty && Ctx.substitute(V->Ty, Probe) != V->Ty;
+          })) {
+        Diags.error(P.Loc, "the parameter '" + P.Name +
+                               "' of the operator is in the type of none of "
+                               "its operands: nothing would tell what it is");
+        F->Unsupported = true;
+      }
+    }
   llvm::StringRef Op = F->Name.drop_front(strlen("operator"));
   size_t N = F->Params.size();
   bool IsCompound = Op.size() >= 2 && Op.ends_with("=") && Op != "==" &&
@@ -848,11 +867,12 @@ void Sema::declareDestructor(FunctionDecl *F) {
     }
     // Its `where` clause asks nothing that the struct does not: every
     // instance has the destructor.
+    // A condition is compared with those of the struct once every
+    // declaration is known (checkDestructorWheres).
     for (const WherePredicate &W : F->Where)
-      if (W.Cond || (W.Bound && W.Bound->K == TypeRepr::Function)) {
-        Diags.error(W.Loc, "a condition or a 'fn(...)' constraint on the "
-                           "destructor of a generic struct is not supported "
-                           "yet");
+      if (W.Bound && W.Bound->K == TypeRepr::Function) {
+        Diags.error(W.Loc, "a 'fn(...)' constraint on the destructor of a "
+                           "generic struct is not supported yet");
         return;
       }
     for (size_t I = 0; I != F->Generics.size(); ++I) {
@@ -886,6 +906,42 @@ void Sema::declareDestructor(FunctionDecl *F) {
   F->IsDestructor = true;
   if (!Of->Drop)
     Of->Drop = F; // a second one is reported as a redefinition
+}
+
+/// The conditions in the `where` clause of the destructor of a generic
+/// struct are conditions of the struct: every instance has the destructor
+/// (plan §3.5, D63).
+void Sema::checkDestructorWheres(TranslationUnit &TU) {
+  for (FunctionDecl *F : TU.Functions) {
+    if (!F->IsDestructor || !F->isGeneric() || F->Unsupported ||
+        llvm::none_of(F->Where, [](const WherePredicate &W) { return W.Cond; }))
+      continue;
+    auto *G = const_cast<StructDecl *>(
+        cast<StructType>(cast<ReferenceType>(F->Params[0]->Ty)->getPointee())
+            ->getDecl()
+            ->origin());
+    ModuleScope InModule(*this, F->Module);
+    preparePredicates(F);
+    preparePredicates(G);
+    // The parameters of the struct stand for those of the destructor.
+    TypeMap Map;
+    for (size_t I = 0; I != G->Generics.size(); ++I)
+      Map[G->Generics[I].Ty] = F->Generics[I].Ty;
+    for (const WherePredicate &W : F->Where) {
+      if (!W.Cond || !W.CondFn)
+        continue;
+      bool Stated = false;
+      for (const WherePredicate &Its : G->Where)
+        Stated |=
+            Its.Cond && Its.CondFn && samePredicate(Its.Cond, W.Cond, Map);
+      if (Stated)
+        continue;
+      Diags.error(W.Loc, "the destructor of '" + G->Name +
+                             "' asks a condition that the struct does not: "
+                             "every instance must have the destructor");
+      Diags.note(G->Loc, "the struct is declared here");
+    }
+  }
 }
 
 /// The generic struct or enum \p T is an instance of, itself included;
@@ -952,14 +1008,13 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                          : F->Name == "main" && !F->ImplOf ? "'main'"
                                                            : nullptr;
       // The operands of an operator say what its parameters are: it has
-      // no condition on a value nor a callable to deduce.
+      // no callable to deduce.
       bool Beyond = llvm::any_of(F->Where, [](const WherePredicate &W) {
-        return W.Cond || (W.Bound && W.Bound->K == TypeRepr::Function);
+        return W.Bound && W.Bound->K == TypeRepr::Function;
       });
-      const char *Later =
-          F->IsOperator && !F->ConceptImpl && Beyond
-              ? "a generic operator with a condition or a 'fn(...)' constraint"
-              : nullptr;
+      const char *Later = F->IsOperator && !F->ConceptImpl && Beyond
+                              ? "a generic operator with a 'fn(...)' constraint"
+                              : nullptr;
       if (What)
         Diags.error(F->Loc, Twine(What) + " cannot be generic");
       else if (Later)
@@ -1652,6 +1707,7 @@ bool Sema::check(TranslationUnit &TU) {
   MoveOnlyKnown = true;
   declareConceptImpls(TU);
   completeLateFields(TU);
+  checkDestructorWheres(TU);
   for (auto [Loc, Elem] : PendingElements)
     checkElementType(Loc, Elem);
   for (auto [Loc, T] : PendingTypes)
@@ -2094,8 +2150,13 @@ bool Sema::predicateStated(const Expr *Theirs, const TypeMap &Map) {
     for (const WherePredicate &Mine : Fn->Where)
       if (Mine.Cond && Mine.CondFn && samePredicate(Theirs, Mine.Cond, Map))
         return true;
-    // A value of the struct exists only where its conditions hold.
-    if (auto *ST = dyn_cast_or_null<StructType>(Fn->ImplTy)) {
+    // A value of the struct exists only where its conditions hold: in a
+    // function of its impl, and in its destructor.
+    Type *Of = Fn->ImplTy;
+    if (Fn->IsDestructor && !Fn->Params.empty() && Fn->Params[0]->Ty)
+      if (auto *R = dyn_cast<ReferenceType>(Fn->Params[0]->Ty))
+        Of = R->getPointee();
+    if (auto *ST = dyn_cast_or_null<StructType>(Of)) {
       const StructDecl *Inst = ST->getDecl();
       auto *G = const_cast<StructDecl *>(Inst->origin());
       if (G->isGeneric() && !G->Where.empty()) {
@@ -2294,11 +2355,11 @@ bool Sema::checkInstanceWhere(SourceLoc Loc, TypeDecl *G,
   return true;
 }
 
-/// The conditions of the `where` clause of \p F for the call \p E, whose
-/// arguments \p D gives. With numbers for the value parameters, each is
+/// The conditions of the `where` clause of \p F for the call at \p Loc,
+/// whose arguments \p D gives. With numbers for the value parameters, each is
 /// computed. With the parameters of the generic around, nothing is known
 /// of them but its own conditions: one of them must be the same.
-bool Sema::checkPredicates(CallExpr *E, FunctionDecl *F, const Deduction &D,
+bool Sema::checkPredicates(SourceLoc Loc, FunctionDecl *F, const Deduction &D,
                            bool Diagnose) {
   preparePredicates(F);
   TypeMap Map = D.map();
@@ -2323,27 +2384,27 @@ bool Sema::checkPredicates(CallExpr *E, FunctionDecl *F, const Deduction &D,
     if (W.OnTypes && Values.find(Types) == std::string::npos)
       Values += (Values.empty() ? "" : ", ") + Types;
     if (Known && (TypesKnown || !W.OnTypes)) {
-      auto V = runConst(W.CondFn, E->Loc, &Map);
+      auto V = runConst(W.CondFn, Loc, &Map);
       if (V && V->Int)
         continue;
       if (V && Diagnose) {
-        Diags.error(E->Loc, "this call of '" + F->Name +
-                                "' does not satisfy its 'where' clause, with " +
-                                Values);
+        Diags.error(Loc, "this call of '" + F->Name +
+                             "' does not satisfy its 'where' clause, with " +
+                             Values);
         Diags.note(W.Loc, "the condition that does not hold is here");
       } else if (!V) {
-        Diags.note(E->Loc, "in the 'where' clause of this call of '" + F->Name +
-                               "', with " + Values);
+        Diags.note(Loc, "in the 'where' clause of this call of '" + F->Name +
+                            "', with " + Values);
       }
       return false;
     }
     if (predicateStated(W.Cond, Map))
       continue;
     if (Diagnose) {
-      Diags.error(E->Loc, "nothing tells here that the 'where' clause of '" +
-                              F->Name + "' holds, with " + Values +
-                              ": the same condition must be in the 'where' "
-                              "clause of the function around");
+      Diags.error(Loc, "nothing tells here that the 'where' clause of '" +
+                           F->Name + "' holds, with " + Values +
+                           ": the same condition must be in the 'where' "
+                           "clause of the function around");
       Diags.note(W.Loc, "the condition is here");
     }
     return false;
@@ -3560,8 +3621,9 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
         return Diagnose ? Ctx.getError() : nullptr;
     }
   }
-  FunctionDecl *Best = nullptr;
+  FunctionDecl *Best = nullptr, *Unmet = nullptr;
   std::vector<Type *> BestArgs;
+  Deduction UnmetArgs;
   bool Ambiguous = false;
   for (FunctionDecl *F : Generic) {
     if (F->Unsupported || F->Params.size() != Args.size())
@@ -3605,12 +3667,23 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
     }
     if (!Viable)
       continue;
+    // And its conditions on values, computed for these arguments.
+    if (!checkPredicates(Loc, F, D, /*Diagnose=*/false)) {
+      Unmet = F;
+      UnmetArgs = D;
+      continue;
+    }
     Ambiguous = Best != nullptr;
     Best = F;
     BestArgs = D.Bound;
   }
   if (!Best && !Diagnose)
     return nullptr;
+  // The one that fits but for a condition says which.
+  if (!Best && Unmet) {
+    checkPredicates(Loc, Unmet, UnmetArgs, /*Diagnose=*/true);
+    return Ctx.getError();
+  }
   if (!Best || Ambiguous) {
     std::string Types;
     for (size_t I = 0; I != Args.size(); ++I)
@@ -6276,7 +6349,7 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
       }
       return Fail();
     }
-  if (!checkPredicates(E, F, D, Diagnose))
+  if (!checkPredicates(E->Loc, F, D, Diagnose))
     return Fail();
 
   // The arguments against the signature the type arguments give.

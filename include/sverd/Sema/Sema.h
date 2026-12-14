@@ -160,6 +160,7 @@ class Sema {
   void declareGenerics(std::vector<GenericParam> &Params, bool &Unsupported);
   // Concepts (plan §3.9).
   void declareConcepts(TranslationUnit &TU);
+  void checkDestructorWheres(TranslationUnit &TU);
   void declareConceptImpls(TranslationUnit &TU);
   /// `Clone`, the predefined concept of `fn clone(x: &T) -> T` (plan
   /// §3.5).
@@ -333,7 +334,7 @@ class Sema {
     TypeDecl *In;
   };
   std::vector<PendingInstance> PendingInstances;
-  bool checkPredicates(CallExpr *E, FunctionDecl *F, const Deduction &D,
+  bool checkPredicates(SourceLoc Loc, FunctionDecl *F, const Deduction &D,
                        bool Diagnose);
   std::optional<int64_t> evalConstISize(Expr *E);
 

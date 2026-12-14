@@ -1,0 +1,10 @@
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+pub struct M<N: isize> { pub a: [N]i32 }
+pub struct G<N: isize> where N > 0 { pub a: [N]i32 }
+fn drop<N: isize>(x: &mut G<N>) where N > 0 { unsafe { printf("drop G %ld %d\n", N, x.a[0]); } }
+pub fn operator+<N: isize>(a: &M<N>, b: &M<N>) -> M<N> where N > 1 {
+    let mut r = M::<N> { a: a.a };
+    for i in 0..N { r.a[i] = a.a[i] + b.a[i]; }
+    return r;
+}
+pub fn operator+<N: isize>(a: &M<N>, b: &M<N>) -> M<N> where N == 1 { return M::<N> { a: [a.a[0] * b.a[0]; N] }; }

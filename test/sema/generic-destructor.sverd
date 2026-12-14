@@ -16,8 +16,8 @@ fn drop<T>(w: &mut W<T>) where T: Copy { }   // expected-error {{the destructor 
 concept Named<T> { fn tag(x: &T) -> i32; }
 struct Asks<T> { v: T }                      // expected-note {{the struct is declared here}}
 fn drop<T>(a: &mut Asks<T>) where T: Named { }   // expected-error {{the destructor of 'Asks' asks 'T: Named', which the struct does not: every instance must have the destructor}}
-struct Cond<T, N: isize> { v: [N]T }
-fn drop<T, N: isize>(c: &mut Cond<T, N>) where N > 0 { }   // expected-error {{a condition or a 'fn(...)' constraint on the destructor of a generic struct is not supported yet}}
+struct Cond<T, N: isize> { v: [N]T } // expected-note {{the struct is declared here}}
+fn drop<T, N: isize>(c: &mut Cond<T, N>) where N > 0 { }   // expected-error {{the destructor of 'Cond' asks a condition that the struct does not: every instance must have the destructor}}
 struct Has<T> where T: Named { v: T }
 fn drop<T>(h: &mut Has<T>) where T: Named { }
 fn drop<T>(v: &mut V<T>) { }             // expected-note {{previous declaration is here}}

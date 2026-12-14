@@ -1670,3 +1670,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Choix fait seul (D65) : l'exigence n'est pas déclarée `const` dans le concept, le contrôle se fait à l'évaluation et non à la définition du générique.
 - `[next_pow2(N)]T`, un appel de `const fn` sur un paramètre dans une taille, reste refusé ; de même une constante définie par un appel dans le type d'un champ ou d'un paramètre (limite d'ordre existante).
+
+### Tour 92 : conditions sur des valeurs pour l'opérateur générique et le destructeur générique
+
+**Demandé** : « continue avec ce qui reste de M3 ».
+
+**Fait** :
+- Opérateur générique (D64) : sa clause `where` peut porter des conditions sur des valeurs (`where N > 1`, `where N == 2 * K`, `where sizeof(T) == 8`), calculées pour les opérandes. Un opérateur écarté par sa seule condition la cite dans l'erreur. Dans un générique, la condition doit être celle de la fonction autour, comme pour un appel.
+- Un paramètre d'un opérateur générique qui n'est dans le type d'aucun opérande est refusé à la déclaration (il ne pouvait jamais être déduit).
+- Destructeur d'un struct générique (D63) : une condition sur une valeur est permise si c'est une condition du struct ; le corps du destructeur compte sur celles du struct sans les redire.
+- §3.5, §3.7, table §2 et points 47 et 48 du §13 mis à jour.
+- Tests : `test/sema/generic-where-conditions.sverd`, `test/exec/generic-where-conditions.sverd`, torture `execute/gen-where-conditions`, `modules/gen-where-conditions`, `reject/gen-operator-where`, `reject/gen-destructor-condition` ; `test/sema/generic-destructor.sverd`, `generic-operator.sverd` et `generics.sverd` adaptés.
+
+**Écarts** :
+- D63 et D64 venaient d'être tranchés ; ces ajouts les étendent (ce qui était « not supported yet » ne l'est plus) sans changer ce qui était décidé. À relire par l'auteur.
+- La contrainte `fn(...)` reste refusée sur un opérateur générique et sur ce destructeur.

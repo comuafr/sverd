@@ -1,0 +1,55 @@
+// A condition on a value in the `where` clause of a generic operator
+// (D64) and of the destructor of a generic struct (D63): plan §3.9.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct M<N: isize> { a: [N]i32 }
+fn operator+<N: isize>(a: &M<N>, b: &M<N>) -> M<N> where N > 1 {
+    let mut r = M::<N> { a: a.a };
+    for i in 0..N { r.a[i] = a.a[i] + b.a[i]; }
+    return r;
+}
+// The same operator for the sizes the first one leaves out.
+fn operator+<N: isize>(a: &M<N>, b: &M<N>) -> M<N> where N == 1 {
+    return M::<N> { a: [a.a[0] + b.a[0] + 100; N] };
+}
+fn operator*<N: isize, K: isize>(a: &M<N>, b: &M<K>) -> isize where N == 2 * K { return N * K; }
+fn operator-<T>(a: &M<2>, b: T) -> isize where sizeof(T) == 8 { return 8; }
+fn operator+=<N: isize>(a: &mut M<N>, k: i32) where N % 2 == 0 { for i in 0..N { a.a[i] = a.a[i] + k; } }
+// In a generic, the condition is that of the function around.
+fn twice<N: isize>(a: &M<N>) -> M<N> where N > 1 { return a + a; }
+
+fn first<T, N: isize>(a: &[N]T) -> T where N > 0, T: Copy { return a[0]; }
+struct B<T, N: isize> where N > 0, T: Copy { a: [N]T, id: i32 }
+// The destructor says the condition of its struct again, or counts on it.
+fn drop<T, N: isize>(x: &mut B<T, N>) where N > 0, T: Copy {
+    let f = first(&x.a);
+    unsafe { printf("drop B %d %ld\n", x.id, N); }
+}
+struct C<N: isize> where N > 0 { a: [N]i32 }
+fn drop<N: isize>(x: &mut C<N>) { unsafe { printf("drop C %d\n", first(&x.a)); } }
+
+fn main() -> i32 {
+    let mut a = M::<2> { a: [1, 2] };
+    let b = M::<1> { a: [5] };
+    let f = 1.5;
+    let c = a + a;
+    let d = a * b;
+    let e = twice(&a);
+    let g = b + b;
+    a += 10;
+    // CHECK: 2 4 2 4 8 110 11 12
+    unsafe { printf("%d %d %ld %d %ld %d %d %d\n", c.a[0], c.a[1], d, e.a[1], a - f, g.a[0], a.a[0], a.a[1]); }
+    {
+        let x = B::<f64, 2> { a: [1.0, 2.0], id: 1 };
+        let y = B::<i8, 3> { a: [1 as i8, 2 as i8, 3 as i8], id: 2 };
+        let z = C::<1> { a: [7] };
+    }
+    // CHECK: drop C 7
+    // CHECK: drop B 2 3
+    // CHECK: drop B 1 2
+    return 0;
+}

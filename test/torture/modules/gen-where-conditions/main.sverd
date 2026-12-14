@@ -1,0 +1,14 @@
+// Generic operators with conditions on values, and a generic destructor with one, of another module.
+import mat;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn twice<N: isize>(a: &M<N>) -> M<N> where N > 1 { return a + a; }
+fn main() -> i32 {
+    let a = M::<3> { a: [1, 2, 3] };
+    let b = M::<1> { a: [7] };
+    let c = a + a;
+    let d = b + b;
+    let e = twice(&a);
+    let g = G::<2> { a: [9, 8] };
+    unsafe { printf("%d %d %d\n", c.a[2], d.a[0], e.a[1]); }
+    return 0;
+}

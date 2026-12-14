@@ -77,7 +77,7 @@ fn structs(a: i32) {
 struct Mat<T, N: u8> { d: T } // expected-error {{a value parameter that is not an 'isize' is not supported yet}}
 fn value<N: bool>() -> isize { return 0; } // expected-error {{a value parameter that is not an 'isize' is not supported yet}}
 const fn constant<T>(x: T) -> T { return x; }
-fn operator+<T, N: isize>(a: Box<T>, b: Box<T>) -> Box<T> where N > 0 { return a; } // expected-error {{a generic operator with a condition or a 'fn(...)' constraint is not supported yet}}
+fn operator+<T, N: isize>(a: Box<T>, b: Box<T>) -> Box<T> where N > 0 { return a; } // expected-error {{the parameter 'N' of the operator is in the type of none of its operands: nothing would tell what it is}}
 fn drop(b: &mut Box<i32>) { } // expected-error {{a destructor for 'Box<i32>', an instance of a generic struct, is not supported yet}}
 impl<T> i32 { fn zero() -> i32 { return 0; } } // expected-error {{a generic impl of 'i32', which is not a generic struct or enum, is not supported yet}}
 

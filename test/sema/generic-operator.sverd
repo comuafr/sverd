@@ -8,8 +8,8 @@ fn drop(r: &mut Res) { }
 fn operator+<T>(a: V2<T>, b: V2<T>) -> V2<T> where T: Copy { return a; }   // expected-note 3 {{candidate: fn(V2<T>, V2<T>) -> V2<T>}}
 fn operator-<T>(a: V2<T>, b: V2<T>) -> V2<T> { return a; }                 // expected-note {{previous declaration is here}} expected-note {{candidate: fn(V2<T>, V2<T>) -> V2<T>}}
 fn operator-<U>(a: V2<U>, b: V2<U>) -> V2<U> { return b; }                 // expected-error {{redefinition of function 'operator-'}} expected-note {{candidate: fn(V2<U>, V2<U>) -> V2<U>}}
-fn operator*<T, N: isize>(a: V2<T>, b: V2<T>) -> V2<T> where N > 0 { return a; }   // expected-error {{a generic operator with a condition or a 'fn(...)' constraint is not supported yet}}
-fn operator/<T, U>(a: V2<T>, b: V2<T>) -> V2<T> { return a; }              // expected-note {{candidate: fn(V2<T>, V2<T>) -> V2<T>}}
+fn operator*<T, N: isize>(a: V2<T>, b: V2<T>) -> V2<T> where N > 0 { return a; }   // expected-error {{the parameter 'N' of the operator is in the type of none of its operands: nothing would tell what it is}}
+fn operator/<T, U>(a: V2<T>, b: V2<T>) -> V2<T> { return a; }              // expected-error {{the parameter 'U' of the operator is in the type of none of its operands: nothing would tell what it is}} expected-note {{candidate: fn(V2<T>, V2<T>) -> V2<T>}}
 fn operator%<T>(a: &V2<T>, b: &mut V2<T>) -> i32 { return 0; }             // expected-note {{candidate: fn(&V2<T>, &mut V2<T>) -> i32}}
 // One that is not generic passes first.
 fn operator+(a: V2<i8>, b: V2<i8>) -> i32 { return 0; }                    // expected-note 3 {{candidate: fn(V2<i8>, V2<i8>) -> i32}}
