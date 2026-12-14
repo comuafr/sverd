@@ -1,0 +1,5 @@
+// the instances of a generic const fn that each need another are stopped.
+// error: the instantiation of 'grow' does not end: each instance needs another
+const fn grow<T>(a: T, n: isize) -> isize where T: Copy { if n == 0 { return 0; } return grow([a, a], n); }
+const E: isize = grow(1, 3);
+fn main() -> i32 { return E as i32; }

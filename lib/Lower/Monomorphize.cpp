@@ -1,6 +1,7 @@
 #include "sverd/Lower/Monomorphize.h"
 #include "sverd/Lower/ASTToHIR.h"
 #include <functional>
+#include <map>
 #include <set>
 
 using namespace sverd;
@@ -91,8 +92,12 @@ class Cloner {
     Type *Ty = ty(C->Ty, C->Loc);
     if (W.Fn) {
       // A function of a generic impl: its instance for this type.
-      hir::Function *Callee = M.Decls.at(W.Fn);
+      hir::Function *Callee = DeclFor ? (*DeclFor)(W.Fn) : M.Decls.at(W.Fn);
       Callee->Used = true;
+      // In a constant expression, what a type gives a concept is called
+      // like any function: it is a `const fn` or the call is refused.
+      if (NotConst && !W.Fn->IsConst && !NotConst->first)
+        *NotConst = {W.Fn, C->Loc};
       // The arguments of the impl, then those of a generic requirement.
       std::vector<Type *> TypeArgs = W.TypeArgs;
       for (Type *A : C->TypeArgs)
@@ -494,6 +499,12 @@ public:
   std::string Invalid;
   SourceLoc InvalidLoc;
 
+  /// For constant evaluation (plan §3.10): the function of a declaration,
+  /// made when first asked for, and the first witness met that is not a
+  /// `const fn`, with the call that needs it.
+  const std::function<hir::Function *(const FunctionDecl *)> *DeclFor = nullptr;
+  std::pair<const FunctionDecl *, SourceLoc> *NotConst = nullptr;
+
   Cloner(ASTContext &Ctx, const TypeMap &Map, const hir::Module &M,
          const Resolver &Resolve)
       : Ctx(Ctx), Map(Map), M(M), Resolve(Resolve) {}
@@ -681,4 +692,131 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
   });
   M.Functions = std::move(Concrete);
   return Diags.getNumErrors() == Before;
+}
+
+//===----------------------------------------------------------------------===//
+// Instances for constant evaluation
+//===----------------------------------------------------------------------===//
+
+struct ConstInstances::Impl {
+  ASTContext &Ctx;
+  std::function<hir::Function *(const FunctionDecl *)> DeclFor;
+  hir::Module M; // empty: no check, no lambda
+  struct Instance {
+    hir::Function *F, *Generic;
+    TypeMap Map;
+    unsigned Depth;
+  };
+  std::map<std::pair<hir::Function *, std::vector<Type *>>, hir::Function *>
+      Cache;
+  std::map<const hir::Function *, const hir::Function *> GenericOf;
+  /// The instances whose generic has no body yet.
+  std::vector<Instance> Work;
+  std::set<const hir::Function *> Bound;
+  unsigned Depth = 0;
+  bool Endless = false;
+  DiagnosticEngine *Diags = nullptr;
+  Resolver Resolve;
+
+  Impl(ASTContext &Ctx,
+       std::function<hir::Function *(const FunctionDecl *)> DeclFor)
+      : Ctx(Ctx), DeclFor(std::move(DeclFor)) {
+    Resolve = [this](hir::Function *G, const std::vector<Type *> &Args,
+                     SourceLoc Loc) {
+      hir::Function *&Slot = Cache[{G, Args}];
+      if (Slot)
+        return Slot;
+      auto *F = this->Ctx.make<hir::Function>(*G);
+      Slot = F;
+      GenericOf[F] = G;
+      F->TypeParams.clear();
+      F->Params.clear();
+      F->Locals.clear();
+      F->Body = nullptr;
+      TypeMap Map;
+      std::string Name = G->Name.str();
+      for (size_t I = 0; I != Args.size(); ++I) {
+        Map[G->TypeParams[I]] = Args[I];
+        Name += (I ? ", " : "<") + Args[I]->str();
+      }
+      F->Name = this->Ctx.intern(Name + ">");
+      F->Ty = cast<FunctionType>(this->Ctx.substitute(G->Ty, Map));
+      unsigned Budget = 4096;
+      bool Large = false;
+      for (Type *A : Args)
+        Large |= largerThan(A, Budget);
+      if (Large || Depth >= 64) {
+        if (!Endless) {
+          Diags->error(Loc, "the instantiation of '" + G->Name +
+                                "' does not end: each instance needs another");
+          Diags->note(G->Loc, "declared here");
+        }
+        Endless = true;
+        return F;
+      }
+      Work.push_back({F, G, std::move(Map), Depth + 1});
+      return F;
+    };
+  }
+
+  void clone(const hir::Function &From, hir::Function &To, const TypeMap &Map) {
+    Cloner C(Ctx, Map, M, Resolve);
+    std::pair<const FunctionDecl *, SourceLoc> NotConst{nullptr, SourceLoc()};
+    C.DeclFor = &DeclFor;
+    C.NotConst = &NotConst;
+    C.run(From, To);
+    if (NotConst.first) {
+      Diags->error(NotConst.second,
+                   "cannot call '" + NotConst.first->Name +
+                       "' in a constant expression: it is not a 'const fn'");
+      Diags->note(NotConst.first->Loc, "declared here");
+      if (&From != &To)
+        Diags->note(From.Loc, "in the instantiation of '" + To.Name + "'");
+    }
+    if (!C.Invalid.empty()) {
+      Diags->error(C.InvalidLoc, C.Invalid);
+      if (&From != &To)
+        Diags->note(From.Loc, "in the instantiation of '" + To.Name + "'");
+    }
+  }
+};
+
+ConstInstances::ConstInstances(
+    ASTContext &Ctx,
+    std::function<hir::Function *(const FunctionDecl *)> DeclFor)
+    : I(std::make_unique<Impl>(Ctx, std::move(DeclFor))) {}
+ConstInstances::~ConstInstances() = default;
+
+void ConstInstances::bind(hir::Function &F, DiagnosticEngine &Diags) {
+  if (!F.Body || F.isGeneric() || !I->Bound.insert(&F).second)
+    return;
+  I->Diags = &Diags;
+  I->Depth = 0;
+  const TypeMap Identity;
+  I->clone(F, F, Identity);
+}
+
+void ConstInstances::instantiate(DiagnosticEngine &Diags) {
+  I->Diags = &Diags;
+  // Work grows meanwhile; an instance whose generic has no body yet waits.
+  for (bool Any = true; Any;) {
+    Any = false;
+    std::vector<Impl::Instance> Todo;
+    Todo.swap(I->Work);
+    for (Impl::Instance &Inst : Todo) {
+      if (!Inst.Generic->Body) {
+        I->Work.push_back(std::move(Inst));
+        continue;
+      }
+      Any = true;
+      I->Depth = Inst.Depth;
+      I->Bound.insert(Inst.F);
+      I->clone(*Inst.Generic, *Inst.F, Inst.Map);
+    }
+  }
+}
+
+const hir::Function *ConstInstances::genericOf(const hir::Function *F) const {
+  auto It = I->GenericOf.find(F);
+  return It == I->GenericOf.end() ? F : It->second;
 }

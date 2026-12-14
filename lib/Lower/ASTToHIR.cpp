@@ -1,4 +1,5 @@
 #include "sverd/Lower/ASTToHIR.h"
+#include "sverd/Lower/Monomorphize.h"
 #include "llvm/ADT/StringExtras.h"
 #include <functional>
 #include <map>
@@ -210,8 +211,18 @@ class Lowering {
     F->Name = FD->Name;
     F->Ty = FD->Ty;
     F->Loc = FD->Loc;
+    for (const GenericParam &P : FD->Generics)
+      F->TypeParams.push_back(P.Ty);
     Functions[FD] = F;
     Decls[F] = FD;
+    // What a concept requires of a type parameter has no body: the call
+    // becomes that of a witness in each instance.
+    if (FD->SlotConcept) {
+      F->SlotConcept = FD->SlotConcept;
+      F->SlotIndex = FD->SlotIndex;
+      F->SlotSelf = FD->SlotSelf;
+      return F;
+    }
     Pending.push_back(FD);
     return F;
   }
@@ -1376,6 +1387,16 @@ public:
 
   void setOnDemand() { OnDemand = true; }
 
+  hir::Function *functionOf(const FunctionDecl *FD) { return function(FD); }
+  bool hasPending() const { return !Pending.empty(); }
+  /// The functions declared so far.
+  std::vector<hir::Function *> declared() const {
+    std::vector<hir::Function *> All;
+    for (const auto &[FD, F] : Functions)
+      All.push_back(F);
+    return All;
+  }
+
   hir::Function *lowerConstExpr(const Expr *E) {
     auto *F = Ctx.make<hir::Function>();
     F->Name = "<constant>";
@@ -1594,7 +1615,11 @@ struct ConstLowering::Impl {
   Lowering L;
   /// Functions met while their body was being checked: to lower later.
   std::vector<const FunctionDecl *> Deferred;
-  Impl(ASTContext &Ctx, const LowerOptions &Opts) : L(Ctx, Opts) {
+  ConstInstances Instances;
+  Impl(ASTContext &Ctx, const LowerOptions &Opts)
+      : L(Ctx, Opts), Instances(Ctx, [this](const FunctionDecl *FD) {
+          return L.functionOf(FD);
+        }) {
     L.setOnDemand();
   }
 };
@@ -1613,7 +1638,14 @@ const FunctionDecl *ConstLowering::nextPending() { return I->L.popPending(); }
 void ConstLowering::lowerBody(const FunctionDecl *F) { I->L.lowerBody(F); }
 void ConstLowering::defer(const FunctionDecl *F) { I->Deferred.push_back(F); }
 const FunctionDecl *ConstLowering::declOf(const hir::Function *F) const {
-  return I->L.declOf(F);
+  return I->L.declOf(I->Instances.genericOf(F));
+}
+bool ConstLowering::instantiate(hir::Function *F, DiagnosticEngine &Diags) {
+  I->Instances.bind(*F, Diags);
+  for (hir::Function *D : I->L.declared())
+    I->Instances.bind(*D, Diags);
+  I->Instances.instantiate(Diags);
+  return I->L.hasPending();
 }
 
 bool sverd::isCheckedOp(BinaryOp Op, const Type *T) {

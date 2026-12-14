@@ -1,0 +1,8 @@
+// a generic const fn in a constant expression calls what a type gives a concept: it must be a const fn.
+// error: cannot call 'add' in a constant expression: it is not a 'const fn'
+struct V2 { x: i32, y: i32 }
+concept Add2<T> { fn add(a: T, b: T) -> T; }
+impl Add2<V2> for V2 { fn add(a: V2, b: V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; } }
+const fn sum<T>(a: T) -> T where T: Add2, T: Copy { return add(a, a); }
+const A: V2 = sum(V2 { x: 1, y: 2 });
+fn main() -> i32 { return A.x; }

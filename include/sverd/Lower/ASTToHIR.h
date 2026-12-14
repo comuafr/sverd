@@ -46,7 +46,12 @@ public:
   const FunctionDecl *nextPending();
   void lowerBody(const FunctionDecl *F);
   void defer(const FunctionDecl *F);
-  /// The declaration a function lowered here comes from.
+  /// Binds the calls of generic functions, in \p F and in the bodies
+  /// lowered so far, to instances, made here. True if that asked for
+  /// functions still to lower: those a type gives a concept.
+  bool instantiate(hir::Function *F, DiagnosticEngine &Diags);
+  /// The declaration a function lowered here, or the generic of an
+  /// instance made here, comes from.
   const FunctionDecl *declOf(const hir::Function *F) const;
 };
 

@@ -1,0 +1,15 @@
+// Generic const fns of another module: constants here and there, array sizes, run time calls.
+import cf;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+const N: isize = cf::twice(3) + cf::bytes::<f64>();
+const U: V2 = cf::unit_of::<V2>();
+const I: i32 = cf::unit_of::<i32>();
+fn wide<T>(x: T) -> isize where cf::bytes::<T>() >= 8 { return cf::bytes::<T>(); }
+fn main() -> i32 {
+    let a: [N]u8 = [0; N];
+    let b = cf::buf();
+    let mut v = 1.25;
+    v = v * 2.0;
+    unsafe { printf("%ld %ld %d %d %d %g %ld %ld\n", N, a[N - 1] as isize + N + b, U.x, U.y, I, cf::twice(v), wide(1.5), cf::EIGHT); }
+    return 0;
+}

@@ -1,0 +1,77 @@
+// A generic `const fn` (plan §3.9, §3.10): evaluated at compile time for
+// each list of type arguments, and called at run time like any generic.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+const fn twice<T>(x: T) -> T where T: Numeric { return x + x; }
+const fn pick<T>(c: bool, a: T, b: T) -> T where T: Copy { if c { return a; } return b; }
+const fn pow<T>(x: T, n: isize) -> T where T: Numeric {
+    let mut r = x;
+    for i in 1..n { r = r * x; }
+    return r;
+}
+const fn len<T, N: isize>(a: [N]T) -> isize { return N; }
+const fn bytes<T>() -> isize { return sizeof(T) as isize; }
+const fn two<K: isize>() -> isize { return K + K; }
+// Recursion, and a generic that calls another.
+const fn fib<T>(n: isize, one: T) -> T where T: Numeric {
+    if n <= 2 { return one; }
+    return fib(n - 1, one) + fib(n - 2, one);
+}
+const fn quad<T>(x: T) -> T where T: Numeric { return twice(twice(x)); }
+
+// A generic struct, and the functions of its impl.
+struct P<T> { a: T, b: T }
+const fn sum<T>(p: P<T>) -> T where T: Numeric { return p.a + p.b; }
+impl<T> P<T> where T: Numeric {
+    const fn make(v: T) -> P<T> { return P::<T> { a: v, b: v + v }; }
+    const fn dot(p: P<T>, q: P<T>) -> T { return p.a * q.a + p.b * q.b; }
+}
+
+// What a type gives a concept: `const fn` too.
+struct V2 { x: i32, y: i32 }
+concept Add2<T> { fn add(a: T, b: T) -> T; fn unit() -> T; }
+impl Add2<V2> for V2 {
+    const fn add(a: V2, b: V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; }
+    const fn unit() -> V2 { return V2 { x: 1, y: 1 }; }
+}
+// One that is not: fine at run time.
+struct W { k: i32 }
+impl Add2<W> for W {
+    fn add(a: W, b: W) -> W { return W { k: a.k + b.k }; }
+    fn unit() -> W { return W { k: 100 }; }
+}
+const fn sum3<T>(a: T) -> T where T: Add2, T: Copy { return add(add(a, a), T::unit()); }
+
+const N: isize = twice(4);
+const X: f64 = pow(1.5, 3);
+const K: isize = pick(true, len([1, 2, 3]), 7) + bytes::<f64>() + two::<5>();
+const S: i32 = sum(P::<i32> { a: 20, b: 22 });
+const F: i64 = fib(10, 1 as i64);
+const Q: u8 = quad(60 as u8);
+const D: f64 = P::<f64>::dot(P::<f64>::make(1.5), P::<f64>::make(2.0));
+const A: V2 = sum3(sum3(V2 { x: 1, y: 2 }));
+
+// In a `where` clause, on a value or on a type.
+fn at_least3<M: isize>(a: [M]i32) -> isize where two::<M>() > 4 { return M; }
+fn wide<T>(x: T) -> isize where bytes::<T>() >= 8 { return bytes::<T>(); }
+fn through<U>(x: U) -> isize where bytes::<U>() >= 8, U: Copy { return wide(x); }
+
+fn main() -> i32 {
+    let a: [N]i32 = [0; N];
+    let b: [twice(3)]u8 = [0; 6];
+    // CHECK: 8 3.375 21 42 55 240
+    unsafe { printf("%ld %g %ld %d %ld %d\n", N, X, K, S, F, Q as i32); }
+    // CHECK: 15 7 11 14
+    unsafe { printf("%g %d %d %ld\n", D, A.x, A.y, a.len() + b.len()); }
+    // At run time, with values that are not constants.
+    let mut v = 2.5;
+    v = v + 1.0;
+    let w = sum3(W { k: 3 });
+    // CHECK: 7 106 12 3 8 8
+    unsafe { printf("%g %d %d %ld %ld %ld\n", twice(v), w.k, quad(3), at_least3([1, 2, 3]), wide(1.5), through(2 as i64)); }
+    return 0;
+}

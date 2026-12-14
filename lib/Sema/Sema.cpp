@@ -957,8 +957,7 @@ void Sema::declareFunctions(TranslationUnit &TU) {
         return W.Cond || (W.Bound && W.Bound->K == TypeRepr::Function);
       });
       const char *Later =
-          F->IsConst ? "a generic const fn"
-          : F->IsOperator && !F->ConceptImpl && Beyond
+          F->IsOperator && !F->ConceptImpl && Beyond
               ? "a generic operator with a condition or a 'fn(...)' constraint"
               : nullptr;
       if (What)
@@ -1770,6 +1769,10 @@ bool Sema::isConstType(const Type *T) const {
     return !B->isVoid();
   if (T->isEnum())
     return true;
+  // In a generic `const fn`: what the parameter stands for is a type of
+  // a constant expression, which the call checked.
+  if (isa<TypeParamType>(T) || isa<AssocType>(T))
+    return true;
   if (const auto *A = dyn_cast<ArrayType>(T))
     return isConstType(A->getElement());
   if (const auto *S = dyn_cast<StructType>(T)) {
@@ -1784,7 +1787,9 @@ bool Sema::isConstType(const Type *T) const {
 }
 
 void Sema::requireConstCallee(SourceLoc Loc, const FunctionDecl *Target) {
-  if (!inConst() || Target->IsConst)
+  // What a concept requires is called through the witness of each
+  // instance, checked when the constant expression makes it.
+  if (!inConst() || Target->IsConst || Target->SlotConcept)
     return;
   Diags.error(Loc, "cannot call '" + Target->Name + "' in " + constContext() +
                        ": it is not a 'const fn'");
@@ -1907,16 +1912,30 @@ hir::Function *Sema::lowerConstExpr(Expr *E, Type *Ty) {
   }
 
   hir::Function *F = ConstLower->expression(E);
-  while (const FunctionDecl *Pending = ConstLower->nextPending()) {
-    auto *FD = const_cast<FunctionDecl *>(Pending);
-    if (FD->BodyState == FunctionDecl::Unchecked) {
-      FreshContext Fresh(*this);
-      checkFunction(FD);
+  // The instances of the generic functions it calls may need functions of
+  // their own: what a type gives a concept.
+  do {
+    while (const FunctionDecl *Pending = ConstLower->nextPending()) {
+      auto *FD = const_cast<FunctionDecl *>(Pending);
+      if (FD->BodyState == FunctionDecl::Unchecked) {
+        FreshContext Fresh(*this);
+        checkFunction(FD);
+      }
+      if (FD->BodyState == FunctionDecl::Checking)
+        ConstLower->defer(FD);
+      else if (!FD->BodyHasErrors)
+        ConstLower->lowerBody(FD);
     }
-    if (FD->BodyState == FunctionDecl::Checking)
-      ConstLower->defer(FD);
-    else if (!FD->BodyHasErrors)
-      ConstLower->lowerBody(FD);
+    unsigned Before = Diags.getNumErrors();
+    bool More = ConstLower->instantiate(F, Diags);
+    if (Diags.getNumErrors() != Before)
+      Diags.note(E->Loc, "needed by this constant expression");
+    if (!More)
+      break;
+  } while (true);
+  if (Diags.getNumErrors() != ErrorsBefore) {
+    SawErrorType = true;
+    return nullptr;
   }
   return F;
 }
@@ -1985,7 +2004,13 @@ void Sema::prepareWhere(const std::vector<GenericParam> &Generics,
         Self(Self, B->LHS);
         Self(Self, B->RHS);
       } else if (const auto *C = dyn_cast<CallExpr>(E)) {
-        Self(Self, C->Callee);
+        // `size::<T>() > 4`: a generic `const fn` asks of the type too.
+        if (const auto *N = dyn_cast<NameExpr>(C->Callee))
+          W.OnTypes |= !N->TypeArgs.empty();
+        else if (const auto *P = dyn_cast<PathExpr>(C->Callee))
+          W.OnTypes |= !P->TypeArgs.empty() || P->QualRepr;
+        else
+          Self(Self, C->Callee);
         for (const Expr *A : C->Args)
           Self(Self, A);
       }
@@ -2041,9 +2066,15 @@ bool Sema::samePredicate(const Expr *Theirs, const Expr *Ours,
   }
   if (const auto *C = dyn_cast<CallExpr>(Theirs)) {
     const auto *O = cast<CallExpr>(Ours);
-    if (!C->Target || C->Target != O->Target || !C->TypeArgs.empty() ||
+    if (!C->Target || C->Target != O->Target ||
+        C->TypeArgs.size() != O->TypeArgs.size() ||
         C->Args.size() != O->Args.size())
       return false;
+    // The same generic function for the same types.
+    for (size_t I = 0; I != C->TypeArgs.size(); ++I)
+      if (Ctx.substitute(C->TypeArgs[I], Map) !=
+          (OursMap ? Ctx.substitute(O->TypeArgs[I], *OursMap) : O->TypeArgs[I]))
+        return false;
     for (size_t I = 0; I != C->Args.size(); ++I)
       if (!samePredicate(C->Args[I], O->Args[I], Map, OursMap))
         return false;

@@ -1655,3 +1655,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Pas de condition sur une valeur ni de `fn(...)` dans cette clause.
 - Quand l'appel d'une exigence échoue sur la contrainte, le message est « no overload of 'fold' accepts... » sans dire laquelle.
 - Une fonction libre qui demande plus que l'exigence est ignorée comme témoin sans note qui l'explique (« there is no 'fold<R>(...)' »).
+
+### Tour 91 : `const fn` générique
+
+**Demandé** : « continue avec ce qui reste de M3 ».
+
+**Fait** :
+- Une `const fn` peut être générique (types et valeurs, fonction libre ou d'un `impl` générique). Les expressions constantes l'appellent : constantes, tailles de tableaux, conditions de `where`. L'interpréteur ne voyant que du HIR concret, les instances sont faites à la demande par le `Cloner` de la monomorphisation (`ConstInstances`), gardées d'une expression à l'autre.
+- Dans son corps, les exigences d'un concept s'appellent ; à l'évaluation, le témoin doit être un opérateur du langage ou une `const fn`, sinon erreur avec l'instance et l'expression constante en notes. À l'exécution, aucune limite.
+- Condition de `where` qui appelle une `const fn` générique avec des arguments de type (`bytes::<T>() >= 8`) : calculée quand les types sont connus, reconnue « la même » dans le générique autour (les arguments de type des appels sont maintenant comparés).
+- D65 en PROPOSITION (§13, point 49).
+- Tests : `test/sema/generic-const-fn.sverd`, `test/exec/generic-const-fn.sverd`, torture `execute/gen-const-fn`, `modules/gen-const-fn`, `reject/gen-const-fn-witness`, `reject/gen-const-fn-endless` ; `test/sema/generics.sverd` adapté.
+
+**Écarts** :
+- Choix fait seul (D65) : l'exigence n'est pas déclarée `const` dans le concept, le contrôle se fait à l'évaluation et non à la définition du générique.
+- `[next_pow2(N)]T`, un appel de `const fn` sur un paramètre dans une taille, reste refusé ; de même une constante définie par un appel dans le type d'un champ ou d'un paramètre (limite d'ordre existante).

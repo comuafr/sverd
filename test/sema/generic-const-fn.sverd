@@ -1,0 +1,50 @@
+// A generic `const fn` (plan §3.9, §3.10): what its body may do, and what
+// a constant expression may call through it.
+// RUN: %sverdc --verify %s
+
+struct V2 { x: i32, y: i32 }
+struct W { x: i32 }
+concept Add2<T> { fn add(a: T, b: T) -> T; }
+impl Add2<V2> for V2 { fn add(a: V2, b: V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; } } // expected-note {{declared here}}
+fn add(a: W, b: W) -> W { return a; } // expected-note {{declared here}}
+impl Add2<i32> for i32 { const fn add(a: i32, b: i32) -> i32 { return a + b; } }
+
+const fn sum<T>(a: T) -> T where T: Add2, T: Copy { return add(a, a); } // expected-error 2 {{cannot call 'add' in a constant expression: it is not a 'const fn'}} expected-note {{in the instantiation of 'sum<V2>'}} expected-note {{in the instantiation of 'sum<W>'}}
+const OK: i32 = sum(21);
+const A: V2 = sum(V2 { x: 1, y: 2 }); // expected-note {{needed by this constant expression}}
+const B: W = sum(W { x: 1 }); // expected-note {{needed by this constant expression}}
+
+// The body is that of a `const fn`.
+fn plain<T>(a: T) -> T { return a; } // expected-note {{declared here}}
+const fn calls<T>(a: T) -> T { return plain(a); } // expected-error {{cannot call 'plain' in a const fn: it is not a 'const fn'}}
+const fn refs<T>(x: &T) -> T where T: Copy { return *x; } // expected-error {{a parameter of type '&T' is not supported in a const fn}} expected-error {{a value of type '&T' is not supported in a const fn}}
+const fn bad<T>(a: T) -> T { return a + 1; } // expected-error {{operator '+' does not apply to 'T'}}
+
+// An instantiation that does not end, an overflow in an instance.
+const fn grow<T>(a: T, n: isize) -> isize where T: Copy { if n == 0 { return 0; } return grow([a, a], n); } // expected-error {{the instantiation of 'grow' does not end: each instance needs another}} expected-note {{declared here}}
+const E: isize = grow(1, 3); // expected-note {{needed by this constant expression}}
+const fn sq<T>(a: T) -> T where T: Numeric { return a * a; } // expected-error {{constant evaluation failed: overflow of 'i8' in '*'}}
+const O: i8 = sq(100 as i8); // expected-note {{in this call to 'sq<i8>'}}
+
+// Its own body in one of its constants.
+const fn id<T>(x: T) -> T { return x; }
+const fn own<T>(x: T) -> isize { let a: [id(own(1))]i32 = [0; 1]; return 1; } // expected-error {{this constant expression calls 'own', whose body is still being checked: the body depends on it}} expected-note {{declared here}}
+
+// In a `where` clause.
+const fn bytes<T>() -> isize { return sizeof(T) as isize; }
+const fn two<K: isize>() -> isize { return K + K; }
+fn wide<T>(x: T) -> isize where bytes::<T>() >= 4 { return 1; } // expected-note {{the condition that does not hold is here}} expected-note 2 {{the condition is here}}
+fn many<M: isize>(a: [M]i32) -> isize where two::<M>() > 4 { return M; } // expected-note {{the condition that does not hold is here}}
+fn stated<U>(x: U) -> isize where bytes::<U>() >= 4, U: Copy { return wide(x); } // expected-note {{the condition that does not hold is here}}
+fn unstated<U>(x: U) -> isize where U: Copy { return wide(x); } // expected-error {{nothing tells here that the 'where' clause of 'wide' holds, with T = U: the same condition must be in the 'where' clause of the function around}}
+fn other<U, V>(x: U, y: V) -> isize where bytes::<V>() >= 4, U: Copy { return wide(x); } // expected-error {{nothing tells here that the 'where' clause of 'wide' holds, with T = U: the same condition must be in the 'where' clause of the function around}}
+
+fn main() -> i32 {
+    let a = wide(1.5);
+    let b = wide(1 as i8); // expected-error {{this call of 'wide' does not satisfy its 'where' clause, with T = i8}}
+    let c = many([1, 2, 3]);
+    let d = many([1, 2]); // expected-error {{this call of 'many' does not satisfy its 'where' clause, with M = 2}}
+    let e = stated(1 as i64);
+    let f = stated(true); // expected-error {{this call of 'stated' does not satisfy its 'where' clause, with U = bool}}
+    return 0;
+}

@@ -1,0 +1,9 @@
+pub const fn twice<T>(x: T) -> T where T: Numeric { return x + x; }
+pub const fn bytes<T>() -> isize { return sizeof(T) as isize; }
+pub concept Unit<T> { fn unit() -> T; }
+pub struct V2 { pub x: i32, pub y: i32 }
+impl Unit<V2> for V2 { const fn unit() -> V2 { return V2 { x: 1, y: 2 }; } }
+impl Unit<i32> for i32 { const fn unit() -> i32 { return 7; } }
+pub const fn unit_of<T>() -> T where T: Unit { return T::unit(); }
+pub const EIGHT: isize = twice(4);
+pub fn buf() -> isize { let b: [EIGHT]i32 = [1; EIGHT]; return b[EIGHT - 1] as isize + EIGHT; }
