@@ -85,7 +85,9 @@ class Cloner {
     Type *Self = ty(Slot->SlotSelf, C->Loc);
     if (Self->isDependent() || Self->isError())
       return nullptr;
-    const std::vector<Witness> *Ws = Ctx.witnessesOf(Slot->SlotConcept, Self);
+    // `Mul<V>` of the generic is `Mul<Vec>` here.
+    const std::vector<Witness> *Ws =
+        Ctx.witnessesOf(Ctx.substituteConcept(Slot->SlotConcept, Map), Self);
     assert(Ws && "the constraint was checked");
     const Witness &W = (*Ws)[Slot->SlotIndex];
     std::vector<hir::Expr *> Args = exprs(C->Args);

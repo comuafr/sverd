@@ -166,6 +166,13 @@ std::string sverd::mangle(llvm::StringRef Module, const FunctionDecl *F) {
   if (F->ConceptImpl && F->ConceptImpl->Concept) {
     llvm::StringRef C = F->ConceptImpl->Concept->Name;
     Out += 'C' + std::to_string(C.size()) + C.str();
+    // `Mul<Mat, Vec>` and `Mul<Mat, Mat>` are two impls for `Mat`.
+    if (!F->ConceptImpl->Concept->TypeArgs.empty()) {
+      Out += 'I';
+      for (const Type *A : F->ConceptImpl->Concept->TypeArgs)
+        mangleType(A, Out);
+      Out += 'E';
+    }
   }
   if (F->ImplTy) {
     Out += 'N';

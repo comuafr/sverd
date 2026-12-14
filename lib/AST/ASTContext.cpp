@@ -156,6 +156,95 @@ StructType *ASTContext::getSplit(ViewType *Half) {
 
 namespace sverd {
 
+std::string ConceptDecl::str() const {
+  std::string S = Name.str();
+  for (size_t I = 0; I != TypeArgs.size(); ++I)
+    S += (I ? ", " : "<") + TypeArgs[I]->str();
+  return TypeArgs.empty() ? S : S + ">";
+}
+
+std::string ConceptDecl::of(const std::string &X) const {
+  std::string S = Name.str() + "<" + X;
+  for (const Type *A : TypeArgs)
+    S += ", " + A->str();
+  return S + ">";
+}
+
+ConceptDecl *ASTContext::getConceptInstance(ConceptDecl *Generic,
+                                            std::vector<Type *> Args) {
+  assert(Generic->takesArgs() && Args.size() + 1 == Generic->Generics.size());
+  ConceptDecl *&D = ConceptInstances[{Generic, Args}];
+  if (D)
+    return D;
+  D = make<ConceptDecl>(*Generic);
+  D->GenericOf = Generic;
+  D->TypeArgs = Args;
+  D->Generics.resize(1);
+  TypeMap Map;
+  for (size_t I = 0; I != Args.size(); ++I)
+    if (Generic->Generics[I + 1].Ty)
+      Map[Generic->Generics[I + 1].Ty] = Args[I];
+  // The requirements, on the same parameter: only their types change,
+  // `T::Out` being the associated type of this concept.
+  auto Saved = Rebind;
+  Rebind = {Generic, D};
+  D->Requirements.clear();
+  for (const FunctionDecl *R : Generic->Requirements) {
+    auto *F = make<FunctionDecl>(*R);
+    F->Params.clear();
+    for (const VarDecl *P : R->Params) {
+      auto *V = make<VarDecl>(*P);
+      if (V->Ty)
+        V->Ty = substitute(V->Ty, Map);
+      F->Params.push_back(V);
+    }
+    if (F->Ty)
+      F->Ty = llvm::cast<FunctionType>(substitute(F->Ty, Map));
+    D->Requirements.push_back(F);
+  }
+  Rebind = Saved;
+  return D;
+}
+
+const ConceptDecl *ASTContext::conceptKey(const ConceptDecl *C) {
+  return C->GenericOf ? C->GenericOf : C;
+}
+
+ConceptDecl *ASTContext::substituteConcept(const ConceptDecl *C,
+                                           const TypeMap &Map) {
+  auto *Same = const_cast<ConceptDecl *>(C);
+  // In the requirements of an instance being made, `T::Out` is its own.
+  if (C == Rebind.first)
+    return Rebind.second;
+  if (!C->GenericOf || Map.empty())
+    return Same;
+  std::vector<Type *> Args;
+  bool Changed = false;
+  for (Type *A : C->TypeArgs) {
+    Args.push_back(substitute(A, Map));
+    Changed |= Args.back() != A;
+  }
+  return Changed ? getConceptInstance(C->GenericOf, std::move(Args)) : Same;
+}
+
+bool ASTContext::matchImpl(const ConceptImplDecl *I, const ConceptDecl *C,
+                           Type *X, TypeMap &Map) {
+  Map.clear();
+  // An impl with an error has no concept left: found by its type alone,
+  // for the caller to say so.
+  if (!I->Concept)
+    return matchPattern(I->ForTy, X, Map);
+  if (conceptKey(I->Concept) != conceptKey(C) ||
+      I->Concept->TypeArgs.size() != C->TypeArgs.size())
+    return false;
+  if (!matchPattern(I->ForTy, X, Map))
+    return false;
+  for (size_t A = 0; A != C->TypeArgs.size(); ++A)
+    if (!matchPattern(I->Concept->TypeArgs[A], C->TypeArgs[A], Map))
+      return false;
+  return true;
+}
+
 StructDecl *ASTContext::getStructInstance(StructDecl *Generic,
                                           std::vector<Type *> Args) {
   assert(Generic->isGeneric() && Args.size() == Generic->Generics.size());
@@ -303,16 +392,19 @@ Type *ASTContext::substitute(Type *T, const TypeMap &Map) {
     // The base may be an associated type itself (`T::Real::Real`).
     auto *A = llvm::cast<AssocType>(T);
     Type *Base = substitute(A->getBase(), Map);
-    if (Base == A->getBase())
+    if (Base == A->getBase() &&
+        substituteConcept(A->getConcept(), Map) == A->getConcept())
       return T;
     if (Base->isError())
       return Base;
+    // `M::Out` of `M: Mul<V>`: of `Mul<Vec>` where `V` is `Vec`.
+    const ConceptDecl *Of = substituteConcept(A->getConcept(), Map);
     if (llvm::isa<TypeParamType>(Base) || llvm::isa<AssocType>(Base))
-      return getAssoc(Base, A->getConcept(), A->getIndex(), A->getName());
-    auto Given = AssocTypes.find({A->getConcept(), Base});
+      return getAssoc(Base, Of, A->getIndex(), A->getName());
+    auto Given = AssocTypes.find({Of, Base});
     if (Given == AssocTypes.end() && !Base->isDependent() &&
-        witnessesOf(A->getConcept(), Base))
-      Given = AssocTypes.find({A->getConcept(), Base});
+        witnessesOf(Of, Base))
+      Given = AssocTypes.find({Of, Base});
     if (Given == AssocTypes.end() || A->getIndex() >= Given->second.size())
       return getError();
     return Given->second[A->getIndex()];
@@ -563,16 +655,36 @@ static Type *boundTo(Type *T, const std::map<Type *, Type *> &Bound) {
   return T;
 }
 
+/// Whether the parameter \p P is in \p T: no type is made of itself.
+static bool occursIn(Type *P, Type *T, const std::map<Type *, Type *> &Bound) {
+  T = boundTo(T, Bound);
+  if (T == P)
+    return true;
+  if (auto *A = llvm::dyn_cast<ArrayType>(T))
+    return occursIn(P, A->getSizeValue(), Bound) ||
+           occursIn(P, A->getElement(), Bound);
+  if (auto *Ptr = llvm::dyn_cast<PointerType>(T))
+    return occursIn(P, Ptr->getPointee(), Bound);
+  const std::vector<Type *> *Args = nullptr;
+  if (!ASTContext::instanceOf(T, Args))
+    return false;
+  return llvm::any_of(*Args, [&](Type *A) { return occursIn(P, A, Bound); });
+}
+
 static bool unifyPatterns(Type *A, Type *B, std::map<Type *, Type *> &Bound) {
   A = boundTo(A, Bound);
   B = boundTo(B, Bound);
   if (A == B)
     return true;
   if (llvm::isa<TypeParamType>(A)) {
+    if (occursIn(A, B, Bound))
+      return false;
     Bound[A] = B;
     return true;
   }
   if (llvm::isa<TypeParamType>(B)) {
+    if (occursIn(B, A, Bound))
+      return false;
     Bound[B] = A;
     return true;
   }
@@ -601,26 +713,35 @@ bool ASTContext::patternsOverlap(Type *A, Type *B) {
   return unifyPatterns(A, B, Bound);
 }
 
+bool ASTContext::implsOverlap(const ConceptImplDecl *A, Type *ForTy,
+                              const ConceptDecl *C) {
+  std::map<Type *, Type *> Bound;
+  if (!unifyPatterns(A->ForTy, ForTy, Bound))
+    return false;
+  for (size_t I = 0; A->Concept && I != C->TypeArgs.size(); ++I)
+    if (!unifyPatterns(A->Concept->TypeArgs[I], C->TypeArgs[I], Bound))
+      return false;
+  return true;
+}
+
 ConceptImplDecl *ASTContext::genericImplFor(const ConceptDecl *C, Type *X,
                                             TypeMap &Map) {
   // `impl<T> C<T> for T`: the impl of every type, and the only one.
-  if (auto All = GenericImpls.find({C, nullptr});
-      All != GenericImpls.end() && !All->second.empty()) {
-    Map.clear();
-    Map[llvm::cast<TypeParamType>(All->second[0]->ForTy)] = X;
-    return All->second[0];
-  }
+  if (auto All = GenericImpls.find({conceptKey(C), nullptr});
+      All != GenericImpls.end())
+    for (ConceptImplDecl *I : All->second)
+      if (matchImpl(I, C, X, Map))
+        return I;
   const void *Generic = implKey(X);
   if (!Generic)
     return nullptr;
-  auto G = GenericImpls.find({C, Generic});
+  auto G = GenericImpls.find({conceptKey(C), Generic});
   if (G == GenericImpls.end())
     return nullptr;
-  for (ConceptImplDecl *I : G->second) {
-    Map.clear();
-    if (matchPattern(I->ForTy, X, Map))
+  for (ConceptImplDecl *I : G->second)
+    if (matchImpl(I, C, X, Map))
       return I;
-  }
+  Map.clear();
   return nullptr;
 }
 

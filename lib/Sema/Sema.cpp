@@ -334,7 +334,7 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
       if (Found) {
         Diags.error(T->MemberLoc,
                     "'" + T->Name + "::" + T->Member + "' is ambiguous: '" +
-                        In->Name + "' and '" + C->Name +
+                        In->str() + "' and '" + C->str() +
                         "' both have an associated type '" + T->Member + "'");
         return Ctx.getError();
       }
@@ -1116,10 +1116,9 @@ void Sema::declareFunctions(TranslationUnit &TU) {
         GP->CopyLoc = W.Loc;
         continue;
       }
-      if (W.Bound->K == TypeRepr::Named) {
-        ConceptDecl *Named = findConcept(W.Bound->Name, W.Bound->Loc);
+      if (W.Bound->K == TypeRepr::Named || W.Bound->K == TypeRepr::Instance) {
+        ConceptDecl *Named = conceptNamed(W.Bound, 0, false);
         if (!Named) {
-          Diags.error(W.Bound->Loc, "unknown concept '" + W.Bound->Name + "'");
           F->Unsupported = true;
           continue;
         }
@@ -2271,6 +2270,68 @@ ConceptDecl *Sema::findConcept(llvm::StringRef Name, SourceLoc From) {
   return It == Concepts.end() ? nullptr : It->second;
 }
 
+/// The concept a constraint or an impl names: `Numeric`, or `Mul<V>` for
+/// a concept of several parameters, the first being the type constrained
+/// (D67). \p First is the number of arguments written before the others
+/// (`impl Mul<Mat, Vec>`: one). Null when it is none, said unless \p Quiet.
+ConceptDecl *Sema::conceptNamed(const TypeRepr *R, size_t First, bool Quiet) {
+  auto Error = [&](SourceLoc Loc, const Twine &Msg) {
+    if (!Quiet)
+      Diags.error(Loc, Msg);
+  };
+  ConceptDecl *Named = findConcept(R->Name, R->Loc);
+  if (!Named) {
+    Error(R->Loc, "unknown concept '" + R->Name + "'");
+    return nullptr;
+  }
+  if (Named->Unsupported || Named->Generics.empty())
+    return Named;
+  size_t Given = R->Args.size() < First ? 0 : R->Args.size() - First;
+  size_t Asked = Named->Generics.size() - 1;
+  if (Given != Asked) {
+    std::string Shape = Named->Name.str() + "<";
+    for (size_t I = 1; I != Named->Generics.size(); ++I)
+      Shape += (I > 1 ? ", " : "") + Named->Generics[I].Name.str();
+    Error(R->Loc, Asked ? "the concept '" + Named->Name + "' takes " +
+                              Twine(Asked) +
+                              (Asked == 1 ? " argument" : " arguments") +
+                              " with the type it constrains: '" + Shape + ">'"
+                        : "the concept '" + Named->Name +
+                              "' takes no argument: it constrains one type");
+    return nullptr;
+  }
+  if (!Asked)
+    return Named;
+  if (!Named->Declared) {
+    Diags.error(R->Loc, "a concept of several parameters in the declaration "
+                        "of a concept is not supported yet");
+    return nullptr;
+  }
+  std::vector<Type *> Args;
+  for (size_t I = 0; I != Asked; ++I) {
+    const GenericParam &P = Named->Generics[I + 1];
+    Type *A = resolveGenericArg(R->Args[First + I]);
+    if (A->isError())
+      return nullptr;
+    if (A->isValue() != P.isValue()) {
+      Error(R->Args[First + I]->Loc,
+            "'" + P.Name + "' of '" + Named->Name + "' is a " +
+                (P.isValue() ? "value" : "type") + ", and this is a " +
+                (A->isValue() ? "value" : "type"));
+      return nullptr;
+    }
+    Args.push_back(A);
+  }
+  return Ctx.getConceptInstance(Named, std::move(Args));
+}
+
+/// Whether \p X satisfies \p C once the arguments of the concept are
+/// those \p Map gives: `M: Mul<V>` asked of the types of a call.
+bool Sema::satisfies(Type *X, ConceptDecl *C, const TypeMap &Map,
+                     std::string &Why, SourceLoc &WhyLoc) {
+  return satisfies(X, Ctx.substituteConcept(C, Map), Why, WhyLoc);
+}
+
 /// The constraints of a `where` clause that is not that of a function (of
 /// a struct, of the impl of a concept): what each gives to its parameter
 /// (plan §3.9). The conditions are left alone.
@@ -2300,7 +2361,7 @@ void Sema::bindWhere(std::vector<GenericParam> &Generics,
       GP->CopyLoc = W.Loc;
       continue;
     }
-    if (W.Bound->K != TypeRepr::Named) {
+    if (W.Bound->K != TypeRepr::Named && W.Bound->K != TypeRepr::Instance) {
       if (W.Bound->K == TypeRepr::Function)
         Diags.error(W.Bound->Loc, Twine("a 'fn' constraint on ") + What +
                                       " is not supported yet");
@@ -2308,11 +2369,9 @@ void Sema::bindWhere(std::vector<GenericParam> &Generics,
         Error(W.Bound->Loc, "a constraint is a concept, 'Copy' or 'fn(...)'");
       continue;
     }
-    ConceptDecl *Named = findConcept(W.Bound->Name, W.Bound->Loc);
-    if (!Named) {
-      Error(W.Bound->Loc, "unknown concept '" + W.Bound->Name + "'");
+    ConceptDecl *Named = conceptNamed(W.Bound, 0, Quiet);
+    if (!Named)
       continue;
-    }
     if (Named->Unsupported)
       continue;
     bool Again = false;
@@ -2333,8 +2392,11 @@ void Sema::declareStructWheres(TranslationUnit &TU) {
         !S->Generics[0].Ty)
       continue;
     ModuleScope InModule(*this, S->Module);
+    // `where M: Mul<V>` names the other parameters.
+    enterGenerics(S->Generics);
     bindWhere(S->Generics, S->Where, ("'" + S->Name + "'").str(), "a struct",
               false);
+    TypeScope.clear();
   }
   for (StructDecl *S : TU.Structs)
     if (S->LateFields)
@@ -2344,8 +2406,10 @@ void Sema::declareStructWheres(TranslationUnit &TU) {
         !E->Generics[0].Ty)
       continue;
     ModuleScope InModule(*this, E->Module);
+    enterGenerics(E->Generics);
     bindWhere(E->Generics, E->Where, ("'" + E->Name + "'").str(), "an enum",
               false);
+    TypeScope.clear();
   }
   for (EnumDecl *E : TU.Enums)
     if (E->LateFields)
@@ -2395,10 +2459,11 @@ bool Sema::checkInstanceWhere(SourceLoc Loc, TypeDecl *G,
     for (const ConstraintEnv::Bound &B : Env.concepts(P.Ty)) {
       std::string Why;
       SourceLoc WhyLoc = Loc;
-      if (satisfies(Args[I], B.Concept, Why, WhyLoc))
+      if (satisfies(Args[I], B.Concept,
+                    ASTContext::makeTypeMap(G->Generics, Args), Why, WhyLoc))
         continue;
       Diags.error(Loc, quote(Args[I]) + " does not satisfy '" + P.Name + ": " +
-                           B.Concept->Name + "', which " + G->kind() + " '" +
+                           B.Concept->str() + "', which " + G->kind() + " '" +
                            G->Name + "' requires");
       Diags.note(B.Loc, "the constraint is here");
       Diags.note(WhyLoc, Why);
@@ -3747,7 +3812,8 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
       for (const ConstraintEnv::Bound &B : Env.concepts(D.Params[I])) {
         std::string Why;
         SourceLoc WhyLoc;
-        Viable = Viable && satisfies(D.Bound[I], B.Concept, Why, WhyLoc);
+        Viable =
+            Viable && satisfies(D.Bound[I], B.Concept, D.map(), Why, WhyLoc);
       }
     }
     if (!Viable)
@@ -4679,10 +4745,12 @@ void Sema::declareConcepts(TranslationUnit &TU) {
     }
     if (C->Generics.empty())
       continue; // the parser said so
-    if (C->Generics.size() != 1 || C->Generics[0].isValue()) {
+    // The first is the type that satisfies the concept; the others are
+    // given with it, `M: Mul<V>` (D67).
+    if (C->Generics[0].isValue()) {
       Diags.error(C->Generics[0].Loc,
-                  "a concept that does not take exactly one type parameter "
-                  "is not supported yet");
+                  "the first parameter of a concept is the type that "
+                  "satisfies it, not a value");
       continue;
     }
     bool Unsupported = false;
@@ -4715,7 +4783,13 @@ void Sema::declareConcepts(TranslationUnit &TU) {
         C->Unsupported = true;
       } else if (R.Name == "Copy") {
         R.IsCopy = true;
-      } else if (ConceptDecl *Named = findConcept(R.Name, R.Loc)) {
+      } else if (ConceptDecl *Named = findConcept(R.Name, R.Loc);
+                 Named && Named->takesArgs()) {
+        Diags.error(R.Loc, "requiring '" + R.Name +
+                               "', a concept of several parameters, is not "
+                               "supported yet");
+        C->Unsupported = true;
+      } else if (Named) {
         R.Concept = Named;
       } else {
         Diags.error(R.Loc, "unknown concept '" + R.Name + "'");
@@ -4863,12 +4937,21 @@ void Sema::declareConcepts(TranslationUnit &TU) {
           C->Unsupported = true;
           continue;
         }
+        if (Named->takesArgs()) {
+          Diags.error(B.Loc, "constraining an associated type with '" + B.Name +
+                                 "', a concept of several parameters, is not "
+                                 "supported yet");
+          C->Unsupported = true;
+          continue;
+        }
         std::vector<ConceptDecl *> All;
         bool Copy = false;
         conceptClosure(Named, All, Copy);
         B.Concept = Named;
         A.IsCopy |= Copy;
       }
+  for (ConceptDecl *C : TU.Concepts)
+    C->Declared = true;
 }
 
 /// `impl Concept<X> for X { ... }` (plan §3.9): each function of the block
@@ -4908,13 +4991,19 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     ConceptDecl *C = Named;
     if (C->Unsupported || I->ForTy->isError())
       continue;
-    Type *Arg = CR->Args.size() == 1 ? resolveType(CR->Args[0]) : nullptr;
+    Type *Arg = !CR->Args.empty() ? resolveType(CR->Args[0]) : nullptr;
     if (Arg && Arg->isError())
       continue;
-    if (Arg != I->ForTy) {
+    // `impl Mul<Mat, Vec> for Mat`: the type, then the other arguments.
+    if (Arg == I->ForTy && (C->takesArgs() || CR->Args.size() > 1)) {
+      C = conceptNamed(CR, 1, false);
+      if (!C)
+        continue;
+    } else if (Arg != I->ForTy || CR->Args.size() != 1) {
       Diags.error(CR->Loc, "the impl of a concept for " + quote(I->ForTy) +
                                " is 'impl " + C->Name + "<" + I->ForTy->str() +
-                               "> for " + I->ForTy->str() + "'");
+                               (C->takesArgs() ? ", ..." : "") + "> for " +
+                               I->ForTy->str() + "'");
       continue;
     }
     // A generic impl is that of the instances of a generic struct or enum
@@ -5019,13 +5108,15 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
       // No specialization: two impls of a concept never have a type in
       // common.
       std::vector<ConceptImplDecl *> &Others =
-          Ctx.GenericImpls[{C, ForGeneric}];
+          Ctx.GenericImpls[{ASTContext::conceptKey(C), ForGeneric}];
+      // Of a concept of several parameters, the arguments count too:
+      // `Mul<Mat<T>, Vec<T>>` and `Mul<Mat<T>, Mat<T>>` are two.
       const ConceptImplDecl *Clash = nullptr;
       for (const ConceptImplDecl *O : Others)
-        if (!Clash && ASTContext::patternsOverlap(O->ForTy, I->ForTy))
+        if (!Clash && ASTContext::implsOverlap(O, I->ForTy, C))
           Clash = O;
       if (Clash) {
-        Diags.error(I->Loc, "'" + C->Name + "' already has an impl for " +
+        Diags.error(I->Loc, "'" + C->str() + "' already has an impl for " +
                                 quote(I->ForTy) +
                                 (Clash->ForTy->str() == I->ForTy->str()
                                      ? std::string()
@@ -5040,7 +5131,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     auto [Prev, Inserted] =
         ConceptImpls.emplace(std::make_pair(C, I->ForTy), I);
     if (!Inserted) {
-      Diags.error(I->Loc, "'" + C->Name + "' already has an impl for " +
+      Diags.error(I->Loc, "'" + C->str() + "' already has an impl for " +
                               quote(I->ForTy));
       Diags.note(Prev->second->Loc, "previous impl is here");
       continue;
@@ -5103,18 +5194,28 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
   // for that of one of them.
   for (ConceptImplDecl *I : TU.ConceptImpls) {
     // And that of every type, `impl<T> C<T> for T`, for no other at all.
+    const ConceptImplDecl *Every = nullptr;
     if (I->Concept)
-      if (auto All = Ctx.GenericImpls.find({I->Concept, nullptr});
-          All != Ctx.GenericImpls.end() && !All->second.empty() &&
-          All->second[0] != I) {
-        const ConceptImplDecl *Over = All->second[0];
-        Diags.error(I->Loc, "'" + I->Concept->Name +
+      if (auto All = Ctx.GenericImpls.find(
+              {ASTContext::conceptKey(I->Concept), nullptr});
+          All != Ctx.GenericImpls.end())
+        for (const ConceptImplDecl *O : All->second) {
+          TypeMap Unused;
+          if (O != I && !Every &&
+              ASTContext::matchImpl(O, I->Concept, I->ForTy, Unused))
+            Every = O;
+        }
+    if (I->Concept)
+      if (Every) {
+        const ConceptImplDecl *Over = Every;
+        Diags.error(I->Loc, "'" + I->Concept->str() +
                                 "' already has an impl for " + quote(I->ForTy) +
                                 ": that of every type " + quote(Over->ForTy));
         Diags.note(Over->Loc, "the generic impl is here");
         if (I->isGeneric())
-          llvm::erase(
-              Ctx.GenericImpls[{I->Concept, ASTContext::implKey(I->ForTy)}], I);
+          llvm::erase(Ctx.GenericImpls[{ASTContext::conceptKey(I->Concept),
+                                        ASTContext::implKey(I->ForTy)}],
+                      I);
         ConceptImpls.erase({I->Concept, I->ForTy});
         I->Concept = nullptr;
         continue;
@@ -5128,7 +5229,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
         Ctx.genericImplFor(I->Concept, I->ForTy, Unused);
     if (!Over)
       continue;
-    Diags.error(I->Loc, "'" + I->Concept->Name + "' already has an impl for " +
+    Diags.error(I->Loc, "'" + I->Concept->str() + "' already has an impl for " +
                             quote(I->ForTy) + ": that of " +
                             quote(Over->ForTy));
     Diags.note(Over->Loc, "the generic impl is here");
@@ -5221,7 +5322,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
         continue;
       }
       Diags.error(F->Loc, "'" + F->Name + "' does not have the signature '" +
-                              C->Name + "' requires");
+                              C->str() + "' requires");
       for (const FunctionDecl *Req : C->Requirements)
         if (Req->Name == F->Name)
           Diags.note(Req->Loc.isValid() ? Req->Loc : F->Loc,
@@ -5265,7 +5366,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
       continue;
     }
     Diags.error(I->Loc, "with this impl, " + quote(I->ForTy) +
-                            " still does not satisfy '" + I->Concept->Name +
+                            " still does not satisfy '" + I->Concept->str() +
                             "'");
     Diags.note(WhyLoc, Why);
   }
@@ -5534,7 +5635,7 @@ std::vector<FunctionDecl *> Sema::requirementsFor(CallExpr *E,
   };
   std::vector<Expr *> Checked;
   for (ConceptDecl *C : Unit->Concepts) {
-    if (C->Unsupported || C->Generics.empty() || !C->Generics[0].Ty ||
+    if (C->Unsupported || C->Generics.size() != 1 || !C->Generics[0].Ty ||
         findConcept(C->Name, E->Loc) != C)
       continue;
     for (size_t I = 0; I != C->Requirements.size(); ++I) {
@@ -5591,7 +5692,7 @@ std::vector<FunctionDecl *> Sema::associatedFor(Type *X, llvm::StringRef Name,
   if (isa<TypeParamType>(X) || isa<AssocType>(X))
     return Result;
   for (ConceptDecl *C : Unit->Concepts) {
-    if (C->Unsupported || C->Generics.empty() || !C->Generics[0].Ty ||
+    if (C->Unsupported || C->Generics.size() != 1 || !C->Generics[0].Ty ||
         findConcept(C->Name, Loc) != C)
       continue;
     for (size_t I = 0; I != C->Requirements.size(); ++I) {
@@ -5697,7 +5798,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
       for (const ConstraintEnv::Bound &B : Env.concepts(P.Ty)) {
         std::string Inner;
         SourceLoc InnerLoc;
-        Holds = Holds && satisfies(X, B.Concept, Inner, InnerLoc);
+        Holds = Holds && satisfies(X, B.Concept, AllMap, Inner, InnerLoc);
       }
       if (Holds)
         return true;
@@ -5729,7 +5830,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
     TypeMap Unused;
     if (!Ctx.genericImplFor(C, X, Unused)) {
       const void *Generic = ASTContext::implKey(X);
-      if (auto G = Ctx.GenericImpls.find({C, Generic});
+      if (auto G = Ctx.GenericImpls.find({ASTContext::conceptKey(C), Generic});
           Generic && G != Ctx.GenericImpls.end() && !G->second.empty())
         Why = "no impl of '" + C->Name.str() + "' is for " + quote(X) +
               " whatever its type parameters are; the nearest is that of " +
@@ -5804,8 +5905,8 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
         for (const ConstraintEnv::Bound &B : Env.concepts(P.Ty)) {
           std::string Inner;
           SourceLoc InnerLoc = GI->Loc;
-          if (!satisfies(A, B.Concept, Inner, InnerLoc))
-            return Fail(Head + B.Concept->Name.str() + "', which " + quote(A) +
+          if (!satisfies(A, B.Concept, ImplMap, Inner, InnerLoc))
+            return Fail(Head + B.Concept->str() + "', which " + quote(A) +
                             " does not satisfy: " + Inner,
                         GI->Loc);
         }
@@ -5861,7 +5962,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
                     C->AssocTypes[0].Name.str() +
                     "': a type satisfies it with an impl that gives it, "
                     "'impl " +
-                    C->Name.str() + "<" + X->str() + "> for " + X->str() + "'",
+                    C->of(X->str()) + " for " + X->str() + "'",
                 C->AssocTypes[0].Loc);
   // Each associated type satisfies what its declaration asks.
   if (Impl)
@@ -6016,10 +6117,11 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
           for (const ConstraintEnv::Bound &B : Env.concepts(D.Params[I])) {
             std::string Inner;
             SourceLoc InnerLoc;
-            if (Holds && !satisfies(D.Bound[I], B.Concept, Inner, InnerLoc)) {
+            if (Holds &&
+                !satisfies(D.Bound[I], B.Concept, D.map(), Inner, InnerLoc)) {
               Holds = false;
               NotHeld = quote(D.Bound[I]) + " does not satisfy '" +
-                        B.Concept->Name.str() + "'";
+                        B.Concept->str() + "'";
             }
           }
         }
@@ -6658,12 +6760,12 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
     for (const ConstraintEnv::Bound &B : Env.concepts(D.Params[I])) {
       std::string Why;
       SourceLoc WhyLoc = E->Loc;
-      if (satisfies(D.Bound[I], B.Concept, Why, WhyLoc))
+      if (satisfies(D.Bound[I], B.Concept, D.map(), Why, WhyLoc))
         continue;
       if (Diagnose) {
         Diags.error(E->Loc, quote(D.Bound[I]) + " does not satisfy '" +
                                 D.Params[I]->getName() + ": " +
-                                B.Concept->Name + "', which '" + F->Name +
+                                B.Concept->str() + "', which '" + F->Name +
                                 "' requires");
         Diags.note(B.Loc, "the constraint is here");
         Diags.note(WhyLoc, Why);
@@ -6731,7 +6833,7 @@ Sema::Facts Sema::constraintFacts(const FunctionDecl *F,
     std::vector<ConceptDecl *> All;
     bool Copy = P->isCopy();
     for (const ConstraintEnv::Bound &B : Env.concepts(P))
-      conceptClosure(B.Concept, All, Copy);
+      conceptClosure(Ctx.substituteConcept(B.Concept, Map), All, Copy);
     for (ConceptDecl *C : All)
       Result.insert({Bound[I], C});
     if (Copy)

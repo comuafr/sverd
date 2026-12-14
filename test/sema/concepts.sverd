@@ -54,8 +54,8 @@ concept Numeric<T> { } // expected-error {{redefinition of concept 'Numeric'}}
 concept Copy<T> { } // expected-error {{'Copy' is a builtin concept}}
 concept f64<T> { } // expected-error {{'f64' is a builtin type}}
 concept P<T> { } // expected-error {{'P' is already the name of a type}}
-concept Two<T, U> { fn f(a: T, b: U); } // expected-error {{a concept that does not take exactly one type parameter is not supported yet}}
-concept Val<N: isize> { } // expected-error {{a concept that does not take exactly one type parameter is not supported yet}}
+// Several parameters: test/sema/concept-params.sverd (D67).
+concept Val<N: isize> { } // expected-error {{the first parameter of a concept is the type that satisfies it, not a value}}
 concept R1<T> requires Nope<T> { } // expected-error {{unknown concept 'Nope'}}
 concept R2<T> requires Zero<f64> { } // expected-error {{a required concept applies to the parameter of the concept: 'Zero<T>'}}
 concept R3<T> requires R4<T> { } // expected-error {{concept 'R3' requires itself}}

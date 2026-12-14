@@ -1,0 +1,7 @@
+// Two generic impls with a couple of type and argument in common.
+// error: 'Mul<f64>' already has an impl for 'P<T>'
+concept Mul<T, Rhs> { fn mul(a: T, b: Rhs) -> T; }
+struct P<T> { v: T }
+impl<T> Mul<P<T>, T> for P<T> where T: Numeric { fn mul(m: P<T>, k: T) -> P<T> { return m; } }
+impl<T> Mul<P<T>, f64> for P<T> where T: Numeric { fn mul(m: P<T>, k: f64) -> P<T> { return m; } }
+fn main() -> i32 { return 0; }

@@ -61,6 +61,9 @@ class ASTContext {
   void completeInstance(StructDecl *D);
   std::map<std::pair<EnumDecl *, std::vector<Type *>>, EnumDecl *>
       EnumInstances;
+  std::map<std::pair<ConceptDecl *, std::vector<Type *>>, ConceptDecl *>
+      ConceptInstances;
+  std::pair<const ConceptDecl *, ConceptDecl *> Rebind = {nullptr, nullptr};
   std::vector<EnumDecl *> EnumInstanceList, IncompleteEnums;
   void completeInstance(EnumDecl *D);
 
@@ -122,6 +125,20 @@ public:
   /// per parameter: `Pair<i32, f64>` (plan §3.9). With the parameters
   /// themselves as arguments, the generic itself.
   StructDecl *getStructInstance(StructDecl *Generic, std::vector<Type *> Args);
+  /// `Mul<_, Vec>`: the concept \p Generic of several parameters with all
+  /// but the first given, a concept of one parameter. \p Args may be made
+  /// with type parameters.
+  ConceptDecl *getConceptInstance(ConceptDecl *Generic,
+                                  std::vector<Type *> Args);
+  /// The concept \p C with the arguments \p Map gives its own: `Mul<V>`
+  /// is `Mul<Vec>` in an instance where `V` is `Vec`.
+  ConceptDecl *substituteConcept(const ConceptDecl *C, const TypeMap &Map);
+  /// The key of the generic impls of \p C: the concept it is made from.
+  static const ConceptDecl *conceptKey(const ConceptDecl *C);
+  /// Whether the generic impl \p I is one of \p C for \p X, \p Map then
+  /// giving what its parameters stand for.
+  static bool matchImpl(const ConceptImplDecl *I, const ConceptDecl *C, Type *X,
+                        TypeMap &Map);
   /// Every instance made so far.
   const std::vector<StructDecl *> &structInstances() const {
     return InstanceList;
@@ -188,6 +205,10 @@ public:
   /// Whether some type is both of the patterns \p A and \p B, whose
   /// parameters are not the same.
   static bool patternsOverlap(Type *A, Type *B);
+  /// The same for the impl \p A and an impl of \p C for \p ForTy: the
+  /// type and the arguments of the concept, together.
+  static bool implsOverlap(const ConceptImplDecl *A, Type *ForTy,
+                           const ConceptDecl *C);
   /// The generic impl of \p C whose pattern \p X is, with what its
   /// parameters stand for; null when there is none. The patterns of a
   /// concept do not overlap, so there is at most one.

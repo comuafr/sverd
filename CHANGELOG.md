@@ -1792,3 +1792,22 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - D66 passe de PROPOSITION à DÉCIDÉ (table §2 ; §13, point 51, les cinq choix confirmés).
 
 **Écarts** : aucun. La suite proposée est dans la réponse, pas dans le dépôt.
+
+### Tour 101 : concept à plusieurs paramètres (D67)
+
+**Demandé** : « ta recommandation me va très bien. Go » : point 7, option A (un type principal, les autres paramètres en entrée), sans valeur par défaut, valeurs admises en argument, satisfaction structurelle gardée sans type associé ; puis point 8, option A.
+
+**Fait** (point 7 ; le point 8 est le tour suivant) :
+- `concept Mul<T, Rhs> { type Out; ... }`, `impl Mul<Mat, Vec> for Mat`, `where M: Mul<V>`, `M::Out`. Un type a un `impl` par argument (`Mul<Vec>`, `Mul<Mat>`, `Mul<f64>` pour `Mat`).
+- Valeur en argument : `concept Sized<T, N: isize>`, `impl Sized<[3]f64, 3> for [3]f64`, `where T: Sized<N>`.
+- `impl` génériques : `impl<T> Mul<Mat<T>, Vec<T>> for Mat<T>` ; le recouvrement se décide sur le type et les arguments ensemble.
+- Sur un struct (`struct Op<M, V> where M: Mul<V> { last: M::Out }`), entre modules et avec `--build-dir`.
+- Satisfaction structurelle : `concept Scale<T, K> { fn operator*(a: T, k: K) -> T; }` par un opérateur libre.
+- Mise en œuvre : `M: Mul<V>` nomme une instance du concept à un seul paramètre, qui passe par toute la machinerie existante.
+- D67 DÉCIDÉ (table §2 ; §13, point 52, avec les options écartées).
+- Tests : `test/parse|sema|exec/concept-params.sverd`, torture `execute/gen-concept-params`, `modules/gen-concept-params`, `reject/gen-concept-params`, `reject/gen-concept-params-overlap` ; `test/sema/concepts.sverd` adapté.
+
+**Écarts** :
+- Pas encore : `requires Mul<T, ...>` dans un concept, `type X: Mul<...>`, un paramètre d'`impl` présent dans les seuls arguments (`impl<V> Mul<Mat, V> for Mat`), l'appel direct `mul(&m, &v)` sur des types connus (D66), `Mat::Out`.
+- Un argument présent dans la seule contrainte ne se déduit pas (`h::<f32, f64>(x)` s'écrit, même avec un type attendu).
+- Corrigé en passant : l'unification de deux motifs d'`impl` n'avait pas de test d'occurrence (`T` contre `Vec<T>` passait pour un recouvrement) ; la clause `where` d'un struct ne voyait pas ses autres paramètres.

@@ -1,0 +1,8 @@
+// The type satisfies the concept for one argument, not for another.
+// error: 'Mat' does not satisfy 'M: Mul<V>', which 'apply' requires
+concept Mul<T, Rhs> { type Out; fn mul(a: T, b: Rhs) -> T::Out; }
+struct Mat { a: f64 }
+struct Vec { x: f64 }
+impl Mul<Mat, Vec> for Mat { type Out = Vec; fn mul(m: Mat, v: Vec) -> Vec { return v; } }
+fn apply<M, V>(m: M, v: V) -> M::Out where M: Mul<V> { return mul(m, v); }
+fn main() -> i32 { let m = Mat { a: 1.0 }; let n = Mat { a: 2.0 }; let r = apply(m, n); return 0; }

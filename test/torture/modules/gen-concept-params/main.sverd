@@ -1,0 +1,27 @@
+// A concept of several parameters from another module, with an impl for a type of this one.
+import alg;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Diag { p: f64, q: f64 }
+impl Mul<Diag, Vec> for Diag {
+    type Out = Vec;
+    fn mul(d: &Diag, v: &Vec) -> Vec { return Vec { x: d.p * v.x, y: d.q * v.y }; }
+}
+impl Mul<Diag, Diag> for Diag {
+    type Out = Diag;
+    fn mul(d: &Diag, e: &Diag) -> Diag { return Diag { p: d.p * e.p, q: d.q * e.q }; }
+}
+fn chain<A, B, V>(a: &A, b: &B, v: &V) -> A::Out where B: Mul<V>, A: Mul<V>, V: Copy { let w = apply(b, v); return apply(a, v); }
+fn main() -> i32 {
+    let m = Mat { a: 1.0, b: 2.0, c: 3.0, d: 4.0 };
+    let v = Vec { x: 1.0, y: 1.0 };
+    let d = Diag { p: 2.0, q: 5.0 };
+    let half = 0.5;
+    let r = apply(&m, &v);
+    let s = apply(&d, &v);
+    let dd = apply(&d, &d);
+    let h = apply(&m, &half);
+    let t = twice(&m, &v);
+    let c = chain(&d, &m, &v);
+    unsafe { printf("%g %g %g %g %g %g %g %g %g %g\n", r.x, r.y, s.x, s.y, dd.q, h.d, t.x, t.y, c.x, c.y); }
+    return 0;
+}

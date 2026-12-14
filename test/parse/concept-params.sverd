@@ -1,0 +1,10 @@
+// A concept of several parameters, its impl and its constraint (D67).
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+// CHECK: (concept Mul<T, Rhs, N: isize>
+concept Mul<T, Rhs, N: isize> { type Out; fn mul(a: T, b: Rhs) -> T::Out; }
+struct Mat { a: f64 }
+// CHECK: (impl Mul<Mat, f64, 3> for Mat
+impl Mul<Mat, f64, 3> for Mat { type Out = Mat; fn mul(m: Mat, k: f64) -> Mat { return m; } }
+// CHECK: (fn apply<M, V> (m: M, v: V) -> M::Out where M: Mul<V, 3>
+fn apply<M, V>(m: M, v: V) -> M::Out where M: Mul<V, 3> { return mul(m, v); }

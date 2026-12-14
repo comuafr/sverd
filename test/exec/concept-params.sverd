@@ -1,0 +1,71 @@
+// A concept of several parameters (D67; plan §3.9): the first is the type
+// that satisfies it, the others are given with it, `M: Mul<V>`.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Mul<T, Rhs> { type Out; fn mul(a: &T, b: &Rhs) -> T::Out; }
+struct Mat<T> { a: T, b: T, c: T, d: T }
+struct Vec<T> { x: T, y: T }
+// One type, three impls: the argument tells them apart.
+impl<T> Mul<Mat<T>, Vec<T>> for Mat<T> where T: Numeric {
+    type Out = Vec<T>;
+    fn mul(m: &Mat<T>, v: &Vec<T>) -> Vec<T> {
+        return Vec::<T> { x: m.a * v.x + m.b * v.y, y: m.c * v.x + m.d * v.y };
+    }
+}
+impl<T> Mul<Mat<T>, Mat<T>> for Mat<T> where T: Numeric {
+    type Out = Mat<T>;
+    fn mul(m: &Mat<T>, n: &Mat<T>) -> Mat<T> {
+        return Mat::<T> { a: m.a * n.a + m.b * n.c, b: m.a * n.b + m.b * n.d,
+                          c: m.c * n.a + m.d * n.c, d: m.c * n.b + m.d * n.d };
+    }
+}
+impl<T> Mul<Mat<T>, T> for Mat<T> where T: Numeric {
+    type Out = Mat<T>;
+    fn mul(m: &Mat<T>, k: &T) -> Mat<T> {
+        return Mat::<T> { a: m.a * *k, b: m.b * *k, c: m.c * *k, d: m.d * *k };
+    }
+}
+fn apply<M, V>(m: &M, v: &V) -> M::Out where M: Mul<V> { return mul(m, v); }
+// The constraint of one generic from that of another, and from an impl.
+fn again<M, V>(m: &M, v: &V) -> M::Out where M: Mul<V> { return apply(m, v); }
+fn both<U>(m: &Mat<U>, v: &Vec<U>) -> Vec<U> where U: Numeric {
+    let n = apply(m, m);
+    return again(&n, v);
+}
+struct Op<M, V> where M: Mul<V> { m: M, last: M::Out }
+
+// Without an associated type, a type satisfies it by its functions.
+concept Scale<T, K> { fn operator*(a: T, k: K) -> T; }
+fn operator*(v: Vec<f64>, k: f64) -> Vec<f64> { return Vec::<f64> { x: v.x * k, y: v.y * k }; }
+fn scaled<T, K>(x: T, k: K) -> T where T: Scale<K> { return x * k; }
+
+// A value among the arguments, and a plain type.
+concept Sized<T, N: isize> { fn first(x: &T) -> f64; }
+impl Sized<[3]f64, 3> for [3]f64 { fn first(x: &[3]f64) -> f64 { return x[0] + 3.0; } }
+impl Sized<[3]f64, 4> for [3]f64 { fn first(x: &[3]f64) -> f64 { return x[0] + 40.0; } }
+fn head<T, N: isize>(x: &T) -> f64 where T: Sized<N> { return first(x) + N as f64; }
+
+fn main() -> i32 {
+    let m = Mat::<f64> { a: 1.0, b: 2.0, c: 3.0, d: 4.0 };
+    let v = Vec::<f64> { x: 1.0, y: 1.0 };
+    let mi = Mat::<i32> { a: 1, b: 2, c: 3, d: 4 };
+    let two = 2.0;
+    let three = 3i32;
+    let r = apply(&m, &v);
+    let n = apply(&m, &m);
+    let k = apply(&m, &two);
+    let ki = apply(&mi, &three);
+    let b = both(&m, &v);
+    let o = Op::<Mat<f64>, Vec<f64>> { m: m, last: r };
+    // CHECK: 3 7 7 22 8 12 17 37 7
+    unsafe { printf("%g %g %g %g %g %d %g %g %g\n", r.x, r.y, n.a, n.d, k.d, ki.d, b.x, b.y, o.last.y); }
+    let s = scaled(v, 3.0);
+    let a: [3]f64 = [1.0, 2.0, 3.0];
+    // CHECK: 3 7 45
+    unsafe { printf("%g %g %g\n", s.x, head::<[3]f64, 3>(&a), head::<[3]f64, 4>(&a)); }
+    return 0;
+}

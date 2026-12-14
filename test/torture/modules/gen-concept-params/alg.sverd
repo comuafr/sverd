@@ -1,0 +1,13 @@
+pub concept Mul<T, Rhs> { type Out; fn mul(a: &T, b: &Rhs) -> T::Out; }
+pub struct Mat { pub a: f64, pub b: f64, pub c: f64, pub d: f64 }
+pub struct Vec { pub x: f64, pub y: f64 }
+impl Mul<Mat, Vec> for Mat {
+    type Out = Vec;
+    fn mul(m: &Mat, v: &Vec) -> Vec { return Vec { x: m.a * v.x + m.b * v.y, y: m.c * v.x + m.d * v.y }; }
+}
+impl Mul<Mat, f64> for Mat {
+    type Out = Mat;
+    fn mul(m: &Mat, k: &f64) -> Mat { return Mat { a: m.a * *k, b: m.b * *k, c: m.c * *k, d: m.d * *k }; }
+}
+pub fn apply<M, V>(m: &M, v: &V) -> M::Out where M: Mul<V> { return mul(m, v); }
+pub fn twice(m: &Mat, v: &Vec) -> Vec { let w = apply(m, v); return apply(m, &w); }

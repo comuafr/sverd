@@ -1126,6 +1126,20 @@ public:
   /// Set by Sema: the declaration has an error or uses what is not
   /// supported yet; a constraint with it says nothing more.
   bool Unsupported = false;
+  /// Set by Sema once the requirements have their types.
+  bool Declared = false;
+  /// `Mul<T, Rhs>` takes more than the type that satisfies it: a
+  /// constraint or an impl names it with the others, `M: Mul<V>`, which
+  /// is a concept of one parameter made from it
+  /// (ASTContext::getConceptInstance), with these arguments.
+  ConceptDecl *GenericOf = nullptr;
+  std::vector<Type *> TypeArgs;
+  /// Whether it is such a concept, before it has its arguments.
+  bool takesArgs() const { return !GenericOf && Generics.size() > 1; }
+  /// The concept as a constraint is written: `Mul<Vec>`.
+  std::string str() const;
+  /// And as an impl names it for the type written \p X: `Mul<Mat, Vec>`.
+  std::string of(const std::string &X) const;
 
   ConceptDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}
 };

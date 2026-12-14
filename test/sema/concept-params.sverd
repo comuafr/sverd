@@ -1,0 +1,50 @@
+// A concept of several parameters (D67; plan §3.9): what is refused.
+// RUN: %sverdc --verify %s
+
+concept Mul<T, Rhs> { type Out; fn mul(a: T, b: Rhs) -> T::Out; } // expected-note {{required: 'mul(Vec, f64) -> Vec'}} expected-note {{there is no 'mul(Vec, f64) -> Vec'}} expected-note {{'Mul' has the associated type 'Out': a type satisfies it with an impl that gives it, 'impl Mul<Mat, Mat> for Mat'}}
+concept Sized<T, N: isize> { fn first(x: &T) -> f64; }
+concept One<T> { fn one() -> T; }
+concept Val<N: isize, T> { } // expected-error {{the first parameter of a concept is the type that satisfies it, not a value}}
+struct Mat { a: f64 }
+struct Vec { x: f64 }
+struct P<T> { v: T }
+
+impl Mul<Mat, Vec> for Mat { type Out = Vec; fn mul(m: Mat, v: Vec) -> Vec { return v; } } // expected-note {{previous impl is here}}
+impl Mul<Mat, Vec> for Mat { type Out = Vec; fn mul(m: Mat, v: Vec) -> Vec { return v; } } // expected-error {{'Mul<Vec>' already has an impl for 'Mat'}}
+impl Mul<Mat> for Mat { type Out = Vec; fn mul(m: Mat, v: Vec) -> Vec { return v; } } // expected-error {{the concept 'Mul' takes 1 argument with the type it constrains: 'Mul<Rhs>'}}
+impl Mul<Mat, Vec, Vec> for Mat { type Out = Vec; fn mul(m: Mat, v: Vec) -> Vec { return v; } } // expected-error {{the concept 'Mul' takes 1 argument with the type it constrains: 'Mul<Rhs>'}}
+impl Mul<Vec, Mat> for Mat { type Out = Vec; fn mul(m: Mat, v: Vec) -> Vec { return v; } } // expected-error {{the impl of a concept for 'Mat' is 'impl Mul<Mat, ...> for Mat'}}
+impl One<Mat, Vec> for Mat { fn one() -> Mat { return Mat { a: 1.0 }; } } // expected-error {{the concept 'One' takes no argument: it constrains one type}}
+impl Sized<Mat, f64> for Mat { fn first(x: &Mat) -> f64 { return 0.0; } } // expected-error {{'N' of 'Sized' is a value, and this is a type}}
+impl Mul<Vec, f64> for Vec { type Out = Vec; fn mul(m: Vec, k: i32) -> Vec { return m; } } // expected-error {{'mul' does not have the signature 'Mul<f64>' requires}} expected-error {{with this impl, 'Vec' still does not satisfy 'Mul<f64>'}}
+
+// Two generic impls: the type and the arguments together tell whether
+// they have a couple in common.
+impl<T> Mul<P<T>, T> for P<T> where T: Numeric { type Out = P<T>; fn mul(m: P<T>, k: T) -> P<T> { return m; } } // expected-note {{previous impl is here}} expected-note {{the generic impl is here}}
+impl<T> Mul<P<T>, P<T>> for P<T> where T: Numeric { type Out = P<T>; fn mul(m: P<T>, k: P<T>) -> P<T> { return m; } }
+impl<T> Mul<P<T>, f64> for P<T> where T: Numeric { type Out = P<T>; fn mul(m: P<T>, k: f64) -> P<T> { return m; } } // expected-error {{'Mul<f64>' already has an impl for 'P<T>'}}
+impl Mul<P<i32>, i32> for P<i32> { type Out = P<i32>; fn mul(m: P<i32>, k: i32) -> P<i32> { return m; } } // expected-error {{'Mul<i32>' already has an impl for 'P<i32>': that of 'P<T>'}}
+impl Mul<P<i32>, bool> for P<i32> { type Out = P<i32>; fn mul(m: P<i32>, k: bool) -> P<i32> { return m; } }
+
+fn a<M, V>(m: M, v: V) where M: Mul { } // expected-error {{the concept 'Mul' takes 1 argument with the type it constrains: 'Mul<Rhs>'}}
+fn b<M, V>(m: M, v: V) where M: Mul<V, V> { } // expected-error {{the concept 'Mul' takes 1 argument with the type it constrains: 'Mul<Rhs>'}}
+fn c<M>(m: M) where M: One<M> { } // expected-error {{the concept 'One' takes no argument: it constrains one type}}
+fn d<M, V>(m: M, v: V) where M: Mul<W> { } // expected-error {{unknown type 'W'}}
+fn e<M>(m: M) where M: Sized<f64> { } // expected-error {{'N' of 'Sized' is a value, and this is a type}}
+fn f<M, V>(m: M, v: V) where M: Mul<V>, M: Mul<V> { } // expected-error {{'M' already has the 'Mul' constraint}}
+fn g<M, V>(m: M, v: V) -> M::Out where M: Mul<V> { return mul(m, v); } // expected-note {{the constraint is here}}
+fn g2<M, V>(m: M, v: V) -> M::Out where M: Mul<V> { return mul(v, m); } // expected-error {{expected 'M', found 'V'}} expected-error {{expected 'V', found 'M'}}
+// Two constraints with the concept: which `Out` is not told.
+fn h<M, V>(m: M, v: V) where M: Mul<V>, M: Mul<M> { let w: M::Out = mul(m, v); } // expected-error {{'M::Out' is ambiguous: 'Mul<V>' and 'Mul<M>' both have an associated type 'Out'}}
+
+// Not yet: among what a concept requires, or asks of an associated type.
+concept Bad<T> requires Mul<T> { } // expected-error {{requiring 'Mul', a concept of several parameters, is not supported yet}}
+concept Bad2<T> { type X: Mul; } // expected-error {{constraining an associated type with 'Mul', a concept of several parameters, is not supported yet}}
+
+fn main() -> i32 {
+    let m = Mat { a: 1.0 };
+    let v = Vec { x: 1.0 };
+    let r = g(m, v);
+    g(m, m); // expected-error {{'Mat' does not satisfy 'M: Mul<V>', which 'g' requires}}
+    return 0;
+}
