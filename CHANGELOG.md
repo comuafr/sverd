@@ -1782,3 +1782,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Aucune décision du plan n'est touchée (D30 dit où s'écrit la contrainte, pas ce qu'elle peut nommer) ; la limite sort de la liste « pas encore là » du §3.9.
 - Un appel d'exigence dont une candidate est celle d'un type associé vérifie maintenant ses arguments d'avance, sans type attendu (ce que faisait déjà le choix entre plusieurs candidates).
+
+### Tour 100 : D66 décidé
+
+**Demandé** : pousser ; « D66 : OK » ; proposer la suite.
+
+**Fait** :
+- `8b88cfa`, `7218f06` et `6412112` poussés sur `main` (suite complète verte sur `6412112`, 2488 tests).
+- D66 passe de PROPOSITION à DÉCIDÉ (table §2 ; §13, point 51, les cinq choix confirmés).
+
+**Écarts** : aucun. La suite proposée est dans la réponse, pas dans le dépôt.
