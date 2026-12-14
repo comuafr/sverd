@@ -2612,27 +2612,12 @@ struct Sema::TryScope {
   Sema &S;
   std::vector<TryExpr *> List;
   std::vector<TryExpr *> *Saved;
-  /// `any`, `all` and `count`, whose loop goes ahead in the same way.
-  std::vector<CallExpr *> Calls;
-  std::vector<CallExpr *> *SavedCalls;
-  explicit TryScope(Sema &S)
-      : S(S), Saved(S.TryList), SavedCalls(S.HoistedCalls) {
-    S.TryList = &List;
-    S.HoistedCalls = &Calls;
-  }
+  explicit TryScope(Sema &S) : S(S), Saved(S.TryList) { S.TryList = &List; }
   void finish(Expr *Root) {
     S.TryList = Saved;
-    S.HoistedCalls = SavedCalls;
-    if (List.empty() && Calls.empty())
+    if (List.empty())
       return;
     S.tryOrder(Root);
-    for (CallExpr *C : Calls)
-      if (!C->Hoisted)
-        S.Diags.error(C->Loc,
-                      "a reduction of an expression on arrays after an "
-                      "expression that is evaluated before it is not "
-                      "supported yet: bind its value with 'let' ahead of "
-                      "this statement");
     for (TryExpr *T : List)
       if (!T->Hoisted && T->Enum)
         S.Diags.error(T->Loc,
@@ -2702,12 +2687,6 @@ bool Sema::tryOrder(Expr *E) {
   }
   case Expr::EK_Call: {
     auto *C = cast<CallExpr>(E);
-    if (C->Builtin == BuiltinFn::ArrayAny ||
-        C->Builtin == BuiltinFn::ArrayAll ||
-        C->Builtin == BuiltinFn::ArrayCount) {
-      C->Hoisted = true;
-      return true;
-    }
     Expr *Callee = ignoreParens(C->Callee);
     if (!isa<NameExpr>(Callee) && !isa<PathExpr>(Callee) && !C->IsMethodCall &&
         !tryOrder(Callee))
@@ -3686,14 +3665,6 @@ Type *Sema::checkArrayReduce(CallExpr *E, llvm::StringRef Name) {
   }
   if (!lazyElementsSupported(Arg, nullptr))
     return Ctx.getError();
-  // Its loop goes ahead of the statement, as the test of a `try` does.
-  if (!TryList)
-    Diags.error(E->Loc, "'" + Name +
-                            "' in the condition of a 'while' or the range "
-                            "of a 'for' is not supported yet: bind its "
-                            "value with 'let'");
-  else
-    HoistedCalls->push_back(E);
   auto *Dst = Ctx.make<NameExpr>(E->Loc, "mask");
   Dst->Ty = Ctx.getHeapArrayOf(RT, Mine.Rank);
   auto *A = Ctx.make<AssignExpr>(E->Loc, Dst, Arg);

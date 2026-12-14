@@ -352,6 +352,11 @@ class Cloner {
       N->TypeArgs = std::move(TypeArgs);
       return N;
     }
+    case hir::Expr::EK_BlockValue: {
+      const auto *BV = cast<hir::BlockValueExpr>(E);
+      hir::BlockStmt *Body = block(BV->Body);
+      return Ctx.make<hir::BlockValueExpr>(Body, expr(BV->Value), Loc);
+    }
     case hir::Expr::EK_Select: {
       const auto *S = cast<hir::SelectExpr>(E);
       return Ctx.make<hir::SelectExpr>(expr(S->Cond), expr(S->Then),

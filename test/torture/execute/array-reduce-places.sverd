@@ -1,0 +1,22 @@
+// any, all, count in every place: right of &&, while condition, for bounds, argument, nested.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn say(x: i32) -> bool { unsafe { printf("say%d ", x); } return x > 0; }
+fn pos<R: isize>(v: View<f64, R>) -> bool { return v.len() > 0 && all(v > 0.0); }
+fn drain(a: &mut Array<f64, 1>) -> isize { let mut n = 0; while any(*a > 0.0) { *a = *a - 1.0; n = n + 1; } return n; }
+fn three(x: isize, y: isize, z: bool) -> isize { return x * 100 + y * 10 + (z ? 1 : 0); }
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(4); let mut b = Array::<f64, 2>::new(2, 2);
+  for i in 0..4 { a[i] = i as f64; } b = 2.0;
+  if say(1) && any(a > 2.0) { unsafe { printf("A "); } }
+  if say(0) && any(a > 2.0) { unsafe { printf("B "); } }
+  if any(a > 5.0) || all(b == 2.0) { unsafe { printf("C "); } }
+  let t = three(count(a > 0.0), count(a > 1.0), pos(b));
+  let e = Array::<f64, 1>::new(0);
+  let u = pos(e) ? 1 : 0;
+  for i in 0..count(a >= 0.0) { unsafe { printf("%ld", i); } }
+  let d = drain(&mut a);
+  let k = count(a > (count(b > 0.0) as f64) - 5.0);
+  unsafe { printf(" | %ld %d %ld %g %ld %d\n", t, u, d, a[3], k, (all(a <= 0.0) ? 7 : 8)); }
+  parallel for i in 0..2 { if any(b[.., i] < 0.0) { b[0, i] = 0.0; } }
+  return 0;
+}

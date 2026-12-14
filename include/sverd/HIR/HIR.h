@@ -72,6 +72,7 @@ public:
     EK_CallValue,
     EK_FnAddr,
     EK_Select,
+    EK_BlockValue,
     EK_ArrayLit,
     EK_ArrayRepeat,
     EK_StructLit,
@@ -609,6 +610,18 @@ public:
   BlockStmt(std::vector<Stmt *> Stmts, SourceLoc Loc)
       : Stmt(SK_Block, Loc), Stmts(std::move(Stmts)) {}
   static bool classof(const Stmt *S) { return S->getKind() == SK_Block; }
+};
+
+/// Statements run for a value: `Body`, then `Value`, which reads a
+/// variable of a scalar type that `Body` declares. The loop of `any`,
+/// `all` and `count` (plan §3.6, D72), where the call is.
+class BlockValueExpr : public Expr {
+public:
+  BlockStmt *Body;
+  Expr *Value;
+  BlockValueExpr(BlockStmt *Body, Expr *Value, SourceLoc Loc)
+      : Expr(EK_BlockValue, Value->Ty, Loc), Body(Body), Value(Value) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_BlockValue; }
 };
 
 class LetStmt : public Stmt {

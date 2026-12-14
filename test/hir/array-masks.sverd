@@ -9,6 +9,15 @@ pub fn relu(x: View<mut f64, 1>, y: View<f64, 1>) { x = y > 0.0 ? y : 0.0; }
 pub fn cnt(y: View<f64, 1>, t: f64) -> isize { return count(y > t); }
 // CHECK-LABEL: cnt{{.*}} -> isize {
 // CHECK-NOT: ::new
+// CHECK: return do {
 // CHECK: let mut [[N:count[#0-9]*]]: isize = 0isize;
 // CHECK: [[N]] = (copy [[N]] + ((copy (copy {{src[#0-9]*}})[copy i{{[#0-9]*}}] > copy val{{[#0-9]*}}) ? 1isize : 0isize));
-// CHECK: return copy [[N]];
+// CHECK: } then copy [[N]];
+
+// The loop is where the call is: only when the left of `&&` holds.
+pub fn lazy(y: View<f64, 1>) -> bool { return y.len() > 2 && any(y < 0.0); }
+// CHECK-LABEL: lazy{{.*}} -> bool {
+// CHECK: return (({{.*}} > 2isize) && do {
+// CHECK: let mut [[M:mask[#0-9]*]]: bool = false;
+// CHECK: [[M]] = (copy [[M]] | (copy (copy {{src[#0-9]*}})[copy i{{[#0-9]*}}] < 0f64));
+// CHECK: } then copy [[M]]);

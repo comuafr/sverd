@@ -280,6 +280,12 @@ public:
     case hir::Expr::EK_FnAddr:
       OS << "fn " << cast<FnAddrExpr>(E)->Fn->Symbol;
       break;
+    case hir::Expr::EK_BlockValue:
+      OS << "do ";
+      block(cast<BlockValueExpr>(E)->Body, 4);
+      OS << " then ";
+      expr(cast<BlockValueExpr>(E)->Value);
+      break;
     case hir::Expr::EK_Select:
       OS << '(';
       expr(cast<SelectExpr>(E)->Cond);

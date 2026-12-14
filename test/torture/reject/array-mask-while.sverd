@@ -1,3 +1,0 @@
-// A reduction of an expression on arrays is made ahead of its statement: not in the condition of a while (3.6, D72)
-// error: 'any' in the condition of a 'while' or the range of a 'for' is not supported yet
-fn main() -> i32 { let mut a = Array::<f64, 1>::new(3); a = 1.0; while any(a > 0.0) { a = a - 1.0; } return 0; }

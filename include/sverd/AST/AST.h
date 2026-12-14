@@ -389,10 +389,6 @@ class CallExpr : public Expr {
 public:
   Expr *Callee;
   std::vector<Expr *> Args;
-  /// Set by Sema on `any`, `all` and `count` of an expression on arrays:
-  /// nothing with an effect is evaluated before the call in its
-  /// statement, so its loop can be made ahead of the statement.
-  bool Hoisted = false;
   /// Set by Sema: the overload chosen.
   FunctionDecl *Target = nullptr;
   /// Set by Sema when Target is generic: the type each of its parameters

@@ -378,6 +378,10 @@ class Verifier {
       if (E->Ty != cast<FnAddrExpr>(E)->Fn->Ty)
         fail(E->Loc, "function value with a wrong type");
       break;
+    case hir::Expr::EK_BlockValue:
+      block(cast<BlockValueExpr>(E)->Body);
+      value(cast<BlockValueExpr>(E)->Value);
+      break;
     case hir::Expr::EK_Select: {
       const auto *SE = cast<SelectExpr>(E);
       value(SE->Cond);

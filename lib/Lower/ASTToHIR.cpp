@@ -648,8 +648,15 @@ class Lowering {
     // of the statement, and is the value.
     if (E->MakesArray) {
       hir::Local *Made = nullptr;
-      lowerArrayAssign(E->MakesArray, Loc, &Made, dyn_cast<CallExpr>(E));
-      return Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(Made, Loc), Loc);
+      hir::Stmt *Loop =
+          lowerArrayAssign(E->MakesArray, Loc, &Made, dyn_cast<CallExpr>(E));
+      hir::Expr *Value =
+          Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(Made, Loc), Loc);
+      // A reduction: its loop is where the call is.
+      if (Loop)
+        return Ctx.make<hir::BlockValueExpr>(cast<hir::BlockStmt>(Loop), Value,
+                                             Loc);
+      return Value;
     }
     switch (E->getKind()) {
     case Expr::EK_IntLit:
@@ -1308,7 +1315,7 @@ class Lowering {
           },
           A->Array == AssignExpr::AK_Backward ? int(A->ArrayDim) : -1);
     }
-    if (Made) {
+    if (Made && !Reduce) {
       Ahead.insert(Ahead.end(), Stmts.begin(), Stmts.end());
       return nullptr;
     }

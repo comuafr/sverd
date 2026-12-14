@@ -191,6 +191,9 @@ class Analysis {
       values(cast<CallValueExpr>(E)->Args);
       I->Fx.Unknown = true;
       return;
+    case Expr::EK_BlockValue:
+      stmt(cast<BlockValueExpr>(E)->Body);
+      return value(cast<BlockValueExpr>(E)->Value);
     case Expr::EK_Select:
       value(cast<SelectExpr>(E)->Cond);
       value(cast<SelectExpr>(E)->Then);

@@ -1334,6 +1334,10 @@ class Elaborator {
           break;
         }
       return;
+    case Expr::EK_BlockValue:
+      block(cast<BlockValueExpr>(E)->Body);
+      value(cast<BlockValueExpr>(E)->Value);
+      return;
     case Expr::EK_Select: {
       auto *Sel = cast<SelectExpr>(E);
       value(Sel->Cond);

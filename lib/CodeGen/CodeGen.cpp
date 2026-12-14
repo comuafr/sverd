@@ -1756,6 +1756,9 @@ class CodeGenFunction {
       return emitBoundsCheck(cast<hir::BoundsCheckExpr>(E));
     case hir::Expr::EK_Math:
       return emitMath(cast<hir::MathExpr>(E));
+    case hir::Expr::EK_BlockValue:
+      emitBlock(cast<hir::BlockValueExpr>(E)->Body);
+      return emitScalar(cast<hir::BlockValueExpr>(E)->Value);
     case hir::Expr::EK_Extent:
       return emitExtent(cast<hir::ExtentExpr>(E));
     case hir::Expr::EK_Panic:

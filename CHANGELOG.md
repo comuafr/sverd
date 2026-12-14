@@ -1905,3 +1905,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Un `?:` n'est élément par élément que si sa condition contient un tableau : `let t = c ? v : w` entre deux vues garde son sens (un choix fait une fois), ce qu'un test de torture existant a rappelé.
 - `?:`, `&&`, `||` élément par élément avec un opérateur du programme qui prend une référence : refusé (« not supported yet »).
 - Les opérandes scalaires d'une branche sont évalués une fois avant la boucle, comme tout opérande scalaire, même si aucun élément ne prend cette branche.
+
+### Tour 108 : `any`, `all`, `count` à toute place
+
+**Demandé** : point 1 de la suite proposée, lever la limite de place de `any` / `all` / `count` ; pousser le tour 107.
+
+**Fait** :
+- Tour 107 poussé (suite complète verte, 2524 tests).
+- Nouvelle expression du HIR, `BlockValueExpr` : un bloc d'instructions puis une valeur scalaire. Traitée par l'élaboration, le vérificateur, l'analyse d'effets, la monomorphisation, l'imprimeur et CodeGen ; l'interpréteur la refuse (les réductions ne sont pas admises dans une `const fn`).
+- La boucle d'une réduction est à l'endroit de l'appel : `if n > 0 && all(a < b)` (paresseux), `while any(a > 0.0)`, bornes d'un `for`, argument d'appel, réduction dans une réduction, corps d'un `parallel for`. Les refus du tour 107 sont retirés.
+- Assembleur à `-O2 -march=skylake-avx512` : `any(y < 0.0)` et `count(y > t)` restent vectorisés (comparaisons vers des registres de masque).
+- Tests : `test/exec/array-reduce-places.sverd`, torture `execute/array-reduce-places`, `test/hir/array-masks.sverd` et `test/sema/array-masks.sverd` adaptés ; `torture/reject/array-mask-while` retiré, le programme étant valide.
+
+**Écarts** :
+- La limite équivalente de `try` n'est **pas** levée : un `try` sort de la fonction du milieu d'une expression, avec les destructions en attente, ce que `BlockValueExpr` (une valeur scalaire, aucune sortie) ne couvre pas. Elle reste « pas encore là » au §3.12.
+- Une expression de tableaux comme valeur (`let r = a + b`) reste faite devant son instruction, ce qui est exact pour un `let` ou un `return`.

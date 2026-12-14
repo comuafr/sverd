@@ -633,6 +633,7 @@ class Evaluator {
     }
     case Expr::EK_Math:
       return evalMath(cast<MathExpr>(E), Out);
+    case Expr::EK_BlockValue:
     case Expr::EK_Element:
     case Expr::EK_Deref:
     case Expr::EK_StringLit:

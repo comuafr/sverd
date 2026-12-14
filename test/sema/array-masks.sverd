@@ -13,8 +13,8 @@ fn f(a: View<mut f64, 1>, b: View<f64, 1>, n: View<i32, 1>, c: View<mut C, 1>, m
   let y = any(1.0 < 2.0); // expected-error {{'any' expects an expression on arrays that gives a 'bool' for each element, found 'bool'}}
   let z = count(a < b, a); // expected-error {{'count' expects one expression on arrays, 2 arguments given}} // expected-error {{an expression on arrays makes a new array, which needs a name: it is the value of a 'let' or of a 'return', or the right-hand side of an assignment to an array}}
   let w = all(a < b && m); // expected-error {{expected an array or a view of rank 1, like the operands before it, found 'View<bool, 2>'}}
-  while any(a < b) { a = b; } // expected-error {{'any' in the condition of a 'while' or the range of a 'for' is not supported yet: bind its value with 'let'}}
-  let v = b.len() > 0 && all(a < b); // expected-error {{a reduction of an expression on arrays after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
+  while any(a < b) { a = b; }
+  let v = b.len() > 0 && all(a < b);
   return a < b; // expected-error {{expected 'bool', found 'Array<bool, 1>'}}
 }
 fn main() -> i32 { return 0; }
