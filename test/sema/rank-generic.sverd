@@ -14,8 +14,8 @@ fn spl<R: isize>(v: View<mut f64, R>) { let s = v.split_at(1); } // expected-err
 fn mk<R: isize>() { let a = Array::<f64, R>::new(3); } // expected-error {{'new' of 'Array<f64, R>', whose rank is a generic parameter, is not supported yet}}
 fn comp<N: isize>(v: View<f64, (N + 1)>) { } // expected-error {{a rank computed from a generic parameter is not supported yet: it is a constant or a parameter, 'View<T, R>'}}
 fn two<R: isize, S: isize>(a: View<mut f64, R>, b: View<f64, S>) { a = b; } // expected-error {{expected an array or a view of rank R of 'f64', like the left-hand side, found 'View<f64, S>'}}
-fn over<R: isize>(v: View<mut f64, R>, w: View<mut f64, R>) { let u = w; v = u; } // expected-error {{an array assignment whose two sides may overlap is not supported yet when the rank is a generic parameter}}
-fn elems<T, R: isize>(v: View<mut T, R>, w: View<T, R>) where T: Numeric { v = v + w; } // expected-error {{no overload of 'operator+' accepts arguments (View<mut T, R>, View<T, R>)}}
+fn elems<T, R: isize>(v: View<mut T, R>, w: View<T, R>) where T: Copy { v = v + w; } // expected-error {{operator '+' does not apply to 'T'}}
+fn lit<T, R: isize>(v: View<mut T, R>) where T: Numeric { v = v + 1.0; } // expected-error {{no overload of 'operator+' accepts arguments (T, f64)}} expected-note 0+ {{candidate}}
 fn moved<T, R: isize>(v: View<mut T, R>, w: View<T, R>) { v = w; } // expected-error {{an array assignment of elements of type 'T', whose values are moved, is not supported}}
 
 // The loop over the elements.

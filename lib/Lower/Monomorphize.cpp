@@ -406,9 +406,25 @@ class Cloner {
     case hir::Expr::EK_ArrayClone:
       return Ctx.make<hir::ArrayCloneExpr>(
           expr(cast<hir::ArrayCloneExpr>(E)->Array), Loc);
-    case hir::Expr::EK_ArrayNew:
-      return Ctx.make<hir::ArrayNewExpr>(
-          exprs(cast<hir::ArrayNewExpr>(E)->Extents), ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_ArrayNew: {
+      // In a generic over the rank, one extent marked stands for those
+      // of every dimension.
+      const auto *New = cast<hir::ArrayNewExpr>(E);
+      Type *Ty = ty(E->Ty, Loc);
+      const auto *X = New->Extents.size() == 1
+                          ? dyn_cast<hir::ExtentExpr>(New->Extents[0])
+                          : nullptr;
+      auto *D = dyn_cast<DescriptorType>(Ty);
+      if (X && X->NestDim && D && !D->getRankParam()) {
+        std::vector<hir::Expr *> Extents;
+        int Saved = NestDim;
+        for (NestDim = 0; NestDim < int(D->getRank()); ++NestDim)
+          Extents.push_back(expr(X));
+        NestDim = Saved;
+        return Ctx.make<hir::ArrayNewExpr>(std::move(Extents), Ty, Loc);
+      }
+      return Ctx.make<hir::ArrayNewExpr>(exprs(New->Extents), Ty, Loc);
+    }
     case hir::Expr::EK_ViewOf:
       return Ctx.make<hir::ViewOfExpr>(expr(cast<hir::ViewOfExpr>(E)->Array),
                                        ty(E->Ty, Loc), Loc);

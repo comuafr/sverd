@@ -992,16 +992,22 @@ class Lowering {
       El->NestIndices = RankParam != nullptr;
       return El;
     };
-    auto Nest = [&](llvm::function_ref<hir::Expr *(const Indices &)> Target,
-                    llvm::function_ref<hir::Expr *(const Indices &)> Value,
+    // What one iteration does, its statements put in order in `Pre`.
+    std::vector<hir::Stmt *> Pre;
+    auto Nest = [&](llvm::function_ref<hir::Stmt *(const Indices &)> Each,
                     int BackwardDim) {
       Indices Idx;
       for (unsigned D = 0; D != Rank; ++D)
         Idx.push_back(makeTemp("i", ISize));
       if (RankParam)
         Idx.push_back(makeTemp("i", ISize));
-      hir::Stmt *Body = Ctx.make<hir::AssignStmt>(Target(Idx), Value(Idx),
-                                                  false, BinaryOp::Add, Loc);
+      Pre.clear();
+      hir::Stmt *Body = Each(Idx);
+      if (!Pre.empty()) {
+        Pre.push_back(Body);
+        Body = Ctx.make<hir::BlockStmt>(std::move(Pre), Loc);
+        Pre.clear();
+      }
       if (RankParam) {
         auto *Block =
             Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Body}, Loc);
@@ -1027,6 +1033,66 @@ class Lowering {
       Stmts.push_back(Body);
     };
 
+    // An operator of the program. When one in the assignment takes a
+    // reference, each operand that is itself computed goes to a variable
+    // first, in the order of the source: a reference needs one.
+    bool Holds = false;
+    {
+      auto TakesRef = [](const FunctionDecl *F) {
+        if (F)
+          for (const VarDecl *P : F->Params)
+            if (isa<ReferenceType>(P->Ty))
+              return true;
+        return false;
+      };
+      std::function<void(const Expr *)> Scan = [&](const Expr *E) {
+        if (E->Elementwise)
+          return;
+        if (const auto *P = dyn_cast<ParenExpr>(E))
+          return Scan(P->Sub);
+        if (const auto *U = dyn_cast<UnaryExpr>(E)) {
+          Holds |= TakesRef(U->OpTarget);
+          return Scan(U->Sub);
+        }
+        if (const auto *B = dyn_cast<BinaryExpr>(E)) {
+          Holds |= TakesRef(B->OpTarget);
+          Scan(B->LHS);
+          return Scan(B->RHS);
+        }
+      };
+      Scan(A->RHS);
+      Holds |= A->HasOp && TakesRef(A->OpTarget);
+    }
+    auto Held = [&](hir::Expr *V, bool ForRef = false) -> hir::Expr * {
+      if (isa<hir::CopyExpr>(V) ||
+          (!ForRef &&
+           (!Holds || isa<hir::IntLitExpr>(V) || isa<hir::FloatLitExpr>(V))))
+        return V;
+      hir::Local *L = makeTemp("opd", V->Ty);
+      Pre.push_back(Ctx.make<hir::LetStmt>(L, V, V->Loc));
+      return Read(L);
+    };
+    auto Call = [&](const FunctionDecl *Op, const std::vector<Type *> &TypeArgs,
+                    std::vector<hir::Expr *> Args,
+                    SourceLoc CallLoc) -> hir::Expr * {
+      TypeMap Map = ASTContext::makeTypeMap(Op->Generics, TypeArgs);
+      for (size_t I = 0; I != Args.size(); ++I) {
+        Type *P = Ctx.substitute(Op->Params[I]->Ty, Map);
+        auto *R = dyn_cast<ReferenceType>(P);
+        Args[I] = Held(Args[I], R && !isa<ReferenceType>(Args[I]->Ty));
+        if (R && !isa<ReferenceType>(Args[I]->Ty))
+          Args[I] = Ctx.make<hir::AddrOfExpr>(
+              cast<hir::CopyExpr>(Args[I])->Place, R->isMut(), P, CallLoc);
+        else
+          Args[I] = coerce(Args[I], P);
+      }
+      auto *C = Ctx.make<hir::CallExpr>(
+          function(Op), std::move(Args),
+          Ctx.substitute(Op->Ty->getResult(), Map), CallLoc);
+      C->InUnsafe = UnsafeDepth != 0;
+      C->TypeArgs = TypeArgs;
+      return C;
+    };
     std::function<hir::Expr *(const Expr *, const Indices &)> Value =
         [&](const Expr *E, const Indices &Idx) -> hir::Expr * {
       if (auto It = Operands.find(E); It != Operands.end()) {
@@ -1038,23 +1104,33 @@ class Lowering {
       case Expr::EK_Paren:
         return Value(cast<ParenExpr>(E)->Sub, Idx);
       case Expr::EK_Unary: {
-        auto *N = Ctx.make<hir::UnaryExpr>(
-            UnaryOp::Neg, Value(cast<UnaryExpr>(E)->Sub, Idx), E->Loc);
-        N->Checked = Opts.Checks && Elem->isSignedInteger();
+        const auto *U = cast<UnaryExpr>(E);
+        hir::Expr *Sub = Value(U->Sub, Idx);
+        if (U->OpTarget)
+          return Call(U->OpTarget, U->OpTypeArgs, {Sub}, E->Loc);
+        auto *N = Ctx.make<hir::UnaryExpr>(UnaryOp::Neg, Sub, E->Loc);
+        N->Checked = Opts.Checks && Sub->Ty->isSignedInteger();
         return N;
       }
       case Expr::EK_Binary: {
         const auto *B = cast<BinaryExpr>(E);
-        auto *N = Ctx.make<hir::BinaryExpr>(B->Op, Value(B->LHS, Idx),
-                                            Value(B->RHS, Idx), Elem, E->Loc);
-        N->Checked = Opts.Checks && isCheckedOp(B->Op, Elem);
+        hir::Expr *L = Value(B->LHS, Idx);
+        if (B->OpTarget) {
+          L = Held(L);
+          return Call(B->OpTarget, B->OpTypeArgs, {L, Value(B->RHS, Idx)},
+                      E->Loc);
+        }
+        L = Held(L);
+        hir::Expr *R = Value(B->RHS, Idx);
+        auto *N = Ctx.make<hir::BinaryExpr>(B->Op, L, R, L->Ty, E->Loc);
+        N->Checked = Opts.Checks && isCheckedOp(B->Op, L->Ty);
         return N;
       }
       case Expr::EK_Call: {
         const auto *C = cast<CallExpr>(E);
         std::vector<hir::Expr *> Args;
         for (const Expr *Arg : C->Args)
-          Args.push_back(Value(Arg, Idx));
+          Args.push_back(Held(Value(Arg, Idx)));
         {
           auto *Mx =
               Ctx.make<hir::MathExpr>(C->Math, std::move(Args), Elem, E->Loc);
@@ -1067,43 +1143,67 @@ class Lowering {
         return lowerValue(E);
       }
     };
-    auto Rhs = [&](const Indices &Idx) -> hir::Expr * {
-      hir::Expr *V = Value(A->RHS, Idx);
-      if (!A->HasOp)
-        return V;
-      auto *N = Ctx.make<hir::BinaryExpr>(
-          A->Op, Ctx.make<hir::CopyExpr>(Element(Read(Dst), Idx), Loc), V, Elem,
-          Loc);
-      N->Checked = Opts.Checks && isCheckedOp(A->Op, Elem);
-      return N;
-    };
     auto DstElement = [&](const Indices &Idx) {
       return Element(Read(Dst), Idx);
     };
+    // The statement that gives `Target` its value: `V`, or with `op=`
+    // what the operator makes of the element of the left-hand side.
+    auto Store = [&](hir::Expr *Target, hir::Expr *V, bool WithOp,
+                     const Indices &Idx) -> hir::Stmt * {
+      if (WithOp && A->OpTarget && A->OpIsCompound)
+        return Ctx.make<hir::ExprStmt>(
+            Call(A->OpTarget, A->OpTypeArgs,
+                 {Ctx.make<hir::CopyExpr>(DstElement(Idx), Loc), V}, Loc),
+            Loc);
+      if (WithOp && A->OpTarget) {
+        V = Call(A->OpTarget, A->OpTypeArgs,
+                 {Ctx.make<hir::CopyExpr>(DstElement(Idx), Loc), V}, Loc);
+      } else if (WithOp) {
+        auto *N = Ctx.make<hir::BinaryExpr>(
+            A->Op, Ctx.make<hir::CopyExpr>(DstElement(Idx), Loc), V, Elem, Loc);
+        N->Checked = Opts.Checks && isCheckedOp(A->Op, Elem);
+        V = N;
+      }
+      return Ctx.make<hir::AssignStmt>(Target, V, false, BinaryOp::Add, Loc);
+    };
+    bool Compound = A->HasOp && A->OpTarget && A->OpIsCompound;
 
     if (A->Array == AssignExpr::AK_Temporary) {
-      // The right-hand side whole, then the copy.
-      hir::Local *Tmp = makeTemp("tmp", Ctx.getHeapArray(Elem, Rank));
+      // The right-hand side whole, then the copy. `operator op=` is what
+      // writes the left-hand side: it takes the values one by one.
+      hir::Local *Tmp = makeTemp("tmp", Ctx.getHeapArrayOf(Elem, RankTy));
       Tmp->Mutable = true;
       std::vector<hir::Expr *> Extents;
       for (unsigned D = 0; D != Rank; ++D)
         Extents.push_back(Extent(Dst, D));
+      if (RankParam)
+        Extents.push_back(EachDim(Dst));
       Stmts.push_back(Ctx.make<hir::LetStmt>(
           Tmp, Ctx.make<hir::ArrayNewExpr>(std::move(Extents), Tmp->Ty, Loc),
           Loc));
       auto TmpElement = [&](const Indices &Idx) {
         return Element(Ctx.make<hir::LocalExpr>(Tmp, Loc), Idx);
       };
-      Nest(TmpElement, Rhs, -1);
       Nest(
-          DstElement,
-          [&](const Indices &Idx) -> hir::Expr * {
-            return Ctx.make<hir::CopyExpr>(TmpElement(Idx), Loc);
+          [&](const Indices &Idx) {
+            hir::Expr *V = Value(A->RHS, Idx);
+            return Store(TmpElement(Idx), V, A->HasOp && !Compound, Idx);
+          },
+          -1);
+      Nest(
+          [&](const Indices &Idx) {
+            return Store(DstElement(Idx),
+                         Ctx.make<hir::CopyExpr>(TmpElement(Idx), Loc),
+                         Compound, Idx);
           },
           -1);
     } else {
-      Nest(DstElement, Rhs,
-           A->Array == AssignExpr::AK_Backward ? int(A->ArrayDim) : -1);
+      Nest(
+          [&](const Indices &Idx) {
+            hir::Expr *V = Value(A->RHS, Idx);
+            return Store(DstElement(Idx), V, A->HasOp, Idx);
+          },
+          A->Array == AssignExpr::AK_Backward ? int(A->ArrayDim) : -1);
     }
     return Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc);
   }

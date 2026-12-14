@@ -3569,6 +3569,10 @@ Type *Sema::check(Expr *E, Type *Hint) {
     }
     E->Elementwise = true;
     Elementwise.Any = true;
+    // Until the right-hand side is checked, the operand has the type of
+    // an element: an operator of the program is chosen on it.
+    Elementwise.Leaves.push_back({E, E->Ty});
+    E->Ty = Elementwise.Elem;
     return Elementwise.Elem;
   }
   E->Ty = checkImpl(E, Hint);
@@ -4497,18 +4501,13 @@ Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
     check(A->RHS, nullptr);
     return Ctx.getVoid();
   }
-  // Elements that are not numbers are only copied, `a = b` or `a = x`:
-  // no operation on them is element by element yet.
-  bool CopyOnly = !Elem->isNumeric();
-  if (CopyOnly && (Elem->isError() || Elem->isMoveOnly() || A->HasOp)) {
+  // Each element is copied; on elements that are not numbers, the
+  // operators are those of the program.
+  if (Elem->isError() || Elem->isMoveOnly()) {
     if (!Elem->isError())
       Diags.error(A->Loc, "an array assignment of elements of type " +
                               quote(Elem) +
-                              (Elem->isMoveOnly()
-                                   ? ", whose values are moved, is not "
-                                     "supported"
-                                   : " is not supported yet, but for a copy; "
-                                     "write the loop over the elements"));
+                              ", whose values are moved, is not supported");
     check(A->RHS, nullptr);
     return Ctx.getVoid();
   }
@@ -4524,11 +4523,44 @@ Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
   Elementwise.Elem = Elem;
   Elementwise.Rank = Ctx.rankValue(LD);
   Elementwise.Any = false;
+  auto SavedLeaves = std::move(Elementwise.Leaves);
+  Elementwise.Leaves.clear();
   Type *RT = check(A->RHS, Elem);
-  bool Any = Elementwise.Any;
   Elementwise.Elem = nullptr;
-  if (RT->isError())
+  // `a op= b` on elements that have no such operator in the language:
+  // `operator op=` when there is one, else `a = a op b` (plan §3.7).
+  Type *OpResult = nullptr;
+  bool UserOp = A->HasOp && !RT->isError() && needsOperatorFn(A->Op, Elem, RT);
+  if (UserOp) {
+    Type *ArrayTy = A->LHS->Ty;
+    A->LHS->Ty = Elem;
+    std::string Op = getSpelling(A->Op);
+    // The elements are written: that was checked above.
+    ElementPlace = A->LHS;
+    if (checkOperator(A->Loc, Op + "=", {A->LHS, A->RHS}, A->OpTarget,
+                      A->OpTypeArgs, /*Diagnose=*/false))
+      A->OpIsCompound = true;
+    ElementPlace = nullptr;
+    if (!A->OpIsCompound)
+      OpResult = checkOperator(A->Loc, Op, {A->LHS, A->RHS}, A->OpTarget,
+                               A->OpTypeArgs);
+    A->LHS->Ty = ArrayTy;
+  }
+  for (auto &[Leaf, ArrayTy] : llvm::reverse(Elementwise.Leaves))
+    Leaf->Ty = ArrayTy;
+  Elementwise.Leaves = std::move(SavedLeaves);
+  if (RT->isError() || (OpResult && OpResult->isError()))
     return Ctx.getVoid();
+  if (UserOp) {
+    if (OpResult && OpResult != Elem)
+      Diags.error(A->Loc, "'operator" + Twine(getSpelling(A->Op)) +
+                              "' gives a " + quote(OpResult) +
+                              ", which cannot be assigned to an element of "
+                              "type " +
+                              quote(Elem));
+    planArrayAssign(A);
+    return Ctx.getVoid();
+  }
   // `a = b` reads like the assignment of a reference in other languages.
   if (WarnArrayCopy && !IsSection && !A->HasOp &&
       ignoreParens(A->RHS)->Elementwise) {
@@ -4546,23 +4578,12 @@ Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
                                  quote(RT));
     return Ctx.getVoid();
   }
-  if (CopyOnly && Any && !ignoreParens(A->RHS)->Elementwise) {
-    Diags.error(A->RHS->Loc,
-                "an operation on arrays of elements of type " + quote(Elem) +
-                    " is not supported yet: only 'a = b' and 'a = x' are");
-    return Ctx.getVoid();
-  }
   if (A->HasOp && !isBuiltinBinary(A->Op, Elem)) {
     Diags.error(A->Loc, Twine("operator '") + getSpelling(A->Op) +
                             "=' does not apply to " + quote(Elem));
     return Ctx.getVoid();
   }
   planArrayAssign(A);
-  // Through a temporary, whose extents are as many as the rank.
-  if (LD->getRankParam() && A->Array == AssignExpr::AK_Temporary)
-    Diags.error(A->Loc, "an array assignment whose two sides may overlap "
-                        "is not supported yet when the rank is a generic "
-                        "parameter");
   return Ctx.getVoid();
 }
 
@@ -7424,7 +7445,8 @@ bool Sema::canAutoRef(const Expr *Arg, Type *Param) const {
   auto *R = dyn_cast<ReferenceType>(Param);
   if (!R || R->getPointee() != Arg->Ty)
     return false;
-  return !R->isMut() || classifyPlace(Arg) == PlaceKind::Mutable;
+  return !R->isMut() || Arg == ElementPlace ||
+         classifyPlace(Arg) == PlaceKind::Mutable;
 }
 
 /// Whether `x.f(...)` passes `&x` or `&mut x` (plan §3.7, D62): the

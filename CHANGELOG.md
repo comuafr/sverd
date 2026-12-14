@@ -1838,3 +1838,20 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Fait** : D69 (`for x in v`) passe de PROPOSITION à DÉCIDÉ dans la table §2, au §3.8 et au §13 (point 54). Les commits D67 et D68/D69 sont poussés, la suite complète étant verte sur `1ec5956` (2504 tests).
 
 **Écarts** : aucun.
+
+### Tour 104 : affectation de tableaux sur tout élément copié, recouvrement avec un rang générique
+
+**Demandé** : point 1 de la suite proposée, finir le rang générique : `v = v + w` avec `T: Numeric`, l'affectation dont les deux côtés peuvent se recouvrir, `Array::<T, R>::new`.
+
+**Fait** :
+- Une affectation de tableaux admet des éléments de tout type copié. Sur un struct ou un paramètre de type, les opérateurs sont ceux du programme ou ceux des concepts du paramètre (`y = y + a * x` avec `T: Numeric`, `a = a + b * b * 2.0` sur un struct complexe, `-a`, `a += b` par `operator+=` s'il existe, sinon `operator+`). Le rang peut être connu ou paramètre.
+- Les opérateurs sont appelés dans l'ordre du source pour chaque élément, y compris quand l'un prend ses opérandes par référence (les résultats intermédiaires passent alors par des variables du corps de la boucle).
+- Avec un rang paramètre, une affectation qui passe par un temporaire est acceptée (`[[may_alias]]` sur deux vues, `v += w` compris) : le temporaire a les extents de chaque instance.
+- Assembleur à `-O2 -march=skylake-avx512` : l'instance `f64`, rang 2, d'`axpy<T, R>` a le même nombre d'instructions vectorielles que `y = y + a * x` écrit pour `View<mut f64, 2>` (16 lignes vectorielles, 6 opérations flottantes de part et d'autre).
+- Tests : `test/exec|sema|hir/array-assign-operators.sverd`, torture `execute/array-assign-operators`, `reject/array-assign-no-operator` ; `test/sema/array-assign.sverd` et `test/sema/rank-generic.sverd` adaptés. PLAN §3.6 et §3.9, CLAUDE.md.
+
+**Écarts** :
+- `Array::<T, R>::new` n'est pas fait : la façon de donner les extents quand leur nombre est un paramètre est une décision de l'auteur, les options lui sont soumises.
+- L'extension vaut aussi pour un rang connu et pour les structs, au-delà du seul cas `T: Numeric` demandé : c'est le même mécanisme, et le §3.6 le listait en « pas encore là ».
+- Les règles suivies sont celles du §3.7 et de D39 (ordre de gauche à droite, `op=` d'abord) ; aucune décision nouvelle dans la table.
+- Restent refusés : les éléments move-only, les fonctions de `math` sur un élément qui n'est pas un nombre, les comparaisons élément par élément.

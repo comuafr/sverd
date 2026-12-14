@@ -1,0 +1,23 @@
+// An operator of the program in an array assignment is a call in the
+// nest; one that takes references has its computed operands in
+// variables first. A concept's operator is that of the language in the
+// instance.
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+struct C { re: f64 }
+fn operator+(a: C, b: C) -> C { return C { re: a.re + b.re }; }
+fn operator*(a: &C, b: &C) -> C { return C { re: a.re * b.re }; }
+
+// CHECK-LABEL: byval{{.*}}(a: View<mut C, 1>, b: View<C, 1>) -> void {
+// CHECK: (copy dst)[copy i] = {{.*}}Opl{{.*}}(copy (copy src{{.*}})[copy i], copy (copy src{{.*}})[copy i]);
+pub fn byval(a: View<mut C, 1>, b: View<C, 1>) { a = a + b; }
+
+// CHECK-LABEL: byref{{.*}}(a: View<mut C, 1>, b: View<C, 1>) -> void {
+// CHECK: let opd: C = {{.*}}Oml{{.*}}(&(copy src{{.*}})[copy i], &(copy src{{.*}})[copy i]);
+// CHECK-NEXT: (copy dst)[copy i] = {{.*}}Oml{{.*}}(&opd, &(copy src{{.*}})[copy i]);
+pub fn byref(a: View<mut C, 1>, b: View<C, 1>) { a = a * b * b; }
+
+fn axpy<T, R: isize>(y: View<mut T, R>, a: T, x: View<T, R>) where T: Numeric { y = y + a * x; }
+pub fn use2(y: View<mut f64, 2>, a: f64, x: View<f64, 2>) { axpy(y, a, x); }
+// CHECK-LABEL: axpy{{.*}}(y: View<mut f64, 2>, a: f64, x: View<f64, 2>) -> void {
+// CHECK: (copy dst)[copy [[I:i#[0-9]+]], copy [[J:i#[0-9]+]]] = (copy (copy src{{.*}})[copy [[I]], copy [[J]]] + (copy val * copy (copy src{{.*}})[copy [[I]], copy [[J]]]));

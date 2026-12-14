@@ -1,0 +1,5 @@
+// The elements of an array assignment have the operators of the program, and no other.
+// error: operator '-' is not defined for 'C' and 'C'
+struct C { re: f64 }
+fn operator+(a: C, b: C) -> C { return C { re: a.re + b.re }; }
+fn main() -> i32 { let mut a = Array::<C, 1>::new(2); a = C { re: 1.0 }; a = a - a; return 0; }

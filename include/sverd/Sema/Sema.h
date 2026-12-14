@@ -270,7 +270,13 @@ class Sema {
     /// A constant, or the parameter of a generic over the rank.
     Type *Rank = nullptr;
     bool Any = false;
+    /// The operands that are arrays, with their type: while the
+    /// right-hand side is checked they have that of an element.
+    std::vector<std::pair<Expr *, Type *>> Leaves;
   } Elementwise;
+  /// The left-hand side of an array assignment with `op=` while its
+  /// operator is chosen: it stands for an element, which is written.
+  const Expr *ElementPlace = nullptr;
   bool isElementwiseOp(const Expr *E);
   Type *checkArrayAssign(AssignExpr *A, Type *LT, bool Section);
   void planArrayAssign(AssignExpr *A);

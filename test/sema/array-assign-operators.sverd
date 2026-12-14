@@ -1,0 +1,18 @@
+// Array assignments on elements that are not numbers of the language: operators of the program and of concepts.
+// RUN: %sverdc --verify %s
+
+struct C { re: f64, im: f64 }
+fn operator+(a: C, b: C) -> C { return C { re: a.re + b.re, im: a.im + b.im }; } // expected-note {{candidate: fn(C, C) -> C}}
+fn norm(a: C, b: C) -> f64 { return a.re; }
+fn operator*(a: C, b: C) -> f64 { return a.re * b.re; }
+struct M { p: *mut i32 }
+fn drop(m: &mut M) { }
+fn f1(a: View<mut C, 1>, b: View<C, 1>) { a = a - b; } // expected-error {{operator '-' is not defined for 'C' and 'C'}}
+fn f2(a: View<mut C, 1>, b: View<C, 1>) { a = a * b; } // expected-error {{expected 'C', the type of the elements, found 'f64'}}
+fn f3(a: View<mut C, 1>, b: View<C, 1>) { a *= b; } // expected-error {{'operator*' gives a 'f64', which cannot be assigned to an element of type 'C'}}
+fn f4(a: View<mut C, 1>, b: View<C, 1>) { a = sqrt(b); } // expected-error {{'sqrt' expects a floating-point argument, got 'C'}}
+fn f5<T>(a: View<mut T, 1>, b: View<T, 1>) where T: Copy { a = a + b; } // expected-error {{operator '+' does not apply to 'T'}}
+fn f6(a: View<mut M, 1>, b: View<M, 1>) { a = b; } // expected-error 2 {{elements of type 'M' are not supported yet}} expected-error {{an array assignment of elements of type 'M', whose values are moved, is not supported}}
+fn f7(a: View<C, 1>, b: View<C, 1>) { a += b; } // expected-error {{cannot assign to the elements of a 'View<C, 1>'; it needs a 'View<mut C, 1>'}}
+fn f8<T>(a: View<mut T, 1>, b: View<T, 1>) where T: Numeric { a = a + 1.0; } // expected-error {{no overload of 'operator+' accepts arguments (T, f64)}} expected-note 0+ {{candidate}}
+fn main() -> i32 { return 0; }

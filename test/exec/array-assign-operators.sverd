@@ -1,0 +1,83 @@
+// An array assignment whose elements are not numbers of the language
+// (plan §3.6): the operators are those of the program, or those a
+// concept requires of a type parameter. And, with a rank that is a
+// parameter, an assignment that goes through a temporary.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct C { re: f64, im: f64 }
+fn operator+(a: C, b: C) -> C { return C { re: a.re + b.re, im: a.im + b.im }; }
+fn operator*(a: &C, b: &C) -> C { return C { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }; }
+fn operator*(a: C, k: f64) -> C { return C { re: a.re * k, im: a.im * k }; }
+fn operator-(a: C) -> C { return C { re: -a.re, im: -a.im }; }
+
+// `op=` is `operator op=` when there is one.
+struct V { x: f64 }
+fn operator+(a: V, b: V) -> V { return V { x: a.x + b.x }; }
+fn operator+=(a: &mut V, b: V) { a.x = a.x + b.x + 100.0; }
+
+// The operators are evaluated in the order of the source.
+struct L { n: i32 }
+fn operator+(a: L, b: L) -> L { unsafe { printf("+ "); } return L { n: a.n + b.n }; }
+fn operator*(a: &L, b: &L) -> L { unsafe { printf("* "); } return L { n: a.n * b.n }; }
+fn operator-(a: L) -> L { unsafe { printf("neg "); } return L { n: -a.n }; }
+
+fn add<T, R: isize>(v: View<mut T, R>, w: View<T, R>) where T: Numeric { v = v + w * w; }
+fn acc<T, R: isize>(v: View<mut T, R>, w: View<T, R>) where T: Numeric { v += w; v *= v; }
+fn shift<T, R: isize>(a: &mut Array<T, R>, x: T) where T: Numeric { *a = *a + x; }
+fn over<R: isize>([[may_alias]] v: View<mut f64, R>, [[may_alias]] w: View<mut f64, R>) { v = w * 2.0; }
+fn over_op<R: isize>([[may_alias]] v: View<mut f64, R>, [[may_alias]] w: View<mut f64, R>) { v += w; }
+
+fn main() -> i32 {
+    let mut a = Array::<C, 2>::new(2, 3);
+    let mut b = Array::<C, 2>::new(2, 3);
+    a = C { re: 1.0, im: 2.0 };
+    b = C { re: 0.5, im: -1.0 };
+    a = a + b * b * 2.0;
+    a += -b;
+    a[.., 1] = a[.., 0] * b[.., 2];
+    // CHECK: -1 1 0.5 1.5
+    unsafe { printf("%g %g %g %g\n", a[1, 0].re, a[1, 0].im, a[1, 1].re, a[1, 1].im); }
+
+    let mut u = Array::<V, 1>::new(4);
+    u = V { x: 1.0 };
+    u += u;
+    u[1..4] += u[0..3];
+    // CHECK: 102 304 304 304
+    unsafe { printf("%g %g %g %g\n", u[0].x, u[1].x, u[2].x, u[3].x); }
+
+    let mut l = Array::<L, 1>::new(1);
+    let mut m = Array::<L, 1>::new(1);
+    l = L { n: 2 };
+    m = L { n: 3 };
+    l = -l + l * m + (m + m) * (-l);
+    // CHECK: neg * + + neg * + -8
+    unsafe { printf("%d\n", l[0].n); }
+
+    let mut f = Array::<f64, 2>::new(2, 2);
+    let mut g = Array::<f64, 2>::new(2, 2);
+    let mut n = Array::<i32, 3>::new(2, 2, 2);
+    let mut k = Array::<i32, 3>::new(2, 2, 2);
+    f = 1.0; g = 3.0; n = 2; k = 5;
+    add(f, g); acc(f, g); shift(&mut g, 0.5);
+    add(n, k); acc(n, k);
+    // CHECK: 169 3.5 1024
+    unsafe { printf("%g %g %d\n", f[1, 1], g[0, 1], n[1, 1, 1]); }
+
+    // Two views of the same array, which the function was told may
+    // overlap: the values read are those before the assignment.
+    let mut h = Array::<f64, 1>::new(4);
+    let mut q = Array::<f64, 2>::new(3, 2);
+    for i in 0..4 { h[i] = i as f64; }
+    for j in 0..2, i in 0..3 { q[i, j] = (i + 10 * j) as f64; }
+    unsafe {
+        over(h[1..4], h[0..3]);
+        over_op(q[1..3, ..], q[0..2, ..]);
+    }
+    // CHECK: 0 0 2 4 | 0 1 3 10 21 23
+    unsafe { printf("%g %g %g %g | %g %g %g %g %g %g\n", h[0], h[1], h[2], h[3], q[0, 0], q[1, 0], q[2, 0], q[0, 1], q[1, 1], q[2, 1]); }
+    return 0;
+}
