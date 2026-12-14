@@ -1617,3 +1617,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Aucun connu.
+
+### Tour 88 : D62, D63 et D64 tranchés
+
+**Demandé** : « oui aux trois choix ; continue avec ce qui reste de M3 ».
+
+**Fait** :
+- D62 (receveur emprunté), D63 (destructeur d'un struct générique) et D64 (opérateur générique) passent de PROPOSITION à DÉCIDÉ dans la table §2 ; les points 46 à 48 du §13 portent la date et la réponse.
+
+**Écarts** :
+- Aucun. La suite de M3 est dans les tours suivants.
