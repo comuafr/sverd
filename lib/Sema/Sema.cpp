@@ -247,9 +247,8 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
   if (It == TypeScope.end() || It->second->isValueParam()) {
     if (It != TypeScope.end())
       Diags.error(T->Loc, "'" + T->Name + "' is a value parameter, not a type");
-    else if (lookupNamedType(T->Name))
-      Diags.error(T->Loc, "the associated type of a type that is not a type "
-                          "parameter is not supported yet");
+    else if (Type *X = lookupNamedType(T->Name))
+      return resolveAssocOf(T, X);
     else
       Diags.error(T->Loc, "unknown type '" + T->Name + "'");
     return Ctx.getError();
@@ -283,6 +282,103 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
               "no associated type '" + T->Member + "' among what " +
                   (All.empty() ? "'" + T->Name + "', which has no concept, has"
                                : "the concepts of '" + T->Name + "' declare"));
+  return Ctx.getError();
+}
+
+/// `f64::Real`: what the impl of a concept for \p X gives for the
+/// associated type (plan §3.9).
+Type *Sema::resolveAssocOf(const TypeRepr *T, Type *X) {
+  if (X->isError())
+    return X;
+  if (const std::vector<Type *> *Args = nullptr;
+      X->isDependent() || (ASTContext::instanceOf(X, Args) && !Args)) {
+    Diags.error(T->Loc, "the associated type of a generic type is not "
+                        "supported yet");
+    return Ctx.getError();
+  }
+  if (!AssocOf.insert({X, T->Member}).second) {
+    Diags.error(T->Loc,
+                "'" + T->Name + "::" + T->Member + "' is defined by itself");
+    return Ctx.getError();
+  }
+  struct Leave {
+    Sema &S;
+    std::pair<Type *, llvm::StringRef> Key;
+    ~Leave() { S.AssocOf.erase(Key); }
+  } L{*this, {X, T->Member}};
+  Type *Found = nullptr;
+  llvm::StringRef In;
+  bool Named = false;
+  auto Take = [&](llvm::StringRef C, Type *Ty) {
+    if (Found && In != C) {
+      Diags.error(T->MemberLoc, "'" + T->Name + "::" + T->Member +
+                                    "' is ambiguous: '" + In + "' and '" + C +
+                                    "' both have an associated type '" +
+                                    T->Member + "'");
+      Found = Ctx.getError();
+      return;
+    }
+    Found = Ty;
+    In = C;
+  };
+  if (ImplTypesKnown) {
+    for (ConceptDecl *C : Unit->Concepts)
+      for (size_t I = 0; I != C->AssocTypes.size(); ++I) {
+        if (C->AssocTypes[I].Name != T->Member)
+          continue;
+        Named = true;
+        if (Found && Found->isError())
+          continue;
+        auto Given = Ctx.AssocTypes.find({C, X});
+        if (Given != Ctx.AssocTypes.end() && I < Given->second.size()) {
+          Take(C->Name, Given->second[I]);
+          continue;
+        }
+        // An impl for every type, or for the instances of a generic.
+        TypeMap Map;
+        const ConceptImplDecl *GI = Ctx.genericImplFor(C, X, Map);
+        std::string Why;
+        SourceLoc WhyLoc;
+        if (GI && I < GI->AssocGiven.size() && satisfies(X, C, Why, WhyLoc))
+          Take(C->Name, Ctx.substitute(GI->AssocGiven[I], Map));
+      }
+  } else {
+    // In a signature or a field, before the impls are declared: the impl
+    // is found by what it writes.
+    for (ConceptImplDecl *I : Unit->ConceptImpls) {
+      if (I->isGeneric() || I->ForRepr->K != TypeRepr::Named ||
+          I->ForRepr->Name != T->Name)
+        continue;
+      for (const ConceptImplDecl::Associated &A : I->AssocTypes) {
+        if (A.Name != T->Member)
+          continue;
+        Named = true;
+        ModuleScope InModule(*this, I->Module);
+        // The concepts may not be declared yet: the name stands for one.
+        if (lookupNamedType(T->Name) != X || (Found && Found->isError()))
+          continue;
+        Take(I->ConceptRepr->Name, resolveType(A.Repr));
+      }
+    }
+    if (!Found)
+      for (ConceptDecl *C : Unit->Concepts)
+        for (const ConceptDecl::Associated &A : C->AssocTypes)
+          Named |= A.Name == T->Member;
+  }
+  if (Found)
+    return Found;
+  if (!Named)
+    Diags.error(T->MemberLoc,
+                "no concept has an associated type '" + T->Member + "'");
+  else if (ImplTypesKnown)
+    Diags.error(T->MemberLoc, "no impl of a concept for " + quote(X) +
+                                  " gives a type '" + T->Member + "'");
+  else
+    Diags.error(T->MemberLoc,
+                "no impl of a concept for " + quote(X) + " gives a type '" +
+                    T->Member +
+                    "' (in a signature or a field, that of a generic impl "
+                    "is not supported yet)");
   return Ctx.getError();
 }
 
@@ -4784,6 +4880,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     I->AssocGiven = Assoc;
     Ctx.AssocTypes[{C, I->ForTy}] = std::move(Assoc);
   }
+  ImplTypesKnown = true;
   // One impl per type: that of every instance of a struct leaves no room
   // for that of one of them.
   for (ConceptImplDecl *I : TU.ConceptImpls) {
@@ -7374,7 +7471,10 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
                   Twine(isa<EnumType>(T) ? "no variant '" : "no function '") +
                       Path->Name +
                       (isa<EnumType>(T) ? "' in enum '" : "' in an impl of '") +
-                      Path->Qualifier + "'");
+                      (Path->QualRepr && Path->QualRepr->K == TypeRepr::Assoc
+                           ? T->str()
+                           : Path->Qualifier.str()) +
+                      "'");
       return CheckArgsOnly();
     }
     if (Path->QualRepr)

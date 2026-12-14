@@ -1,0 +1,34 @@
+// `f64::Real`: the associated type of a type that is not a parameter
+// (plan §3.9), and what is refused.
+// RUN: %sverdc --verify %s
+
+concept A<T> { type R; type Only; }
+concept B<T> { type R; }
+struct S { x: i32 }
+struct G<T> { x: T }
+enum E { One, Two }
+impl A<i32> for i32 { type R = i64; type Only = u8; }
+impl B<i32> for i32 { type R = i8; }
+impl A<S> for S { type R = f64; type Only = S; }
+impl A<E> for E { type R = E; type Only = i32; }
+impl A<f64> for f64 { type R = f64::R; type Only = i32; } // expected-error {{'f64::R' is defined by itself}}
+
+struct Holds { a: S::R, b: E::R, c: i32::Only }
+struct Bad { a: i32::R } // expected-error {{'i32::R' is ambiguous: 'A' and 'B' both have an associated type 'R'}}
+
+fn ok(x: S::R, y: S::Only) -> E::R { return E::One; }
+fn amb(x: i32::R) {} // expected-error {{'i32::R' is ambiguous: 'A' and 'B' both have an associated type 'R'}}
+fn none(x: u8::R) {} // expected-error {{no impl of a concept for 'u8' gives a type 'R' (in a signature or a field, that of a generic impl is not supported yet)}}
+fn gen<T>(x: G::R) {} // expected-error {{the associated type of a generic type is not supported yet}}
+fn unknown(x: Nope::R) {} // expected-error {{unknown type 'Nope'}}
+
+fn main() -> i32 {
+    let a: S::R = 1.5;
+    let b: i32::Only = 255;
+    let c: S::R = 1; // expected-error {{expected 'f64', found 'isize'}}
+    let d: i32::R = 1; // expected-error {{'i32::R' is ambiguous: 'A' and 'B' both have an associated type 'R'}}
+    let e: u8::R = 1; // expected-error {{no impl of a concept for 'u8' gives a type 'R'}}
+    let f: S::Nope = 1; // expected-error {{no concept has an associated type 'Nope'}}
+    let g: i32::Only = 256; // expected-error {{does not fit}}
+    return 0;
+}

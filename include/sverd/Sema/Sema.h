@@ -173,6 +173,7 @@ class Sema {
   /// types and those of the concepts it requires.
   ConceptDecl *CurConcept = nullptr;
   Type *resolveAssoc(const TypeRepr *T);
+  Type *resolveAssocOf(const TypeRepr *T, Type *X);
   void conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
                       bool &Copy) const;
   void bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc);
@@ -369,6 +370,10 @@ class Sema {
   /// once they are.
   std::vector<std::pair<SourceLoc, Type *>> PendingElements;
   bool MoveOnlyKnown = false;
+  /// Whether the associated types of every impl are known.
+  bool ImplTypesKnown = false;
+  /// The `X::Name` being resolved, for one defined by itself.
+  std::set<std::pair<Type *, llvm::StringRef>> AssocOf;
   bool checkElementType(SourceLoc Loc, Type *Elem);
   Type *checkArrayNew(CallExpr *E, PathExpr *Path);
   Type *checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,

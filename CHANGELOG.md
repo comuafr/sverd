@@ -1627,3 +1627,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Aucun. La suite de M3 est dans les tours suivants.
+
+### Tour 89 : type associé d'un type concret (`f64::Real`)
+
+**Demandé** : « continue avec ce qui reste de M3 ».
+
+**Fait** :
+- `f64::Real`, `C64::Real` : le type qu'un `impl` de concept donne à un type qui n'est pas un paramètre, dans un champ, une signature, un corps, un autre `impl`, `sizeof`, et entre modules avec `--build-dir`. Ambiguïté signalée quand deux concepts donnent ce nom au même type ; `type R = f64::R;` dans l'`impl` même est refusé (« defined by itself »).
+- Tests : `test/sema/assoc-type-concrete.sverd`, `test/exec/assoc-type-concrete.sverd`, torture `execute/gen-assoc-type-concrete`, `modules/gen-assoc-type-concrete`, `reject/gen-assoc-type-concrete` ; `test/sema/concepts-assoc.sverd` adapté.
+
+**Écarts** :
+- Le type se nomme d'un seul mot : `Pair<i32>::Real` et `mod::Cx::Real` restent refusés.
+- Dans un champ ou une signature, seul un `impl` non générique est vu (les `impl` ne sont déclarés qu'après les signatures) : le type associé donné par `impl<T> C<T> for T` n'y est pas trouvé, il l'est dans les corps.
+- `f64::Real::zero()` n'est pas appelable : une fonction d'un `impl` de concept n'est candidate d'aucun appel sur un type concret (`f64::zero()` non plus), règle existante.

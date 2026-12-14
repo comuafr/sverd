@@ -1,0 +1,8 @@
+pub concept Cplx<T> { type Real: Numeric; fn re(x: T) -> T::Real; }
+pub struct C64 { pub r: f64, pub i: f64 }
+pub struct C32 { pub r: f32, pub i: f32 }
+impl Cplx<C64> for C64 { type Real = f64; fn re(x: C64) -> f64 { return x.r; } }
+impl Cplx<C32> for C32 { type Real = f32; fn re(x: C32) -> f32 { return x.r; } }
+pub struct Stats { pub mean: C64::Real, pub low: C32::Real }
+pub fn norm2(z: C64) -> C64::Real { return z.r * z.r + z.i * z.i; }
+pub fn stats(z: C64, w: C32) -> Stats { return Stats { mean: norm2(z) / 2.0, low: w.r + w.i }; }

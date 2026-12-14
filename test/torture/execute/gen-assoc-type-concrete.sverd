@@ -1,0 +1,37 @@
+// the associated type of a concrete type, C64::Real, in fields, signatures and bodies.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Cplx<T> { type Real: Numeric; fn re(x: T) -> T::Real; }
+struct C64 { r: f64, i: f64 }
+struct C32 { r: f32, i: f32 }
+impl Cplx<f64> for f64 { type Real = f64; fn re(x: f64) -> f64 { return x; } }
+impl Cplx<C64> for C64 { type Real = f64; fn re(x: C64) -> f64 { return x.r; } }
+impl Cplx<C32> for C32 { type Real = f32; fn re(x: C32) -> f32 { return x.r; } }
+
+// An impl for every type gives one too.
+concept Wide<T> { type Acc; }
+impl<T> Wide<T> for T where T: Copy { type Acc = i64; }
+
+// One associated type written with another.
+concept Half<T> { type Small; }
+impl Half<C64> for C64 { type Small = C32::Real; }
+
+struct Stats { mean: C64::Real, low: C32::Real }
+
+fn norm2(z: C64) -> C64::Real { return z.r * z.r + z.i * z.i; }
+fn scale(x: C32::Real, k: C32::Real) -> C32::Real { return x * k; }
+fn real_of<T>(x: T) -> T::Real where T: Cplx { return re(x); }
+
+fn main() -> i32 {
+    let a: f64::Real = 2.5;
+    let n: C64::Real = norm2(C64 { r: 3.0, i: 4.0 });
+    let s = Stats { mean: n / 2.0, low: scale(1.5 as f32, 2.0 as f32) };
+    let acc: i32::Acc = 1 << 40;
+    let sm: C64::Small = 0.25 as f32;
+    let r: C64::Real = real_of(C64 { r: 7.0, i: 0.0 });
+    let xs: [2]C32::Real = [1.0 as f32, 2.0 as f32];
+    unsafe { printf("%g %g %g %g\n", a, n, s.mean, s.low as f64); }
+    unsafe { printf("%ld %g %g %g\n", acc, sm as f64, r, (xs[0] + xs[1]) as f64); }
+    unsafe { printf("%ld %ld\n", sizeof(C64::Real), sizeof(C32::Real)); }
+    return 0;
+}

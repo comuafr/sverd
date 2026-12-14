@@ -1,0 +1,14 @@
+// C64::Real, the associated type of a type of another module, in its interface and here.
+import cx;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn half(x: C64::Real) -> C64::Real { return x / 2.0; }
+fn widen(x: C32::Real) -> C64::Real { return x as f64; }
+fn real_of<T>(x: T) -> T::Real where T: Cplx { return re(x); }
+fn main() -> i32 {
+    let n: C64::Real = cx::norm2(C64 { r: 3.0, i: 4.0 });
+    let s = cx::stats(C64 { r: 1.0, i: 1.0 }, C32 { r: 0.5 as f32, i: 0.25 as f32 });
+    let low: C32::Real = s.low;
+    let r: C32::Real = real_of(C32 { r: 9.0 as f32, i: 0.0 as f32 });
+    unsafe { printf("%g %g %g %g %g\n", n, half(n), s.mean, widen(low), widen(r)); }
+    return 0;
+}

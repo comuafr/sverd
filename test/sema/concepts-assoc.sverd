@@ -67,7 +67,7 @@ fn ok() {
 // Declarations.
 concept Dup<T> { type A; type A; } // expected-error {{the associated type 'A' is already in the concept}} expected-note {{previous one is here}}
 concept Sub<T> requires Scalar<T> { fn h(x: T) -> T::Nope; } // expected-error {{no associated type 'Nope' among what the concepts of 'T' declare}}
-concept Out<T> { fn f(x: T) -> U::X; fn k(x: T) -> f64::Real; } // expected-error {{unknown type 'U'}} expected-error {{the associated type of a type that is not a type parameter is not supported yet}}
+concept Out<T> { fn f(x: T) -> U::X; fn k(x: T) -> f64::Real; } // expected-error {{unknown type 'U'}} expected-error {{no impl of a concept for 'f64' gives a type 'Real' (in a signature or a field, that of a generic impl is not supported yet)}}
 concept Two<T> { type Real; fn g(x: T) -> T::Real; }
 fn amb<T>(x: T) -> T::Real where T: Scalar, T: Two { return abs(x); } // expected-error {{'T::Real' is ambiguous: 'Scalar' and 'Two' both have an associated type 'Real'}}
 fn none<T>(x: T) -> T::Real { return x; } // expected-error {{no associated type 'Real' among what 'T', which has no concept, has}}
