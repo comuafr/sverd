@@ -1714,3 +1714,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - D52 était DÉCIDÉ pour les structs et enums : c'est une extension, notée « à confirmer » au point 38 du §13.
 - Restent refusés dans un motif : une taille calculée (`[N + 1]T`), un type de fonction.
 - Dans le corps d'un générique, `total(&x.b)` sur un `[2]T` n'appelle pas l'`impl` des tableaux (seules les exigences des paramètres s'appellent directement) : il faut passer par un générique contraint (`sum(&x.b)`). Limite déjà là pour `Pair<T>`.
+
+### Tour 95 : état de M3 dans le README
+
+**Demandé** : « continue avec ce qui reste de M3 ».
+
+**Fait** :
+- La ligne M3 du `README.md` cite ce qui est arrivé depuis le tour 78 (D62 à D65, et les levées de « not supported yet » des tours 89 à 94).
+
+**Écarts** :
+- Restent au §3.9, non commencés : concept à plusieurs paramètres, rang d'une vue qui dépend d'un paramètre (`View<T, R>`), paramètre de valeur d'un autre type qu'`isize`, type associé contraint par un concept qui a des types associés, `sizeof` d'un struct dans le type d'un champ, opérateur générique comme exigence d'un concept, contrainte `fn(...)` sur un struct, sur un opérateur générique ou sur un destructeur générique. Les deux premiers demandent des choix de conception qui reviennent à l'auteur (le plan ne dit pas leur sémantique).
