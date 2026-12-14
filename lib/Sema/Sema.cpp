@@ -5407,11 +5407,25 @@ std::vector<FunctionDecl *> Sema::slotsNamed(llvm::StringRef Name,
   for (const auto &[N, TP] : TypeScope) {
     if (Of && TP != Of)
       continue;
-    for (FunctionDecl *S : Env.slots(TP))
-      if (S->Name == Name && (!Self || S->SlotSelf == Self) &&
-          isAssociated(S->SlotConcept->Requirements[S->SlotIndex]) ==
+    for (FunctionDecl *S : Env.slots(TP)) {
+      if (S->Name != Name || (Self && S->SlotSelf != Self) ||
+          isAssociated(S->SlotConcept->Requirements[S->SlotIndex]) !=
               Associated)
+        continue;
+      // Required twice, once as a `const fn` (`Numeric` and
+      // `ConstNumeric`, D65): the `const fn` does for both.
+      bool Twin = false;
+      for (FunctionDecl *&E : Result)
+        if (E->SlotSelf == S->SlotSelf && E->Ty == S->Ty &&
+            E->Generics.empty() && S->Generics.empty() &&
+            E->IsConst != S->IsConst) {
+          if (S->IsConst)
+            E = S;
+          Twin = true;
+        }
+      if (!Twin)
         Result.push_back(S);
+    }
   }
   return Result;
 }

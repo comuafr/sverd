@@ -1738,3 +1738,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Conséquence à trancher, inscrite OUVERT au §13 (point 50) : `Numeric` et `Zero` du prélude n'ont pas d'exigence `const fn`, donc une `const fn` générique ne peut pas écrire `x + x` sous `where T: Numeric`. Je ne les ai pas changés : cela obligerait tout type du programme qui satisfait `Numeric` à des opérateurs `const fn`.
 - Le contrôle à l'évaluation (témoin non `const`) reste dans le `Cloner` comme garde, il n'est plus atteignable par un programme accepté.
+
+### Tour 97 : `ConstZero` et `ConstNumeric` dans le prélude
+
+**Demandé** : « oui pousse; point 50 : (c); puis 4 et 1 ».
+
+**Fait** :
+- `cdbb45e` poussé.
+- Point 50 tranché (c) : le prélude déclare `ConstZero` et `ConstNumeric`, jumeaux de `Zero` et `Numeric` aux exigences `const fn`, avec les `impl` de `ConstZero` pour les douze types numériques. `const fn twice<T>(x: T) -> T where T: ConstNumeric` s'écrit.
+- Avec `where T: Numeric, T: ConstNumeric`, `x + x` et `T::zero()` ne sont plus ambigus : de deux exigences jumelles, celle qui est `const fn` vaut pour les deux.
+- Tests : `test/sema/const-numeric.sverd`, `test/exec/const-numeric.sverd`, torture `execute/gen-const-numeric`.
+
+**Écarts** :
+- Les jumeaux sont indépendants : un paramètre `T: ConstNumeric` ne satisfait pas `Numeric`, et un type du programme qui veut les deux écrit `zero` deux fois (`impl Zero`, `impl ConstZero`).

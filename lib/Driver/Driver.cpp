@@ -153,6 +153,23 @@ impl Zero<u16> for u16 { [[pure]] fn zero() -> u16 { return 0; } }
 impl Zero<u32> for u32 { [[pure]] fn zero() -> u32 { return 0; } }
 impl Zero<u64> for u64 { [[pure]] fn zero() -> u64 { return 0; } }
 impl Zero<usize> for usize { [[pure]] fn zero() -> usize { return 0; } }
+pub concept ConstZero<T> { const fn zero() -> T; }
+pub concept ConstNumeric<T> requires Copy<T>, ConstZero<T> {
+    const fn operator+(a: T, b: T) -> T;
+    const fn operator*(a: T, b: T) -> T;
+}
+impl ConstZero<f64> for f64 { [[pure]] const fn zero() -> f64 { return 0.0; } }
+impl ConstZero<f32> for f32 { [[pure]] const fn zero() -> f32 { return 0.0; } }
+impl ConstZero<i8> for i8 { [[pure]] const fn zero() -> i8 { return 0; } }
+impl ConstZero<i16> for i16 { [[pure]] const fn zero() -> i16 { return 0; } }
+impl ConstZero<i32> for i32 { [[pure]] const fn zero() -> i32 { return 0; } }
+impl ConstZero<i64> for i64 { [[pure]] const fn zero() -> i64 { return 0; } }
+impl ConstZero<isize> for isize { [[pure]] const fn zero() -> isize { return 0; } }
+impl ConstZero<u8> for u8 { [[pure]] const fn zero() -> u8 { return 0; } }
+impl ConstZero<u16> for u16 { [[pure]] const fn zero() -> u16 { return 0; } }
+impl ConstZero<u32> for u32 { [[pure]] const fn zero() -> u32 { return 0; } }
+impl ConstZero<u64> for u64 { [[pure]] const fn zero() -> u64 { return 0; } }
+impl ConstZero<usize> for usize { [[pure]] const fn zero() -> usize { return 0; } }
 )sverd";
 
 const char *const Usage =

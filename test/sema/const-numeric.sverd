@@ -1,0 +1,18 @@
+// `ConstNumeric` and `ConstZero` of the prelude (D65): who satisfies them.
+// RUN: %sverdc --verify %s
+
+const fn twice<T>(x: T) -> T where T: ConstNumeric { return x + x + T::zero(); } // expected-note 2 {{the constraint is here}}
+const fn no<T>(x: T) -> T where T: Numeric { return x + x; } // expected-error {{cannot call 'operator+' in a const fn: 'Numeric' does not require it as a 'const fn'}}
+
+struct A { x: i32 }
+impl ConstZero<A> for A { const fn zero() -> A { return A { x: 0 }; } }
+fn operator+(a: A, b: A) -> A { return a; } // expected-note {{'operator+(A, A) -> A' is required as a 'const fn', and this one is not}}
+const fn operator*(a: A, b: A) -> A { return a; }
+struct B { x: i32 }
+impl ConstZero<B> for B { fn zero() -> B { return B { x: 0 }; } } // expected-error {{'ConstZero' requires 'zero' as a 'const fn'}}
+
+const OK: i32 = twice(2);
+const F: f32 = twice(1.5 as f32);
+const NA: A = twice(A { x: 1 }); // expected-error {{'A' does not satisfy 'T: ConstNumeric', which 'twice' requires}}
+const NB: bool = twice(true); // expected-error {{'bool' does not satisfy 'T: ConstNumeric', which 'twice' requires}}
+fn main() -> i32 { return 0; }

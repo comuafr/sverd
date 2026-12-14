@@ -1,0 +1,34 @@
+// ConstZero and ConstNumeric of the prelude: generic const fns on numbers and on a type of the program.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+const fn twice<T>(x: T) -> T where T: ConstNumeric { return x + x; }
+const fn dot<T, N: isize>(a: [N]T, b: [N]T) -> T where T: ConstNumeric {
+    let mut s = T::zero();
+    for i in 0..N { s = s + a[i] * b[i]; }
+    return s;
+}
+
+// A type of the program: `const fn` operators, and both zeros to be a
+// `Numeric` too.
+struct V2 { x: i32, y: i32 }
+impl ConstZero<V2> for V2 { const fn zero() -> V2 { return V2 { x: 0, y: 0 }; } }
+impl Zero<V2> for V2 { fn zero() -> V2 { return V2 { x: 0, y: 0 }; } }
+const fn operator+(a: V2, b: V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; }
+const fn operator*(a: V2, b: V2) -> V2 { return V2 { x: a.x * b.x, y: a.y * b.y }; }
+
+fn plain<T>(x: T) -> T where T: Numeric { return x + x + T::zero(); }
+// With both, the `const fn` requirement stands for its twin.
+fn both<T>(x: T) -> T where T: Numeric, T: ConstNumeric { return x + x * x + T::zero(); }
+
+const N: isize = twice(4);
+const D: f64 = dot([1.0, 2.0], [3.0, 4.0]);
+const V: V2 = dot([V2 { x: 1, y: 2 }, V2 { x: 3, y: 4 }], [V2 { x: 5, y: 6 }, V2 { x: 7, y: 8 }]);
+const U: u8 = twice(100 as u8);
+
+fn main() -> i32 {
+    let v = plain(V2 { x: 5, y: 6 });
+    let w = both(V2 { x: 2, y: 3 });
+    unsafe { printf("%ld %g %d %d %d\n", N, D, V.x, V.y, U as i32); }
+    unsafe { printf("%d %d %d %d %d %g\n", v.x, v.y, w.x, w.y, both(3), plain(1.5)); }
+    return 0;
+}
