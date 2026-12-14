@@ -1640,3 +1640,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Le type se nomme d'un seul mot : `Pair<i32>::Real` et `mod::Cx::Real` restent refusés.
 - Dans un champ ou une signature, seul un `impl` non générique est vu (les `impl` ne sont déclarés qu'après les signatures) : le type associé donné par `impl<T> C<T> for T` n'y est pas trouvé, il l'est dans les corps.
 - `f64::Real::zero()` n'est pas appelable : une fonction d'un `impl` de concept n'est candidate d'aucun appel sur un type concret (`f64::zero()` non plus), règle existante.
+
+### Tour 90 : clause `where` sur une exigence générique
+
+**Demandé** : « continue avec ce qui reste de M3 ».
+
+**Fait** :
+- Une exigence générique peut contraindre ses paramètres propres : `fn fold<R>(x: &T, init: R) -> R where R: Numeric;`. L'appel dans un générique vérifie la contrainte ; le témoin (fonction d'un `impl`, d'un `impl` générique, ou fonction libre) peut demander moins, pas plus (« asks more of 'R' than the requirement »).
+- La fonction d'un `impl` de concept peut donc porter une contrainte sur ses paramètres propres, ce qui était refusé.
+- D60 et le point 44 du §13 complétés (e), toujours en PROPOSITION.
+- Tests : `test/sema/concept-requirement-where.sverd`, `test/exec/concept-requirement-where.sverd`, torture `execute/gen-requirement-where`, `modules/gen-requirement-where`, `reject/gen-requirement-where` ; `test/sema/concept-generic-requirement.sverd` et `concepts.sverd` adaptés.
+
+**Écarts** :
+- Pas de condition sur une valeur ni de `fn(...)` dans cette clause.
+- Quand l'appel d'une exigence échoue sur la contrainte, le message est « no overload of 'fold' accepts... » sans dire laquelle.
+- Une fonction libre qui demande plus que l'exigence est ignorée comme témoin sans note qui l'explique (« there is no 'fold<R>(...)' »).

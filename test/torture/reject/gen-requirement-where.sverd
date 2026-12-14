@@ -1,0 +1,6 @@
+// the function of an impl asks more of its own parameter than the requirement does.
+// error: 'fold' asks more of 'R' than the requirement of 'Fold' does
+concept Fold<T> { fn fold<R>(x: &T, r: R) -> R where R: Zero; }
+struct V { a: i32 }
+impl Fold<V> for V { fn fold<R>(x: &V, r: R) -> R where R: Numeric { return r; } }
+fn main() -> i32 { return 0; }

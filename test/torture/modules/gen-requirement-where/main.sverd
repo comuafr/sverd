@@ -1,0 +1,12 @@
+// A concept of another module whose generic requirement has a where clause: witnesses there and here.
+import acc;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct W { k: f64 }
+fn fold<R>(x: &W, init: R) -> R where R: Copy { return init; }
+fn through<T, R>(x: &T, r: R) -> R where T: Fold, R: Numeric { return fold(x, r) + r; }
+fn main() -> i32 {
+    let v = V3 { a: 1, b: 2, c: 3 };
+    let w = W { k: 0.5 };
+    unsafe { printf("%g %g %d %g\n", acc::total(&v), acc::total(&w), through(&v, 2), through(&w, 2.5)); }
+    return 0;
+}

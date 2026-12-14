@@ -1,0 +1,10 @@
+pub concept Fold<T> {
+    fn fold<R>(x: &T, init: R) -> R where R: Numeric;
+}
+pub struct V3 { pub a: i32, pub b: i32, pub c: i32 }
+impl Fold<V3> for V3 {
+    fn fold<R>(x: &V3, init: R) -> R where R: Numeric { return init + init * init; }
+}
+pub fn total<T>(x: &T) -> f64 where T: Fold {
+    return fold(x, 1.5) + (fold(x, 3) as f64);
+}

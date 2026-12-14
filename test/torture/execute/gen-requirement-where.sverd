@@ -1,0 +1,48 @@
+// a generic requirement with a where clause on its own parameters: impl, free functions that ask less, generic impl.
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Fold<T> {
+    fn fold<R>(x: &T, init: R) -> R where R: Numeric;
+    fn pick<R, S>(x: &T, a: R, b: S) -> R where R: Copy, S: Copy;
+}
+
+// By an impl, with the same constraint.
+struct V3 { a: i32, b: i32, c: i32 }
+impl Fold<V3> for V3 {
+    fn fold<R>(x: &V3, init: R) -> R where R: Numeric { return init + init * init; }
+    fn pick<R, S>(x: &V3, a: R, b: S) -> R where R: Copy, S: Copy { let c = b; return a; }
+}
+
+// By free functions, which ask less: `Copy` where `Numeric` is asked,
+// nothing where `Copy` is.
+struct W { k: f64 }
+fn fold<R>(x: &W, init: R) -> R where R: Copy { let twice = init; return twice; }
+fn pick<R, S>(x: &W, a: R, b: S) -> R { return a; }
+
+// By a generic impl: its own parameter, then those of the requirement.
+struct Pair<U> { a: U, b: U }
+impl<U> Fold<Pair<U>> for Pair<U> where U: Numeric {
+    fn fold<R>(x: &Pair<U>, init: R) -> R where R: Numeric { return init + init; }
+    fn pick<R, S>(x: &Pair<U>, a: R, b: S) -> R where R: Copy { return a; }
+}
+
+fn total<T>(x: &T) -> f64 where T: Fold {
+    return fold(x, 1.5) + (fold(x, 3) as f64);
+}
+
+// The constraint of the requirement holds for a parameter that has it.
+fn through<T, R>(x: &T, r: R) -> R where T: Fold, R: Numeric {
+    return fold(x, r) + pick(x, r, 7);
+}
+
+fn nested<U>(p: &Pair<U>) -> i64 where U: Numeric { return through(p, 20 as i64); }
+
+fn main() -> i32 {
+    let v = V3 { a: 1, b: 2, c: 3 };
+    let w = W { k: 0.5 };
+    let p = Pair::<i8> { a: 1, b: 2 };
+    unsafe { printf("%g %g %g\n", total(&v), total(&w), total(&p)); }
+    unsafe { printf("%d %g %ld\n", through(&v, 2), through(&w, 2.0), nested(&p)); }
+    return 0;
+}

@@ -1,0 +1,41 @@
+// The `where` clause of a generic requirement (plan §3.9, D60): what it
+// may say, what a witness may ask, and what a call must give.
+// RUN: %sverdc --verify %s
+
+concept Fold<T> { fn fold<R>(x: &T, r: R) -> R where R: Zero; } // expected-note {{the requirement is here}} expected-note {{there is no 'fold<R>(&W, R) -> R'}} expected-note 2 {{candidate: fn(&T, R) -> R}}
+concept C1<T> { fn f<R>(x: T, r: R) where T: Zero; } // expected-error {{what 'T' must satisfy is written after the name of the concept: 'concept C1<T> requires ...'}}
+concept C2<T> { fn f<N: isize>(x: T) where N > 0; } // expected-error {{a condition on a value in the 'where' clause of a requirement is not supported yet}}
+concept C3<T> { fn f(x: T) where U: Zero; } // expected-error {{'U' is not a type parameter of the requirement 'f'}}
+concept C4<T> { fn f<R>(x: T, r: R) where R: fn(i32) -> i32; } // expected-error {{a 'fn' constraint on a requirement is not supported yet}}
+concept C5<T> { fn f<R>(x: T, r: R) where R: Nope; } // expected-error {{unknown concept 'Nope'}}
+concept C6<T> { fn f<R>(x: T, r: R) where R: Copy, R: Copy; } // expected-error {{'R' already has the 'Copy' constraint}}
+
+// An impl whose function asks more than the requirement.
+struct V { a: i32 }
+impl Fold<V> for V { fn fold<R>(x: &V, r: R) -> R where R: Numeric { return r; } } // expected-error {{'fold' asks more of 'R' than the requirement of 'Fold' does}}
+// A free function that asks more is not a witness.
+struct W { a: i32 }
+fn fold<R>(x: &W, r: R) -> R where R: Numeric { return r; } // expected-note 2 {{candidate: fn(&W, R) -> R}}
+// One that asks less, or the same, is.
+struct X { a: i32 }
+fn fold<R>(x: &X, r: R) -> R { return r; } // expected-note 2 {{candidate: fn(&X, R) -> R}}
+struct Y { a: i32 }
+impl Fold<Y> for Y { fn fold<R>(x: &Y, r: R) -> R where R: Zero { return R::zero(); } }
+
+struct NotZ { x: i32 }
+fn calls<T, U>(x: &T, u: U) where T: Fold {
+    let a = fold(x, 1.5);
+    let b = fold(x, NotZ { x: 1 }); // expected-error {{no overload of 'fold' accepts arguments (&T, NotZ)}}
+    let c = fold(x, u); // expected-error {{no overload of 'fold' accepts arguments (&T, U)}}
+}
+fn has<T>(x: &T) where T: Fold {} // expected-note {{the constraint is here}}
+
+fn main() -> i32 {
+    let w = W { a: 1 };
+    let x = X { a: 1 };
+    let y = Y { a: 1 };
+    has(&w); // expected-error {{'W' does not satisfy 'T: Fold', which 'has' requires}}
+    has(&x);
+    has(&y);
+    return 0;
+}

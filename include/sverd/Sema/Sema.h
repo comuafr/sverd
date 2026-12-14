@@ -174,6 +174,7 @@ class Sema {
   ConceptDecl *CurConcept = nullptr;
   Type *resolveAssoc(const TypeRepr *T);
   Type *resolveAssocOf(const TypeRepr *T, Type *X);
+  bool asksNoMore(const TypeParamType *Mine, const TypeParamType *Req) const;
   void conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
                       bool &Copy) const;
   void bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc);
