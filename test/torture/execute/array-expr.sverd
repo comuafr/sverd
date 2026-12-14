@@ -1,0 +1,35 @@
+// array expressions as the value of a let or a return, and bit operations element by element.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct C { re: f64, im: f64 }
+fn operator+(a: C, b: C) -> C { return C { re: a.re + b.re, im: a.im + b.im }; }
+fn operator*(a: &C, k: f64) -> C { return C { re: a.re * k, im: a.im * k }; }
+fn axpy<T, R: isize>(a: T, x: View<T, R>, y: View<T, R>) -> Array<T, R> where T: Numeric { return a * x + y; }
+fn twice<R: isize>(v: View<f64, R>) -> f64 { let t = 2.0 * v; let mut s = 0.0; for x in t { s = s + x; } return s; }
+fn make(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); a = 1.0; return a; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(2, 3);
+    let mut b = Array::<f64, 2>::new(2, 3);
+    a = 1.5; b = 2.0;
+    let r = a + 2.0 * b;
+    let s: Array<f64, 2> = -(r) / 2.0 + sqrt(a[.., ..]);
+    let col = r[.., 1] * b[.., 2];
+    let p = axpy(3.0, a, b);
+    unsafe { printf("%g %ld %ld | %g | %g %ld | %g %g\n", r[1, 2], r.extent(0), r.extent(1), s[0, 0], col[1], col.len(), p[1, 1], twice(a)); }
+
+    let mut n = Array::<i32, 1>::new(4);
+    for i in 0..4 { n[i] = (i + 1) as i32; }
+    let m = (n << 2) | n & 1 ^ ~n % 3;
+    let q = axpy(2, n, n);
+    // Elements that have the operators of the program.
+    let mut c = Array::<C, 1>::new(2);
+    c = C { re: 1.0, im: 2.0 };
+    let d = c + c * 2.0;
+    let e0 = make(3);
+    let e = e0 + e0 * 4.0;
+    // No array among the operands: the value it is anywhere else.
+    let k = 2.0 * 3.0;
+    n &= 6;
+    n[0..2] <<= n[2..4];
+    unsafe { printf("%d %d | %g %g | %g %ld | %g | %d %d %d %d\n", m[3], q[2], d[1].re, d[1].im, e[2], e.len(), k, n[0], n[1], n[2], n[3]); }
+    return 0;
+}

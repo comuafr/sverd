@@ -644,6 +644,13 @@ class Lowering {
 
   hir::Expr *lowerValue(const Expr *E) {
     SourceLoc Loc = E->Loc;
+    // An expression on arrays (D71): the array is made and filled ahead
+    // of the statement, and is the value.
+    if (E->MakesArray) {
+      hir::Local *Made = nullptr;
+      lowerArrayAssign(E->MakesArray, Loc, &Made);
+      return Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(Made, Loc), Loc);
+    }
     switch (E->getKind()) {
     case Expr::EK_IntLit:
       return Ctx.make<hir::IntLitExpr>(cast<IntLitExpr>(E)->Value, E->Ty, Loc);
@@ -884,7 +891,11 @@ class Lowering {
   /// operations of the right-hand side are fused in it. The operands are
   /// evaluated once, ahead of the nest: views for the arrays, values for
   /// the rest. Sema chose the order of the visit, or a temporary.
-  hir::Stmt *lowerArrayAssign(const AssignExpr *A, SourceLoc Loc) {
+  /// With \p Made, the left-hand side is a new array, which takes the
+  /// extents of the first array of the right-hand side: the statements
+  /// go ahead of the current one, and \p Made is that array.
+  hir::Stmt *lowerArrayAssign(const AssignExpr *A, SourceLoc Loc,
+                              hir::Local **Made = nullptr) {
     auto *LD = cast<DescriptorType>(A->LHS->Ty);
     Type *Elem = LD->getElement();
     unsigned Rank = LD->getRank();
@@ -914,7 +925,9 @@ class Lowering {
             ? A->LHS->Ty
             : Ctx.getViewOf(Elem, /*Mut=*/true, RankTy, ViewLayout::ColMajor);
     hir::Local *Dst = makeTemp("dst", DstTy);
-    Stmts.push_back(Ctx.make<hir::LetStmt>(Dst, lowerView(A->LHS, DstTy), Loc));
+    if (!Made)
+      Stmts.push_back(
+          Ctx.make<hir::LetStmt>(Dst, lowerView(A->LHS, DstTy), Loc));
 
     // The operands, in the order of the source.
     std::map<const Expr *, hir::Local *> Operands;
@@ -925,7 +938,7 @@ class Lowering {
         case Expr::EK_Paren:
           return Collect(cast<ParenExpr>(E)->Sub);
         case Expr::EK_Unary:
-          if (cast<UnaryExpr>(E)->Op == UnaryOp::Neg)
+          if (cast<UnaryExpr>(E)->Op != UnaryOp::Not)
             return Collect(cast<UnaryExpr>(E)->Sub);
           break;
         case Expr::EK_Binary:
@@ -952,15 +965,34 @@ class Lowering {
         Operands[E] = L;
         return;
       }
-      Type *Ty = E->Ty;
+      Type *Ty = stripReferences(E->Ty);
       if (!isa<ViewType>(Ty))
-        Ty = Ctx.getViewOf(Elem, /*Mut=*/false, RankTy, ViewLayout::ColMajor);
+        Ty = Ctx.getViewOf(cast<DescriptorType>(Ty)->getElement(),
+                           /*Mut=*/false, RankTy, ViewLayout::ColMajor);
       hir::Local *L = makeTemp("src", Ty);
       Stmts.push_back(Ctx.make<hir::LetStmt>(L, lowerView(E, Ty), E->Loc));
       Operands[E] = L;
       Arrays.push_back(L);
     };
     Collect(A->RHS);
+    if (Made) {
+      hir::Local *New = makeTemp("array", A->LHS->Ty);
+      New->Mutable = true;
+      std::vector<hir::Expr *> Extents;
+      for (unsigned D = 0; D != Rank; ++D)
+        Extents.push_back(Extent(Arrays[0], D));
+      if (RankParam)
+        Extents.push_back(EachDim(Arrays[0]));
+      Stmts.push_back(Ctx.make<hir::LetStmt>(
+          New, Ctx.make<hir::ArrayNewExpr>(std::move(Extents), New->Ty, Loc),
+          Loc));
+      Stmts.push_back(Ctx.make<hir::LetStmt>(
+          Dst,
+          Ctx.make<hir::ViewOfExpr>(Ctx.make<hir::LocalExpr>(New, Loc), DstTy,
+                                    Loc),
+          Loc));
+      *Made = New;
+    }
 
     auto DifferentExtents = [&](hir::Expr *Differ) -> hir::Stmt * {
       hir::Expr *Message = Ctx.make<hir::StringLitExpr>(
@@ -1003,8 +1035,9 @@ class Lowering {
       std::vector<hir::Expr *> Is;
       for (hir::Local *I : Idx)
         Is.push_back(Read(I));
-      auto *El = Ctx.make<hir::ElementExpr>(Base, std::move(Is),
-                                            /*Checked=*/false, Elem, Loc);
+      auto *El = Ctx.make<hir::ElementExpr>(
+          Base, std::move(Is), /*Checked=*/false,
+          cast<DescriptorType>(Base->Ty)->getElement(), Loc);
       El->NestIndices = RankParam != nullptr;
       return El;
     };
@@ -1124,8 +1157,9 @@ class Lowering {
         hir::Expr *Sub = Value(U->Sub, Idx);
         if (U->OpTarget)
           return Call(U->OpTarget, U->OpTypeArgs, {Sub}, E->Loc);
-        auto *N = Ctx.make<hir::UnaryExpr>(UnaryOp::Neg, Sub, E->Loc);
-        N->Checked = Opts.Checks && Sub->Ty->isSignedInteger();
+        auto *N = Ctx.make<hir::UnaryExpr>(U->Op, Sub, E->Loc);
+        N->Checked =
+            Opts.Checks && U->Op == UnaryOp::Neg && Sub->Ty->isSignedInteger();
         return N;
       }
       case Expr::EK_Binary: {
@@ -1148,8 +1182,9 @@ class Lowering {
         for (const Expr *Arg : C->Args)
           Args.push_back(Held(Value(Arg, Idx)));
         {
+          Type *Ty = Made ? Args[0]->Ty : Elem;
           auto *Mx =
-              Ctx.make<hir::MathExpr>(C->Math, std::move(Args), Elem, E->Loc);
+              Ctx.make<hir::MathExpr>(C->Math, std::move(Args), Ty, E->Loc);
           Mx->Checked = Opts.Checks && C->Math == MathFn::Abs;
           return Mx;
         }
@@ -1221,12 +1256,11 @@ class Lowering {
           },
           A->Array == AssignExpr::AK_Backward ? int(A->ArrayDim) : -1);
     }
+    if (Made) {
+      Ahead.insert(Ahead.end(), Stmts.begin(), Stmts.end());
+      return nullptr;
+    }
     return Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc);
-  }
-
-  static bool isElementOp(BinaryOp Op) {
-    return Op == BinaryOp::Add || Op == BinaryOp::Sub || Op == BinaryOp::Mul ||
-           Op == BinaryOp::Div;
   }
 
   /// `assert(c)` is `if !c { panic("assertion failed"); }`.

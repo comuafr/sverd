@@ -1,0 +1,16 @@
+// `let r = a + 2.0 * b;` (D71): the array is made with the extents of
+// the first operand, then filled by the nest of an assignment.
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+pub fn f(a: View<f64, 2>, b: View<f64, 2>) -> Array<f64, 2> {
+    let r = a + 2.0 * b;
+    return r;
+}
+// CHECK-LABEL: (a: View<f64, 2>, b: View<f64, 2>) -> Array<f64, 2> {
+// CHECK: let [[A:src[#0-9]*]]: View<f64, 2> = copy a;
+// CHECK: let [[B:src[#0-9]*]]: View<f64, 2> = copy b;
+// CHECK: let mut [[NEW:array[#0-9]*]]: Array<f64, 2> = Array<f64, 2>::new(extent(copy [[A]], 0isize), extent(copy [[A]], 1isize));
+// CHECK: for
+// CHECK-NEXT: for
+// CHECK-NEXT: (copy dst{{.*}})[{{.*}}] = (copy (copy [[A]])[{{.*}}] + (2f64 * copy (copy [[B]])[{{.*}}]));
+// CHECK: let r: Array<f64, 2> = move [[NEW]];

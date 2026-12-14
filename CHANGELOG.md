@@ -1869,3 +1869,21 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Détails choisis sans l'auteur, notés au point 55 : l'élément de `v` est quelconque (`Array::<i32, R>::like(v)` d'une vue de `f64`), `like` vaut aussi pour un rang connu, `v` doit être nommé (un tableau temporaire est refusé), `like` est refusé dans une `const fn`.
+
+### Tour 106 : expressions de tableaux comme valeur (D71), opérateurs sur les bits élément par élément
+
+**Demandé** : option B (une expression de tableaux seulement là où le résultat a un nom, `let` et `return`) ; comparaisons élément par élément dans un tour à part ; les opérateurs sur les bits dans le même tour ; pousser le tour 105 quand la suite est verte.
+
+**Fait** :
+- Tour 105 poussé (suite complète verte, 2513 tests).
+- `let r = a + 2.0 * b;` et `return a * x + y;` créent un `Array` aux extents du premier opérande tableau, rempli par un seul nid (le même que celui d'une affectation, lu dans le HIR ; vectorisé à `-O2 -march=skylake-avx512`). Rang connu ou paramètre, opérateurs du langage, du programme ou d'un concept.
+- Ailleurs (argument d'appel, opérande d'autre chose), l'expression est refusée avec un message qui dit où elle est admise.
+- `& | ^ << >>`, `~` et `%` s'appliquent élément par élément, dans une affectation (`n &= 6`, `n[0..2] <<= n[2..4]`) comme dans une valeur.
+- D71 DÉCIDÉ (table §2 ; §13, point 56 ; §3.6), CLAUDE.md, README.
+- Tests : `test/exec|sema|hir/array-expr.sverd`, torture `execute/array-expr`, `panic/array-expr-extents`, `reject/arr-expr-argument` (qui remplace `arr-expr-array-let`, devenu valide) ; `test/sema/array-assign.sverd` et `rebind.sverd` adaptés.
+
+**Écarts** :
+- `%` ajouté aux opérateurs élément par élément : il n'était pas demandé, il va avec l'arithmétique.
+- Détails choisis sans l'auteur, notés au point 56 : chaque opérande tableau a son propre type d'élément (même rang exigé) ; un opérande tableau doit être nommé (`make(3) * 2.0` refusé) ; un opérateur que le programme définit sur des tableaux ou des vues garde la priorité.
+- `let v: View<f64, 1> = a + b` est refusé (le tableau créé n'aurait pas de nom).
+- Le message de panic d'extents différents reste celui de l'affectation (« the arrays of an assignment have different extents »).

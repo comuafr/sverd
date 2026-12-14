@@ -270,6 +270,10 @@ class Sema {
     /// A constant, or the parameter of a generic over the rank.
     Type *Rank = nullptr;
     bool Any = false;
+    /// The value of a `let` or a `return` (D71): the arrays give the rank
+    /// and each has its own element type; there is no left-hand side.
+    bool Infer = false;
+    bool active() const { return Elem || Infer; }
     /// The operands that are arrays, with their type: while the
     /// right-hand side is checked they have that of an element.
     std::vector<std::pair<Expr *, Type *>> Leaves;
@@ -278,6 +282,12 @@ class Sema {
   /// operator is chosen: it stands for an element, which is written.
   const Expr *ElementPlace = nullptr;
   bool isElementwiseOp(const Expr *E);
+  /// The value of the `let` or the `return` being checked, which may be
+  /// an expression on arrays (D71).
+  const Expr *ArrayValueRoot = nullptr;
+  bool mayMakeArray(const Expr *E);
+  bool misplacedArrayExpr(const Expr *E, llvm::StringRef Op, Type *T);
+  Type *checkArrayValue(Expr *E, Type *Hint);
   Type *checkArrayAssign(AssignExpr *A, Type *LT, bool Section);
   void planArrayAssign(AssignExpr *A);
   struct TryScope;

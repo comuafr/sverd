@@ -1,0 +1,4 @@
+// An array expression makes an array only where it gets a name: not in an argument (3.6, D71)
+// error: an expression on arrays makes a new array, which needs a name
+fn first(v: View<f64, 1>) -> f64 { return v[0]; }
+fn main() -> i32 { let a = Array::<f64, 1>::new(3); let b = first(a + a); return 0; }

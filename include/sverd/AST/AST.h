@@ -32,6 +32,10 @@ class LambdaExpr;
 class ConstDecl;
 
 enum class UnaryOp { Neg, Not, BitNot };
+enum class BinaryOp;
+/// Whether \p Op applies element by element in an expression on arrays
+/// (plan §3.6): the arithmetic and the operations on bits.
+bool isElementOp(BinaryOp Op);
 enum class BinaryOp {
   Mul,
   Div,
@@ -146,6 +150,9 @@ public:
   /// Set by Sema: an array or a view whose elements are the operands of
   /// an element-wise assignment; its type stays the one of the array.
   bool Elementwise = false;
+  /// Set by Sema on the value of a `let` or a `return` that makes an
+  /// array (D71): the assignment of the expression to that array.
+  class AssignExpr *MakesArray = nullptr;
   Type *Ty = nullptr;
 
   Expr(Kind K, SourceLoc Loc) : K(K), Loc(Loc) {}

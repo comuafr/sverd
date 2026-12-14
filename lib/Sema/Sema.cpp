@@ -2782,9 +2782,11 @@ void Sema::checkStmt(Stmt *S) {
                           "supported yet");
       V->Ty = Declared ? Declared : Ctx.getError();
     } else if (Declared) {
+      ArrayValueRoot = V->Init;
       expectType(V->Init, Declared);
       V->Ty = Declared;
     } else {
+      ArrayValueRoot = V->Init;
       V->Ty = check(V->Init, nullptr);
       if (V->Ty->isVoid()) {
         Diags.error(V->Init->Loc, "initializer has no value");
@@ -2827,6 +2829,7 @@ void Sema::checkStmt(Stmt *S) {
       Diags.error(R->Value->Loc,
                   "function '" + CurFn->Name + "' does not return a value");
     } else {
+      ArrayValueRoot = R->Value;
       expectType(R->Value, Ret);
     }
     Tries.finish(R->Value);
@@ -3524,12 +3527,9 @@ bool Sema::isElementwiseOp(const Expr *E) {
   case Expr::EK_Paren:
     return true;
   case Expr::EK_Unary:
-    return cast<UnaryExpr>(E)->Op == UnaryOp::Neg;
-  case Expr::EK_Binary: {
-    BinaryOp Op = cast<BinaryExpr>(E)->Op;
-    return Op == BinaryOp::Add || Op == BinaryOp::Sub || Op == BinaryOp::Mul ||
-           Op == BinaryOp::Div;
-  }
+    return cast<UnaryExpr>(E)->Op != UnaryOp::Not;
+  case Expr::EK_Binary:
+    return isElementOp(cast<BinaryExpr>(E)->Op);
   case Expr::EK_Call: {
     auto *N = dyn_cast<NameExpr>(cast<CallExpr>(E)->Callee);
     if (!N || !N->TypeArgs.empty() || lookupVar(N->Name) ||
@@ -3548,17 +3548,115 @@ bool Sema::isElementwiseOp(const Expr *E) {
   }
 }
 
+/// Whether \p E, the value of a `let` or of a `return`, is checked as an
+/// expression on arrays (D71): operations that apply element by element,
+/// none of them an operator the program defines on arrays or views.
+bool Sema::mayMakeArray(const Expr *E) {
+  const Expr *Root = ignoreParens(E);
+  if (isa<ParenExpr>(Root) || !isElementwiseOp(Root))
+    return false;
+  auto OnArrays = [&](llvm::StringRef Op) {
+    for (const FunctionDecl *F :
+         visibleFunctions(Ctx.intern(("operator" + Op).str())))
+      for (const VarDecl *P : F->Params)
+        if (P->Ty && isa<DescriptorType>(stripReferences(P->Ty)))
+          return true;
+    return false;
+  };
+  std::function<bool(const Expr *)> Plain = [&](const Expr *X) {
+    if (!isElementwiseOp(X))
+      return true;
+    if (const auto *P = dyn_cast<ParenExpr>(X))
+      return Plain(P->Sub);
+    if (const auto *U = dyn_cast<UnaryExpr>(X))
+      return !OnArrays(U->Op == UnaryOp::Neg ? "-" : "~") && Plain(U->Sub);
+    if (const auto *B = dyn_cast<BinaryExpr>(X))
+      return !OnArrays(getSpelling(B->Op)) && Plain(B->LHS) && Plain(B->RHS);
+    for (const Expr *A : cast<CallExpr>(X)->Args)
+      if (!Plain(A))
+        return false;
+    return true;
+  };
+  return Plain(Root);
+}
+
+/// `let r = a + 2.0 * b;`, `return a + b;` (plan §3.6, D71): the
+/// operands that are arrays count for their elements, and the value is a
+/// new array of what the expression gives, with their rank. With no array
+/// among the operands, the expression is the one it is anywhere else.
+Type *Sema::checkArrayValue(Expr *E, Type *Hint) {
+  auto Saved = std::move(Elementwise);
+  Elementwise = {};
+  Elementwise.Infer = true;
+  auto *HA = Hint ? dyn_cast<HeapArrayType>(Hint) : nullptr;
+  Type *RT = check(E, HA ? HA->getElement() : Hint);
+  auto Mine = std::move(Elementwise);
+  Elementwise = std::move(Saved);
+  for (auto &[Leaf, ArrayTy] : llvm::reverse(Mine.Leaves))
+    Leaf->Ty = ArrayTy;
+  if (!Mine.Any || RT->isError())
+    return RT;
+  if (inConst()) {
+    Diags.error(E->Loc, Twine("an expression on arrays is not supported in ") +
+                            constContext());
+    return E->Ty = Ctx.getError();
+  }
+  if (RT->isVoid() || RT->isMoveOnly() || RT->isReference() ||
+      isa<DescriptorType>(RT)) {
+    Diags.error(E->Loc, "an expression on arrays makes an array of what it "
+                        "gives for each element, and a " +
+                            quote(RT) + " is not copied");
+    return E->Ty = Ctx.getError();
+  }
+  Type *ArrayTy = Ctx.getHeapArrayOf(RT, Mine.Rank);
+  // What the lowering reads: the assignment of the expression to the
+  // array it makes.
+  auto *Dst = Ctx.make<NameExpr>(E->Loc, "array");
+  Dst->Ty = ArrayTy;
+  auto *A = Ctx.make<AssignExpr>(E->Loc, Dst, E);
+  A->Ty = Ctx.getVoid();
+  A->Array = AssignExpr::AK_Forward;
+  E->MakesArray = A;
+  return E->Ty = ArrayTy;
+}
+
 Type *Sema::check(Expr *E, Type *Hint) {
-  if (Elementwise.Elem && !isElementwiseOp(E)) {
+  if (E == ArrayValueRoot) {
+    ArrayValueRoot = nullptr;
+    if (!Elementwise.active() && mayMakeArray(E))
+      return checkArrayValue(E, Hint);
+  }
+  if (Elementwise.active() && !isElementwiseOp(E)) {
     // An operand: checked as anywhere else, then an array of the right
     // shape stands for its elements.
-    auto Saved = Elementwise;
-    Elementwise.Elem = nullptr;
+    auto Saved = std::move(Elementwise);
+    Elementwise = {};
     Type *T = check(E, Hint);
-    Elementwise = Saved;
+    Elementwise = std::move(Saved);
     auto *D = dyn_cast<DescriptorType>(stripReferences(T));
     if (!D)
       return T;
+    // In a value, the first array gives the rank, and each its elements.
+    if (Elementwise.Infer) {
+      if (!Elementwise.Rank)
+        Elementwise.Rank = Ctx.rankValue(D);
+      if (Ctx.rankValue(D) != Elementwise.Rank) {
+        Diags.error(E->Loc, "expected an array or a view of rank " +
+                                Elementwise.Rank->str() +
+                                ", like the operands before it, found " +
+                                quote(T));
+        return Ctx.getError();
+      }
+      if (isa<HeapArrayType>(T) && classifyPlace(E) == PlaceKind::NotPlace) {
+        Diags.error(E->Loc, "an operand of an expression on arrays cannot "
+                            "be a temporary array: give it a name first");
+        return Ctx.getError();
+      }
+      E->Elementwise = true;
+      Elementwise.Any = true;
+      Elementwise.Leaves.push_back({E, E->Ty});
+      return E->Ty = D->getElement();
+    }
     if (D->getElement() != Elementwise.Elem ||
         Ctx.rankValue(D) != Elementwise.Rank) {
       Diags.error(E->Loc, "expected an array or a view of rank " +
@@ -3950,10 +4048,32 @@ Type *Sema::checkBinary(BinaryExpr *E, Type *Hint) {
     LT = check(E->LHS, Hint);
     RT = check(E->RHS, LT);
   }
+  if (isElementOp(E->Op) && !LT->isError() && !RT->isError() &&
+      (misplacedArrayExpr(E, getSpelling(E->Op), LT) ||
+       misplacedArrayExpr(E, getSpelling(E->Op), RT)))
+    return Ctx.getError();
   if (needsOperatorFn(E->Op, LT, RT))
     return checkOperator(E->Loc, getSpelling(E->Op), {E->LHS, E->RHS},
                          E->OpTarget, E->OpTypeArgs);
   return checkBinaryOperands(E->Loc, E->Op, LT, RT);
+}
+
+/// An operation on an array or a view where no array can be made (D71):
+/// an argument, an operand of something else. Unless the program has
+/// that operator on arrays.
+bool Sema::misplacedArrayExpr(const Expr *E, llvm::StringRef Op, Type *T) {
+  if (!isa<DescriptorType>(stripReferences(T)))
+    return false;
+  for (const FunctionDecl *F :
+       visibleFunctions(Ctx.intern(("operator" + Op).str())))
+    for (const VarDecl *P : F->Params)
+      if (P->Ty && isa<DescriptorType>(stripReferences(P->Ty)))
+        return false;
+  Diags.error(E->Loc, "an expression on arrays makes a new array, which "
+                      "needs a name: it is the value of a 'let' or of a "
+                      "'return', or the right-hand side of an assignment "
+                      "to an array");
+  return true;
 }
 
 Type *Sema::checkImpl(Expr *E, Type *Hint) {
@@ -4169,6 +4289,8 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
       T = check(U->Sub, U->Op == UnaryOp::Not ? Ctx.getBool() : Hint);
     if (T->isError())
       return T;
+    if (U->Op != UnaryOp::Not && misplacedArrayExpr(E, getSpelling(U->Op), T))
+      return Ctx.getError();
     if (isUserOperand(T))
       return checkOperator(E->Loc, getSpelling(U->Op), {U->Sub}, U->OpTarget,
                            U->OpTypeArgs);

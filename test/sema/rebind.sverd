@@ -29,7 +29,7 @@ fn f(x: View<mut f64, 1>, y: View<f64, 1>, n: isize, h: &mut Holder) { // expect
     v => 1.0; // expected-error {{expected 'View<f64, 1>', found 'f64'}}
     m => y; // expected-error {{expected 'View<mut f64, 1>', found 'View<f64, 1>'}}
     v[..] => y; // expected-error {{cannot assign to an expression that is not a place}}
-    v => y + y; // expected-error {{operator '+' is not defined for 'View<f64, 1>' and 'View<f64, 1>'}}
+    v => y + y; // expected-error {{an expression on arrays makes a new array, which needs a name: it is the value of a 'let' or of a 'return', or the right-hand side of an assignment to an array}}
 
     // Copies of elements.
     m = y; // expected-warning {{this assignment copies every element of the right-hand side}} expected-note {{write the left-hand side with '[..]' to say so, or use '=>' for the view to designate the same elements}}

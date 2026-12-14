@@ -1,0 +1,8 @@
+// The arrays of an expression that makes an array have the same extents.
+fn main() -> i32 {
+    let a = Array::<f64, 2>::new(2, 3);
+    let b = Array::<f64, 2>::new(2, 4);
+    let c = a + b;
+    return c.len() as i32;
+}
+// panic: the arrays of an assignment have different extents
