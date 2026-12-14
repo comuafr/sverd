@@ -176,6 +176,16 @@ class Sema {
   Type *resolveAssoc(const TypeRepr *T);
   Type *resolveAssocOf(const TypeRepr *T, Type *X);
   bool asksNoMore(const TypeParamType *Mine, const TypeParamType *Req) const;
+  FunctionDecl *slotFor(ConceptDecl *C, Type *X, size_t I);
+  bool witnessNeedsSlot(const ConceptDecl *C, Type *X, size_t I) const;
+  std::vector<FunctionDecl *> requirementsFor(CallExpr *E, llvm::StringRef Name,
+                                              bool &Failed, bool All = false);
+  std::vector<FunctionDecl *> associatedFor(Type *X, llvm::StringRef Name,
+                                            SourceLoc Loc);
+  std::map<std::tuple<const ConceptDecl *, Type *, size_t>, FunctionDecl *>
+      TypeSlots;
+  /// The call whose arguments requirementsFor checked to find a type.
+  const CallExpr *PreChecked = nullptr;
   void conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
                       bool &Copy) const;
   void bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc);

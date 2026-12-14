@@ -1751,3 +1751,19 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Les jumeaux sont indépendants : un paramètre `T: ConstNumeric` ne satisfait pas `Numeric`, et un type du programme qui veut les deux écrit `zero` deux fois (`impl Zero`, `impl ConstZero`).
+
+### Tour 98 : une exigence s'appelle sur un type connu (D66)
+
+**Demandé** : le point 4 de la proposition : `f64::zero()` n'était pas appelable sur un type concret, et dans un générique `total(&x.b)` sur un `[2]T` n'atteignait pas l'`impl` des tableaux.
+
+**Fait** :
+- `X::nom(...)` appelle l'exigence qu'un concept satisfait par `X` lui donne : `f64::zero()`, `V2::unit()`, `Duo::<f64>::unit()`, `C64::Real::zero()`.
+- `total(&v)` appelle l'exigence quand le type de `v` satisfait le concept par un `impl`, pour un type connu comme pour un type fait des paramètres d'un générique (`[2]T`, `Pair<T>`), où le témoin est celui de chaque instance. Entre modules et avec `--build-dir`.
+- Une fonction du programme de même nom et de même signature passe avant : `torture/execute/gen-impl-vs-free` (l'appel direct voit la fonction libre, le générique l'`impl`) garde son résultat. La première version de ce tour le rendait ambigu ; la suite complète l'a montré.
+- D66 en PROPOSITION (§13, point 51) ; la phrase du §3.9 qui disait ces fonctions appelables « qu'à travers le concept » est réécrite.
+- Tests : `test/sema/concept-requirement-call.sverd`, `test/exec/concept-requirement-call.sverd`, torture `execute/gen-requirement-call`, `modules/gen-requirement-call` ; `test/sema/concepts-impl.sverd` adapté (`Q::zero()` n'est plus une erreur).
+
+**Écarts** :
+- Cela change une règle écrite du plan (D27, précisions) : demandé par l'auteur, mais les cinq choix du point 51 sont les miens.
+- Pas encore : une exigence générique appelée ainsi, `v.total()`, `tot::total(&v)` par le chemin d'un module.
+- Quand un concept a une exigence du nom appelé, les arguments simples (variable, champ, élément) sont vérifiés une fois d'avance pour connaître le type ; s'ils ne désignent aucun `impl`, l'appel est vérifié comme avant.

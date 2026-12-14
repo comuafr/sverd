@@ -1,0 +1,57 @@
+// A requirement of a concept called on a type that satisfies it through
+// an impl (D66; plan §3.9): `total(&v)`, `V2::unit()`, `f64::zero()`, and
+// in a generic on a type made of its parameters.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Total<T> { fn total(x: &T) -> f64; fn unit() -> T; }
+struct V2 { x: f64, y: f64 }
+impl Total<V2> for V2 {
+    fn total(v: &V2) -> f64 { return v.x + v.y; }
+    fn unit() -> V2 { return V2 { x: 1.0, y: 1.0 }; }
+}
+impl Total<f64> for f64 { fn total(x: &f64) -> f64 { return *x; } fn unit() -> f64 { return 1.0; } }
+impl<T, N: isize> Total<[N]T> for [N]T where T: Total, T: Copy {
+    fn total(x: &[N]T) -> f64 {
+        let mut s = 0.0;
+        for i in 0..N { s = s + total(&x[i]); }
+        return s;
+    }
+    fn unit() -> [N]T { return [T::unit(); N]; }
+}
+// In a generic impl, the requirement on a field whose type is made of
+// the parameter: the impl of arrays, known in each instance.
+struct Duo<T> { a: T, b: [2]T }
+impl<T> Total<Duo<T>> for Duo<T> where T: Total, T: Copy {
+    fn total(d: &Duo<T>) -> f64 { return total(&d.a) + total(&d.b); }
+    fn unit() -> Duo<T> { return Duo::<T> { a: T::unit(), b: [T::unit(); 2] }; }
+}
+fn pairs<U>(d: &Duo<U>, e: &[3]Duo<U>) -> f64 where U: Total, U: Copy { return total(d) + total(e); }
+
+// A function of the program with the name passes first for its type.
+struct W { k: f64 }
+fn total(w: &W) -> f64 { return w.k * 100.0; }
+
+// The associated type of a type, and what its concepts require.
+concept Cplx<T> { type Real: Numeric; fn re(x: T) -> T::Real; }
+impl Cplx<V2> for V2 { type Real = f64; fn re(v: V2) -> f64 { return v.x; } }
+
+fn main() -> i32 {
+    let v = V2 { x: 1.0, y: 2.0 };
+    let a = [v, v];
+    let d = Duo::<V2> { a: v, b: a };
+    let u = V2::unit();
+    let w = Duo::<f64>::unit();
+    let k: [4]f64 = [1.0, 2.0, 3.0, 4.0];
+    let ds = [d, d, d];
+    let wk = W { k: 2.5 };
+    // CHECK: 3 6 9 2 3 10 36
+    unsafe { printf("%g %g %g %g %g %g %g\n", total(&v), total(&a), total(&d), total(&u), total(&w), total(&k), pairs(&d, &ds)); }
+    let z = f64::zero() + i32::zero() as f64 + V2::Real::zero() + f64::unit();
+    // CHECK: 1 1 250
+    unsafe { printf("%g %g %g\n", z, re(v), total(&wk)); }
+    return 0;
+}

@@ -5395,6 +5395,169 @@ void Sema::makeSlots(TypeParamType *Owner, Type *Self, ConceptDecl *D,
   }
 }
 
+/// The requirement \p I of \p C as a function on the type \p X, which
+/// satisfies the concept: what a call names when it is not on a type
+/// parameter (D66). Null when the signature cannot be written for \p X.
+FunctionDecl *Sema::slotFor(ConceptDecl *C, Type *X, size_t I) {
+  auto Key = std::make_tuple(static_cast<const ConceptDecl *>(C), X, I);
+  if (auto It = TypeSlots.find(Key); It != TypeSlots.end())
+    return It->second;
+  FunctionDecl *&Slot = TypeSlots[Key];
+  const FunctionDecl *R = C->Requirements[I];
+  TypeMap Map;
+  Map[C->Generics[0].Ty] = X;
+  Type *Ty = Ctx.substitute(R->Ty, Map);
+  if (Ctx.findInvalidType(Ty) != "" || Ty->isError())
+    return nullptr;
+  for (Type *P : cast<FunctionType>(Ty)->getParams())
+    if (P->isError())
+      return nullptr;
+  if (cast<FunctionType>(Ty)->getResult()->isError())
+    return nullptr;
+  auto *S = Ctx.make<FunctionDecl>(R->Loc, R->Name);
+  S->IsOperator = R->IsOperator;
+  S->IsConst = R->IsConst;
+  for (const VarDecl *P : R->Params) {
+    auto *V = Ctx.make<VarDecl>(P->Loc, P->Name, P->TyRepr, nullptr);
+    V->IsParam = true;
+    V->Ty = Ctx.substitute(P->Ty, Map);
+    S->Params.push_back(V);
+  }
+  S->RetRepr = R->RetRepr;
+  S->Body = nullptr;
+  S->Ty = cast<FunctionType>(Ty);
+  S->TakesSelf = R->TakesSelf;
+  S->SlotConcept = C;
+  S->SlotIndex = I;
+  S->SlotSelf = X;
+  Unit->Slots.push_back(S);
+  Slot = S;
+  return S;
+}
+
+/// Whether the witness of the requirement \p I of \p C for \p X, which
+/// satisfies it, is something a call cannot name otherwise: the function
+/// of an impl of the concept, or not known before the instances.
+bool Sema::witnessNeedsSlot(const ConceptDecl *C, Type *X, size_t I) const {
+  if (X->isDependent())
+    return true;
+  auto It = Ctx.Witnesses.find({C, X});
+  return It != Ctx.Witnesses.end() && I < It->second.size() &&
+         It->second[I].Fn && It->second[I].Fn->ConceptImpl;
+}
+
+/// `total(&v)`: the requirements named \p Name that the types of the
+/// arguments of \p E satisfy through an impl (D66).
+std::vector<FunctionDecl *> Sema::requirementsFor(CallExpr *E,
+                                                  llvm::StringRef Name,
+                                                  bool &Failed, bool All) {
+  std::vector<FunctionDecl *> Result;
+  // Only an argument whose type no expected type changes tells which type
+  // it is: a variable, a field, an element, behind `&` or `*`.
+  auto Plain = [](auto &&Self, const Expr *A) -> bool {
+    if (isa<NameExpr>(A))
+      return true;
+    if (const auto *P = dyn_cast<ParenExpr>(A))
+      return Self(Self, P->Sub);
+    if (const auto *R = dyn_cast<AddrOfExpr>(A))
+      return Self(Self, R->Sub);
+    if (const auto *D = dyn_cast<DerefExpr>(A))
+      return Self(Self, D->Sub);
+    if (const auto *F = dyn_cast<FieldExpr>(A))
+      return Self(Self, F->Base);
+    if (const auto *I = dyn_cast<IndexExpr>(A))
+      return Self(Self, I->Base) && llvm::all_of(I->Indices, [&](Expr *X) {
+               return isa<IntLitExpr>(X) || isa<NameExpr>(X);
+             });
+    return false;
+  };
+  std::vector<Expr *> Checked;
+  for (ConceptDecl *C : Unit->Concepts) {
+    if (C->Unsupported || C->Generics.empty() || !C->Generics[0].Ty ||
+        findConcept(C->Name, E->Loc) != C)
+      continue;
+    for (size_t I = 0; I != C->Requirements.size(); ++I) {
+      const FunctionDecl *R = C->Requirements[I];
+      if (R->Name != Name || R->isGeneric() || !R->TakesSelf || !R->Ty ||
+          R->Params.size() != E->Args.size())
+        continue;
+      Deduction D;
+      D.Params = {C->Generics[0].Ty};
+      D.Bound = {nullptr};
+      bool Ok = true;
+      for (size_t A = 0; Ok && A != E->Args.size(); ++A) {
+        Expr *Arg = E->Args[A];
+        if (literalClass(Arg) != LitClass::None || (!All && !Plain(Plain, Arg)))
+          continue;
+        if (!Arg->Ty) {
+          check(Arg, nullptr);
+          Checked.push_back(Arg);
+        }
+        if (Arg->Ty->isError()) {
+          Failed = true;
+          return {};
+        }
+        Ok = unify(R->Params[A]->Ty, Arg->Ty, D);
+      }
+      Type *X = D.Bound[0];
+      if (!Ok || !X || X->isError() || isa<TypeParamType>(X) ||
+          isa<AssocType>(X))
+        continue;
+      std::string Why;
+      SourceLoc WhyLoc;
+      if (!satisfies(X, C, Why, WhyLoc) || !witnessNeedsSlot(C, X, I))
+        continue;
+      if (FunctionDecl *S = slotFor(C, X, I))
+        Result.push_back(S);
+    }
+  }
+  // Found: these arguments are not checked again. Else, unless every
+  // argument was looked at, the call is checked as if nothing had been.
+  if (!Result.empty())
+    PreChecked = E;
+  else if (!All)
+    for (Expr *A : Checked)
+      A->Ty = nullptr;
+  return Result;
+}
+
+/// `f64::zero()`: the requirements named \p Name, called by the type,
+/// that \p X satisfies (D66). Of two that differ by `const` only, the
+/// `const fn`.
+std::vector<FunctionDecl *> Sema::associatedFor(Type *X, llvm::StringRef Name,
+                                                SourceLoc Loc) {
+  std::vector<FunctionDecl *> Result;
+  if (isa<TypeParamType>(X) || isa<AssocType>(X))
+    return Result;
+  for (ConceptDecl *C : Unit->Concepts) {
+    if (C->Unsupported || C->Generics.empty() || !C->Generics[0].Ty ||
+        findConcept(C->Name, Loc) != C)
+      continue;
+    for (size_t I = 0; I != C->Requirements.size(); ++I) {
+      const FunctionDecl *R = C->Requirements[I];
+      if (R->Name != Name || R->isGeneric() || R->TakesSelf || !R->Ty)
+        continue;
+      std::string Why;
+      SourceLoc WhyLoc;
+      if (!satisfies(X, C, Why, WhyLoc))
+        continue;
+      FunctionDecl *S = slotFor(C, X, I);
+      if (!S)
+        continue;
+      bool Twin = false;
+      for (FunctionDecl *&E : Result)
+        if (E->Ty == S->Ty && E->IsConst != S->IsConst) {
+          if (S->IsConst)
+            E = S;
+          Twin = true;
+        }
+      if (!Twin)
+        Result.push_back(S);
+    }
+  }
+  return Result;
+}
+
 /// The slots named \p Name of the type parameter \p Of, or of every type
 /// parameter in scope: those called as `T::name(...)`, or the others.
 std::vector<FunctionDecl *> Sema::slotsNamed(llvm::StringRef Name,
@@ -6560,7 +6723,9 @@ Type *Sema::resolveCall(CallExpr *E, llvm::StringRef Name,
   FunctionDecl *Target = nullptr;
   std::vector<Type *> Bound;
   if (Generic.empty()) {
-    if (Plain.size() == 1) {
+    // An argument already checked (requirementsFor) is not checked again.
+    bool Typed = PreChecked == E;
+    if (Plain.size() == 1 && !Typed) {
       Target = Plain[0];
       checkArgs(E, Target);
     } else {
@@ -7722,6 +7887,9 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
         Candidates.insert(Candidates.end(), It->second.begin(),
                           It->second.end());
     dropHidden(Candidates);
+    // Else what a concept the type satisfies requires of it (D66).
+    if (Candidates.empty() && Path->TypeArgs.empty())
+      Candidates = associatedFor(T, Path->Name, Path->Loc);
     if (Candidates.empty()) {
       Diags.error(Path->NameLoc,
                   Twine(isa<EnumType>(T) ? "no variant '" : "no function '") +
@@ -7747,6 +7915,21 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     auto It = Functions.find(Name);
     // A function that a concept of a type parameter in scope requires.
     std::vector<FunctionDecl *> Required = slotsNamed(Name, nullptr, false);
+    // Or of the type of an argument, which satisfies the concept (D66).
+    if (N->TypeArgs.empty()) {
+      bool Failed = false;
+      std::vector<FunctionDecl *> OfTypes = requirementsFor(E, Name, Failed);
+      if (Failed)
+        return CheckArgsOnly();
+      // A function of the program with this very signature passes first.
+      if (It != Functions.end())
+        llvm::erase_if(OfTypes, [&](const FunctionDecl *S) {
+          return llvm::any_of(It->second, [&](const FunctionDecl *F) {
+            return !F->isGeneric() && F->Ty == S->Ty;
+          });
+        });
+      Required.insert(Required.end(), OfTypes.begin(), OfTypes.end());
+    }
     if (It == Functions.end() && !Required.empty()) {
       static const std::vector<TypeRepr *> NoArgs;
       return resolveCall(E, Name, Required, nullptr, NoArgs, Hint);
@@ -7775,6 +7958,19 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
                                        : Ctx.getBool());
       }
       return Ctx.getVoid();
+    }
+    // No function has the name: every argument may tell the type whose
+    // concept requires it, none having a type to expect.
+    if (It == Functions.end() && N->TypeArgs.empty()) {
+      bool Failed = false;
+      std::vector<FunctionDecl *> OfTypes =
+          requirementsFor(E, Name, Failed, /*All=*/true);
+      if (Failed)
+        return CheckArgsOnly();
+      if (!OfTypes.empty()) {
+        static const std::vector<TypeRepr *> NoArgs;
+        return resolveCall(E, Name, OfTypes, nullptr, NoArgs, Hint);
+      }
     }
     if (It == Functions.end()) {
       if (Methods.count(Name))

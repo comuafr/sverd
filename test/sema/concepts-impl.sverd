@@ -44,8 +44,8 @@ fn main() -> i32 {
   origin::<[2]f64>();
   twice(Q { x: 1.0 });
   twice(1.5);
-  // Called through the concept only.
-  let q = Q::zero(); // expected-error {{no function 'zero' in an impl of 'Q'}}
+  // Called by the type or on a value of it too (D66); not without either.
+  let q = Q::zero();
   let r = zero(); // expected-error {{use of undeclared function 'zero'}}
   twice(P { x: 1.0 }); // expected-error {{'P' does not satisfy 'T: Numeric', which 'twice' requires}}
   return 0;

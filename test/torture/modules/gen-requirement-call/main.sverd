@@ -1,0 +1,15 @@
+// Requirements of a concept of another module called on its types and on a type of this one.
+import tot;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct P { k: f64 }
+impl Total<P> for P { fn total(p: &P) -> f64 { return p.k; } fn unit() -> P { return P { k: 5.0 }; } }
+fn gen<U>(a: &[2]U) -> f64 where U: Total, U: Copy { return total(a) + total(&a[0]); }
+fn main() -> i32 {
+    let v = V2 { x: 1.0, y: 2.0 };
+    let a = [v, v];
+    let p = P::unit();
+    let ps = [p, p];
+    let u = V2::unit();
+    unsafe { printf("%g %g %g %g %g %g %g\n", total(&v), total(&a), total(&p), total(&ps), total(&u), gen(&ps), tot::three()); }
+    return 0;
+}

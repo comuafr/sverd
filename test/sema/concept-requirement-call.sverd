@@ -1,0 +1,40 @@
+// A requirement called on a type that satisfies the concept through an
+// impl (D66; plan §3.9), and what stays refused.
+// RUN: %sverdc --verify %s
+
+concept Total<T> { fn total(x: &T) -> f64; fn unit() -> T; }
+struct V2 { x: f64, y: f64 }
+impl Total<V2> for V2 { fn total(v: &V2) -> f64 { return v.x + v.y; } fn unit() -> V2 { return V2 { x: 1.0, y: 1.0 }; } }
+struct Other { k: i32 }
+struct Pair<T> { a: T, b: T }
+impl<T> Total<Pair<T>> for Pair<T> where T: Total, T: Copy { fn total(p: &Pair<T>) -> f64 { return total(&p.a) + total(&p.b); } fn unit() -> Pair<T> { return Pair::<T> { a: T::unit(), b: T::unit() }; } }
+
+// Two concepts with the same requirement for a type: said ambiguous.
+concept A1<T> { fn name(x: &T) -> i32; fn make() -> T; } // expected-note {{candidate: fn(&V2) -> i32}} expected-note {{candidate: fn() -> V2}}
+concept A2<T> { fn name(x: &T) -> i32; fn make() -> T; } // expected-note {{candidate: fn(&V2) -> i32}} expected-note {{candidate: fn() -> V2}}
+impl A1<V2> for V2 { fn name(x: &V2) -> i32 { return 1; } fn make() -> V2 { return V2 { x: 0.0, y: 0.0 }; } }
+impl A2<V2> for V2 { fn name(x: &V2) -> i32 { return 2; } fn make() -> V2 { return V2 { x: 0.0, y: 0.0 }; } }
+
+fn gen<U>(p: &Pair<U>) -> f64 where U: Total, U: Copy { return total(p); }
+fn gen2<U>(p: &Pair<U>) -> f64 { return total(p); } // expected-error {{use of undeclared function 'total'}}
+
+fn main() -> i32 {
+    let v = V2 { x: 1.0, y: 2.0 };
+    let o = Other { k: 1 };
+    let p = Pair::<V2> { a: v, b: v };
+    let q = Pair::<Other> { a: o, b: o };
+    let ok = total(&v) + total(&p) + total(&V2::unit()); // expected-error {{cannot take the address of a temporary value}}
+    let ok2 = total(&v) + total(&p) + gen(&p) + total(&Pair::<V2>::unit().a); // expected-error {{cannot take the address of a temporary value}}
+    let u = V2::unit();
+    let pu = Pair::<V2>::unit();
+    let z = f64::zero() + V2::unit().x;
+    let t1 = total(&o); // expected-error {{use of undeclared function 'total'}}
+    let t2 = total(&q); // expected-error {{use of undeclared function 'total'}}
+    let t3 = total(v); // expected-error {{use of undeclared function 'total'}}
+    let t4 = Other::unit(); // expected-error {{no function 'unit' in an impl of 'Other'}}
+    let t5 = unit(); // expected-error {{use of undeclared function 'unit'}}
+    let t6 = bool::zero(); // expected-error {{no function 'zero' in an impl of 'bool'}}
+    let n = name(&v); // expected-error {{ambiguous}}
+    let m = V2::make(); // expected-error {{ambiguous}}
+    return 0;
+}
