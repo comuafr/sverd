@@ -1,0 +1,3 @@
+// The mask of a where has a name: nothing is allocated behind the statement (3.6, D75)
+// error: the mask of a 'where' is an array or a view of 'bool' that has a name
+fn main() -> i32 { let mut a = Array::<f64, 1>::new(3); where a > 0.0 { a = 1.0; } return 0; }

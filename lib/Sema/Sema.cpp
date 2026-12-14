@@ -2886,6 +2886,46 @@ void Sema::checkStmt(Stmt *S) {
       checkStmt(I->Else);
     return;
   }
+  case Stmt::SK_Where: {
+    auto *W = cast<WhereStmt>(S);
+    // The mask has a name: nothing is allocated behind the statement.
+    auto *N = dyn_cast<NameExpr>(ignoreParens(W->Mask));
+    Type *MT = N ? stripReferences(check(W->Mask, nullptr)) : nullptr;
+    auto *MD = MT ? dyn_cast<DescriptorType>(MT) : nullptr;
+    bool Good = MD && MD->getElement()->isBool();
+    if (!N) {
+      Diags.error(W->Mask->Loc, "the mask of a 'where' is an array or a view "
+                                "of 'bool' that has a name: give it one "
+                                "first ('let m = a > 0.0;')");
+    } else if (!Good && !MT->isError()) {
+      Diags.error(W->Mask->Loc, "the mask of a 'where' is an array or a view "
+                                "of 'bool', found " +
+                                    quote(MT));
+    }
+    for (BlockStmt *B : {W->Then, W->Else}) {
+      if (!B)
+        continue;
+      for (Stmt *Sub : B->Stmts) {
+        auto *ES = dyn_cast<ExprStmt>(Sub);
+        auto *A = ES ? dyn_cast<AssignExpr>(ES->E) : nullptr;
+        if (!A) {
+          Diags.error(Sub->Loc,
+                      "a 'where' holds array assignments and nothing else");
+          continue;
+        }
+        llvm::SaveAndRestore<const AssignExpr *> SA(WhereAssign,
+                                                    Good ? A : nullptr);
+        llvm::SaveAndRestore<const Expr *> SM(WhereMask, W->Mask);
+        llvm::SaveAndRestore<bool> SN(WhereNot, B == W->Else);
+        unsigned Before = Diags.getNumErrors();
+        checkStmt(Sub);
+        if (Good && !A->Mask && Diags.getNumErrors() == Before)
+          Diags.error(A->Loc, "an assignment in a 'where' is one to the "
+                              "elements of an array");
+      }
+    }
+    return;
+  }
   case Stmt::SK_While: {
     auto *W = cast<WhileStmt>(S);
     {
@@ -4685,6 +4725,19 @@ void Sema::planArrayAssign(AssignExpr *A) {
   auto Apart = [](const VarDecl *V) {
     return (V->IsParam && !V->MayAlias) || isa<HeapArrayType>(V->Ty);
   };
+  // The mask of a `where` is read while the elements are written: it
+  // has nothing in common with them, which only `bool` elements question.
+  if (A->Mask && cast<DescriptorType>(stripReferences(A->LHS->Ty))
+                     ->getElement()
+                     ->isBool()) {
+    Section M;
+    bool Known = DstKnown && getSection(A->Mask, M);
+    if (Known && M.Var == Dst.Var)
+      Diags.error(A->Loc, "the mask of a 'where' is not assigned in it");
+    else if (!Known || !Apart(M.Var) || !Apart(Dst.Var))
+      Diags.error(A->Loc, "the mask of the 'where' may overlap the left-hand "
+                          "side: copy it to an array first");
+  }
   const Expr *Why = nullptr;
   int Sign = 0;
   for (const Expr *L : Leaves) {
@@ -4755,6 +4808,15 @@ void Sema::planArrayAssign(AssignExpr *A) {
 Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
   auto *LD = cast<DescriptorType>(LT);
   Type *Elem = LD->getElement();
+  if (A == WhereAssign) {
+    auto *MD = cast<DescriptorType>(stripReferences(WhereMask->Ty));
+    if (Ctx.rankValue(MD) != Ctx.rankValue(LD))
+      Diags.error(A->Loc, "the mask of the 'where', " + quote(WhereMask->Ty) +
+                              ", and the left-hand side, " + quote(LT) +
+                              ", have different ranks");
+    A->Mask = WhereMask;
+    A->MaskNot = WhereNot;
+  }
   if (inConst()) {
     Diags.error(A->Loc, Twine("an array assignment is not supported in ") +
                             constContext());

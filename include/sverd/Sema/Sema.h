@@ -237,6 +237,10 @@ class Sema {
   TranslationUnit *Unit = nullptr;
   FunctionDecl *CurFn = nullptr;
   unsigned LoopDepth = 0;
+  /// The assignment of a `where` being checked, with its mask (D75).
+  const AssignExpr *WhereAssign = nullptr;
+  const Expr *WhereMask = nullptr;
+  bool WhereNot = false;
   /// The `try` of the statement being checked; null where one cannot be
   /// written yet (a loop condition).
   std::vector<TryExpr *> *TryList = nullptr;

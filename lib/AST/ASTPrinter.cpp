@@ -452,6 +452,13 @@ public:
       if (cast<IfStmt>(S)->Else)
         stmt(cast<IfStmt>(S)->Else);
       break;
+    case Stmt::SK_Where:
+      OS << "where";
+      expr(cast<WhereStmt>(S)->Mask);
+      stmt(cast<WhereStmt>(S)->Then);
+      if (cast<WhereStmt>(S)->Else)
+        stmt(cast<WhereStmt>(S)->Else);
+      break;
     case Stmt::SK_While:
       OS << "while";
       expr(cast<WhileStmt>(S)->Cond);

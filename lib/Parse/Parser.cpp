@@ -1218,6 +1218,14 @@ Stmt *Parser::parseStmt() {
     return parseIf();
   case TK::KwFor:
     return parseFor();
+  case TK::KwWhere: {
+    // where_stmt = "where" cond block [ "else" block ] ;
+    consume();
+    Expr *Mask = parseCond();
+    BlockStmt *Then = parseBlock();
+    BlockStmt *Else = tryConsume(TK::KwElse) ? parseBlock() : nullptr;
+    return Ctx.make<WhereStmt>(Loc, Mask, Then, Else);
+  }
   case TK::KwWhile: {
     consume();
     Expr *Cond = parseCond();

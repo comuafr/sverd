@@ -1,0 +1,12 @@
+// The `where` statement (D75).
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+pub fn f(x: View<mut f64, 1>, a: View<f64, 1>, m: View<bool, 1>) {
+    // CHECK: (where
+    // CHECK-NEXT: (name m)
+    // CHECK-NEXT: (block
+    // CHECK: (assign =
+    // CHECK: (block
+    // CHECK: (float 0)
+    where m { x = sqrt(a); } else { x = 0.0; }
+}

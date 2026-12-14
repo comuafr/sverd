@@ -1960,3 +1960,19 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Pas encore : `[[elemental]]` générique ou dans un `impl`, appel en méthode.
 - Une fonction non élémentaire appelée avec un tableau garde le message de type ordinaire (« expected 'f64', found 'Array<f64, 1>' »), sans mention de `[[elemental]]`.
+
+### Tour 112 : instruction `where` (D75), fin du §3.6
+
+**Demandé** : finir le §3.6 (fin) ; réponses de l'auteur : masque nommé pour `where`, éléments move-only jamais.
+
+**Fait** :
+- `where m { ... } else { ... }` : `m` est un `Array` ou une `View` de `bool` nommé ; chaque affectation de tableaux du bloc est un nid dont le corps est sous le test du masque (rien n'est calculé ni écrit ailleurs), `else` pour les éléments où il est faux. Sections qui se recouvrent, `op=`, opérateurs du programme, rang paramètre : tout passe par le chemin des affectations.
+- Refusés : masque sans nom ou d'un autre type, rang différent, autre chose qu'une affectation de tableaux dans le bloc, masque écrit dans le `where` ou qui peut recouvrir une cible `bool`. Extents différents : panic en debug.
+- Assembleur à `-O2 -march=skylake-avx512` : écritures masquées (`vmovupd ... {%k1}`).
+- Plan : D75 DÉCIDÉ, grammaire, §3.6 ; la liste « pas encore là » du §3.6 est vide : éléments move-only et `const fn` y sont des règles (« jamais »).
+- Tests : `test/exec|sema|parse|hir|codegen/where.sverd`, torture `execute/where`, `panic/where-extents`, `reject/where-unnamed-mask`, `reject/where-mask-assigned`.
+
+**Écarts** :
+- Choisi sans l'auteur : pas de `else where m2` en chaîne ; le masque ne peut pas être écrit dans son `where` (Fortran l'admet, en évaluant le masque d'avance, ce qui demanderait la copie cachée que l'auteur a écartée).
+- Restent hors §3.6 mais notés dans le plan : `[[elemental]]` générique, dans un `impl` ou en méthode ; `sum` et consorts sur un élément de type paramètre ; `from_raw` avec strides (M6).
+- Les quatre commits des tours 109 à 112 sont locaux, non poussés.

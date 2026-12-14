@@ -1,0 +1,24 @@
+// `where` (D75): what is refused.
+// RUN: %sverdc --verify %s
+
+fn make() -> Array<f64, 1> { return Array::<f64, 1>::new(3); }
+fn f(a: View<mut f64, 1>, m: View<bool, 1>, g: View<mut f64, 2>, k: View<i32, 1>, b: View<mut bool, 1>) {
+  let mut s = 0.0;
+  let mut o = Array::<f64, 1>::new(3);
+  let mut mm = Array::<bool, 1>::new(3);
+  let w: View<bool, 1> = mm[..];
+  let wm: View<mut bool, 1> = b;
+  where a > 0.0 { a = 1.0; } // expected-error {{the mask of a 'where' is an array or a view of 'bool' that has a name: give it one first ('let m = a > 0.0;')}}
+  where k { a = 1.0; } // expected-error {{the mask of a 'where' is an array or a view of 'bool', found 'View<i32, 1>'}}
+  where s { a = 1.0; } // expected-error {{the mask of a 'where' is an array or a view of 'bool', found 'f64'}}
+  where m { g = 1.0; } // expected-error {{the mask of the 'where', 'View<bool, 1>', and the left-hand side, 'View<mut f64, 2>', have different ranks}}
+  where m { s = 1.0; } // expected-error {{an assignment in a 'where' is one to the elements of an array}}
+  where m { let t = 1.0; } // expected-error {{a 'where' holds array assignments and nothing else}}
+  where m { o = make(); } // expected-error {{an assignment in a 'where' is one to the elements of an array}}
+  where m { a = 1.0; } else { if s > 0.0 { a = 2.0; } } // expected-error {{a 'where' holds array assignments and nothing else}}
+  where mm { mm = !mm; } // expected-error {{the mask of a 'where' is not assigned in it}}
+  where mm { mm[0..2] = true; } // expected-error {{the mask of a 'where' is not assigned in it}}
+  where w { wm = false; } // expected-error {{the mask of the 'where' may overlap the left-hand side: copy it to an array first}}
+  where m { b = !m; a = a + 1.0; }
+}
+fn main() -> i32 { return 0; }

@@ -1,0 +1,3 @@
+// The mask of a where is not written by the where (3.6, D75)
+// error: the mask of a 'where' is not assigned in it
+fn main() -> i32 { let mut m = Array::<bool, 1>::new(3); where m { m = !m; } return 0; }

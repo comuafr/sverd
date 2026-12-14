@@ -1,0 +1,7 @@
+// The assignments of a `where` are vectorized with masked stores.
+// RUN: %sverdc --emit-llvm -O2 -fno-checks -march=skylake-avx512 %s | %FileCheck %s
+
+pub fn f(x: View<mut f64, 1>, a: View<f64, 1>, m: View<bool, 1>) {
+    // CHECK: call void @llvm.masked.store
+    where m { x = sqrt(a); } else { x = 0.0; }
+}

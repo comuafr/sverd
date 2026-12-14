@@ -204,6 +204,7 @@ Aucune brique de Sverd n'est nouvelle. C'est l'assemblage qui n'existe pas aille
 | D72 | Masques et réductions de tableaux | Comparaisons, `&&`, `||`, `!` et `c ? x : y` s'appliquent élément par élément dans une expression de tableaux (`x = y > 0.0 ? sqrt(y) : x`, le `where` de Fortran) ; `any`, `all`, `count` réduisent une telle expression sans créer de tableau (§3.6 ; §13, point 57) | DÉCIDÉ |
 | D73 | Réductions numériques de tableaux | `sum`, `product`, `minval`, `maxval` d'une expression de tableaux, sans tableau créé, ordre des éléments non dit (§3.6 ; §13, point 58) | DÉCIDÉ |
 | D74 | Fonctions élément par élément | `[[elemental]]` : une fonction de valeurs copiées, pure, appliquée à chaque élément quand elle reçoit des tableaux dans une expression de tableaux, comme `ELEMENTAL` en Fortran (§3.6 ; §13, point 58) | DÉCIDÉ |
+| D75 | Instruction `where` | `where m { x = sqrt(a); } else { x = 0.0; }` : des affectations de tableaux qui n'écrivent, et ne calculent, que les éléments que garde le masque ; le masque est un tableau ou une vue de `bool` qui a un nom, rien n'est alloué derrière l'instruction (§3.6 ; §13, point 58) | DÉCIDÉ |
 | D46 | Flottants, précisions | IEEE strict hors `reduce` ; la contraction FMA traverse les instructions (flag `contract` par opération, comme gfortran) ; le signe du zéro de `min(0.0, -0.0)` n'est pas spécifié ; les non signés bouclent | DÉCIDÉ |
 
 ---
@@ -346,7 +347,8 @@ Règles :
     - **`any`, `all`, `count`** (D72) : `any(a < 0.0)`, `all(a == b)` (un `bool`), `count(a > t)` (un `isize`) réduisent une expression de tableaux qui donne un `bool` par élément, en une boucle fusionnée et sans créer de tableau ; tous les éléments sont parcourus (pas de sortie anticipée, la boucle se vectorise). Sur un tableau vide : `false`, `true`, `0`. Une fonction du programme de même nom les masque. L'appel est admis partout où va une expression, et sa boucle est faite à l'endroit de l'appel : à droite de `&&` ou `||` elle n'a lieu que si cet opérande est évalué (`if v.len() > 0 && all(v > 0.0)`), dans la condition d'un `while` à chaque tour.
     - **`sum`, `product`, `minval`, `maxval`** (D73) : de même, sur une expression de tableaux qui donne un nombre du langage par élément ; le résultat est de ce type. `sum(a * b)` est un produit scalaire sans temporaire, `maxval(abs(a))` une norme. Ce sont des réductions au sens du §3.13 : l'ordre des éléments n'est pas dit, donc la somme flottante se vectorise, et `minval` / `maxval` ignorent un NaN. Pour aucun élément : `0`, `1`, et pour `minval` `+inf` ou le plus grand entier du type (`maxval` : `-inf`, le plus petit). `min` et `max` restent les fonctions à deux arguments. Un élément de type paramètre est « not supported yet ».
     - **`[[elemental]]`** (D74) : `[[elemental]] fn relu(x: f64) -> f64 { return x > 0.0 ? x : 0.0; }`. Dans une expression de tableaux, un appel dont un argument contient un tableau est fait pour chaque élément (`v = relu(v) * 2.0`, `let m = mix(a, b, 0.5)`, `sum(relu(v - 1.0))`), les autres arguments étant des scalaires évalués une fois ; sans tableau, c'est un appel ordinaire. La fonction est pure (l'attribut vaut `[[pure]]`, §3.16), prend au moins un paramètre, tous par valeur et de types copiés, et rend une valeur copiée : ni référence, ni pointeur, ni tableau, ni vue. Les types sont quelconques par ailleurs (un struct, un résultat d'un autre type que les arguments). L'appel est inliné comme tout autre, et la boucle se vectorise quand le corps s'y prête. Une fonction qui n'est pas `[[elemental]]` ne reçoit pas un tableau pour un scalaire. **Pas encore là** : une fonction `[[elemental]]` générique ou dans un `impl`, l'appel en méthode (`a.relu()`).
-    - **Pas encore là** : une instruction `where` pour plusieurs affectations sous le même masque, les éléments move-only, l'affectation dans une `const fn`.
+    - **`where`** (D75) : `let m = a > 0.0; where m { x = sqrt(a); y = 1.0; } else { x = 0.0; }`. Le masque est un `Array` ou une `View` de `bool` désigné par son nom : une expression (`where a > 0.0`) est refusée, elle demanderait un tableau caché. Les blocs ne contiennent que des affectations de tableaux (`=`, `op=`, sections comprises), du rang du masque et de ses extents (contrôle debug) ; chacune est un nid à part, dans l'ordre, qui pour un élément que le masque écarte n'écrit rien et ne calcule rien (ni `sqrt` d'un négatif, ni division par zéro). Le `else` prend les éléments où le masque est faux. Le masque n'est pas écrit dans le `where` ; quand la cible a des éléments `bool`, masque et cible sont deux paramètres ou deux `Array` distincts. Les boucles se vectorisent en écritures masquées. Pas de `else where` en chaîne.
+    - **Jamais** : une affectation de tableaux copie, donc des éléments move-only y sont refusés (§13, point 58) ; elle n'existe pas dans une `const fn`, qui n'a ni `Array` ni vue (§3.10).
 - Les intrinsics mathématiques (`sqrt`, `fma`, `exp`, `sin`, etc.) s'associent aux intrinsics LLVM (`llvm.sqrt.*`, `llvm.fma.*`, ...).
 
 ### 3.7 Fonctions, surcharge, opérateurs, UFCS
@@ -761,12 +763,13 @@ prim          = "i8"|"i16"|"i32"|"i64"|"isize"|"u8"|"u16"|"u32"|"u64"|"usize"
 block         = "{" { stmt } "}" ;
 stmt          = let_stmt | expr ";" | "return" [ expr ] ";"
               | "break" ";" | "continue" ";"
-              | if_stmt | while_stmt | for_stmt | match_stmt
+              | if_stmt | while_stmt | where_stmt | for_stmt | match_stmt
               | "unsafe" block | block ;
 let_stmt      = "let" [ "mut" ] IDENT [ ":" type ] [ "=" expr ] ";" ;
 cond          = expr ;        (* sans littéral de struct au niveau supérieur *)
 if_stmt       = "if" cond block [ "else" ( if_stmt | block ) ] ;
 while_stmt    = "while" cond block ;
+where_stmt    = "where" cond block [ "else" block ] ;
 for_stmt      = [ "parallel" ] { reduction }
                 "for" iter { "," iter } block ;
 iter          = IDENT "in" cond ( ".." | "..=" ) cond [ "step" cond ] ;

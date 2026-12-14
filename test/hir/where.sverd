@@ -1,0 +1,12 @@
+// A `where` is one masked nest per assignment: the mask is read for each
+// element, and nothing is computed where it is off (D75).
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+pub fn f(x: View<mut f64, 1>, a: View<f64, 1>, m: View<bool, 1>) {
+    // CHECK: let mask#[[M:[0-9]+]]: View<bool, 1> = copy m;
+    // CHECK: if copy (copy mask#[[M]])[copy i#{{[0-9]+}}] {
+    // CHECK-NEXT: = math.sqrt(
+    // CHECK: if (!copy (copy mask#{{[0-9]+}})[copy i#{{[0-9]+}}]) {
+    // CHECK-NEXT: = 0f64;
+    where m { x = sqrt(a); } else { x = 0.0; }
+}

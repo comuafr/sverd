@@ -991,6 +991,18 @@ class Lowering {
       Arrays.push_back(L);
     };
     Collect(A->RHS);
+    // In a `where` (D75), the mask: one more array that is read.
+    hir::Local *Mask = nullptr;
+    if (A->Mask) {
+      Type *Ty = stripReferences(A->Mask->Ty);
+      if (!isa<ViewType>(Ty))
+        Ty = Ctx.getViewOf(Ctx.getBool(), /*Mut=*/false, RankTy,
+                           ViewLayout::ColMajor);
+      Mask = makeTemp("mask", Ty);
+      Stmts.push_back(
+          Ctx.make<hir::LetStmt>(Mask, lowerView(A->Mask, Ty), A->Mask->Loc));
+      Arrays.push_back(Mask);
+    }
     // What a node of the right-hand side gives for an element.
     auto TypeOf = [&](const Expr *E) -> Type * {
       return Made && !Reduce && E == A->RHS ? Elem : E->Ty;
@@ -1118,6 +1130,15 @@ class Lowering {
         Pre.push_back(Body);
         Body = Ctx.make<hir::BlockStmt>(std::move(Pre), Loc);
         Pre.clear();
+      }
+      // Nothing is computed nor written for an element the mask leaves out.
+      if (Mask) {
+        hir::Expr *On = Ctx.make<hir::CopyExpr>(Element(Read(Mask), Idx), Loc);
+        if (A->MaskNot)
+          On = Ctx.make<hir::UnaryExpr>(UnaryOp::Not, On, Loc);
+        Body = Ctx.make<hir::IfStmt>(
+            On, Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Body}, Loc),
+            nullptr, Loc);
       }
       if (RankParam) {
         auto *Block =
@@ -1657,6 +1678,14 @@ class Lowering {
         }
       }
       return Ctx.make<hir::IfStmt>(Cond, Then, Else, Loc);
+    }
+    case Stmt::SK_Where: {
+      // Each assignment carries the mask: one nest each, in order.
+      const auto *W = cast<WhereStmt>(S);
+      std::vector<hir::Stmt *> Stmts{lowerBlock(W->Then)};
+      if (W->Else)
+        Stmts.push_back(lowerBlock(W->Else));
+      return Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc);
     }
     case Stmt::SK_While: {
       const auto *W = cast<WhileStmt>(S);

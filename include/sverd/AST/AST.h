@@ -312,6 +312,10 @@ public:
   enum ArrayKind { AK_None, AK_Forward, AK_Backward, AK_Temporary };
   ArrayKind Array = AK_None;
   unsigned ArrayDim = 0;
+  /// Set by Sema for an array assignment in a `where` (D75): the mask,
+  /// and whether the elements written are those for which it is false.
+  const Expr *Mask = nullptr;
+  bool MaskNot = false;
   /// `v => w`: the view `v` designates what `w` does from now on; no
   /// element is copied (plan §3.6, D36).
   bool Rebind = false;
@@ -569,6 +573,7 @@ public:
     SK_While,
     SK_For,
     SK_Match,
+    SK_Where,
   };
 
 private:
@@ -631,6 +636,19 @@ public:
   IfStmt(SourceLoc Loc, Expr *Cond, BlockStmt *Then, Stmt *Else)
       : Stmt(SK_If, Loc), Cond(Cond), Then(Then), Else(Else) {}
   static bool classof(const Stmt *S) { return S->getKind() == SK_If; }
+};
+
+/// `where m { x = sqrt(a); } else { x = 0.0; }` (D75; plan §3.6): array
+/// assignments that write the elements for which the mask is true, and
+/// in the `else` those for which it is false.
+class WhereStmt : public Stmt {
+public:
+  Expr *Mask;
+  BlockStmt *Then;
+  BlockStmt *Else; // may be null
+  WhereStmt(SourceLoc Loc, Expr *Mask, BlockStmt *Then, BlockStmt *Else)
+      : Stmt(SK_Where, Loc), Mask(Mask), Then(Then), Else(Else) {}
+  static bool classof(const Stmt *S) { return S->getKind() == SK_Where; }
 };
 
 class WhileStmt : public Stmt {

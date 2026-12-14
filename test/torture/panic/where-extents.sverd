@@ -1,0 +1,8 @@
+// The mask of a where has the extents of what is assigned.
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(4);
+    let m = a > 0.0;
+    where m { a[0..3] = 1.0; }
+    return 0;
+}
+// panic: the arrays of an assignment have different extents
