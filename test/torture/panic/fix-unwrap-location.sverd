@@ -1,0 +1,7 @@
+// The panic of unwrap is located at the call, not in the prelude.
+[[noinline]] fn none() -> Option<isize> { return Option::None; }
+fn main() -> i32 {
+    let x = unwrap(none());
+    return x as i32;
+}
+// panic: fix-unwrap-location.sverd:4:19: panic: unwrap of an Option that is None

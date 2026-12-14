@@ -4,9 +4,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 
+/* A panic has said what is wrong and where: the process stops by `abort`,
+ * without a core dump, which on a machine that hands them to a crash
+ * reporter takes seconds per panic. */
 static _Noreturn void die(void) {
   fflush(stderr);
+#ifdef __linux__
+  prctl(PR_SET_DUMPABLE, 0);
+#endif
   abort();
 }
 

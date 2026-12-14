@@ -2047,10 +2047,7 @@ class CodeGenFunction {
       llvm::Value *To = B.CreateSelect(Up, Lo, Hi);
       llvm::Value *Sub = B.CreateBinaryIntrinsic(
           llvm::Intrinsic::ssub_with_overflow, From, To);
-      llvm::Value *Min =
-          llvm::ConstantInt::get(I64, llvm::APInt::getSignedMinValue(64));
-      llvm::Value *Fits = B.CreateAnd(B.CreateNot(B.CreateExtractValue(Sub, 1)),
-                                      B.CreateICmpNE(Step, Min));
+      llvm::Value *Fits = B.CreateNot(B.CreateExtractValue(Sub, 1));
       // `a..=b` counts one more: all of `isize`, one by one, is too many.
       if (S->Inclusive) {
         llvm::Value *Max =
@@ -2072,7 +2069,8 @@ class CodeGenFunction {
     } else {
       llvm::Value *Up = B.CreateICmpSGT(Step, Zero);
       Dist = B.CreateSelect(Up, B.CreateNSWSub(Hi, Lo), B.CreateNSWSub(Lo, Hi));
-      Mag = B.CreateSelect(Up, Step, B.CreateNSWNeg(Step));
+      // The magnitude of `isize::MIN` fits as an unsigned value: no `nsw`.
+      Mag = B.CreateSelect(Up, Step, B.CreateNeg(Step));
     }
     // a..b  : max(0, ceil(Dist / Mag))
     // a..=b : max(0, floor(Dist / Mag) + 1)

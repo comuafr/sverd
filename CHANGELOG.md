@@ -2019,3 +2019,20 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - `from_raw` avec un rang paramètre reste « not supported yet » : comme `new`, il ne peut pas lister ses extents, et son équivalent de `like` (par exemple `from_raw_like(p, v)`) est une forme nouvelle, à décider par l'auteur.
 - Le `match` sur le rang et l'indexation par un tableau d'indices (§13, point 53) ne sont pas faits : ils attendent une décision.
 - Un rang calculé ne sert qu'en signature et dans les opérations déjà permises sur un rang opaque : rien dans un générique ne fabrique encore une vue de rang `R + 1` à partir d'une de rang `R`.
+
+### Tour 116 : restes des agents de torture
+
+**Demandé** : fermer les restes des rapports de torture du 11 décembre (point 1) ; `break` dans un nid multi-indice reste comme il est (il quitte la boucle interne) ; `one()`, `from_raw` et `match` sur le rang : à faire. Tours 113 à 115 poussés (2566 tests).
+
+**Fait** (les restes torture) :
+- `unwrap` : le panic est situé à l'appel (`fichier:4:19`) et non dans `<prelude>`. Chaque appel d'une fonction générique du prélude qui panique a sa propre instance.
+- Runtime : un panic s'arrête sans core dump (`PR_SET_DUMPABLE`), ce qui évite le rapporteur de crash de cette machine : un panic prend une milliseconde au lieu de plusieurs secondes.
+- `step isize::MIN` : la boucle est correcte (une itération sur une plage courte) aux quatre jeux d'options et dans l'interpréteur, au lieu d'un panic « range too long » avec contrôles et de résultats différents entre `-O0` et `-O2` sans.
+- Interpréteur : un agrégat passé par valeur compte ses éléments en pas ; le tableau de 3 millions d'éléments sur 250 appels s'arrête sur la limite de pas au lieu d'un `std::bad_alloc`.
+- Messages : `nan` au lieu de `-nan` ; `&K` sur une constante la nomme.
+- Tests : torture `panic/fix-unwrap-location`, `execute/fix-for-step-min`, `reject/fix-const-copy-memory`, `reject/fix-addr-of-const` ; deux tests `reject` adaptés à `nan`.
+
+**Écarts** :
+- Le message « more than 256 nested calls; is this an endless recursion? » pour 257 `const fn` non récursives est laissé : c'est une question, et la limite est celle du plan.
+- Sans core dump, un panic ne laisse plus de quoi l'inspecter après coup : choisi sans l'auteur, à revoir s'il préfère un réglage.
+- Plusieurs corrections dans un seul commit (une par reste, toutes petites).

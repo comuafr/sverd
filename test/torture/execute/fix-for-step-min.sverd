@@ -1,0 +1,29 @@
+// A step of isize::MIN or isize::MAX over a short range runs once, at every option set.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[noinline]] fn id(x: isize) -> isize { return x; }
+fn main() -> i32 {
+    let mx: isize = 9223372036854775807;
+    let mn: isize = -9223372036854775807 - 1;
+    let mut n: isize = 0;
+    for i in id(0)..id(-5) step id(mn) { n += 1; unsafe { printf("a %ld\n", i); } if n > 3 { break; } }
+    unsafe { printf("n=%ld\n", n); }
+    n = 0;
+    for i in id(mx - 1)..id(mx) step id(mx) { n += 1; unsafe { printf("b %ld\n", i); } if n > 3 { break; } }
+    unsafe { printf("n=%ld\n", n); }
+    n = 0;
+    for i in id(mx - 2)..=id(mx) step id(mx) { n += 1; unsafe { printf("c %ld\n", i); } if n > 3 { break; } }
+    unsafe { printf("n=%ld\n", n); }
+    n = 0;
+    for i in id(0)..=id(-1) step id(mn) { n += 1; unsafe { printf("d %ld\n", i); } if n > 3 { break; } }
+    unsafe { printf("n=%ld\n", n); }
+    n = 0;
+    for i in id(-1)..=id(-5) step id(mn) { n += 1; unsafe { printf("e %ld\n", i); } if n > 3 { break; } }
+    unsafe { printf("n=%ld\n", n); }
+    n = 0;
+    for i in id(mn + 1)..id(mn) step id(mn) { n += 1; unsafe { printf("f %ld\n", i); } if n > 3 { break; } }
+    unsafe { printf("n=%ld\n", n); }
+    n = 0;
+    for i in id(mn)..id(mn + 1) step id(mx) { n += 1; unsafe { printf("g %ld\n", i); } if n > 3 { break; } }
+    unsafe { printf("n=%ld\n", n); }
+    return 0;
+}

@@ -1,0 +1,5 @@
+// The address of a constant: the message names the constant
+// error: cannot take the address of the constant 'K'
+const K: i32 = 3;
+fn f(p: &i32) -> i32 { return *p; }
+fn main() -> i32 { return f(&K); }

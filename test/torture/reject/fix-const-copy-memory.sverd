@@ -1,0 +1,6 @@
+// A large array passed by value through many calls of a const fn stops on the limit of steps, not on memory (3.10)
+// error: more than 20000000 steps
+const fn r(a: [3000000]i64, n: isize) -> i64 { if n == 0 { return a[7]; } return r(a, n - 1) + 1; }
+const fn mk() -> i64 { let a: [3000000]i64 = [3; 3000000]; return r(a, 250); }
+const X: i64 = mk();
+fn main() -> i32 { return X as i32; }

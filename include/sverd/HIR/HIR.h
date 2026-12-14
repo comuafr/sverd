@@ -837,6 +837,9 @@ public:
   /// when an instance calls it as a witness (`Used`, set by the
   /// monomorphisation).
   bool PreludeWitness = false;
+  /// A generic function of the prelude that panics (`unwrap`): each call
+  /// has its own instance, whose panic is located at the call.
+  bool PanicsAtCaller = false;
   bool Used = false;
   /// For each declared parameter, `[[may_alias]]` and `[[replaces]]`: what
   /// a call needs to know, also of a function without a body, which has

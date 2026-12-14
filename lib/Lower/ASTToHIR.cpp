@@ -840,9 +840,12 @@ class Lowering {
           return Mx;
         }
       }
-      if (C->Builtin == BuiltinFn::Panic)
+      if (C->Builtin == BuiltinFn::Panic) {
+        if (Cur && Loc.isPrelude())
+          Cur->PanicsAtCaller = true;
         return makePanic(coerce(lowerValue(C->Args[0]), stringType()),
                          C->Callee->Loc);
+      }
       return lowerCallTo(
           C->Target, std::vector<const Expr *>(C->Args.begin(), C->Args.end()),
           Loc, C->TypeArgs);

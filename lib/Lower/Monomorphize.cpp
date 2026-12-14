@@ -400,7 +400,8 @@ class Cloner {
     }
     case hir::Expr::EK_Panic:
       return Ctx.make<hir::PanicExpr>(expr(cast<hir::PanicExpr>(E)->Message),
-                                      ty(E->Ty, Loc), Loc);
+                                      ty(E->Ty, Loc),
+                                      PanicLoc.isValid() ? PanicLoc : Loc);
     case hir::Expr::EK_Math: {
       const auto *Mx = cast<hir::MathExpr>(E);
       auto *New =
@@ -625,6 +626,9 @@ class Cloner {
   }
 
 public:
+  /// Where the panics of this instance are said to be: the call, for a
+  /// function of the prelude.
+  SourceLoc PanicLoc;
   /// Set when the substitution made a type the language has not.
   std::string Invalid;
   SourceLoc InvalidLoc;
@@ -708,15 +712,22 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
     hir::Function *F, *Generic;
     TypeMap Map;
     unsigned Depth;
+    SourceLoc PanicLoc;
   };
   std::map<std::pair<hir::Function *, std::vector<Type *>>, hir::Function *>
       Cache;
+  // The instances of a function of the prelude that panics, one by call.
+  std::map<std::tuple<hir::Function *, std::vector<Type *>, unsigned>,
+           hir::Function *>
+      ByCall;
   std::vector<Instance> Work;
   unsigned Depth = 0;
   bool Endless = false;
   const Resolver Resolve = [&](hir::Function *G,
                                const std::vector<Type *> &Args, SourceLoc Loc) {
-    hir::Function *&Slot = Cache[{G, Args}];
+    bool AtCaller = G->PanicsAtCaller && Loc.isValid() && !Loc.isPrelude();
+    hir::Function *&Slot =
+        AtCaller ? ByCall[{G, Args, Loc.Offset}] : Cache[{G, Args}];
     if (Slot)
       return Slot;
     auto *F = Ctx.make<hir::Function>(*G);
@@ -752,6 +763,10 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
     F->Link = M.Separate && !Unstable ? hir::Linkage::LinkOnce
                                       : hir::Linkage::Internal;
     F->Symbol += 'E';
+    if (AtCaller) {
+      F->Link = hir::Linkage::Internal;
+      F->Symbol += "L" + std::to_string(ByCall.size());
+    }
     F->Name = Ctx.intern(Name + ">");
     F->Ty = cast<FunctionType>(Ctx.substitute(G->Ty, Map));
     // An argument that has no value was reported where it was made: the
@@ -769,7 +784,8 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
       Endless = true;
       return F;
     }
-    Work.push_back({F, G, std::move(Map), Depth + 1});
+    Work.push_back(
+        {F, G, std::move(Map), Depth + 1, AtCaller ? Loc : SourceLoc()});
     return F;
   };
 
@@ -809,6 +825,7 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
         M.ClosureFns[cast<StructType>(Ctx.substitute(It->second->Ty, Inst.Map))
                          ->getDecl()] = Inst.F;
       Cloner C(Ctx, Inst.Map, M, Resolve);
+      C.PanicLoc = Inst.PanicLoc;
       C.run(*Inst.Generic, *Inst.F);
       Concrete.push_back(Inst.F);
       if (!C.Invalid.empty()) {

@@ -66,6 +66,9 @@ double roundTo(const Type *T, double V) {
 std::string quote(const Type *T) { return "'" + T->str() + "'"; }
 
 std::string formatFloat(double V) {
+  // A NaN has no sign worth saying.
+  if (std::isnan(V))
+    return "nan";
   char Buffer[32];
   snprintf(Buffer, sizeof(Buffer), "%g", V);
   return Buffer;
@@ -113,6 +116,14 @@ class Evaluator {
       ++Notes;
     }
     return false;
+  }
+
+  static uint64_t elements(const ConstValue &V) {
+    uint64_t N = V.Elems.size();
+    for (const ConstValue &E : V.Elems)
+      if (!E.Elems.empty())
+        N += elements(E);
+    return N;
   }
 
   bool step(SourceLoc Loc, uint64_t N = 1) {
@@ -442,7 +453,12 @@ class Evaluator {
     for (size_t I = 0; I != Args.size(); ++I)
       if (!eval(E->Args[I], Args[I]))
         return false;
-    if (!step(E->Loc))
+    // An aggregate passed by value is copied: as many steps as it has
+    // elements, so that the limit on steps bounds the memory too.
+    uint64_t Copied = 0;
+    for (const ConstValue &A : Args)
+      Copied += elements(A);
+    if (!step(E->Loc, 1 + Copied))
       return false;
     if (!Callee->Body) {
       // Not checked yet, or checked with errors: the caller decides what
@@ -672,7 +688,7 @@ class Evaluator {
     __int128 Mag = St > 0 ? __int128(St) : -__int128(St);
     __int128 Count = S->Inclusive ? (Dist >= 0 ? Dist / Mag + 1 : 0)
                                   : (Dist > 0 ? (Dist - 1) / Mag + 1 : 0);
-    if (Dist > INT64_MAX || St == INT64_MIN || Count > INT64_MAX) {
+    if (Dist > INT64_MAX || Count > INT64_MAX) {
       fail(S->Loc, "the range of the loop is too long for 'isize'");
       return Fail;
     }

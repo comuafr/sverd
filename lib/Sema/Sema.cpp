@@ -4669,8 +4669,16 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     if (A->Mut) {
       if (requireMutablePlace(A->Sub, /*IsAssignment=*/false))
         checkParallelWrite(A->Sub, /*IsAssignment=*/false);
-    } else if (classifyPlace(A->Sub) == PlaceKind::NotPlace)
-      Diags.error(E->Loc, "cannot take the address of a temporary value");
+    } else if (classifyPlace(A->Sub) == PlaceKind::NotPlace) {
+      auto *N = dyn_cast<NameExpr>(ignoreParens(A->Sub));
+      if (N && N->Const)
+        Diags.error(E->Loc, "cannot take the address of the constant '" +
+                                N->Name +
+                                "', which is a value and has none: copy it "
+                                "to a variable first");
+      else
+        Diags.error(E->Loc, "cannot take the address of a temporary value");
+    }
     return Ctx.getReference(T, A->Mut);
   }
   case Expr::EK_Deref: {
