@@ -995,14 +995,40 @@ class Lowering {
       // The extents are those of the first array, and nothing is written
       // but the variable.
       Dst = Arrays[0];
-      bool Count = Reduce->Builtin == BuiltinFn::ArrayCount;
-      Acc = makeTemp(Count ? "count" : "mask", Reduce->Ty);
+      BuiltinFn Fn = Reduce->Builtin;
+      Type *T = Reduce->Ty;
+      Acc = makeTemp(Fn == BuiltinFn::ArrayCount ? "count"
+                     : T->isBool()               ? "mask"
+                                                 : "acc",
+                     T);
       Acc->Mutable = true;
-      hir::Expr *Init =
-          Count ? Int(0)
-                : static_cast<hir::Expr *>(Ctx.make<hir::BoolLitExpr>(
-                      Reduce->Builtin == BuiltinFn::ArrayAll, Ctx.getBool(),
-                      Loc));
+      // What the value is for no element: the neutral element, as for a
+      // `reduce` (plan §3.13).
+      hir::Expr *Init;
+      bool Low = Fn == BuiltinFn::ArrayMaxval;
+      if (T->isBool()) {
+        Init = Ctx.make<hir::BoolLitExpr>(Fn == BuiltinFn::ArrayAll, T, Loc);
+      } else if (T->isFloat()) {
+        double Inf = std::numeric_limits<double>::infinity();
+        Init = Ctx.make<hir::FloatLitExpr>(Fn == BuiltinFn::ArrayProduct  ? 1.0
+                                           : Fn == BuiltinFn::ArrayMinval ? Inf
+                                           : Low                          ? -Inf
+                                                                          : 0.0,
+                                           T, Loc);
+      } else {
+        unsigned Bits = cast<BuiltinType>(T)->getBitWidth();
+        llvm::APInt Edge = T->isSignedInteger()
+                               ? (Low ? llvm::APInt::getSignedMinValue(Bits)
+                                      : llvm::APInt::getSignedMaxValue(Bits))
+                               : (Low ? llvm::APInt::getMinValue(Bits)
+                                      : llvm::APInt::getMaxValue(Bits));
+        Init = Ctx.make<hir::IntLitExpr>(Fn == BuiltinFn::ArrayProduct ? 1
+                                         : Fn == BuiltinFn::ArrayMinval ||
+                                                 Fn == BuiltinFn::ArrayMaxval
+                                             ? Edge.getZExtValue()
+                                             : 0,
+                                         T, Loc);
+      }
       Stmts.push_back(Ctx.make<hir::LetStmt>(Acc, Init, Loc));
       *Made = Acc;
     } else if (Made) {
@@ -1264,6 +1290,28 @@ class Lowering {
             hir::Expr *V = Value(A->RHS, Idx);
             hir::Expr *Old = Read(Acc);
             hir::Expr *New;
+            BuiltinFn Fn = Reduce->Builtin;
+            Type *T = Acc->Ty;
+            // The order of the elements is not told: a reduction.
+            if (Fn == BuiltinFn::ArraySum || Fn == BuiltinFn::ArrayProduct) {
+              BinaryOp Op =
+                  Fn == BuiltinFn::ArraySum ? BinaryOp::Add : BinaryOp::Mul;
+              auto *AS = Ctx.make<hir::AssignStmt>(
+                  Ctx.make<hir::LocalExpr>(Acc, Loc), V, true, Op, Loc);
+              AS->Checked = Opts.Checks && isCheckedOp(Op, T);
+              AS->Reduce = true;
+              return AS;
+            }
+            if (Fn == BuiltinFn::ArrayMinval || Fn == BuiltinFn::ArrayMaxval) {
+              auto *AS = Ctx.make<hir::AssignStmt>(
+                  Ctx.make<hir::LocalExpr>(Acc, Loc),
+                  Ctx.make<hir::MathExpr>(
+                      Fn == BuiltinFn::ArrayMinval ? MathFn::Min : MathFn::Max,
+                      std::vector<hir::Expr *>{Old, V}, T, Loc),
+                  false, BinaryOp::Add, Loc);
+              AS->Reduce = true;
+              return AS;
+            }
             if (Reduce->Builtin == BuiltinFn::ArrayCount)
               New = Ctx.make<hir::BinaryExpr>(
                   BinaryOp::Add, Old,

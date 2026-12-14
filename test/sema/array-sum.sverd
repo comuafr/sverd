@@ -1,0 +1,15 @@
+// `sum`, `product`, `minval`, `maxval` (D73): what is refused.
+// RUN: %sverdc --verify %s
+
+struct C { re: f64 }
+fn operator+(a: C, b: C) -> C { return C { re: a.re + b.re }; }
+fn g<T, R: isize>(v: View<T, R>) -> T where T: Numeric { return sum(v); } // expected-error {{'sum' of elements of type 'T', a type parameter, is not supported yet}}
+fn f(a: View<f64, 1>, m: View<bool, 1>, c: View<C, 1>) -> f64 {
+  let x = sum(m); // expected-error {{'sum' expects an expression on arrays that gives a number for each element, found 'bool'}}
+  let y = sum(c); // expected-error {{'sum' expects an expression on arrays that gives a number for each element, found 'C'}}
+  let z = sum(1.0); // expected-error {{'sum' expects an expression on arrays that gives a number for each element, found 'f64'}}
+  let w = minval(a, a); // expected-error {{'minval' expects one expression on arrays, 2 arguments given}}
+  let v: i32 = sum(a); // expected-error {{expected 'i32', found 'f64'}}
+  return product(a < a); // expected-error {{'product' expects an expression on arrays that gives a number for each element, found 'bool'}}
+}
+fn main() -> i32 { return 0; }

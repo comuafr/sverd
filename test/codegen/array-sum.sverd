@@ -1,0 +1,8 @@
+// The sum of an expression on arrays is a reduction: its additions may
+// be reordered, which is what lets the loop be vectorized (D73).
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+
+pub fn dot(a: View<f64, 1>, b: View<f64, 1>) -> f64 { return sum(a * b); }
+// CHECK-LABEL: define {{.*}}dot
+// CHECK: fmul contract double
+// CHECK: fadd reassoc nsz contract double

@@ -1,0 +1,11 @@
+// sum, product, minval, maxval of expressions on arrays, empty arrays included.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn dot<R: isize>(a: View<f64, R>, b: View<f64, R>) -> f64 { return sum(a * b); }
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(2, 3); let mut n = Array::<i32, 1>::new(4); let mut u = Array::<u8, 1>::new(3);
+  for j in 0..3, i in 0..2 { a[i, j] = (i + 2 * j) as f64 - 2.0; }
+  for i in 0..4 { n[i] = (i + 1) as i32; } u = 7u8;
+  let e = Array::<f64, 1>::new(0); let ei = Array::<i32, 1>::new(0);
+  unsafe { printf("%g %g %g %g %g | %d %d %d %d | %d %d | %g %g %g %d %d | %g\n", sum(a), dot(a, a), product(a + 3.0), minval(a), maxval(abs(a)), sum(n), product(n), minval(n * 2), maxval(-n), minval(u) as i32, maxval(u) as i32, sum(e), product(e), minval(e), maxval(ei), minval(ei), sum(a > 0.0 ? a : 0.0) / (count(a > 0.0) as f64)); }
+  return 0;
+}

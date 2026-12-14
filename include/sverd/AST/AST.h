@@ -344,9 +344,13 @@ enum class BuiltinFn {
   Math,
   Clone, // clone(&x), when the program has no `clone` for the type
   // The reductions of an expression on arrays (plan §3.6, D72).
-  ArrayAny,   // any(a < b)
-  ArrayAll,   // all(a == b)
-  ArrayCount, // count(a > t)
+  ArrayAny,     // any(a < b)
+  ArrayAll,     // all(a == b)
+  ArrayCount,   // count(a > t)
+  ArraySum,     // sum(a * b)
+  ArrayProduct, // product(a)
+  ArrayMinval,  // minval(a)
+  ArrayMaxval,  // maxval(abs(a))
   // The operations of `Array` and `View` (plan §3.6).
   ArrayNew,    // Array::<T, R>::new(n0, ...)
   ArrayLike,   // Array::<T, R>::like(v)

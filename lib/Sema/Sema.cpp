@@ -3633,6 +3633,8 @@ bool Sema::lazyElementsSupported(const Expr *Root, const FunctionDecl *Op) {
 /// loop over the elements of the arrays of the expression, which makes
 /// no array.
 Type *Sema::checkArrayReduce(CallExpr *E, llvm::StringRef Name) {
+  // `sum`, `product`, `minval`, `maxval` (D73): of numbers, and a number.
+  bool OfNumbers = Name != "any" && Name != "all" && Name != "count";
   Type *Result = Name == "count" ? Ctx.getISize() : Ctx.getBool();
   if (E->Args.size() != 1) {
     Diags.error(E->Loc, "'" + Name + "' expects one expression on arrays, " +
@@ -3652,13 +3654,22 @@ Type *Sema::checkArrayReduce(CallExpr *E, llvm::StringRef Name) {
     Leaf->Ty = ArrayTy;
   if (RT->isError())
     return RT;
-  if (!Mine.Any || !RT->isBool()) {
+  if (OfNumbers && Mine.Any && (isa<TypeParamType>(RT) || isa<AssocType>(RT))) {
+    Diags.error(Arg->Loc, "'" + Name + "' of elements of type " + quote(RT) +
+                              ", a type parameter, is not supported yet");
+    return Ctx.getError();
+  }
+  if (!Mine.Any || (OfNumbers ? !RT->isNumeric() : !RT->isBool())) {
     Diags.error(Arg->Loc, "'" + Name +
                               "' expects an expression on arrays that gives "
-                              "a 'bool' for each element, found " +
+                              "a " +
+                              (OfNumbers ? "number" : "'bool'") +
+                              " for each element, found " +
                               quote(Mine.Any ? RT : Arg->Ty));
     return Ctx.getError();
   }
+  if (OfNumbers)
+    Result = RT;
   if (inConst()) {
     Diags.error(E->Loc, "'" + Name + "' is not supported in " + constContext());
     return Ctx.getError();
@@ -3671,9 +3682,13 @@ Type *Sema::checkArrayReduce(CallExpr *E, llvm::StringRef Name) {
   A->Ty = Ctx.getVoid();
   A->Array = AssignExpr::AK_Forward;
   E->MakesArray = A;
-  E->Builtin = Name == "any"   ? BuiltinFn::ArrayAny
-               : Name == "all" ? BuiltinFn::ArrayAll
-                               : BuiltinFn::ArrayCount;
+  E->Builtin = Name == "any"       ? BuiltinFn::ArrayAny
+               : Name == "all"     ? BuiltinFn::ArrayAll
+               : Name == "count"   ? BuiltinFn::ArrayCount
+               : Name == "sum"     ? BuiltinFn::ArraySum
+               : Name == "product" ? BuiltinFn::ArrayProduct
+               : Name == "minval"  ? BuiltinFn::ArrayMinval
+                                   : BuiltinFn::ArrayMaxval;
   return Result;
 }
 
@@ -8556,7 +8571,8 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       return resolveCall(E, Name, Required, nullptr, NoArgs, Hint);
     }
     if (It == Functions.end() &&
-        (Name == "any" || Name == "all" || Name == "count"))
+        (Name == "any" || Name == "all" || Name == "count" || Name == "sum" ||
+         Name == "product" || Name == "minval" || Name == "maxval"))
       return checkArrayReduce(E, Name);
     if (It == Functions.end())
       for (MathFn Fn = MathFn::Sqrt;; Fn = MathFn(unsigned(Fn) + 1)) {

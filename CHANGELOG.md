@@ -1920,3 +1920,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - La limite équivalente de `try` n'est **pas** levée : un `try` sort de la fonction du milieu d'une expression, avec les destructions en attente, ce que `BlockValueExpr` (une valeur scalaire, aucune sortie) ne couvre pas. Elle reste « pas encore là » au §3.12.
 - Une expression de tableaux comme valeur (`let r = a + b`) reste faite devant son instruction, ce qui est exact pour un `let` ou un `return`.
+
+### Tour 109 : `sum`, `product`, `minval`, `maxval` (D73)
+
+**Demandé** : finir le §3.6, en demandant les décisions à l'auteur. Quatre questions posées, quatre réponses : masque nommé pour `where`, les quatre réductions sous les noms de Fortran, attribut `[[elemental]]`, éléments move-only jamais. Tour 108 poussé (2525 tests).
+
+**Fait** (premier morceau, les réductions) :
+- `sum`, `product`, `minval`, `maxval` d'une expression de tableaux : une boucle à l'endroit de l'appel, aucun tableau créé, rang connu ou paramètre.
+- Marquées comme réductions : `fadd reassoc nsz` pour la somme flottante. Assembleur à `-O2 -march=skylake-avx512` : `sum(a * b)` est vectorisé avec des FMA, `maxval(abs(a))` et la somme d'entiers aussi.
+- D73 DÉCIDÉ ; §13, point 58 (les quatre réponses) ; §3.6, CLAUDE.md.
+- Tests : `test/exec|sema|codegen/array-sum.sverd`, torture `execute/array-sum`.
+
+**Écarts** :
+- Choisi sans l'auteur : la valeur pour aucun élément (`0`, `1`, `+inf` ou le plus grand entier, l'inverse pour `maxval`), où Fortran donne `HUGE` pour un réel ; c'est le neutre de `reduce`, sauf pour la somme, qui part de `0.0` et non de `-0.0`.
+- Éléments d'un type paramètre (`sum(v)` avec `T: Numeric`) : « not supported yet ».
