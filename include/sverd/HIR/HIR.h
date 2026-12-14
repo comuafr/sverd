@@ -547,6 +547,9 @@ public:
   Expr *At;
   unsigned Dim;
   bool Checked;
+  /// In a generic over the rank: `Dim` is the last dimension of each
+  /// instance.
+  bool LastDim = false;
   SplitExpr(Expr *Base, Expr *At, unsigned Dim, bool Checked, Type *SplitTy,
             SourceLoc Loc)
       : Expr(EK_Split, SplitTy, Loc), Base(Base), At(At), Dim(Dim),

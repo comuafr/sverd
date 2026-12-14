@@ -415,6 +415,9 @@ public:
   BuiltinFn Builtin = BuiltinFn::None;
   /// Set by Sema when Builtin is SplitAt: the dimension that is cut.
   unsigned SplitDim = 0;
+  /// Set by Sema when the rank is a parameter and no dimension is given:
+  /// the last one of each instance.
+  bool SplitLast = false;
   /// Set by Sema when Builtin is Math.
   MathFn Math = MathFn::Sqrt;
   /// Set by Sema for `sum` of elements that are not numbers of the

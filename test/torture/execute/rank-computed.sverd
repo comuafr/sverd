@@ -1,0 +1,14 @@
+// ranks computed from a value parameter, deduced from another argument or written.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn more<N: isize>(a: View<f64, N>, b: View<f64, (N + 1)>) -> isize { return b.len() - a.len(); }
+fn lift<N: isize>(a: View<f64, N>, b: View<mut f64, (N + 1)>) -> f64 { b = b + sum(a); return sum(b); }
+fn same<N: isize>(a: View<mut f64, (N + 1)>, b: View<f64, (N + 1)>) { a = b; }
+fn twice<N: isize>(a: View<f64, (2 * N)>) -> isize { return N; }
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(3); let mut b = Array::<f64, 2>::new(3, 2); let mut c = Array::<f64, 3>::new(2, 2, 2);
+  a = 1.0; b = 2.0; c = 3.0;
+  unsafe { printf("%ld %ld %g %g %ld\n", more(a, b), more(b, c), lift(a, b), lift(b, c), more::<1>(a, b)); }
+  let b2 = Array::<f64, 2>::like(b); same::<1>(b, b2);
+  unsafe { printf("%g %ld\n", b[0, 0], twice::<1>(b)); }
+  return 0;
+}

@@ -388,9 +388,12 @@ class Lowering {
     if (C->Builtin == BuiltinFn::View || C->Builtin == BuiltinFn::ViewMut)
       return lowerView(Recv, C->Ty);
     hir::Expr *Base = lowerContainer(Recv);
-    if (C->Builtin == BuiltinFn::SplitAt)
-      return Ctx.make<hir::SplitExpr>(Base, lowerValue(C->Args[0]), C->SplitDim,
-                                      Opts.Checks, C->Ty, Loc);
+    if (C->Builtin == BuiltinFn::SplitAt) {
+      auto *S = Ctx.make<hir::SplitExpr>(Base, lowerValue(C->Args[0]),
+                                         C->SplitDim, Opts.Checks, C->Ty, Loc);
+      S->LastDim = C->SplitLast;
+      return S;
+    }
     hir::Expr *Dim = nullptr;
     if (C->Builtin == BuiltinFn::Extent || C->Builtin == BuiltinFn::Stride) {
       Dim = lowerValue(C->Args[0]);

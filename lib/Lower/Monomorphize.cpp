@@ -448,8 +448,22 @@ class Cloner {
     }
     case hir::Expr::EK_Split: {
       const auto *S = cast<hir::SplitExpr>(E);
-      return Ctx.make<hir::SplitExpr>(expr(S->Base), expr(S->At), S->Dim,
-                                      S->Checked, ty(E->Ty, Loc), Loc);
+      Type *Ty = ty(E->Ty, Loc);
+      auto *ST = dyn_cast<StructType>(Ty);
+      const ViewType *Half = ST ? ST->getDecl()->SplitOf : nullptr;
+      // The rank is known in this instance: its last dimension, or the
+      // one that was written, which it may not have.
+      bool Known = Half && !Half->getRankParam();
+      unsigned Dim = S->LastDim && Known ? Half->getRank() - 1 : S->Dim;
+      if (Known && Dim >= Half->getRank() && Invalid.empty()) {
+        Invalid = "dimension " + std::to_string(Dim) +
+                  " is out of bounds for '" + Half->str() + "'";
+        InvalidLoc = Loc;
+      }
+      auto *N = Ctx.make<hir::SplitExpr>(expr(S->Base), expr(S->At), Dim,
+                                         S->Checked, Ty, Loc);
+      N->LastDim = S->LastDim && !Known;
+      return N;
     }
     case hir::Expr::EK_Extent: {
       const auto *X = cast<hir::ExtentExpr>(E);

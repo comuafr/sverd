@@ -1,0 +1,4 @@
+// The dimension split_at cuts is checked in each instance of a generic over the rank (3.9, D68)
+// error: dimension 1 is out of bounds for 'View<mut f64, 1, Strided>'
+fn cut1<R: isize>(v: View<mut f64, R>) { let s = v.split_at(1, 1); }
+fn main() -> i32 { let mut b = Array::<f64, 1>::new(5); cut1(b); return 0; }

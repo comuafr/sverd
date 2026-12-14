@@ -38,7 +38,7 @@ fn c7<M: isize, N: isize>(m: &Matrix<f64, M, N>) -> [M * N]f64 { return m.data; 
 fn d1<N: isize>(a: [N / 0]f64) { } // expected-error {{'N / 0' has no value: it divides by zero}}
 fn d2<N: isize>(a: [twice(N)]f64) { } // expected-error {{in a value that depends on a generic parameter, more than literals, constants, parameters and '+ - * / %' is not supported yet}}
 fn d3<N: isize>() -> isize { return [0.0; twice(N)].len(); } // expected-error {{in a value that depends on a generic parameter, more than literals, constants, parameters and '+ - * / %' is not supported yet}}
-fn d4<N: isize>(v: View<f64, (N + 1)>) { } // expected-error {{a rank computed from a generic parameter is not supported yet: it is a constant or a parameter, 'View<T, R>'}}
+fn d4<N: isize>(v: View<f64, (N + 1)>) { }
 fn d5<N: isize>(a: [N]f64) -> f64 { return a[-1]; } // expected-error {{index -1 is out of bounds for '[N]f64'}}
 fn d6<N: isize>(a: &[N]f64) where N: fn(f64) -> f64 { } // expected-error {{'N' is not a type parameter of 'd6'}}
 fn d7<N: isize, N: isize>() { } // expected-error {{duplicate generic parameter 'N'}}

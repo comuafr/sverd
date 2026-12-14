@@ -1,0 +1,15 @@
+// Ranks computed from parameters (D68): what is refused.
+// RUN: %sverdc --verify %s
+
+fn more<N: isize>(a: View<f64, N>, b: View<f64, (N + 1)>) -> isize { return b.len(); }
+fn twice<N: isize>(a: View<f64, (2 * N)>) -> isize { return N; } // expected-note {{declared here}}
+fn big<N: isize>(a: View<f64, N>) -> isize { let t = Array::<f64, (N + 6)>::like(a); return 0; } // expected-error {{expected an array or a view of rank N + 6, whose extents the new 'Array<f64, N + 6>' takes, found 'View<f64, N>'}}
+fn idx<N: isize>(b: View<f64, (N + 1)>) -> f64 { return b[0]; } // expected-error {{a 'View<f64, N + 1>' is not indexed: its rank is computed from parameters, 'N + 1'; its elements are reached by an array assignment or by 'for x in v'}}
+fn same<N: isize>(a: View<mut f64, (N + 1)>, b: View<f64, (1 + N)>) { a = b; } // expected-error {{expected an array or a view of rank N + 1 of 'f64', like the left-hand side, found 'View<f64, 1 + N>'}}
+fn main() -> i32 {
+  let a = Array::<f64, 1>::new(3); let b = Array::<f64, 2>::new(3, 2);
+  let x = more(a, a); // expected-error {{expected 'View<f64, 2>', found 'Array<f64, 1>'}}
+  let y = twice(b); // expected-error {{cannot deduce the value parameter 'N' of 'twice'; write it, as in 'twice::<...>(...)'}}
+  let z = more(b, b) + twice::<4>(b); // expected-error {{expected 'View<f64, 3>', found 'Array<f64, 2>'}} // expected-error {{expected 'View<f64, 8>', found 'Array<f64, 2>'}}
+  return 0;
+}

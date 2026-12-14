@@ -1,0 +1,34 @@
+// `split_at` and `Split<T, R>` when the rank is a parameter (D68): the
+// last dimension of each instance, or the one that is written.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: 1 1 2 2 | 1 1 2
+// CHECK: 7 1 7 2 | 26
+// CHECK: 2
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn fill<R: isize>(v: View<mut f64, R>, k: f64) { v = k; }
+fn sfill<R: isize>(v: View<mut f64, R, Strided>, k: f64) { v = k; }
+fn halves<R: isize>(v: View<mut f64, R>, at: isize) {
+  let s = v.split_at(at);
+  fill(s.left, 1.0); fill(s.right, 2.0);
+}
+fn cut0<R: isize>(v: View<mut f64, R>) -> Split<mut f64, R, Strided> { return v.split_at(1, 0); }
+fn both<R: isize>(s: Split<mut f64, R>) -> f64 { return sum(s.left) + sum(s.right); }
+fn rec<R: isize>(v: View<mut f64, R>, depth: i32) {
+  if depth == 0 || v.extent(0) < 1 { v = v + 1.0; return; }
+  let n = v.len();
+  let s = v.split_at(0);
+  rec(s.right, depth - 1);
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(2, 3); let mut b = Array::<f64, 1>::new(5);
+  halves(a, 1); halves(b, 3);
+  unsafe { printf("%g %g %g %g | %g %g %g\n", a[0, 0], a[1, 0], a[0, 1], a[1, 2], b[0], b[2], b[3]); }
+  let c = cut0(a); sfill(c.left, 7.0);
+  unsafe { printf("%g %g %g %g | %g\n", a[0, 0], a[1, 0], a[0, 2], a[1, 2], both(a.split_at(2))); }
+  rec(b, 2);
+  unsafe { printf("%g\n", b[0]); }
+  return 0;
+}

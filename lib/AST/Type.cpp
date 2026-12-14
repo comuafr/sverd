@@ -136,6 +136,9 @@ bool Type::isDependent() const {
             cast<DescriptorType>(this)->getRankParam()->isDependent()) ||
            cast<DescriptorType>(this)->getElement()->isDependent();
   case TK_Struct:
+    // `Split<T, R>` is what its halves are.
+    if (const ViewType *Half = cast<StructType>(this)->getDecl()->SplitOf)
+      return Half->isDependent();
     for (const Type *A : cast<StructType>(this)->getDecl()->TypeArgs)
       if (A->isDependent())
         return true;

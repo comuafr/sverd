@@ -2004,3 +2004,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Restent refusés (« not supported yet ») : un `try` dans la droite de `&&` / `||` ou une branche de `?:`, après un opérande d'une expression de tableaux ou d'une fonction du langage, après un indice du membre gauche, et dans l'en-tête d'une boucle.
 - Les deux sujets sont dans un seul commit (ils se croisent dans `Sema.cpp` et `ASTToHIR.cpp`), contre la règle d'un commit par fonctionnalité.
 - Constaté sans y toucher : dans `for j in 0..n, i in 0..m`, `break` ne quitte que la boucle interne, et le plan ne dit pas ce qu'il doit faire ; à trancher par l'auteur.
+
+### Tour 115 : rang générique, suite : `split_at`, `Split<T, R>`, rang calculé
+
+**Demandé** : point 3 de la proposition.
+
+**Fait** :
+- `split_at` sur une vue ou un `Array` de rang paramètre : dernière dimension de chaque instance, ou dimension écrite, vérifiée à l'instanciation (« dimension 1 is out of bounds for ... », avec la note de l'instance).
+- `Split<T, R>` s'écrit avec un rang paramètre, et `R` se déduit d'un argument de ce type (un `Split` dont les moitiés dépendent d'un paramètre n'était pas compté comme dépendant, ce qui valait aussi pour `Split<mut T, 1>`).
+- Rang calculé : `View<T, (N + 1)>`, `Array<T, (N + 6)>`, par le chemin des tailles de tableau.
+- Tests : `test/exec/rank-generic-split.sverd`, `test/exec|sema/rank-computed.sverd`, torture `execute/rank-generic-split`, `execute/rank-computed`, `reject/gen-rank-split-dim` ; `test/sema/rank-generic.sverd` adapté.
+
+**Écarts** :
+- `from_raw` avec un rang paramètre reste « not supported yet » : comme `new`, il ne peut pas lister ses extents, et son équivalent de `like` (par exemple `from_raw_like(p, v)`) est une forme nouvelle, à décider par l'auteur.
+- Le `match` sur le rang et l'indexation par un tableau d'indices (§13, point 53) ne sont pas faits : ils attendent une décision.
+- Un rang calculé ne sert qu'en signature et dans les opérations déjà permises sur un rang opaque : rien dans un générique ne fabrique encore une vue de rang `R + 1` à partir d'une de rang `R`.

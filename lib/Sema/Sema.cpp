@@ -491,23 +491,19 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
   // Fortran allows 15 dimensions; 7 was its limit for long and is plenty.
   std::optional<int64_t> Rank;
   // `View<T, R>`: the rank is a value parameter, each instance has its
-  // own (D68). Not yet a value computed from one.
+  // own (D68).
   Type *RankParam = nullptr;
   if (const auto *N = dyn_cast<NameExpr>(T->Size);
       N && mentionsValueParam(T->Size))
     RankParam = TypeScope.find(N->Name)->second;
-  else if (mentionsValueParam(T->Size))
-    Diags.error(T->Size->Loc,
-                "a rank computed from a generic parameter is not supported "
-                "yet: it is a constant or a parameter, 'View<T, R>'");
-  else
+  else if (mentionsValueParam(T->Size)) {
+    // A rank computed from the parameters, `View<T, (R + 1)>`.
+    RankParam = sizeValue(T->Size);
+    if (!RankParam)
+      return Ctx.getError();
+  } else
     Rank = evalConstISize(T->Size);
   if (RankParam) {
-    if (IsSplit) {
-      Diags.error(T->Size->Loc, "'Split' with a rank that is a generic "
-                                "parameter is not supported yet");
-      Ok = false;
-    }
   } else if (!Rank) {
     Ok = false;
   } else if (*Rank < 1 || *Rank > 7) {
@@ -528,10 +524,12 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
   if (!Ok)
     return Ctx.getError();
   if (RankParam) {
-    if (IsView)
-      return Ctx.getViewOf(Elem, T->Mut, RankParam,
-                           T->Layout == "Strided" ? ViewLayout::Strided
-                                                  : ViewLayout::ColMajor);
+    if (IsView || IsSplit) {
+      Type *V = Ctx.getViewOf(Elem, T->Mut, RankParam,
+                              T->Layout == "Strided" ? ViewLayout::Strided
+                                                     : ViewLayout::ColMajor);
+      return IsSplit ? Ctx.getSplit(cast<ViewType>(V)) : V;
+    }
     return Ctx.getHeapArrayOf(Elem, RankParam);
   }
   if (IsView) {
@@ -5130,9 +5128,10 @@ Type *Sema::checkElementOrSubview(IndexExpr *I, DescriptorType *D) {
   // The number of indices is that of each instance: not written once.
   if (D->getRankParam()) {
     Diags.error(I->Loc,
-                "a " + quote(D) +
-                    " is not indexed: its rank is the "
-                    "parameter '" +
+                "a " + quote(D) + " is not indexed: its rank is " +
+                    (isa<TypeParamType>(D->getRankParam())
+                         ? "the parameter '"
+                         : "computed from parameters, '") +
                     D->getRankParam()->str() +
                     "'; its elements are reached by an array assignment "
                     "or by 'for x in v'");
@@ -8389,14 +8388,6 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
     E->Builtin = BuiltinFn::Len;
     return Ctx.getISize();
   }
-  if (D->getRankParam() && Name == "split_at") {
-    Diags.error(E->Loc, "'split_at' of " + quote(D) +
-                            ", whose rank is a generic parameter, is not "
-                            "supported yet");
-    for (Expr *A : E->Args)
-      check(A, nullptr);
-    return Ctx.getError();
-  }
   if (Name == "extent" || Name == "stride") {
     // `stride(d)`: how many elements apart two neighbours along `d` are;
     // for the second dimension of a matrix, the `lda` of BLAS (plan §3.15).
@@ -8426,7 +8417,8 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
                       "the dimension 'split_at' cuts must be a constant");
         return Ctx.getError();
       }
-      if (*Dim < 0 || *Dim >= int64_t(D->getRank())) {
+      // With a rank that is a parameter, each instance has its own bound.
+      if (*Dim < 0 || (!D->getRankParam() && *Dim >= int64_t(D->getRank()))) {
         Diags.error(E->Args[1]->Loc, "dimension " + Twine(*Dim) +
                                          " is out of bounds for " + quote(D));
         return Ctx.getError();
@@ -8446,6 +8438,15 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
     // along another, the halves have gaps (`Strided`).
     E->Builtin = BuiltinFn::SplitAt;
     bool Mut = V ? V->isMut() : isMutableContainer(Callee->Base);
+    // The last dimension of each instance, or one that may not be it.
+    if (D->getRankParam()) {
+      E->SplitLast = E->Args.size() == 1;
+      return Ctx.getSplit(
+          cast<ViewType>(Ctx.getViewOf(D->getElement(), Mut, Ctx.rankValue(D),
+                                       !E->SplitLast ? ViewLayout::Strided
+                                       : V           ? V->getLayout()
+                                                     : ViewLayout::ColMajor)));
+    }
     ViewLayout Layout = E->SplitDim + 1 != D->getRank() ? ViewLayout::Strided
                         : V                             ? V->getLayout()
                                                         : ViewLayout::ColMajor;
