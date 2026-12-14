@@ -1,15 +1,21 @@
-// Where a `try` still cannot follow what is evaluated before it.
+// Where a `try` still cannot follow what is evaluated before it, and
+// where it now can.
 // RUN: %sverdc --verify %s
 
 fn opt(n: i32) -> Option<i32> { return Option::Some(n); }
 fn say(n: i32) -> i32 { return n; }
 fn f(a: View<mut f64, 1>, k: i32) -> Option<i32> {
-  let b = say(1) > 0 && try opt(k) > 0; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
-  let c = k > 0 ? try opt(k) : 0; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
+  let b = say(1) > 0 && try opt(k) > 0;
+  let c = k > 0 ? try opt(k) : 0;
+  a[say(1) as isize] = try opt(k) as f64;
+  a[say(1) as isize] += (say(2) + try opt(k)) as f64;
+  let n = max(say(1), try opt(k));
+  while try opt(k) > 0 { break; }
+  for i in 0..try opt(k) as isize step try opt(1) as isize {}
   a = a * (say(2) as f64) + (try opt(k) as f64); // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
-  a[say(1) as isize] = try opt(k) as f64; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
-  let n = max(say(1), try opt(k)); // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
-  while try opt(k) > 0 { break; } // expected-error {{'try' in the condition of a 'while' or the range of a 'for' is not supported yet}}
+  a = a > 0.0 ? (try opt(k) as f64) : a; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
+  a[try opt(k) as isize] = say(1) as f64; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
+  for j in 0..3, i in 0..try opt(k) as isize {} // expected-error {{'try' in the range of an inner index of a 'for' is not supported yet: the range is evaluated at each turn of the loops around it}}
   return Option::Some(0);
 }
 fn main() -> i32 { return 0; }

@@ -655,6 +655,45 @@ class Lowering {
   /// The expressions spilled ahead of the statement being lowered.
   std::set<const Expr *> Spilled;
 
+  /// A choice with a `try` in an operand that is not always evaluated:
+  /// made ahead of the statement, into a variable, each operand in its
+  /// branch with the tests of its `try`.
+  hir::Expr *lowerLazyTry(const Expr *E) {
+    SourceLoc Loc = E->Loc;
+    hir::Local *Tmp = makeTemp("pick", E->Ty);
+    Tmp->Mutable = true;
+    auto Branch = [&](const Expr *V) {
+      std::vector<hir::Stmt *> Outer;
+      std::swap(Outer, Ahead);
+      hir::Expr *Value = coerce(lowerValue(V), E->Ty);
+      std::vector<hir::Stmt *> Stmts = std::move(Ahead);
+      Stmts.push_back(
+          Ctx.make<hir::AssignStmt>(Ctx.make<hir::LocalExpr>(Tmp, Loc), Value,
+                                    false, BinaryOp::Add, Loc));
+      Ahead = std::move(Outer);
+      return Ctx.make<hir::BlockStmt>(std::move(Stmts), V->Loc);
+    };
+    auto Read = [&]() -> hir::Expr * {
+      return Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(Tmp, Loc), Loc);
+    };
+    if (const auto *T = dyn_cast<TernaryExpr>(E)) {
+      hir::Expr *Cond = lowerValue(T->Cond);
+      Ahead.push_back(Ctx.make<hir::LetStmt>(Tmp, nullptr, Loc));
+      hir::BlockStmt *Then = Branch(T->Then);
+      hir::BlockStmt *Else = Branch(T->Else);
+      Ahead.push_back(Ctx.make<hir::IfStmt>(Cond, Then, Else, Loc));
+      return Read();
+    }
+    const auto *B = cast<BinaryExpr>(E);
+    Ahead.push_back(Ctx.make<hir::LetStmt>(Tmp, lowerValue(B->LHS), Loc));
+    hir::Expr *Cond = Read();
+    if (B->Op == BinaryOp::LogOr)
+      Cond = Ctx.make<hir::UnaryExpr>(UnaryOp::Not, Cond, Loc);
+    hir::BlockStmt *Then = Branch(B->RHS);
+    Ahead.push_back(Ctx.make<hir::IfStmt>(Cond, Then, nullptr, Loc));
+    return Read();
+  }
+
   hir::Expr *lowerValue(const Expr *E) {
     SourceLoc Loc = E->Loc;
     // A `try` comes after it: its value is made ahead, in order.
@@ -664,6 +703,8 @@ class Lowering {
       Ahead.push_back(Ctx.make<hir::LetStmt>(L, V, Loc));
       return Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(L, Loc), Loc);
     }
+    if (E->LazyTry)
+      return lowerLazyTry(E);
     // An expression on arrays (D71): the array is made and filled ahead
     // of the statement, and is the value.
     if (E->MakesArray) {
@@ -1830,10 +1871,24 @@ class Lowering {
     case Stmt::SK_While: {
       const auto *W = cast<WhileStmt>(S);
       hir::Expr *Cond = lowerValue(W->Cond);
+      // What a `try` of the condition puts ahead is made at each turn:
+      // `while true { tests; if !cond { break; } body }`.
+      std::vector<hir::Stmt *> Tests = std::move(Ahead);
+      Ahead.clear();
       BreakStops.push_back(nullptr);
       hir::BlockStmt *Body = lowerBlock(W->Body);
       BreakStops.pop_back();
-      return Ctx.make<hir::WhileStmt>(Cond, Body, Loc);
+      if (Tests.empty())
+        return Ctx.make<hir::WhileStmt>(Cond, Body, Loc);
+      Tests.push_back(Ctx.make<hir::IfStmt>(
+          Ctx.make<hir::UnaryExpr>(UnaryOp::Not, Cond, Loc),
+          Ctx.make<hir::BlockStmt>(
+              std::vector<hir::Stmt *>{Ctx.make<hir::BreakStmt>(Loc)}, Loc),
+          nullptr, Loc));
+      Tests.push_back(Body);
+      return Ctx.make<hir::WhileStmt>(
+          Ctx.make<hir::BoolLitExpr>(true, Ctx.getBool(), Loc),
+          Ctx.make<hir::BlockStmt>(std::move(Tests), Loc), Loc);
     }
     case Stmt::SK_For:
       return lowerFor(cast<ForStmt>(S), 0);

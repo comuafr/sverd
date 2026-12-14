@@ -1,0 +1,41 @@
+// try in a lazy operand of a reference, a view and an array, and in a generic.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn get(i: isize) -> Option<isize> { if i < 0 { return Option::None; } return Option::Some(i); }
+fn pick<T>(c: bool, a: T, b: Option<T>) -> Option<T> where T: Copy {
+  let r = c ? a : try b;
+  return Option::Some(r);
+}
+fn refs(c: bool, x: &isize, i: isize) -> Option<isize> {
+  let k = 7;
+  let r = c ? x : &k;
+  let s = c && *r > 0 ? try get(i) : *r;
+  return Option::Some(*r + s);
+}
+fn views(c: bool, a: View<mut f64, 1>, b: View<mut f64, 1>, i: isize) -> Option<f64> {
+  let f = first(a[min(try get(i), 3)..]) + first(a[..(try get(i) + 1)]);
+  let lo = c ? try get(i) : 0;
+  let v = c ? a[lo..] : b;
+  v[0] = 9.0;
+  a[try get(i)] += (try get(i)) as f64;
+  let mut n = 0;
+  while n < 5 && try get(i - n) > 0 { n += 1; }
+  return Option::Some(sum(v) + n as f64 + f);
+}
+fn first(v: View<f64, 1>) -> f64 { return v[0]; }
+fn arrays(c: bool, i: isize) -> Option<f64> {
+  let n = c ? try get(i) : 2;
+  let a = Array::<f64, 1>::new(n);
+  return Option::Some(a.len() as f64);
+}
+fn show(o: Option<f64>) { match o { Option::Some(v) => { unsafe { printf("%g ", v); } } Option::None => { unsafe { printf("none "); } } } }
+fn showi(o: Option<isize>) { match o { Option::Some(v) => { unsafe { printf("%ld ", v); } } Option::None => { unsafe { printf("none "); } } } }
+fn main() -> i32 {
+  let x = 3;
+  showi(pick(true, 1, get(0 - 1))); showi(pick(false, 1, get(5))); showi(pick(false, 1, get(0 - 1)));
+  showi(refs(true, &x, 4)); showi(refs(false, &x, 0 - 1)); showi(refs(true, &x, 0 - 1));
+  let mut a = Array::<f64, 1>::new(4); a = 1.0; let mut b = Array::<f64, 1>::new(3); b = 2.0;
+  show(views(true, a, b, 1)); show(views(false, a, b, 2)); show(views(true, a, b, 0 - 1));
+  show(arrays(true, 5)); show(arrays(false, 0 - 1)); show(arrays(true, 0 - 1));
+  unsafe { printf("| %g %g %g\n", a[1], a[2], b[0]); }
+  return 0;
+}

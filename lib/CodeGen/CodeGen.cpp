@@ -2663,7 +2663,7 @@ class CodeGenFunction {
       if (L->Init)
         emitInit(L->Init, A);
       Locals[L->L] = A;
-      setLive(L->L, true);
+      setLive(L->L, L->Init != nullptr);
       return;
     }
     case hir::Stmt::SK_Assign:

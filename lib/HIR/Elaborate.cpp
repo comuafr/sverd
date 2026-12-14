@@ -1639,6 +1639,9 @@ class Elaborator {
       if (L->Init)
         value(L->Init);
       declare(L->L, L->Init);
+      // Without a value yet: nothing to destroy until it is assigned.
+      if (!L->Init && S.Vars.count(L->L))
+        S.Vars[L->L].I = Init::Moved;
       break;
     }
     case Stmt::SK_Assign: {

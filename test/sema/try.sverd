@@ -24,10 +24,10 @@ fn i() -> Result<i32, Status> {
   let p = add(side(1), try res(1));
   let q = add(m, try res(1));
   let r = add(1, try res(1)) + add(try res(2), try res(3));
-  let s = true && try res(1) > 0; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
-  let t = try res(1) > 0 && try res(2) > 0; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
-  while try res(1) > 0 { break; } // expected-error {{'try' in the condition of a 'while' or the range of a 'for' is not supported yet}}
-  for k in 0..(try res(3)) as isize {} // expected-error {{'try' in the condition of a 'while' or the range of a 'for' is not supported yet}}
+  let s = true && try res(1) > 0;
+  let t = try res(1) > 0 && try res(2) > 0;
+  while try res(1) > 0 { break; }
+  for k in 0..(try res(3)) as isize {}
   if try res(1) > 0 { m = try res(2); } else if try res(3) > 0 { m += try res(4); }
   let l = [](z: i32) -> i32 { return try res(z); }; // expected-error {{'try' on a 'Result' returns from a function that returns a 'Result'; 'lambda' returns 'i32'}}
   let l2 = [](z: i32) -> Result<i32, Status> { return Result::Ok(try res(z) + 1); };

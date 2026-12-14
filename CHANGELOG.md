@@ -2077,3 +2077,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Un bras `0 =>` devant une vue donne le message du rang calculé (« computed from parameters, '0' ») : correct mais peu parlant.
 - Reste du point 53 : l'indexation par un tableau d'indices (option B), toujours écartée.
 - La suite complète a montré qu'un type du programme nommé `One` (ou `Zero`, `Ordered`...) heurtait le concept du prélude (« is already the name of a type », dans le prélude) : un tel type est maintenant admis, chacun étant trouvé là où sa sorte est attendue. Torture `execute/fix-type-named-as-prelude-concept`. Corrigé dans ce commit.
+
+### Tour 120 : les refus restants de `try`
+
+**Demandé** : pousser les cinq commits (fait, `99c489e..7e670f0`, suite verte à 2584 tests) ; puis le point 3, les refus restants de `try` ; puis expliquer le point 2 (le bras `_` de `match R`), pas compris.
+
+**Fait** :
+- `try` dans un opérande pas toujours évalué : droite de `&&` et `||`, branche de `c ? x : y`. Le choix entier est fait devant l'instruction, le `try` dans sa branche seulement ; vaut pour une valeur move-only (détruite ou non selon le chemin), une référence, une vue, dans un générique.
+- `try` après un indice (`a[i()] + try g()`, `a[i()] += try g()`, bornes d'une section), après un argument de `min`, `max`, `sqrt` et des autres fonctions mathématiques du langage.
+- `try` dans la condition d'un `while` (refait à chaque tour, `continue` compris) et dans les bornes et le pas du premier indice d'un `for` (une fois, avant la boucle).
+- HIR : un `let` sans valeur initiale vaut maintenant pour tout type ; l'élaboration le tient pour non initialisé jusqu'à sa première affectation.
+- §3.12, CLAUDE.md. Tests : `test/exec|hir/try-lazy.sverd`, torture `execute/try-lazy`, `execute/try-lazy-places` ; `test/sema/try.sverd` et `try-order.sverd` adaptés (quatre et cinq refus devenus des cas admis).
+
+**Écarts** :
+- Restent refusés : `try` après un opérande d'une expression de tableaux ou dans un choix par élément ; `a[try i()] = f()` (le membre droit d'une affectation simple est évalué avant l'indice, le `try` passerait devant) ; les bornes d'un indice interne d'un `for` ; un `let v = c ? a[(try f())..] : b` dont la valeur est une vue (pris pour une expression de tableaux).
+- Constaté au passage, non changé : `a[i()] = f()` évalue `f()` avant `i()`, alors que `a[i()] += f()` évalue `i()` d'abord.

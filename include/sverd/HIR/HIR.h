@@ -630,8 +630,8 @@ public:
 class LetStmt : public Stmt {
 public:
   Local *L;
-  /// Null for a variable of a copied type that the lowering assigns
-  /// before it reads it (the value of `minval` by `operator<`).
+  /// Null for a variable that the lowering assigns before it reads it
+  /// (the value of `minval` by `operator<`, a choice with a `try`).
   Expr *Init;
   LetStmt(Local *L, Expr *Init, SourceLoc Loc)
       : Stmt(SK_Let, Loc), L(L), Init(Init) {}

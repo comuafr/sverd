@@ -2643,7 +2643,9 @@ struct Sema::TryScope {
     S.TryList = &List;
     S.SawElementwise = false;
   }
-  void finish(Expr *Root) {
+  void finish(Expr *Root) { finish(llvm::ArrayRef<Expr *>(Root)); }
+  /// \p Roots are evaluated one after the other.
+  void finish(llvm::ArrayRef<Expr *> Roots) {
     S.TryList = Saved;
     bool Saw = S.SawElementwise;
     S.SawElementwise = SavedSaw || Saw;
@@ -2651,7 +2653,10 @@ struct Sema::TryScope {
       return;
     S.Spills.clear();
     S.SawElementwise = Saw;
-    S.tryOrder(Root);
+    for (size_t I = 0; I != Roots.size(); ++I)
+      if (Roots[I] && !S.tryOrder(Roots[I]) &&
+          !S.spillBefore(Roots[I], Roots.drop_front(I + 1)))
+        break;
     S.SawElementwise = SavedSaw || Saw;
     for (TryExpr *T : List)
       if (!T->Hoisted && T->Enum)
@@ -2664,7 +2669,18 @@ struct Sema::TryScope {
 
 /// Whether \p E has a `try` where `tryOrder` looks for them.
 static bool hasTry(const Expr *E) {
+  if (!E)
+    return false;
   switch (E->getKind()) {
+  case Expr::EK_Ternary:
+    return hasTry(cast<TernaryExpr>(E)->Cond) ||
+           hasTry(cast<TernaryExpr>(E)->Then) ||
+           hasTry(cast<TernaryExpr>(E)->Else);
+  case Expr::EK_Index:
+    return hasTry(cast<IndexExpr>(E)->Base) ||
+           llvm::any_of(cast<IndexExpr>(E)->Indices, hasTry);
+  case Expr::EK_Range:
+    return hasTry(cast<RangeExpr>(E)->Lo) || hasTry(cast<RangeExpr>(E)->Hi);
   case Expr::EK_Try:
     return true;
   case Expr::EK_Paren:
@@ -2759,23 +2775,96 @@ bool Sema::tryOrder(Expr *E) {
     return false;
   case Expr::EK_Binary: {
     auto *B = cast<BinaryExpr>(E);
-    // The right of `&&` and `||` is not always evaluated.
+    // The right of `&&` and `||` is not always evaluated: with a `try`
+    // there, the whole is made ahead, the right side under a test.
     if (B->Op == BinaryOp::LogAnd || B->Op == BinaryOp::LogOr) {
       tryOrder(B->LHS);
-      return false;
+      if (!hasTry(B->RHS) || B->OpTarget || SawElementwise || !E->Ty ||
+          !E->Ty->isBool())
+        return false;
+      E->LazyTry = true;
+      size_t Mark = Spills.size();
+      tryOrder(B->RHS);
+      Spills.resize(Mark);
+      return true;
     }
     if (tryOrder(B->LHS) || (!B->OpTarget && spillBefore(B->LHS, {B->RHS})))
       tryOrder(B->RHS);
     return false;
   }
+  case Expr::EK_Ternary: {
+    auto *T = cast<TernaryExpr>(E);
+    tryOrder(T->Cond);
+    // A `try` in a branch: the choice is made ahead, each branch with
+    // its own tests.
+    if ((!hasTry(T->Then) && !hasTry(T->Else)) || T->PerElement ||
+        SawElementwise || E->Elementwise || !E->Ty || E->Ty->isError() ||
+        E->Ty->isVoid())
+      return false;
+    E->LazyTry = true;
+    size_t Mark = Spills.size();
+    tryOrder(T->Then);
+    Spills.resize(Mark);
+    tryOrder(T->Else);
+    Spills.resize(Mark);
+    return true;
+  }
+  case Expr::EK_Index: {
+    // The indices in order, then the element, which can change.
+    auto *I = cast<IndexExpr>(E);
+    if (I->OpTarget)
+      return false;
+    Expr *Base = ignoreParens(I->Base);
+    while (auto *F = dyn_cast<FieldExpr>(Base))
+      Base = ignoreParens(F->Base);
+    if (!isa<NameExpr>(Base) && !tryOrder(I->Base))
+      return false;
+    // The bounds of a range are two values.
+    std::vector<Expr *> Parts;
+    for (Expr *X : I->Indices) {
+      if (auto *R = dyn_cast<RangeExpr>(X)) {
+        if (R->Lo)
+          Parts.push_back(R->Lo);
+        if (R->Hi)
+          Parts.push_back(R->Hi);
+      } else {
+        Parts.push_back(X);
+      }
+    }
+    for (size_t J = 0; J != Parts.size(); ++J)
+      if (!tryOrder(Parts[J]) &&
+          !spillBefore(Parts[J],
+                       llvm::ArrayRef<Expr *>(Parts).drop_front(J + 1)))
+        return false;
+    return false;
+  }
   case Expr::EK_Assign: {
     auto *A = cast<AssignExpr>(E);
-    // Naming a variable or its field evaluates nothing.
+    // Naming a variable or its field evaluates nothing. The indices of
+    // `a[i] = e` are evaluated after `e`; those of `a[i] += e` before it.
     Expr *L = ignoreParens(A->LHS);
-    while (auto *F = dyn_cast<FieldExpr>(L))
-      L = ignoreParens(F->Base);
-    if (isa<NameExpr>(L) && !A->OpTarget)
-      tryOrder(A->RHS);
+    std::vector<Expr *> Indices;
+    for (;;) {
+      if (auto *F = dyn_cast<FieldExpr>(L)) {
+        L = ignoreParens(F->Base);
+      } else if (auto *I = dyn_cast<IndexExpr>(L);
+                 I && !I->OpTarget && !I->isSubview()) {
+        Indices.insert(Indices.begin(), I->Indices.begin(), I->Indices.end());
+        L = ignoreParens(I->Base);
+      } else {
+        break;
+      }
+    }
+    if (!isa<NameExpr>(L) || A->OpTarget)
+      return false;
+    if (A->HasOp)
+      for (size_t J = 0; J != Indices.size(); ++J) {
+        std::vector<Expr *> After(Indices.begin() + J + 1, Indices.end());
+        After.push_back(A->RHS);
+        if (!tryOrder(Indices[J]) && !spillBefore(Indices[J], After))
+          return false;
+      }
+    tryOrder(A->RHS);
     return false;
   }
   case Expr::EK_Call: {
@@ -2784,7 +2873,11 @@ bool Sema::tryOrder(Expr *E) {
     if (!isa<NameExpr>(Callee) && !isa<PathExpr>(Callee) && !C->IsMethodCall &&
         !tryOrder(Callee))
       return false;
-    bool Plain = C->Builtin == BuiltinFn::None && !C->PerElement;
+    // The arguments of a function of the program, or of `min`, `sqrt`
+    // and the like, are values.
+    bool Plain =
+        (C->Builtin == BuiltinFn::None || C->Builtin == BuiltinFn::Math) &&
+        !C->PerElement;
     for (size_t I = 0; I != C->Args.size(); ++I)
       if (!tryOrder(C->Args[I]) &&
           !(Plain &&
@@ -2856,8 +2949,9 @@ Type *Sema::checkTry(TryExpr *T) {
   T->OkVariant = IsOption ? 1 : 0;
   T->RetTy = Ret;
   if (!TryList)
-    Diags.error(T->Loc, "'try' in the condition of a 'while' or the range "
-                        "of a 'for' is not supported yet");
+    Diags.error(T->Loc, "'try' in the range of an inner index of a 'for' "
+                        "is not supported yet: the range is evaluated at "
+                        "each turn of the loops around it");
   else
     TryList->push_back(T);
   return D->Variants[T->OkVariant].Payload[0];
@@ -3011,9 +3105,10 @@ void Sema::checkStmt(Stmt *S) {
   case Stmt::SK_While: {
     auto *W = cast<WhileStmt>(S);
     {
-      // Evaluated at each turn: cannot be made ahead of the loop.
-      llvm::SaveAndRestore<std::vector<TryExpr *> *> NoTry(TryList, nullptr);
+      // Evaluated at each turn: the lowering puts its tests in the loop.
+      TryScope Tries(*this);
       expectType(W->Cond, Ctx.getBool());
+      Tries.finish(W->Cond);
     }
     ++LoopDepth;
     checkBlock(W->Body);
@@ -3410,6 +3505,11 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
     return;
   }
   ForStmt::Iter &It = F->Iters[IterIndex];
+  // The first range is evaluated once, ahead of the loop: so are its
+  // `try`. An inner one is evaluated at each turn of the loops around.
+  std::optional<TryScope> Tries;
+  if (IterIndex == 0)
+    Tries.emplace(*this);
   if (It.Elements) {
     // The variable is a copy of each element: nothing is written through
     // it.
@@ -3443,6 +3543,8 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
     }
     It.Var->Ty = Elem;
     It.Var->Mutable = false;
+    if (Tries)
+      Tries->finish(It.Lo);
     Scopes.emplace_back();
     declareVar(It.Var);
     checkFor(F, IterIndex + 1);
@@ -3456,6 +3558,8 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
     if (evalConstInt(It.Step) == std::optional<int64_t>(0))
       Diags.error(It.Step->Loc, "loop step cannot be zero");
   }
+  if (Tries)
+    Tries->finish({It.Lo, It.Hi, It.Step});
   It.Var->Ty = Ctx.getISize();
   It.Var->Mutable = false;
   It.Var->IsLoopVar = true;

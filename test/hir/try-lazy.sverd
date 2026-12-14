@@ -1,0 +1,24 @@
+// A `try` in a branch of `?:` and in the condition of a `while`: the
+// choice is made ahead, in a variable without a first value.
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+fn opt(n: i32) -> Option<i32> { return Option::Some(n); }
+fn f(c: bool, k: i32) -> Option<i32> {
+  let x = c ? try opt(k) : 0;
+  while try opt(k) > x { return Option::Some(1); }
+  return Option::Some(x);
+}
+fn main() -> i32 { return 0; }
+
+// CHECK: fn {{.*}}f{{.*}}(c: bool, k: i32) -> Option<i32> {
+// CHECK: let mut pick: i32;
+// CHECK-NEXT: if copy c {
+// CHECK: let try
+// CHECK: pick = 
+// CHECK: } else {
+// CHECK: pick = 0i32;
+// CHECK: let x: i32 = copy pick;
+// CHECK: while true {
+// CHECK: let try
+// CHECK: if (!(
+// CHECK: break;
