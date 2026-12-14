@@ -521,7 +521,15 @@ class Cloner {
         for (const hir::ForStmt::Reduction &R : F->Reductions)
           N->Reductions.push_back({Locals.at(R.Var), R.Op, R.Checked});
       Loop = N;
-      Body = Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Loop}, Loc);
+      std::vector<hir::Stmt *> Around{Loop};
+      if (F->NestStop)
+        Around.push_back(Ctx.make<hir::IfStmt>(
+            Ctx.make<hir::CopyExpr>(
+                Ctx.make<hir::LocalExpr>(Locals.at(F->NestStop), Loc), Loc),
+            Ctx.make<hir::BlockStmt>(
+                std::vector<hir::Stmt *>{Ctx.make<hir::BreakStmt>(Loc)}, Loc),
+            nullptr, Loc));
+      Body = Ctx.make<hir::BlockStmt>(std::move(Around), Loc);
     }
     NestDim = Saved;
     return Loop;
@@ -569,6 +577,7 @@ class Cloner {
       N->Parallel = F->Parallel;
       N->HasReduce = F->HasReduce;
       N->NestRank = NestRank;
+      N->NestStop = F->NestStop ? Locals.at(F->NestStop) : nullptr;
       for (const hir::ForStmt::Reduction &R : F->Reductions)
         N->Reductions.push_back({Locals.at(R.Var), R.Op, R.Checked});
       return N;

@@ -1,0 +1,14 @@
+// A `break` in a loop over the elements of rank 2 sets a variable that
+// the outer loop reads to stop too.
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+pub fn f(v: View<f64, 2>) -> isize {
+    let mut n = 0;
+    // CHECK: let mut stop: bool = false;
+    // CHECK: stop = true;
+    // CHECK-NEXT: break;
+    // CHECK: if copy stop {
+    // CHECK-NEXT: break;
+    for x in v { if x < 0.0 { break; } n += 1; }
+    return n;
+}

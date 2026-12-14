@@ -1990,3 +1990,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - `product`, `minval`, `maxval` d'un type qui n'est pas un nombre du langage restent « not supported yet » : le prélude n'a ni `one()` ni concept d'ordre ; en ajouter est une décision de l'auteur.
 - `[[elemental]]` dans l'`impl` d'un concept reste « not supported yet ».
 - La somme par `operator+` d'un struct se fait dans l'ordre des éléments ; seule l'instance où l'opérateur est celui du langage est une réduction réordonnable.
+
+### Tour 114 : `try` après une expression à effet, `break` dans `for x in v`
+
+**Demandé** : point 2 de la proposition (limites de placement).
+
+**Fait** :
+- `try` : ce qui est évalué avant lui dans l'instruction (arguments d'un appel du programme, champs d'un littéral de struct, opérande gauche d'un opérateur du langage) va dans une variable devant l'instruction, dans l'ordre du source ; le test du `try` suit. L'ordre d'évaluation est celui du source et une valeur move-only déjà créée est détruite au retour anticipé (vérifié par la trace dans `test/exec/try-after-effect.sverd`). L'adresse d'une variable (`&mut x`, le receveur d'une méthode) ne compte plus pour un effet.
+- `break` dans `for x in v` : quitte la boucle entière, rang fixe ou paramètre (une variable que les boucles externes du nid relisent).
+- Tests : `test/exec|hir/try-after-effect.sverd`, `test/sema/try-order.sverd`, `test/exec|hir/for-elements-break.sverd`, torture `execute/try-after-effect`, `execute/for-elements-break` ; `test/sema/try.sverd` et `rank-generic.sverd` adaptés.
+
+**Écarts** :
+- Restent refusés (« not supported yet ») : un `try` dans la droite de `&&` / `||` ou une branche de `?:`, après un opérande d'une expression de tableaux ou d'une fonction du langage, après un indice du membre gauche, et dans l'en-tête d'une boucle.
+- Les deux sujets sont dans un seul commit (ils se croisent dans `Sema.cpp` et `ASTToHIR.cpp`), contre la règle d'un commit par fonctionnalité.
+- Constaté sans y toucher : dans `for j in 0..n, i in 0..m`, `break` ne quitte que la boucle interne, et le plan ne dit pas ce qu'il doit faire ; à trancher par l'auteur.

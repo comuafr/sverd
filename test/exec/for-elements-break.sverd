@@ -1,0 +1,28 @@
+// `break` in `for x in v` leaves the whole loop, whatever the rank (D69).
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: d0 d1 d2 d3 d4 | 4 8 2 3 4 2 3
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct D { id: i32 }
+fn drop(d: &mut D) { unsafe { printf("d%d ", d.id); } }
+fn first_neg<R: isize>(v: View<f64, R>) -> isize {
+  let mut n = 0;
+  for x in v { if x < 0.0 { break; } n += 1; }
+  return n;
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(3, 2); a = 1.0; a[1, 1] = -1.0;
+  let mut n = 0; let mut inner = 0;
+  for x in a { let d = D { id: n as i32 }; if x < 0.0 { break; } n += 1;
+    for k in 0..5 { if k == 2 { break; } inner += 1; }
+    while true { break; } }
+  let mut one = Array::<f64, 1>::new(4); one = 2.0; one[2] = -2.0;
+  let mut c = 0;
+  for x in one { if x < 0.0 { break; } c += 1; }
+  let mut all = 0;
+  for x in a[.., 0] { if x > 5.0 { break; } all += 1; }
+  unsafe { printf("| %ld %ld %ld %ld %ld %ld %ld\n", n, inner, c, all, first_neg(a), first_neg(one), first_neg(a[.., 0])); }
+  return 0;
+}

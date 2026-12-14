@@ -21,9 +21,9 @@ fn g() -> Result<i32, Status> { return Result::Ok(try Mine::Yes(3)); } // expect
 fn h() { let x = try opt(1); } // expected-error {{'try' on an 'Option' returns from a function that returns an 'Option'; 'h' returns 'void'}}
 fn i() -> Result<i32, Status> {
   let mut m: i32 = 1;
-  let p = add(side(1), try res(1)); // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
-  let q = add(m, try res(1)); // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
-  let r = add(1, try res(1)) + add(try res(2), try res(3)); // expected-error 2 {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
+  let p = add(side(1), try res(1));
+  let q = add(m, try res(1));
+  let r = add(1, try res(1)) + add(try res(2), try res(3));
   let s = true && try res(1) > 0; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
   let t = try res(1) > 0 && try res(2) > 0; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
   while try res(1) > 0 { break; } // expected-error {{'try' in the condition of a 'while' or the range of a 'for' is not supported yet}}

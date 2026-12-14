@@ -2635,12 +2635,22 @@ struct Sema::TryScope {
   Sema &S;
   std::vector<TryExpr *> List;
   std::vector<TryExpr *> *Saved;
-  explicit TryScope(Sema &S) : S(S), Saved(S.TryList) { S.TryList = &List; }
+  bool SavedSaw;
+  explicit TryScope(Sema &S)
+      : S(S), Saved(S.TryList), SavedSaw(S.SawElementwise) {
+    S.TryList = &List;
+    S.SawElementwise = false;
+  }
   void finish(Expr *Root) {
     S.TryList = Saved;
+    bool Saw = S.SawElementwise;
+    S.SawElementwise = SavedSaw || Saw;
     if (List.empty())
       return;
+    S.Spills.clear();
+    S.SawElementwise = Saw;
     S.tryOrder(Root);
+    S.SawElementwise = SavedSaw || Saw;
     for (TryExpr *T : List)
       if (!T->Hoisted && T->Enum)
         S.Diags.error(T->Loc,
@@ -2650,9 +2660,56 @@ struct Sema::TryScope {
   }
 };
 
+/// Whether \p E has a `try` where `tryOrder` looks for them.
+static bool hasTry(const Expr *E) {
+  switch (E->getKind()) {
+  case Expr::EK_Try:
+    return true;
+  case Expr::EK_Paren:
+    return hasTry(cast<ParenExpr>(E)->Sub);
+  case Expr::EK_AddrOf:
+    return hasTry(cast<AddrOfExpr>(E)->Sub);
+  case Expr::EK_Unary:
+    return hasTry(cast<UnaryExpr>(E)->Sub);
+  case Expr::EK_Cast:
+    return hasTry(cast<CastExpr>(E)->Sub);
+  case Expr::EK_Deref:
+    return hasTry(cast<DerefExpr>(E)->Sub);
+  case Expr::EK_Field:
+    return hasTry(cast<FieldExpr>(E)->Base);
+  case Expr::EK_Binary:
+    return hasTry(cast<BinaryExpr>(E)->LHS) || hasTry(cast<BinaryExpr>(E)->RHS);
+  case Expr::EK_Assign:
+    return hasTry(cast<AssignExpr>(E)->RHS);
+  case Expr::EK_Call:
+    return llvm::any_of(cast<CallExpr>(E)->Args, hasTry);
+  case Expr::EK_StructLit:
+    return llvm::any_of(cast<StructLitExpr>(E)->Fields,
+                        [](const auto &F) { return hasTry(F.Value); });
+  default:
+    return false;
+  }
+}
+
+/// \p E has an effect, or reads what can change, and \p After is what is
+/// evaluated after it: when a `try` is there, the value of \p E goes to a
+/// variable ahead of the statement, and the `try` can still be tested
+/// ahead. Returns whether the order is kept.
+bool Sema::spillBefore(Expr *E, llvm::ArrayRef<Expr *> After) {
+  if (!llvm::any_of(After, hasTry))
+    return false;
+  if (SawElementwise || E->Elementwise || !E->Ty || E->Ty->isError() ||
+      E->Ty->isVoid())
+    return false;
+  E->Spill = true;
+  Spills.push_back(E);
+  return true;
+}
+
 /// Marks the `try` of \p E that nothing with an effect comes before, in the
-/// order of evaluation. Returns whether \p E itself has no effect and reads
-/// nothing that can change, once its `try` are made ahead.
+/// order of evaluation, once what comes before is spilled. Returns whether
+/// \p E itself has no effect and reads nothing that can change, once its
+/// `try` are made ahead.
 bool Sema::tryOrder(Expr *E) {
   switch (E->getKind()) {
   case Expr::EK_IntLit:
@@ -2670,11 +2727,19 @@ bool Sema::tryOrder(Expr *E) {
     return true;
   case Expr::EK_Paren:
     return tryOrder(cast<ParenExpr>(E)->Sub);
-  case Expr::EK_AddrOf:
+  case Expr::EK_AddrOf: {
+    // The address of a variable, or of a field of one, is always the same.
+    Expr *P = ignoreParens(cast<AddrOfExpr>(E)->Sub);
+    while (auto *F = dyn_cast<FieldExpr>(P))
+      P = ignoreParens(F->Base);
+    if (auto *N = dyn_cast<NameExpr>(P); N && N->Var)
+      return true;
     return tryOrder(cast<AddrOfExpr>(E)->Sub);
+  }
   case Expr::EK_Try: {
     auto *T = cast<TryExpr>(E);
     T->Hoisted = true;
+    T->Before = Spills;
     tryOrder(T->Sub);
     return true;
   }
@@ -2693,8 +2758,11 @@ bool Sema::tryOrder(Expr *E) {
   case Expr::EK_Binary: {
     auto *B = cast<BinaryExpr>(E);
     // The right of `&&` and `||` is not always evaluated.
-    if (tryOrder(B->LHS) && B->Op != BinaryOp::LogAnd &&
-        B->Op != BinaryOp::LogOr)
+    if (B->Op == BinaryOp::LogAnd || B->Op == BinaryOp::LogOr) {
+      tryOrder(B->LHS);
+      return false;
+    }
+    if (tryOrder(B->LHS) || (!B->OpTarget && spillBefore(B->LHS, {B->RHS})))
       tryOrder(B->RHS);
     return false;
   }
@@ -2714,16 +2782,28 @@ bool Sema::tryOrder(Expr *E) {
     if (!isa<NameExpr>(Callee) && !isa<PathExpr>(Callee) && !C->IsMethodCall &&
         !tryOrder(Callee))
       return false;
-    for (Expr *A : C->Args)
-      if (!tryOrder(A))
+    bool Plain = C->Builtin == BuiltinFn::None && !C->PerElement;
+    for (size_t I = 0; I != C->Args.size(); ++I)
+      if (!tryOrder(C->Args[I]) &&
+          !(Plain &&
+            spillBefore(C->Args[I],
+                        llvm::ArrayRef<Expr *>(C->Args).drop_front(I + 1))))
         return false;
     return false;
   }
-  case Expr::EK_StructLit:
-    for (auto &F : cast<StructLitExpr>(E)->Fields)
-      if (!tryOrder(F.Value))
+  case Expr::EK_StructLit: {
+    auto &Fields = cast<StructLitExpr>(E)->Fields;
+    for (size_t I = 0; I != Fields.size(); ++I) {
+      if (tryOrder(Fields[I].Value))
+        continue;
+      std::vector<Expr *> After;
+      for (size_t J = I + 1; J != Fields.size(); ++J)
+        After.push_back(Fields[J].Value);
+      if (!spillBefore(Fields[I].Value, After))
         return false;
+    }
     return false;
+  }
   default:
     return false;
   }
@@ -2869,12 +2949,10 @@ void Sema::checkStmt(Stmt *S) {
                   Twine("'") + (isa<BreakStmt>(S) ? "break" : "continue") +
                       "' is not allowed in a '" + WholeLoops.back().second +
                       "': the loop runs every iteration to its end");
-    // The elements are visited by a nest of loops: leaving it whole is
-    // not written yet.
+    // The elements are visited by a nest of loops, which is left whole.
     else if (isa<BreakStmt>(S) && !ElementLoops.empty() &&
-             ElementLoops.back() == LoopDepth)
-      Diags.error(S->Loc, "'break' in a loop over the elements of an array "
-                          "is not supported yet");
+             ElementLoops.back().first == LoopDepth)
+      ElementLoops.back().second->BreaksOut = true;
     return;
   case Stmt::SK_If: {
     auto *I = cast<IfStmt>(S);
@@ -3302,7 +3380,7 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
           {LoopDepth, F->IsParallel ? "parallel for" : "reduce(...) for"});
     bool OverElements = !F->Iters.empty() && F->Iters[0].Elements;
     if (OverElements)
-      ElementLoops.push_back(LoopDepth);
+      ElementLoops.push_back({LoopDepth, F});
     checkBlock(F->Body);
     if (OverElements)
       ElementLoops.pop_back();
@@ -3672,6 +3750,7 @@ bool Sema::mayMakeArray(const Expr *E) {
 /// loop over the elements of the arrays of the expression, which makes
 /// no array.
 Type *Sema::checkArrayReduce(CallExpr *E, llvm::StringRef Name) {
+  SawElementwise = true;
   // `sum`, `product`, `minval`, `maxval` (D73): of numbers, and a number.
   bool OfNumbers = Name != "any" && Name != "all" && Name != "count";
   Type *Result = Name == "count" ? Ctx.getISize() : Ctx.getBool();
@@ -3775,6 +3854,7 @@ Type *Sema::checkArrayValue(Expr *E, Type *Hint) {
   Type *RT = check(E, HA ? HA->getElement() : Hint);
   auto Mine = std::move(Elementwise);
   Elementwise = std::move(Saved);
+  SawElementwise |= Mine.Any;
   for (auto &[Leaf, ArrayTy] : llvm::reverse(Mine.Leaves))
     Leaf->Ty = ArrayTy;
   if (!Mine.Any || RT->isError())
@@ -4860,6 +4940,7 @@ void Sema::planArrayAssign(AssignExpr *A) {
 /// elements of the left-hand side take, one by one, the values the
 /// right-hand side had before the assignment (plan §3.6, D19).
 Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
+  SawElementwise = true;
   auto *LD = cast<DescriptorType>(LT);
   Type *Elem = LD->getElement();
   if (A == WhereAssign) {

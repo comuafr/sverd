@@ -1,0 +1,35 @@
+// A `try` after operands that have an effect (plan §3.12): they are
+// evaluated first, in the order of the source, and what they made is
+// destroyed when the `try` returns.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: mk9 opt-1 drop9 none
+// CHECK: say1 opt2 say3 say4 opt3 say5 mk6 opt2 drop6 say7 opt2 opt10 say8 opt2 = 82
+// CHECK: say1 opt-1 none
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct D { id: i32 }
+fn drop(d: &mut D) { unsafe { printf("drop%d ", d.id); } }
+struct P { a: i32, b: i32, c: i32 }
+fn say(n: i32) -> i32 { unsafe { printf("say%d ", n); } return n; }
+fn mk(n: i32) -> D { unsafe { printf("mk%d ", n); } return D { id: n }; }
+fn opt(n: i32) -> Option<i32> { unsafe { printf("opt%d ", n); } if n < 0 { return Option::None; } return Option::Some(n); }
+fn add3(a: i32, b: i32, c: i32) -> i32 { return a + b + c; }
+fn take(d: D, n: i32) -> i32 { return d.id + n; }
+fn run(k: i32) -> Option<i32> {
+  let mut x = 10i32;
+  let a = add3(say(1), try opt(k), say(3));
+  let b = say(4) + try opt(k + 1) * say(5);
+  let c = take(mk(6), try opt(k));
+  let p = P { a: say(7), b: try opt(k), c: x };
+  x = add3(x, try opt(x), add3(say(8), try opt(k), 0));
+  return Option::Some(a + b + c + p.a + p.b + p.c + x);
+}
+fn leak(k: i32) -> Option<i32> { let v = take(mk(9), try opt(k)) + say(1); return Option::Some(v); }
+fn main() -> i32 {
+  match leak(-1) { Option::Some(v) => {} Option::None => { unsafe { printf("none\n"); } } }
+  match run(2) { Option::Some(v) => { unsafe { printf("= %d\n", v); } } Option::None => { unsafe { printf("none\n"); } } }
+  match run(-1) { Option::Some(v) => { unsafe { printf("= %d\n", v); } } Option::None => { unsafe { printf("none\n"); } } }
+  return 0;
+}

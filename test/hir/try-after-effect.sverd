@@ -1,0 +1,15 @@
+// What is evaluated before a `try` goes to a variable ahead of the
+// statement, then the test of the `try`, then the call.
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+fn side(n: i32) -> i32 { return n; }
+fn opt(n: i32) -> Option<i32> { return Option::Some(n); }
+fn add(a: i32, b: i32) -> i32 { return a + b; }
+pub fn f(k: i32) -> Option<i32> {
+    // CHECK: let opd: i32 = {{.*}}side{{.*}}(1i32);
+    // CHECK-NEXT: let try: Option<i32> = {{.*}}opt
+    // CHECK: return
+    // CHECK: let v: i32 = {{.*}}add{{.*}}(copy opd,
+    let v = add(side(1), try opt(k));
+    return Option::Some(v);
+}

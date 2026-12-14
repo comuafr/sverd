@@ -263,7 +263,7 @@ class Sema {
   /// `break` and `continue` are refused there (D50).
   std::vector<std::pair<unsigned, const char *>> WholeLoops;
   /// The depths of the loops over the elements of an array, `for x in v`.
-  std::vector<unsigned> ElementLoops;
+  std::vector<std::pair<unsigned, ForStmt *>> ElementLoops;
   /// In a `parallel for`, a variable declared outside the loop is only
   /// read: reports a write to the place \p E, or a `&mut` borrow of it.
   void checkParallelWrite(const Expr *E, bool IsAssignment);
@@ -307,6 +307,11 @@ class Sema {
   struct TryScope;
   Type *checkTry(TryExpr *T);
   bool tryOrder(Expr *E);
+  bool spillBefore(Expr *E, llvm::ArrayRef<Expr *> After);
+  /// What `tryOrder` has spilled so far in the statement, and whether the
+  /// statement has an expression on arrays, where nothing is spilled.
+  std::vector<const Expr *> Spills;
+  bool SawElementwise = false;
   /// Number of enclosing `unsafe` blocks.
   unsigned UnsafeDepth = 0;
 

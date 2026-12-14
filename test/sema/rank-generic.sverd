@@ -19,7 +19,7 @@ fn lit<T, R: isize>(v: View<mut T, R>) where T: Numeric { v = v + 1.0; } // expe
 fn moved<T, R: isize>(v: View<mut T, R>, w: View<T, R>) { v = w; } // expected-error {{an array assignment of elements of type 'T', whose values are moved, is not supported}}
 
 // The loop over the elements.
-fn brk<R: isize>(v: View<f64, R>) { for x in v { break; } } // expected-error {{'break' in a loop over the elements of an array is not supported yet}}
+fn brk<R: isize>(v: View<f64, R>) { for x in v { break; } }
 fn rng(n: isize) { for x in n { } } // expected-error {{'for x in' is followed by a range, 'a..b', or by an 'Array' or a 'View' whose elements it visits; found 'isize'}}
 fn tmp() { for x in Array::<f64, 1>::new(3) { } } // expected-error {{cannot visit the elements of a temporary array: give it a name first}}
 fn wr<R: isize>(v: View<mut f64, R>) { for x in v { x = 1.0; } } // expected-error {{cannot assign to 'x', which is not declared 'mut'}} expected-note {{declared here}}

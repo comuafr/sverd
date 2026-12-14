@@ -716,6 +716,9 @@ public:
   /// one loop per dimension, the first innermost, and `Var` for all their
   /// variables; `Hi` is the extent of each (ExtentExpr::NestDim). An
   /// instance has the nest (lib/Lower/Monomorphize.cpp).
+  /// Set with a `break` that leaves a nest of loops whole: the variable
+  /// it sets, which each loop around the innermost reads to stop too.
+  Local *NestStop = nullptr;
   Type *NestRank = nullptr;
   BlockStmt *Body;
   ForStmt(Local *Var, Expr *Lo, Expr *Hi, Expr *Step, bool Inclusive,

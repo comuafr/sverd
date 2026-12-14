@@ -3,6 +3,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include <functional>
 #include <map>
+#include <set>
 
 using namespace sverd;
 using llvm::cast;
@@ -642,8 +643,18 @@ class Lowering {
     }
   }
 
+  /// The expressions spilled ahead of the statement being lowered.
+  std::set<const Expr *> Spilled;
+
   hir::Expr *lowerValue(const Expr *E) {
     SourceLoc Loc = E->Loc;
+    // A `try` comes after it: its value is made ahead, in order.
+    if (E->Spill && Spilled.insert(E).second) {
+      hir::Expr *V = lowerValue(E);
+      hir::Local *L = makeTemp("opd", V->Ty);
+      Ahead.push_back(Ctx.make<hir::LetStmt>(L, V, Loc));
+      return Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(L, Loc), Loc);
+    }
     // An expression on arrays (D71): the array is made and filled ahead
     // of the statement, and is the value.
     if (E->MakesArray) {
@@ -1492,6 +1503,11 @@ class Lowering {
     Type *U = T->Sub->Ty;
     unsigned Ok = T->OkVariant, Fail = 1 - Ok;
     const EnumDecl *D = T->Enum;
+    for (const Expr *B : T->Before)
+      if (!Spilled.count(B))
+        llvm::report_fatal_error("sverdc: internal error: an expression "
+                                 "before a 'try' was not evaluated ahead of "
+                                 "it; please report it");
     hir::Expr *Init = lowerValue(T->Sub);
     hir::Local *Tmp = makeTemp("try", U);
     Ahead.push_back(Ctx.make<hir::LetStmt>(Tmp, Init, Loc));
@@ -1528,6 +1544,10 @@ class Lowering {
   /// `for x in v`: a nest over the extents of a view of `v`, the first
   /// index innermost, whose body starts by copying the element (D68). In a
   /// generic over the rank, one loop stands for the nest.
+  /// For each loop being lowered, the variable a `break` sets to leave
+  /// the nest of a loop over elements, or null.
+  std::vector<hir::Local *> BreakStops;
+
   hir::Stmt *lowerElementsFor(const ForStmt *F) {
     const ForStmt::Iter &It = F->Iters[0];
     SourceLoc Loc = F->Loc;
@@ -1559,7 +1579,18 @@ class Lowering {
                                           /*Checked=*/false, Elem, Loc);
     El->NestIndices = RankParam != nullptr;
     hir::Local *Var = makeLocal(It.Var);
+    // A `break` leaves every loop of the nest: it sets a variable that
+    // the loops around the innermost read.
+    hir::Local *Stop = nullptr;
+    if (F->BreaksOut && (RankParam || Loops > 1)) {
+      Stop = makeTemp("stop", Ctx.getBool());
+      Stop->Mutable = true;
+      Stmts.push_back(Ctx.make<hir::LetStmt>(
+          Stop, Ctx.make<hir::BoolLitExpr>(false, Ctx.getBool(), Loc), Loc));
+    }
+    BreakStops.push_back(Stop);
     hir::BlockStmt *User = lowerBlock(F->Body);
+    BreakStops.pop_back();
     hir::BlockStmt *Body = Ctx.make<hir::BlockStmt>(
         std::vector<hir::Stmt *>{
             Ctx.make<hir::LetStmt>(Var, Ctx.make<hir::CopyExpr>(El, Loc), Loc),
@@ -1584,7 +1615,15 @@ class Lowering {
                Opts.Checks && Arith && isCheckedOp(Op, R.Var->Ty)});
         }
       Loop = For;
-      Body = Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Loop}, Loc);
+      For->NestStop = RankParam ? Stop : nullptr;
+      std::vector<hir::Stmt *> Around{Loop};
+      if (Stop && !RankParam)
+        Around.push_back(Ctx.make<hir::IfStmt>(
+            Read(Stop),
+            Ctx.make<hir::BlockStmt>(
+                std::vector<hir::Stmt *>{Ctx.make<hir::BreakStmt>(Loc)}, Loc),
+            nullptr, Loc));
+      Body = Ctx.make<hir::BlockStmt>(std::move(Around), Loc);
     }
     Stmts.push_back(Loop);
     return Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc);
@@ -1601,9 +1640,11 @@ class Lowering {
                 : Ctx.make<hir::IntLitExpr>(1, Ctx.getISize(), It.Var->Loc);
     hir::Local *Var = makeLocal(It.Var);
     hir::BlockStmt *Body;
-    if (Index + 1 == F->Iters.size())
+    if (Index + 1 == F->Iters.size()) {
+      BreakStops.push_back(nullptr);
       Body = lowerBlock(F->Body);
-    else
+      BreakStops.pop_back();
+    } else
       Body = Ctx.make<hir::BlockStmt>(
           std::vector<hir::Stmt *>{lowerFor(F, Index + 1)}, F->Loc);
     auto *For =
@@ -1675,6 +1716,15 @@ class Lowering {
           V ? coerce(lowerValue(V), Cur->Ty->getResult()) : nullptr, Loc);
     }
     case Stmt::SK_Break:
+      if (!BreakStops.empty() && BreakStops.back())
+        return Ctx.make<hir::BlockStmt>(
+            std::vector<hir::Stmt *>{
+                Ctx.make<hir::AssignStmt>(
+                    Ctx.make<hir::LocalExpr>(BreakStops.back(), Loc),
+                    Ctx.make<hir::BoolLitExpr>(true, Ctx.getBool(), Loc), false,
+                    BinaryOp::Add, Loc),
+                Ctx.make<hir::BreakStmt>(Loc)},
+            Loc);
       return Ctx.make<hir::BreakStmt>(Loc);
     case Stmt::SK_Continue:
       return Ctx.make<hir::ContinueStmt>(Loc);
@@ -1708,7 +1758,10 @@ class Lowering {
     case Stmt::SK_While: {
       const auto *W = cast<WhileStmt>(S);
       hir::Expr *Cond = lowerValue(W->Cond);
-      return Ctx.make<hir::WhileStmt>(Cond, lowerBlock(W->Body), Loc);
+      BreakStops.push_back(nullptr);
+      hir::BlockStmt *Body = lowerBlock(W->Body);
+      BreakStops.pop_back();
+      return Ctx.make<hir::WhileStmt>(Cond, Body, Loc);
     }
     case Stmt::SK_For:
       return lowerFor(cast<ForStmt>(S), 0);

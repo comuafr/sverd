@@ -150,6 +150,10 @@ public:
   /// Set by Sema: an array or a view whose elements are the operands of
   /// an element-wise assignment; its type stays the one of the array.
   bool Elementwise = false;
+  /// Set by Sema: a `try` comes after this expression in its statement, so
+  /// its value goes to a variable ahead of the statement, in the order of
+  /// the source, before the test of the `try`.
+  bool Spill = false;
   /// Set by Sema on the value of a `let` or a `return` that makes an
   /// array (D71): the assignment of the expression to that array.
   class AssignExpr *MakesArray = nullptr;
@@ -518,6 +522,8 @@ public:
   /// Set by Sema: nothing with an effect is evaluated before it in its
   /// statement, so the test can be made ahead of the statement.
   bool Hoisted = false;
+  /// Set by Sema: the expressions evaluated before it that are spilled.
+  std::vector<const Expr *> Before;
   TryExpr(SourceLoc Loc, Expr *Sub) : Expr(EK_Try, Loc), Sub(Sub) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Try; }
 };
@@ -728,6 +734,9 @@ public:
   };
   bool HasReduce = false;
   std::vector<Reduction> Reductions;
+  /// Set by Sema for `for x in v`: a `break` of the body leaves it, and so
+  /// the whole nest.
+  bool BreaksOut = false;
   /// `parallel for`: the iterations are independent (plan §3.13).
   bool IsParallel = false;
   struct Iter {
