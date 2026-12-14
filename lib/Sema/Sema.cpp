@@ -5338,7 +5338,9 @@ void Sema::declareConcepts(TranslationUnit &TU) {
                       (Ctx.lookupBuiltin(C->Name) ? "type" : "concept"));
       continue;
     }
-    if (lookupNamedType(C->Name)) {
+    // A type of the program may have the name of a concept of the
+    // prelude: each is found where its kind is expected.
+    if (lookupNamedType(C->Name) && !C->Loc.isPrelude()) {
       Diags.error(C->Loc, "'" + C->Name + "' is already the name of a type");
       continue;
     }

@@ -1,0 +1,18 @@
+// a type of the program named as a concept of the prelude.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct One { x: i64 }
+struct Zero { x: i64 }
+enum Ordered { Numeric, ConstZero }
+[[pure]] fn operator*(a: One, b: One) -> One { return One { x: a.x * b.x }; }
+[[pure]] fn operator<(a: One, b: One) -> bool { return a.x < b.x; }
+impl One<One> for One { fn one() -> One { return One { x: 1 }; } }
+fn top<T>(v: View<T, 1>) -> T where T: Ordered { return maxval(v); }
+fn main() -> i32 {
+  let mut a = Array::<One, 1>::new(3);
+  for i in 0..3 { a[i] = One { x: i as i64 + 2 }; }
+  let z = Zero { x: 5 };
+  let o = Ordered::Numeric;
+  let e = Array::<f64, 1>::new(0); let p = product(a); let m = top(a);
+  unsafe { printf("%ld %ld %ld %d %g\n", p.x, m.x, z.x, o == Ordered::Numeric ? 1 : 0, product(e)); }
+  return 0;
+}

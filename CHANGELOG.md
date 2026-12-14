@@ -2076,3 +2076,4 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Le bras `_` reste obligatoire, même quand les littéraux couvrent les rangs 1 à 7.
 - Un bras `0 =>` devant une vue donne le message du rang calculé (« computed from parameters, '0' ») : correct mais peu parlant.
 - Reste du point 53 : l'indexation par un tableau d'indices (option B), toujours écartée.
+- La suite complète a montré qu'un type du programme nommé `One` (ou `Zero`, `Ordered`...) heurtait le concept du prélude (« is already the name of a type », dans le prélude) : un tel type est maintenant admis, chacun étant trouvé là où sa sorte est attendue. Torture `execute/fix-type-named-as-prelude-concept`. Corrigé dans ce commit.
