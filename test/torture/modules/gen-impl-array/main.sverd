@@ -1,0 +1,13 @@
+// The impl of a concept for every array, of another module: instances there and here.
+import tot;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct P { x: f64, y: f64 }
+impl Total<P> for P { fn total(p: &P) -> f64 { return p.x + p.y; } }
+fn gen<U, K: isize>(a: &[K]U) -> f64 where U: Total { return tot::sum(a) * 2.0; }
+fn main() -> i32 {
+    let a = [1.5, 2.5, 3.0];
+    let m: [3][2]i32 = [[1, 2], [3, 4], [5, 6]];
+    let ps = [P { x: 1.0, y: 2.0 }, P { x: 3.0, y: 4.0 }];
+    unsafe { printf("%g %g %g %g %g\n", tot::sum(&a), tot::sum(&m), tot::sum(&ps), gen(&m), tot::six()); }
+    return 0;
+}

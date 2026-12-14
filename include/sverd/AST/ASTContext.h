@@ -167,6 +167,10 @@ public:
   /// arguments; null for any other type.
   static const void *instanceOf(const Type *T,
                                 const std::vector<Type *> *&Args);
+  /// What the generic impls of a concept are kept by (GenericImpls): the
+  /// generic struct or enum \p T is an instance of, one key for every
+  /// array and one for every pointer; null for any other type.
+  static const void *implKey(const Type *T);
   static const void *instanceOf(const Type *T) {
     const std::vector<Type *> *Args;
     return instanceOf(T, Args);

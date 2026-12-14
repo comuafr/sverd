@@ -1,0 +1,54 @@
+// The generic impl of a concept for arrays and pointers (plan §3.9, D52):
+// `impl<T, N: isize> C<[N]T> for [N]T`, `impl<T> C<*T> for *T`, and a
+// struct pattern with an array in it.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+concept Total<T> { fn total(x: &T) -> f64; }
+impl Total<f64> for f64 { fn total(x: &f64) -> f64 { return *x; } }
+impl Total<i32> for i32 { fn total(x: &i32) -> f64 { return *x as f64; } }
+// Every array of what has a total, arrays of arrays included.
+impl<T, N: isize> Total<[N]T> for [N]T where T: Total {
+    fn total(x: &[N]T) -> f64 {
+        let mut s = 0.0;
+        for i in 0..N { s = s + total(&x[i]); }
+        return s;
+    }
+}
+fn sum<T>(x: &T) -> f64 where T: Total { return total(x); }
+
+struct Duo<T, U> { a: T, b: U }
+impl<T> Total<Duo<T, [2]T>> for Duo<T, [2]T> where T: Total {
+    fn total(x: &Duo<T, [2]T>) -> f64 { return total(&x.a) + sum(&x.b); }
+}
+
+// A fixed size, and the associated type of an array.
+concept Shape<T> { type Elem; fn count(x: &T) -> isize; }
+impl<T> Shape<[3]T> for [3]T where T: Numeric { type Elem = T; fn count(x: &[3]T) -> isize { return 3; } }
+impl<T> Shape<[4]T> for [4]T where T: Numeric { type Elem = T; fn count(x: &[4]T) -> isize { return 4; } }
+fn first<A>(x: &A, z: A::Elem) -> isize where A: Shape { return count(x) + sizeof(A::Elem) as isize; }
+
+// Pointers: `*T` and `*mut T` are two patterns.
+concept Addr<T> { fn kind(p: T) -> i32; fn null() -> T; }
+impl<T> Addr<*T> for *T { fn kind(p: *T) -> i32 { return 1; } fn null() -> *T { unsafe { return 0 as usize as *T; } } }
+impl<T> Addr<*mut T> for *mut T { fn kind(p: *mut T) -> i32 { return 2; } fn null() -> *mut T { unsafe { return 0 as usize as *mut T; } } }
+fn kind_of<P>() -> i32 where P: Addr { return kind(P::null()); }
+
+// In a generic, an array of a parameter has the impl.
+fn gen<U, K: isize>(a: &[K]U) -> f64 where U: Total { return sum(a) * 2.0; }
+
+fn main() -> i32 {
+    let a = [1.5, 2.5, 3.0];
+    let m: [3][2]i32 = [[1, 2], [3, 4], [5, 6]];
+    let d = Duo::<f64, [2]f64> { a: 1.0, b: [2.0, 3.0] };
+    // CHECK: 7 21 6 42
+    unsafe { printf("%g %g %g %g\n", sum(&a), sum(&m), sum(&d), gen(&m)); }
+    let v3: [3]f32 = [1.0 as f32, 2.0 as f32, 3.0 as f32];
+    let v4: [4]i64 = [1, 2, 3, 4];
+    // CHECK: 7 12 1 2
+    unsafe { printf("%ld %ld %d %d\n", first(&v3, 1.0 as f32), first(&v4, 1 as i64), kind_of::<*f64>(), kind_of::<*mut i32>()); }
+    return 0;
+}

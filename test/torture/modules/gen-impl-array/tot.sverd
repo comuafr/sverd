@@ -1,0 +1,12 @@
+pub concept Total<T> { fn total(x: &T) -> f64; }
+impl Total<f64> for f64 { fn total(x: &f64) -> f64 { return *x; } }
+impl Total<i32> for i32 { fn total(x: &i32) -> f64 { return *x as f64; } }
+impl<T, N: isize> Total<[N]T> for [N]T where T: Total {
+    fn total(x: &[N]T) -> f64 {
+        let mut s = 0.0;
+        for i in 0..N { s = s + total(&x[i]); }
+        return s;
+    }
+}
+pub fn sum<T>(x: &T) -> f64 where T: Total { return total(x); }
+pub fn six() -> f64 { let a = [1.0, 2.0, 3.0]; return sum(&a); }

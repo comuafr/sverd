@@ -516,6 +516,16 @@ const void *ASTContext::instanceOf(const Type *T,
   return nullptr;
 }
 
+const void *ASTContext::implKey(const Type *T) {
+  static const char Arrays = 0, Pointers = 0;
+  if (llvm::isa<ArrayType>(T))
+    return &Arrays;
+  if (llvm::isa<PointerType>(T))
+    return &Pointers;
+  const std::vector<Type *> *Args = nullptr;
+  return instanceOf(T, Args);
+}
+
 bool ASTContext::matchPattern(Type *Pattern, Type *X, TypeMap &Map) {
   if (auto *P = llvm::dyn_cast<TypeParamType>(Pattern)) {
     auto [It, New] = Map.emplace(P, X);
@@ -523,6 +533,17 @@ bool ASTContext::matchPattern(Type *Pattern, Type *X, TypeMap &Map) {
   }
   if (!Pattern->isDependent())
     return Pattern == X;
+  // `[N]T`, `[4]T`, `*T`: an array or a pointer of what matches.
+  if (auto *PA = llvm::dyn_cast<ArrayType>(Pattern)) {
+    auto *XA = llvm::dyn_cast<ArrayType>(X);
+    return XA && matchPattern(PA->getSizeValue(), XA->getSizeValue(), Map) &&
+           matchPattern(PA->getElement(), XA->getElement(), Map);
+  }
+  if (auto *PP = llvm::dyn_cast<PointerType>(Pattern)) {
+    auto *XP = llvm::dyn_cast<PointerType>(X);
+    return XP && PP->isMut() == XP->isMut() &&
+           matchPattern(PP->getPointee(), XP->getPointee(), Map);
+  }
   const std::vector<Type *> *PArgs = nullptr, *XArgs = nullptr;
   const void *G = instanceOf(Pattern, PArgs);
   if (!G || G != instanceOf(X, XArgs))
@@ -552,6 +573,16 @@ static bool unifyPatterns(Type *A, Type *B, std::map<Type *, Type *> &Bound) {
     Bound[B] = A;
     return true;
   }
+  if (auto *AA = llvm::dyn_cast<ArrayType>(A)) {
+    auto *BA = llvm::dyn_cast<ArrayType>(B);
+    return BA && unifyPatterns(AA->getSizeValue(), BA->getSizeValue(), Bound) &&
+           unifyPatterns(AA->getElement(), BA->getElement(), Bound);
+  }
+  if (auto *AP = llvm::dyn_cast<PointerType>(A)) {
+    auto *BP = llvm::dyn_cast<PointerType>(B);
+    return BP && AP->isMut() == BP->isMut() &&
+           unifyPatterns(AP->getPointee(), BP->getPointee(), Bound);
+  }
   const std::vector<Type *> *AArgs = nullptr, *BArgs = nullptr;
   const void *G = ASTContext::instanceOf(A, AArgs);
   if (!G || G != ASTContext::instanceOf(B, BArgs))
@@ -576,8 +607,7 @@ ConceptImplDecl *ASTContext::genericImplFor(const ConceptDecl *C, Type *X,
     Map[llvm::cast<TypeParamType>(All->second[0]->ForTy)] = X;
     return All->second[0];
   }
-  const std::vector<Type *> *Args = nullptr;
-  const void *Generic = instanceOf(X, Args);
+  const void *Generic = implKey(X);
   if (!Generic)
     return nullptr;
   auto G = GenericImpls.find({C, Generic});

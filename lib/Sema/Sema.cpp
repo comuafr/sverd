@@ -4857,25 +4857,44 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
     // that have its pattern: `Pair<T>`, `Result<T, f64>`.
     const void *ForGeneric = nullptr;
     if (I->isGeneric()) {
-      const std::vector<Type *> *Args = nullptr;
-      ForGeneric = ASTContext::instanceOf(I->ForTy, Args);
+      ForGeneric = ASTContext::implKey(I->ForTy);
       // An argument is a parameter of the impl, a type without any, or an
-      // instance made of those.
+      // instance, an array or a pointer made of those.
       auto Plain = [](auto &&Self, Type *T) -> bool {
         if (isa<TypeParamType>(T) || !T->isDependent())
           return true;
+        if (auto *A = dyn_cast<ArrayType>(T))
+          return Self(Self, A->getSizeValue()) && Self(Self, A->getElement());
+        if (auto *P = dyn_cast<PointerType>(T))
+          return Self(Self, P->getPointee());
         const std::vector<Type *> *Inner = nullptr;
         if (!ASTContext::instanceOf(T, Inner))
           return false;
         return llvm::all_of(*Inner, [&](Type *A) { return Self(Self, A); });
       };
+      // Written with a reference or a view: said as for any such type.
+      auto Lends = [](auto &&Self, Type *T) -> bool {
+        if (isa<ReferenceType>(T) || isa<ViewType>(T))
+          return true;
+        if (auto *A = dyn_cast<ArrayType>(T))
+          return Self(Self, A->getElement());
+        const std::vector<Type *> *Inner = nullptr;
+        return ASTContext::instanceOf(T, Inner) &&
+               llvm::any_of(*Inner, [&](Type *A) { return Self(Self, A); });
+      };
+      if (Lends(Lends, I->ForTy)) {
+        Diags.error(I->ForRepr->Loc, "a type that holds a reference or a view "
+                                     "satisfies no concept");
+        continue;
+      }
       // `impl<T> C<T> for T`: every type that satisfies its `where`.
       bool ForAll = isa<TypeParamType>(I->ForTy);
       if (!ForAll && (!ForGeneric || !Plain(Plain, I->ForTy))) {
         Diags.error(I->ForRepr->Loc,
                     "a generic impl of a concept for " + quote(I->ForTy) +
                         " is not supported yet: it is for an instance of a "
-                        "generic struct or enum, as in 'impl<T> " +
+                        "generic struct or enum, an array or a pointer, as "
+                        "in 'impl<T> " +
                         C->Name + "<S<T>> for S<T>'");
         continue;
       }
@@ -4894,6 +4913,8 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
       auto Borrows = [](auto &&Self, Type *T) -> bool {
         if (!T->isDependent())
           return T->hasBorrow();
+        if (auto *A = dyn_cast<ArrayType>(T))
+          return Self(Self, A->getElement());
         const std::vector<Type *> *Inner = nullptr;
         if (!ASTContext::instanceOf(T, Inner))
           return false;
@@ -5027,19 +5048,15 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                                 "' already has an impl for " + quote(I->ForTy) +
                                 ": that of every type " + quote(Over->ForTy));
         Diags.note(Over->Loc, "the generic impl is here");
-        const std::vector<Type *> *Unused = nullptr;
         if (I->isGeneric())
-          llvm::erase(Ctx.GenericImpls[{I->Concept, ASTContext::instanceOf(
-                                                        I->ForTy, Unused)}],
-                      I);
+          llvm::erase(
+              Ctx.GenericImpls[{I->Concept, ASTContext::implKey(I->ForTy)}], I);
         ConceptImpls.erase({I->Concept, I->ForTy});
         I->Concept = nullptr;
         continue;
       }
-    const std::vector<Type *> *Args = nullptr;
-    const void *Generic = I->Concept && !I->isGeneric()
-                              ? ASTContext::instanceOf(I->ForTy, Args)
-                              : nullptr;
+    const void *Generic =
+        I->Concept && !I->isGeneric() ? ASTContext::implKey(I->ForTy) : nullptr;
     if (!Generic)
       continue;
     TypeMap Unused;
@@ -5455,8 +5472,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
   if (X->isDependent()) {
     TypeMap Unused;
     if (!Ctx.genericImplFor(C, X, Unused)) {
-      const std::vector<Type *> *Args = nullptr;
-      const void *Generic = ASTContext::instanceOf(X, Args);
+      const void *Generic = ASTContext::implKey(X);
       if (auto G = Ctx.GenericImpls.find({C, Generic});
           Generic && G != Ctx.GenericImpls.end() && !G->second.empty())
         Why = "no impl of '" + C->Name.str() + "' is for " + quote(X) +

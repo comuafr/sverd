@@ -1,0 +1,36 @@
+// Generic impls of a concept for arrays and pointers (plan §3.9, D52):
+// what a pattern may be, and when two of them have types in common.
+// RUN: %sverdc --verify %s
+
+concept C<T> { fn f(x: &T) -> i32; }
+impl<T, N: isize> C<[N]T> for [N]T { fn f(x: &[N]T) -> i32 { return 1; } } // expected-note {{previous impl is here}} expected-note {{the generic impl is here}}
+impl<T> C<[4]T> for [4]T { fn f(x: &[4]T) -> i32 { return 4; } } // expected-error {{'C' already has an impl for '[4]T': that of '[N]T', which has types in common with it}}
+impl C<[2]f64> for [2]f64 { fn f(x: &[2]f64) -> i32 { return 2; } } // expected-error {{'C' already has an impl for '[2]f64': that of '[N]T'}}
+
+concept D<T> { fn g(x: &T) -> i32; } // expected-note {{there is no 'g(&[2]isize) -> i32'}} expected-note {{there is no 'g(&f64) -> i32'}}
+impl<T> D<&T> for &T { fn g(x: &&T) -> i32 { return 1; } } // expected-error {{a type that holds a reference or a view satisfies no concept}}
+impl<T, N: isize> D<[N]&T> for [N]&T { fn g(x: &[N]&T) -> i32 { return 5; } } // expected-error {{a type that holds a reference or a view satisfies no concept}}
+impl<T> D<View<T, 1>> for View<T, 1> { fn g(x: &View<T, 1>) -> i32 { return 5; } } // expected-error {{a type that holds a reference or a view satisfies no concept}}
+impl<T, N: isize> D<[N + 1]T> for [N + 1]T { fn g(x: &[N + 1]T) -> i32 { return 1; } } // expected-error {{a generic impl of a concept for '[N + 1]T' is not supported yet: it is for an instance of a generic struct or enum, an array or a pointer, as in 'impl<T> D<S<T>> for S<T>'}}
+impl<T, N: isize> D<[3]T> for [3]T { fn g(x: &[3]T) -> i32 { return 3; } } // expected-error {{the parameter 'N' of the impl is not in '[3]T': nothing would tell what it is}}
+// Sizes apart, pointers apart: no type in common.
+impl<T> D<[4]T> for [4]T { fn g(x: &[4]T) -> i32 { return 4; } } // expected-note {{previous impl is here}}
+impl<T> D<[5]T> for [5]T { fn g(x: &[5]T) -> i32 { return 5; } }
+impl<T> D<*T> for *T { fn g(x: &*T) -> i32 { return 5; } }
+impl<T> D<*mut T> for *mut T { fn g(x: &*mut T) -> i32 { return 6; } }
+impl<N: isize> D<[N]u8> for [N]u8 { fn g(x: &[N]u8) -> i32 { return 7; } } // expected-error {{'D' already has an impl for '[N]u8': that of '[4]T', which has types in common with it}}
+
+fn d<T>(x: &T) -> i32 where T: D { return g(x); } // expected-note 3 {{the constraint is here}}
+fn gen<U>(x: &[4]U) -> i32 where U: Numeric { return d(x); }
+fn gen2<U, K: isize>(x: &[K]U) -> i32 { return d(x); } // expected-error {{'[K]U' does not satisfy 'T: D', which 'd' requires}} expected-note {{no impl of 'D' is for '[K]U' whatever its type parameters are; the nearest is that of '[4]T'}}
+
+fn main() -> i32 {
+    let a = [1, 2];
+    let b = [1, 2, 3, 4];
+    let c: [5]u8 = [0; 5];
+    let x = 1.5;
+    let ok = d(&b) + d(&c);
+    let no = d(&a); // expected-error {{'[2]isize' does not satisfy 'T: D', which 'd' requires}}
+    let no2 = d(&x); // expected-error {{'f64' does not satisfy 'T: D', which 'd' requires}}
+    return 0;
+}

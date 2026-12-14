@@ -1699,3 +1699,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Deux `impl` du même motif aux conditions disjointes restent un conflit (pas de spécialisation, règle existante).
 - Un `impl` de struct sans fonction ne vérifie pas sa condition (elle n'est celle d'aucune fonction).
+
+### Tour 94 : `impl` générique d'un concept pour les tableaux et les pointeurs
+
+**Demandé** : « continue avec ce qui reste de M3 ».
+
+**Fait** :
+- Le motif d'un `impl` générique de concept peut être un tableau ou un pointeur, ou en contenir : `impl<T, N: isize> Total<[N]T> for [N]T where T: Total`, `impl<T> Shape<[3]T> for [3]T`, `impl<T> Addr<*T> for *T`, `impl<T> C<Duo<T, [2]T>> for Duo<T, [2]T>`. Types associés compris, dans un générique (`[K]U`) et entre modules avec `--build-dir`.
+- Non-recouvrement étendu à ces motifs (`[N]T` contre `[4]T` ou `[2]f64` : conflit ; `[3]T` contre `[4]T`, `*T` contre `*mut T` : non).
+- Un motif écrit avec une référence ou une vue dit maintenant « a type that holds a reference or a view satisfies no concept ».
+- Tests : `test/sema/concept-impl-array.sverd`, `test/exec/concept-impl-array.sverd`, torture `execute/gen-impl-array`, `modules/gen-impl-array`, `reject/gen-impl-array-overlap` ; `test/sema/concept-impl-partial.sverd` adapté.
+
+**Écarts** :
+- D52 était DÉCIDÉ pour les structs et enums : c'est une extension, notée « à confirmer » au point 38 du §13.
+- Restent refusés dans un motif : une taille calculée (`[N + 1]T`), un type de fonction.
+- Dans le corps d'un générique, `total(&x.b)` sur un `[2]T` n'appelle pas l'`impl` des tableaux (seules les exigences des paramètres s'appellent directement) : il faut passer par un générique contraint (`sum(&x.b)`). Limite déjà là pour `Pair<T>`.

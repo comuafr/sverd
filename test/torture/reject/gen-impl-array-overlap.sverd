@@ -1,0 +1,6 @@
+// two generic impls for arrays that have types in common.
+// error: 'C' already has an impl for '[4]T': that of '[N]T', which has types in common with it
+concept C<T> { fn f(x: &T) -> i32; }
+impl<T, N: isize> C<[N]T> for [N]T { fn f(x: &[N]T) -> i32 { return 1; } }
+impl<T> C<[4]T> for [4]T { fn f(x: &[4]T) -> i32 { return 4; } }
+fn main() -> i32 { return 0; }
