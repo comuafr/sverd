@@ -1,0 +1,30 @@
+// `[[elemental]]` (D74; plan §3.6): a function of values, applied to each
+// element when it is given arrays in an expression on arrays, and an
+// ordinary function otherwise.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct C { re: f64, im: f64 }
+[[elemental]] fn relu(x: f64) -> f64 { return x > 0.0 ? x : 0.0; }
+[[elemental]] fn lerp(a: f64, b: f64, t: f64) -> f64 { return a + (b - a) * t; }
+[[elemental]] fn norm2(c: C) -> f64 { return c.re * c.re + c.im * c.im; }
+[[elemental]] fn sign(x: f64) -> i32 { return x < 0.0 ? -1 : (x > 0.0 ? 1 : 0); }
+[[elemental]] pub fn conj(c: C) -> C { return C { re: c.re, im: -c.im }; }
+fn act<R: isize>(v: View<mut f64, R>) -> f64 { v = relu(v) * 2.0; return sum(relu(v - 1.0)); }
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(2, 2); let mut b = Array::<f64, 2>::new(2, 2);
+  a[0, 0] = -1.0; a[1, 0] = 2.0; a[0, 1] = 0.5; a[1, 1] = -3.0; b = 10.0;
+  let r = relu(a);
+  let l = lerp(a, b, 0.5) + relu(-a);
+  let s = sign(a);
+  let mut c = Array::<C, 1>::new(2); c = C { re: 3.0, im: 4.0 };
+  let n = norm2(c) + norm2(conj(c));
+  c = conj(c);
+  let k = relu(-2.5) + lerp(1.0, 3.0, 0.5);
+  let t = act(a);
+  // CHECK: 0 2 0.5 0 | 5.5 6.5 | -1 1 1 -1 | 50 -4 | 2 | 3 4 2
+  unsafe { printf("%g %g %g %g | %g %g | %d %d %d %d | %g %g | %g | %g %g %ld\n", r[0, 0], r[1, 0], r[0, 1], r[1, 1], l[0, 0], l[1, 1], s[0, 0], s[1, 0], s[0, 1], s[1, 1], n[1], c[0].im, k, t, a[1, 0], count(sign(a) == 0)); }
+  return 0;
+}

@@ -409,6 +409,10 @@ public:
   unsigned SplitDim = 0;
   /// Set by Sema when Builtin is Math.
   MathFn Math = MathFn::Sqrt;
+  /// Set by Sema in an expression on arrays: the call of an
+  /// `[[elemental]]` function with an array among its arguments, made for
+  /// each element.
+  bool PerElement = false;
   /// Set by Sema for `x.f(y)`: the receiver has become the first argument.
   bool IsMethodCall = false;
   /// Set by Sema: the callee is a value of a function type (plan §3.8).
@@ -846,6 +850,9 @@ public:
   bool IsCold = false;
   /// `[[pure]]` (plan §3.16); a lambda takes it from its function.
   bool IsPure = false;
+  /// `[[elemental]]` (D74): given arrays in an expression on arrays, the
+  /// function is applied to each of their elements.
+  bool IsElemental = false;
   llvm::StringRef ExportName; // `[[export_name("...")]]`, else empty
   /// Set by Sema: `fn drop(x: &mut T)`, the destructor of T (plan §3.5).
   bool IsDestructor = false;

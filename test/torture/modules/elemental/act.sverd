@@ -1,0 +1,3 @@
+[[elemental]] pub fn relu(x: f64) -> f64 { return x > 0.0 ? x : 0.0; }
+[[elemental]] pub fn mix(a: f64, b: f64, t: f64) -> f64 { return a + (b - a) * t; }
+pub fn rectify<R: isize>(v: View<mut f64, R>) { v = relu(v); }

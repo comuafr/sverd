@@ -1,0 +1,25 @@
+// `[[elemental]]` (D74): what is refused.
+// RUN: %sverdc --verify %s
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[elemental]] fn sq(x: f64) -> f64 { return x * x; } // expected-note {{declared here}}
+fn plain(x: f64) -> f64 { return x; }
+[[elemental]] fn bad1(x: &f64) -> f64 { return *x; } // expected-error {{an '[[elemental]]' function takes values that are copied, one at least, and returns one: no reference, pointer, array or view}}
+[[elemental]] fn bad2() -> f64 { return 1.0; } // expected-error {{an '[[elemental]]' function takes values that are copied, one at least, and returns one: no reference, pointer, array or view}}
+[[elemental]] fn bad3<T>(x: T) -> T where T: Copy { return x; } // expected-error {{an '[[elemental]]' function that is generic or in an 'impl' is not supported yet}}
+[[elemental]] fn bad4(x: f64) -> f64 { unsafe { printf("x"); } return x; } // expected-error {{an 'unsafe' block is not allowed in a pure function}}
+[[elemental]] fn bad5(x: View<f64, 1>) -> f64 { return x[0]; } // expected-error {{an '[[elemental]]' function takes values that are copied, one at least, and returns one: no reference, pointer, array or view}}
+fn take(v: View<f64, 1>) -> f64 { return v[0]; }
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(3); a = 4.0;
+  let s = sqrt(a);
+  let p = plain(a); // expected-error {{expected 'f64', found 'Array<f64, 1>'}}
+  let q = a + plain(a); // expected-error {{expected 'f64', found 'Array<f64, 1>'}}
+  let t = take(sq(a)); // expected-error {{expected 'f64', found 'Array<f64, 1>'}} // expected-error {{expected 'View<f64, 1>', found 'f64'}}
+  let u = sq(a, a); // expected-error {{function 'sq' expects 1 argument, 2 given}}
+  let n = Array::<i32, 1>::new(3);
+  let v = sq(n); // expected-error {{expected 'f64', found 'i32'}}
+  let w = sq(2.0) + s[0];
+  unsafe { printf("%g %g\n", s[1], w); }
+  return 0;
+}

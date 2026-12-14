@@ -44,6 +44,7 @@ class Parser {
     InlineKind Inline = InlineKind::Default;
     bool Cold = false;
     bool Pure = false;
+    bool Elemental = false;
     bool MayAlias = false;
     bool Replaces = false;
     llvm::StringRef ExportName;

@@ -154,6 +154,8 @@ Parser::Attributes Parser::parseAttributes() {
         A.Cold = true;
       else if (Name.Text == "pure" && !HasArg)
         A.Pure = true;
+      else if (Name.Text == "elemental" && !HasArg)
+        A.Elemental = true;
       else if (Name.Text == "may_alias" && !HasArg)
         A.MayAlias = true;
       else if (Name.Text == "replaces" && !HasArg)
@@ -339,7 +341,9 @@ void Parser::applyAttributes(FunctionDecl *F, const Attributes &Attrs,
   F->IsPub = IsPub;
   F->Inline = Attrs.Inline;
   F->IsCold = Attrs.Cold;
-  F->IsPure = Attrs.Pure;
+  // An elemental function is pure, as in Fortran.
+  F->IsPure = Attrs.Pure || Attrs.Elemental;
+  F->IsElemental = Attrs.Elemental;
   F->ExportName = Attrs.ExportName;
   F->FxText = Attrs.Fx;
   if (Attrs.MayAlias)

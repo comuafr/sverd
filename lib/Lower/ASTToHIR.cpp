@@ -648,8 +648,12 @@ class Lowering {
     // of the statement, and is the value.
     if (E->MakesArray) {
       hir::Local *Made = nullptr;
-      hir::Stmt *Loop =
-          lowerArrayAssign(E->MakesArray, Loc, &Made, dyn_cast<CallExpr>(E));
+      // `any(...)` and the like, or an expression that makes an array.
+      const auto *Reduce = dyn_cast<CallExpr>(E);
+      if (Reduce && (Reduce->Builtin < BuiltinFn::ArrayAny ||
+                     Reduce->Builtin > BuiltinFn::ArrayMaxval))
+        Reduce = nullptr;
+      hir::Stmt *Loop = lowerArrayAssign(E->MakesArray, Loc, &Made, Reduce);
       hir::Expr *Value =
           Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(Made, Loc), Loc);
       // A reduction: its loop is where the call is.
@@ -959,7 +963,8 @@ class Lowering {
           Collect(cast<TernaryExpr>(E)->Then);
           return Collect(cast<TernaryExpr>(E)->Else);
         case Expr::EK_Call:
-          if (cast<CallExpr>(E)->Builtin == BuiltinFn::Math) {
+          if (cast<CallExpr>(E)->Builtin == BuiltinFn::Math ||
+              cast<CallExpr>(E)->PerElement) {
             for (const Expr *Arg : cast<CallExpr>(E)->Args)
               Collect(Arg);
             return;
@@ -1173,7 +1178,7 @@ class Lowering {
           return Scan(T->Else);
         }
         if (const auto *C = dyn_cast<CallExpr>(E))
-          if (C->Builtin == BuiltinFn::Math)
+          if (C->Builtin == BuiltinFn::Math || C->PerElement)
             for (const Expr *Arg : C->Args)
               Scan(Arg);
       };
@@ -1275,6 +1280,9 @@ class Lowering {
         std::vector<hir::Expr *> Args;
         for (const Expr *Arg : C->Args)
           Args.push_back(Held(Value(Arg, Idx)));
+        // An `[[elemental]]` function of the program (D74).
+        if (C->PerElement)
+          return Call(C->Target, C->TypeArgs, std::move(Args), E->Loc);
         {
           Type *Ty = TypeOf(E);
           auto *Mx =

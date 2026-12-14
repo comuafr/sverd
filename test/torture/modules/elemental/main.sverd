@@ -1,0 +1,13 @@
+// Elemental functions of another module, applied to the elements of arrays here and there.
+import act;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(2, 2);
+    let mut b = Array::<f64, 2>::new(2, 2);
+    a[0, 0] = -1.0; a[1, 0] = 2.0; a[0, 1] = 0.5; a[1, 1] = -3.0;
+    b = 10.0;
+    let m = mix(a, b, 0.5) + relu(-a);
+    rectify(a);
+    unsafe { printf("%g %g %g %g %g\n", m[0, 0], m[1, 1], a[0, 0], a[1, 0], sum(relu(a - 1.0))); }
+    return 0;
+}

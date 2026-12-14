@@ -1286,6 +1286,27 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                               " is not supported yet; a subroutine returns "
                               "nothing, a function an integer or a float");
     F->Ty = Ctx.getFunction(std::move(Params), Ret, F->IsVariadic);
+    // `[[elemental]]` (D74): values in, a value out, one element at a time.
+    if (F->IsElemental) {
+      auto Scalar = [](Type *T) {
+        return T->isError() ||
+               (!T->isVoid() && !T->isMoveOnly() && !T->isReference() &&
+                !isa<DescriptorType>(T) && !isa<PointerType>(T));
+      };
+      if (F->isGeneric() || F->ImplOf)
+        Diags.error(F->Loc, "an '[[elemental]]' function that is generic or "
+                            "in an 'impl' is not supported yet");
+      else if (F->IsExternC || F->IsVariadic || (!F->Body && !F->IsImported))
+        Diags.error(F->Loc, "'[[elemental]]' applies to a function of the "
+                            "program, with a body");
+      else if (F->Params.empty() || !Scalar(Ret) ||
+               llvm::any_of(F->Params,
+                            [&](const VarDecl *P) { return !Scalar(P->Ty); }))
+        Diags.error(F->Loc,
+                    "an '[[elemental]]' function takes values that are "
+                    "copied, one at least, and returns one: no reference, "
+                    "pointer, array or view");
+    }
 
     if (F->Name == "main" && !F->IsExternC && !F->ImplOf &&
         (!F->Params.empty() || Ret != Ctx.getBuiltin(BuiltinType::I32)))
@@ -3532,6 +3553,11 @@ bool Sema::isElementwiseOp(const Expr *E) {
     return true;
   case Expr::EK_Call: {
     auto *N = dyn_cast<NameExpr>(cast<CallExpr>(E)->Callee);
+    // A function of the program that is `[[elemental]]` (D74).
+    if (N && N->TypeArgs.empty() && !lookupVar(N->Name))
+      if (auto It = Functions.find(N->Name); It != Functions.end())
+        return llvm::any_of(
+            It->second, [](const FunctionDecl *F) { return F->IsElemental; });
     if (!N || !N->TypeArgs.empty() || lookupVar(N->Name) ||
         Functions.count(N->Name) ||
         !slotsNamed(N->Name, nullptr, false).empty())
@@ -3757,7 +3783,23 @@ Type *Sema::check(Expr *E, Type *Hint) {
     Elementwise.Leaves.push_back({E, E->Ty});
     return E->Ty = D->getElement();
   }
+  // The call of a function of the program in an expression on arrays:
+  // for each element when an argument has an array.
+  auto *PerElem = Elementwise.active() ? dyn_cast<CallExpr>(E) : nullptr;
+  if (PerElem && isa<NameExpr>(PerElem->Callee) &&
+      lookupVar(cast<NameExpr>(PerElem->Callee)->Name))
+    PerElem = nullptr;
+  size_t LeavesBefore = Elementwise.Leaves.size();
   E->Ty = checkImpl(E, Hint);
+  if (PerElem && PerElem->Builtin == BuiltinFn::None &&
+      Elementwise.Leaves.size() != LeavesBefore && !E->Ty->isError()) {
+    PerElem->PerElement = true;
+    if (!PerElem->Target || !PerElem->Target->IsElemental) {
+      Diags.error(E->Loc, "a function applied to the elements of an array "
+                          "is declared '[[elemental]]'");
+      E->Ty = Ctx.getError();
+    }
+  }
   ensureAssocSlots(stripReferences(E->Ty));
   SawErrorType |= E->Ty->isError();
   if (inConst() && !ConstTypeReported && !E->Ty->isError() &&
@@ -4626,7 +4668,8 @@ void Sema::planArrayAssign(AssignExpr *A) {
       Collect(cast<TernaryExpr>(E)->Then);
       return Collect(cast<TernaryExpr>(E)->Else);
     case Expr::EK_Call:
-      if (cast<CallExpr>(E)->Builtin == BuiltinFn::Math)
+      if (cast<CallExpr>(E)->Builtin == BuiltinFn::Math ||
+          cast<CallExpr>(E)->PerElement)
         for (const Expr *Arg : cast<CallExpr>(E)->Args)
           Collect(Arg);
       return;

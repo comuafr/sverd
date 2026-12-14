@@ -1944,3 +1944,19 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Tests : `test/exec/array-masks-operators.sverd` (la trace des appels d'opérateurs y est vérifiée), torture `execute/array-masks-operators` ; `test/sema/array-masks.sverd` adapté.
 
 **Écarts** : aucun.
+
+### Tour 111 : fonctions `[[elemental]]` (D74)
+
+**Demandé** : finir le §3.6 (suite) ; réponse de l'auteur : par l'attribut `[[elemental]]`.
+
+**Fait** :
+- `[[elemental]] fn f(x: f64) -> f64` : dans une expression de tableaux (affectation, valeur d'un `let` ou d'un `return`, argument d'une réduction), l'appel est fait pour chaque élément dès qu'un argument contient un tableau ; sinon c'est un appel ordinaire. Plusieurs arguments, structs, résultat d'un autre type, rang connu ou paramètre, fonction d'un autre module (aussi avec `--build-dir`).
+- L'attribut vaut `[[pure]]` ; la signature est contrôlée (valeurs copiées, pas de référence, pointeur, tableau ni vue).
+- Assembleur à `-O2 -march=skylake-avx512` : `v = relu(v) * 2.0` est inliné et vectorisé.
+- Corrigé en passant : une valeur dont la racine est un appel (`let s = sqrt(a)`) n'est plus confondue avec une réduction dans le lowering (introduit au tour 108 et poussé avec lui ; torture `execute/fix-array-value-call-root`).
+- D74 DÉCIDÉ ; §3.6, CLAUDE.md, README.
+- Tests : `test/exec|sema/elemental.sverd`, torture `execute/elemental`, `modules/elemental`.
+
+**Écarts** :
+- Pas encore : `[[elemental]]` générique ou dans un `impl`, appel en méthode.
+- Une fonction non élémentaire appelée avec un tableau garde le message de type ordinaire (« expected 'f64', found 'Array<f64, 1>' »), sans mention de `[[elemental]]`.

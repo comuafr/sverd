@@ -1,0 +1,14 @@
+// An array value whose root is a call of math, or of an elemental function, is not a reduction.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+[[elemental]] fn half(x: f64) -> f64 { return x / 2.0; }
+fn roots(a: View<f64, 1>) -> Array<f64, 1> { return sqrt(a); }
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(3);
+    a = 16.0;
+    let s = sqrt(a);
+    let h = half(a);
+    let m = max(a, s);
+    let r = roots(s);
+    unsafe { printf("%g %g %g %g %ld\n", s[0], h[1], m[2], r[0], r.len()); }
+    return 0;
+}
