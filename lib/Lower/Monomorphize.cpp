@@ -434,11 +434,27 @@ class Cloner {
     case hir::Expr::EK_ViewOf:
       return Ctx.make<hir::ViewOfExpr>(expr(cast<hir::ViewOfExpr>(E)->Array),
                                        ty(E->Ty, Loc), Loc);
-    case hir::Expr::EK_ViewFromRaw:
-      return Ctx.make<hir::ViewFromRawExpr>(
-          expr(cast<hir::ViewFromRawExpr>(E)->Ptr),
-          exprs(cast<hir::ViewFromRawExpr>(E)->Extents),
-          cast<hir::ViewFromRawExpr>(E)->Checked, ty(E->Ty, Loc), Loc);
+    case hir::Expr::EK_ViewFromRaw: {
+      // As for a new array: one extent marked stands for every dimension.
+      const auto *Raw = cast<hir::ViewFromRawExpr>(E);
+      Type *Ty = ty(E->Ty, Loc);
+      const auto *X = Raw->Extents.size() == 1
+                          ? dyn_cast<hir::ExtentExpr>(Raw->Extents[0])
+                          : nullptr;
+      auto *D = dyn_cast<DescriptorType>(Ty);
+      if (X && X->NestDim && D && !D->getRankParam()) {
+        hir::Expr *Ptr = expr(Raw->Ptr);
+        std::vector<hir::Expr *> Extents;
+        int Saved = NestDim;
+        for (NestDim = 0; NestDim < int(D->getRank()); ++NestDim)
+          Extents.push_back(expr(X));
+        NestDim = Saved;
+        return Ctx.make<hir::ViewFromRawExpr>(Ptr, std::move(Extents),
+                                              Raw->Checked, Ty, Loc);
+      }
+      return Ctx.make<hir::ViewFromRawExpr>(expr(Raw->Ptr), exprs(Raw->Extents),
+                                            Raw->Checked, Ty, Loc);
+    }
     case hir::Expr::EK_Subview: {
       const auto *S = cast<hir::SubviewExpr>(E);
       std::vector<hir::SubviewExpr::Dim> Dims;

@@ -1,0 +1,17 @@
+// from_raw_like with a rank that is a parameter and with a known rank.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn alias<R: isize>(v: View<mut f64, R>, k: f64) -> f64 {
+  let p = v.as_mut_ptr();
+  unsafe {
+    let w = View::<mut f64, R>::from_raw_like(p, v);
+    w = w + k;
+    return sum(w);
+  }
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(2, 3); a = 1.0; let mut b = Array::<f64, 1>::new(4); b = 2.0;
+  let s = alias(a, 1.0); let t = alias(b, 0.5);
+  let q = b.as_ptr();
+  unsafe { let r = View::<f64, 1>::from_raw_like(q, b); printf("%g %g %g %g %ld\n", s, t, a[1, 2], r[3], r.len()); }
+  return 0;
+}

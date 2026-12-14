@@ -357,20 +357,26 @@ class Lowering {
         Extents.push_back(lowerValue(A));
       return Ctx.make<hir::ArrayNewExpr>(std::move(Extents), C->Ty, Loc);
     }
-    if (C->Builtin == BuiltinFn::ArrayLike) {
+    if (C->Builtin == BuiltinFn::ArrayLike ||
+        C->Builtin == BuiltinFn::ViewFromRawLike) {
       // The extents of the argument, a place: one read per dimension, or
       // one marked for all of them when the rank is a parameter.
+      bool Raw = C->Builtin == BuiltinFn::ViewFromRawLike;
+      hir::Expr *Ptr = Raw ? lowerValue(C->Args[0]) : nullptr;
       Type *ISize = Ctx.getISize();
       auto *D = cast<DescriptorType>(C->Ty);
       std::vector<hir::Expr *> Extents;
       for (unsigned I = 0, N = D->getRankParam() ? 1 : D->getRank(); I != N;
            ++I) {
         auto *X = Ctx.make<hir::ExtentExpr>(
-            lowerContainer(C->Args[0]),
+            lowerContainer(C->Args[Raw]),
             Ctx.make<hir::IntLitExpr>(I, ISize, Loc), ISize, Loc);
         X->NestDim = D->getRankParam() != nullptr;
         Extents.push_back(X);
       }
+      if (Raw)
+        return Ctx.make<hir::ViewFromRawExpr>(Ptr, std::move(Extents),
+                                              Opts.Checks, C->Ty, Loc);
       return Ctx.make<hir::ArrayNewExpr>(std::move(Extents), C->Ty, Loc);
     }
     if (C->Builtin == BuiltinFn::ViewFromRaw) {

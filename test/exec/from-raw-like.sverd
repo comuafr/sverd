@@ -1,0 +1,23 @@
+// `View::<T, R>::from_raw_like(p, v)` (D78): a view of the memory at `p`
+// with the extents of `v`, whatever the rank.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: 12 10 2 2.5 4
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn alias<R: isize>(v: View<mut f64, R>, k: f64) -> f64 {
+  let p = v.as_mut_ptr();
+  unsafe {
+    let w = View::<mut f64, R>::from_raw_like(p, v);
+    w = w + k;
+    return sum(w);
+  }
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(2, 3); a = 1.0; let mut b = Array::<f64, 1>::new(4); b = 2.0;
+  let s = alias(a, 1.0); let t = alias(b, 0.5);
+  let q = b.as_ptr();
+  unsafe { let r = View::<f64, 1>::from_raw_like(q, b); printf("%g %g %g %g %ld\n", s, t, a[1, 2], r[3], r.len()); }
+  return 0;
+}

@@ -2050,3 +2050,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - L'instance pour `f64` d'un `minval` générique passe par le drapeau et l'`operator<` : elle n'est pas la réduction vectorisée de `minval` sur un `f64` écrit directement.
 - Le HIR admet maintenant un `let` sans valeur initiale, pour un type copié, à l'usage du seul lowering.
+
+### Tour 118 : `from_raw_like` (D78)
+
+**Demandé** : `from_raw` pour un rang paramètre ; réponse : `from_raw_like(p, v)`.
+
+**Fait** :
+- `View::<T, R>::from_raw_like(p, v)`, dans `unsafe` : la vue de la mémoire en `p` aux extents de `v`, pour un rang paramètre comme pour un rang connu ; mêmes contrôles que `from_raw` (pointeur du bon type, `unsafe`, pas dans une `const fn`), et le rang de `v` est celui de la vue.
+- `from_raw` avec un rang paramètre n'est plus « not supported yet » : le message renvoie à `from_raw_like`.
+- D78 DÉCIDÉ ; §3.9, CLAUDE.md.
+- Tests : `test/exec|sema/from-raw-like.sverd`, torture `execute/from-raw-like`.
+
+**Écarts** : aucun.

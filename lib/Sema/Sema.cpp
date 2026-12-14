@@ -8299,6 +8299,58 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
     E->Builtin = BuiltinFn::ArrayLike;
     return T;
   }
+  // `View::<T, R>::from_raw_like(p, v)` (D78): the view of the memory at
+  // `p` with the extents of `v`, the `from_raw` of a rank that is a
+  // parameter.
+  if (V && Path->Name == "from_raw_like") {
+    for (Expr *Arg : E->Args)
+      if (!Arg->Ty)
+        check(Arg, nullptr);
+    if (T->isError())
+      return T;
+    requireUnsafe(E->Loc, "making a view from a raw pointer");
+    if (inConst()) {
+      Diags.error(E->Loc, Twine("'from_raw_like' is not supported in ") +
+                              constContext());
+      return Ctx.getError();
+    }
+    if (E->Args.size() != 2) {
+      Diags.error(E->Loc, "'from_raw_like' of " + quote(T) +
+                              " expects a pointer and an array or view, " +
+                              Twine(E->Args.size()) +
+                              (E->Args.size() == 1 ? " argument given"
+                                                   : " arguments given"));
+      return Ctx.getError();
+    }
+    Type *PT = E->Args[0]->Ty, *MT = E->Args[1]->Ty;
+    if (PT->isError() || MT->isError())
+      return Ctx.getError();
+    auto *P = dyn_cast<PointerType>(PT);
+    if (!P || P->getPointee() != V->getElement() ||
+        (V->isMut() && !P->isMut())) {
+      Diags.error(E->Args[0]->Loc,
+                  "expected " +
+                      quote(Ctx.getPointer(V->getElement(), V->isMut())) +
+                      ", found " + quote(PT));
+      return Ctx.getError();
+    }
+    auto *M = dyn_cast<DescriptorType>(stripReferences(MT));
+    if (!M || Ctx.rankValue(M) != Ctx.rankValue(V)) {
+      Diags.error(E->Args[1]->Loc, "expected an array or a view of rank " +
+                                       Ctx.rankValue(V)->str() +
+                                       ", whose extents the " + quote(T) +
+                                       " takes, found " + quote(MT));
+      return Ctx.getError();
+    }
+    if (!isa<ReferenceType>(MT) && !isa<ViewType>(MT) &&
+        classifyPlace(E->Args[1]) == PlaceKind::NotPlace) {
+      Diags.error(E->Args[1]->Loc, "cannot take the extents of a temporary "
+                                   "array: give it a name first");
+      return Ctx.getError();
+    }
+    E->Builtin = BuiltinFn::ViewFromRawLike;
+    return T;
+  }
   Type *PtrTy = nullptr;
   for (size_t I = 0; I != E->Args.size(); ++I) {
     if (FromRaw && I == 0)
@@ -8317,8 +8369,9 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
     }
     if (V->getRankParam()) {
       Diags.error(E->Loc, "'from_raw' of " + quote(T) +
-                              ", whose rank is a generic parameter, is not "
-                              "supported yet");
+                              ", whose rank is a generic parameter, cannot "
+                              "list its extents: 'from_raw_like(p, v)' takes "
+                              "those of an array or a view of that rank");
       for (Expr *A : E->Args)
         check(A, nullptr);
       return Ctx.getError();
@@ -8355,7 +8408,7 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
                 "no function '" + Path->Name + "' in " + quote(T) +
                     (A   ? "; an array is created by 'new' or by 'like'"
                      : V ? "; a view is made from an array, or from a raw "
-                           "pointer by 'from_raw'"
+                           "pointer by 'from_raw' or 'from_raw_like'"
                          : "; a view is made from an array"));
     return Ctx.getError();
   }
