@@ -273,6 +273,9 @@ class Sema {
     /// The value of a `let` or a `return` (D71): the arrays give the rank
     /// and each has its own element type; there is no left-hand side.
     bool Infer = false;
+    /// Inside a comparison or the condition of a `?:`: the arrays there
+    /// are of any element type.
+    unsigned Free = 0;
     bool active() const { return Elem || Infer; }
     /// The operands that are arrays, with their type: while the
     /// right-hand side is checked they have that of an element.
@@ -288,6 +291,12 @@ class Sema {
   bool mayMakeArray(const Expr *E);
   bool misplacedArrayExpr(const Expr *E, llvm::StringRef Op, Type *T);
   Type *checkArrayValue(Expr *E, Type *Hint);
+  Type *checkArrayReduce(CallExpr *E, llvm::StringRef Name);
+  bool lazyElementsSupported(const Expr *Root, const FunctionDecl *Op);
+  std::vector<CallExpr *> *HoistedCalls = nullptr;
+  /// The `?:` whose condition check() has just checked, to see whether
+  /// it has an array: checkImpl does not check it again.
+  const TernaryExpr *CondDone = nullptr;
   Type *checkArrayAssign(AssignExpr *A, Type *LT, bool Section);
   void planArrayAssign(AssignExpr *A);
   struct TryScope;

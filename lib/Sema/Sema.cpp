@@ -2612,12 +2612,27 @@ struct Sema::TryScope {
   Sema &S;
   std::vector<TryExpr *> List;
   std::vector<TryExpr *> *Saved;
-  explicit TryScope(Sema &S) : S(S), Saved(S.TryList) { S.TryList = &List; }
+  /// `any`, `all` and `count`, whose loop goes ahead in the same way.
+  std::vector<CallExpr *> Calls;
+  std::vector<CallExpr *> *SavedCalls;
+  explicit TryScope(Sema &S)
+      : S(S), Saved(S.TryList), SavedCalls(S.HoistedCalls) {
+    S.TryList = &List;
+    S.HoistedCalls = &Calls;
+  }
   void finish(Expr *Root) {
     S.TryList = Saved;
-    if (List.empty())
+    S.HoistedCalls = SavedCalls;
+    if (List.empty() && Calls.empty())
       return;
     S.tryOrder(Root);
+    for (CallExpr *C : Calls)
+      if (!C->Hoisted)
+        S.Diags.error(C->Loc,
+                      "a reduction of an expression on arrays after an "
+                      "expression that is evaluated before it is not "
+                      "supported yet: bind its value with 'let' ahead of "
+                      "this statement");
     for (TryExpr *T : List)
       if (!T->Hoisted && T->Enum)
         S.Diags.error(T->Loc,
@@ -2687,6 +2702,12 @@ bool Sema::tryOrder(Expr *E) {
   }
   case Expr::EK_Call: {
     auto *C = cast<CallExpr>(E);
+    if (C->Builtin == BuiltinFn::ArrayAny ||
+        C->Builtin == BuiltinFn::ArrayAll ||
+        C->Builtin == BuiltinFn::ArrayCount) {
+      C->Hoisted = true;
+      return true;
+    }
     Expr *Callee = ignoreParens(C->Callee);
     if (!isa<NameExpr>(Callee) && !isa<PathExpr>(Callee) && !C->IsMethodCall &&
         !tryOrder(Callee))
@@ -3527,9 +3548,9 @@ bool Sema::isElementwiseOp(const Expr *E) {
   case Expr::EK_Paren:
     return true;
   case Expr::EK_Unary:
-    return cast<UnaryExpr>(E)->Op != UnaryOp::Not;
   case Expr::EK_Binary:
-    return isElementOp(cast<BinaryExpr>(E)->Op);
+  case Expr::EK_Ternary:
+    return true;
   case Expr::EK_Call: {
     auto *N = dyn_cast<NameExpr>(cast<CallExpr>(E)->Callee);
     if (!N || !N->TypeArgs.empty() || lookupVar(N->Name) ||
@@ -3569,15 +3590,120 @@ bool Sema::mayMakeArray(const Expr *E) {
     if (const auto *P = dyn_cast<ParenExpr>(X))
       return Plain(P->Sub);
     if (const auto *U = dyn_cast<UnaryExpr>(X))
-      return !OnArrays(U->Op == UnaryOp::Neg ? "-" : "~") && Plain(U->Sub);
+      return !OnArrays(getSpelling(U->Op)) && Plain(U->Sub);
     if (const auto *B = dyn_cast<BinaryExpr>(X))
       return !OnArrays(getSpelling(B->Op)) && Plain(B->LHS) && Plain(B->RHS);
+    if (const auto *T = dyn_cast<TernaryExpr>(X))
+      return Plain(T->Cond) && Plain(T->Then) && Plain(T->Else);
     for (const Expr *A : cast<CallExpr>(X)->Args)
       if (!Plain(A))
         return false;
     return true;
   };
   return Plain(Root);
+}
+
+/// In an expression on arrays, an operand that is not always evaluated
+/// (a branch of `?:`, the right of `&&` and `||`) with an operator of the
+/// program that takes a reference: its operands would go to variables
+/// ahead of the choice. Refused for now.
+bool Sema::lazyElementsSupported(const Expr *Root, const FunctionDecl *Op) {
+  bool Lazy = false, ByRef = false;
+  auto TakesRef = [](const FunctionDecl *F) {
+    if (F)
+      for (const VarDecl *P : F->Params)
+        if (P->Ty && isa<ReferenceType>(P->Ty))
+          return true;
+    return false;
+  };
+  ByRef = TakesRef(Op);
+  std::function<void(const Expr *)> Scan = [&](const Expr *E) {
+    if (E->Elementwise)
+      return;
+    if (const auto *P = dyn_cast<ParenExpr>(E))
+      return Scan(P->Sub);
+    if (const auto *U = dyn_cast<UnaryExpr>(E)) {
+      ByRef |= TakesRef(U->OpTarget);
+      return Scan(U->Sub);
+    }
+    if (const auto *B = dyn_cast<BinaryExpr>(E)) {
+      ByRef |= TakesRef(B->OpTarget);
+      Lazy |= isLogical(B->Op);
+      Scan(B->LHS);
+      return Scan(B->RHS);
+    }
+    if (const auto *T = dyn_cast<TernaryExpr>(E)) {
+      if (!T->PerElement)
+        return;
+      Lazy = true;
+      Scan(T->Cond);
+      Scan(T->Then);
+      return Scan(T->Else);
+    }
+  };
+  Scan(Root);
+  if (!Lazy || !ByRef)
+    return true;
+  Diags.error(Root->Loc, "an expression on arrays with '?:', '&&' or '||' "
+                         "and an operator that takes a reference is not "
+                         "supported yet");
+  return false;
+}
+
+/// `any(a < 0.0)`, `all(a == b)`, `count(a > t)` (plan §3.6, D72): one
+/// loop over the elements of the arrays of the expression, which makes
+/// no array.
+Type *Sema::checkArrayReduce(CallExpr *E, llvm::StringRef Name) {
+  Type *Result = Name == "count" ? Ctx.getISize() : Ctx.getBool();
+  if (E->Args.size() != 1) {
+    Diags.error(E->Loc, "'" + Name + "' expects one expression on arrays, " +
+                            Twine(E->Args.size()) + " arguments given");
+    for (Expr *A : E->Args)
+      check(A, nullptr);
+    return Ctx.getError();
+  }
+  Expr *Arg = E->Args[0];
+  auto Saved = std::move(Elementwise);
+  Elementwise = {};
+  Elementwise.Infer = true;
+  Type *RT = check(Arg, nullptr);
+  auto Mine = std::move(Elementwise);
+  Elementwise = std::move(Saved);
+  for (auto &[Leaf, ArrayTy] : llvm::reverse(Mine.Leaves))
+    Leaf->Ty = ArrayTy;
+  if (RT->isError())
+    return RT;
+  if (!Mine.Any || !RT->isBool()) {
+    Diags.error(Arg->Loc, "'" + Name +
+                              "' expects an expression on arrays that gives "
+                              "a 'bool' for each element, found " +
+                              quote(Mine.Any ? RT : Arg->Ty));
+    return Ctx.getError();
+  }
+  if (inConst()) {
+    Diags.error(E->Loc, "'" + Name + "' is not supported in " + constContext());
+    return Ctx.getError();
+  }
+  if (!lazyElementsSupported(Arg, nullptr))
+    return Ctx.getError();
+  // Its loop goes ahead of the statement, as the test of a `try` does.
+  if (!TryList)
+    Diags.error(E->Loc, "'" + Name +
+                            "' in the condition of a 'while' or the range "
+                            "of a 'for' is not supported yet: bind its "
+                            "value with 'let'");
+  else
+    HoistedCalls->push_back(E);
+  auto *Dst = Ctx.make<NameExpr>(E->Loc, "mask");
+  Dst->Ty = Ctx.getHeapArrayOf(RT, Mine.Rank);
+  auto *A = Ctx.make<AssignExpr>(E->Loc, Dst, Arg);
+  A->Ty = Ctx.getVoid();
+  A->Array = AssignExpr::AK_Forward;
+  E->MakesArray = A;
+  E->Builtin = Name == "any"   ? BuiltinFn::ArrayAny
+               : Name == "all" ? BuiltinFn::ArrayAll
+                               : BuiltinFn::ArrayCount;
+  return Result;
 }
 
 /// `let r = a + 2.0 * b;`, `return a + b;` (plan §3.6, D71): the
@@ -3596,6 +3722,13 @@ Type *Sema::checkArrayValue(Expr *E, Type *Hint) {
     Leaf->Ty = ArrayTy;
   if (!Mine.Any || RT->isError())
     return RT;
+  // A choice made once between two arrays is one of them, not a new one.
+  if (Expr *Root = ignoreParens(E); Root->Elementwise) {
+    Root->Elementwise = false;
+    for (Expr *X = E; X != Root; X = cast<ParenExpr>(X)->Sub)
+      X->Ty = Root->Ty;
+    return Root->Ty;
+  }
   if (inConst()) {
     Diags.error(E->Loc, Twine("an expression on arrays is not supported in ") +
                             constContext());
@@ -3608,6 +3741,8 @@ Type *Sema::checkArrayValue(Expr *E, Type *Hint) {
                             quote(RT) + " is not copied");
     return E->Ty = Ctx.getError();
   }
+  if (!lazyElementsSupported(E, nullptr))
+    return E->Ty = Ctx.getError();
   Type *ArrayTy = Ctx.getHeapArrayOf(RT, Mine.Rank);
   // What the lowering reads: the assignment of the expression to the
   // array it makes.
@@ -3626,7 +3761,21 @@ Type *Sema::check(Expr *E, Type *Hint) {
     if (!Elementwise.active() && mayMakeArray(E))
       return checkArrayValue(E, Hint);
   }
-  if (Elementwise.active() && !isElementwiseOp(E)) {
+  // `c ? x : y` is a choice for each element when its condition has an
+  // array; else it is made once, between two values or two arrays.
+  auto *Choice = Elementwise.active() ? dyn_cast<TernaryExpr>(E) : nullptr;
+  if (Choice && CondDone != Choice) {
+    size_t Before = Elementwise.Leaves.size();
+    {
+      llvm::SaveAndRestore<unsigned> Free(Elementwise.Free,
+                                          Elementwise.Free + 1);
+      expectType(Choice->Cond, Ctx.getBool());
+    }
+    Choice->PerElement = Elementwise.Leaves.size() != Before;
+    CondDone = Choice;
+  }
+  if (Elementwise.active() &&
+      (!isElementwiseOp(E) || (Choice && !Choice->PerElement))) {
     // An operand: checked as anywhere else, then an array of the right
     // shape stands for its elements.
     auto Saved = std::move(Elementwise);
@@ -3657,7 +3806,8 @@ Type *Sema::check(Expr *E, Type *Hint) {
       Elementwise.Leaves.push_back({E, E->Ty});
       return E->Ty = D->getElement();
     }
-    if (D->getElement() != Elementwise.Elem ||
+    // What is compared, or the condition of a choice, is of any type.
+    if ((D->getElement() != Elementwise.Elem && !Elementwise.Free) ||
         Ctx.rankValue(D) != Elementwise.Rank) {
       Diags.error(E->Loc, "expected an array or a view of rank " +
                               Elementwise.Rank->str() + " of " +
@@ -3670,8 +3820,7 @@ Type *Sema::check(Expr *E, Type *Hint) {
     // Until the right-hand side is checked, the operand has the type of
     // an element: an operator of the program is chosen on it.
     Elementwise.Leaves.push_back({E, E->Ty});
-    E->Ty = Elementwise.Elem;
-    return Elementwise.Elem;
+    return E->Ty = D->getElement();
   }
   E->Ty = checkImpl(E, Hint);
   ensureAssocSlots(stripReferences(E->Ty));
@@ -4038,6 +4187,8 @@ Type *Sema::checkBinary(BinaryExpr *E, Type *Hint) {
   }
   if (isComparison(E->Op))
     Hint = nullptr;
+  llvm::SaveAndRestore<unsigned> Free(Elementwise.Free,
+                                      Elementwise.Free + isComparison(E->Op));
   // An unsuffixed literal takes the type of the other operand.
   Type *LT, *RT;
   if (literalClass(E->LHS) != LitClass::None &&
@@ -4310,7 +4461,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     return checkAssign(cast<AssignExpr>(E));
   case Expr::EK_Ternary: {
     auto *T = cast<TernaryExpr>(E);
-    expectType(T->Cond, Ctx.getBool());
+    if (CondDone == T)
+      CondDone = nullptr;
+    else
+      expectType(T->Cond, Ctx.getBool());
     if (literalClass(T->Then) != LitClass::None &&
         literalClass(T->Else) == LitClass::None) {
       Type *ElseTy = check(T->Else, Hint);
@@ -4530,6 +4684,12 @@ void Sema::planArrayAssign(AssignExpr *A) {
     case Expr::EK_Binary:
       Collect(cast<BinaryExpr>(E)->LHS);
       return Collect(cast<BinaryExpr>(E)->RHS);
+    case Expr::EK_Ternary:
+      if (!cast<TernaryExpr>(E)->PerElement)
+        return;
+      Collect(cast<TernaryExpr>(E)->Cond);
+      Collect(cast<TernaryExpr>(E)->Then);
+      return Collect(cast<TernaryExpr>(E)->Else);
     case Expr::EK_Call:
       if (cast<CallExpr>(E)->Builtin == BuiltinFn::Math)
         for (const Expr *Arg : cast<CallExpr>(E)->Args)
@@ -4671,6 +4831,8 @@ Type *Sema::checkArrayAssign(AssignExpr *A, Type *LT, bool IsSection) {
   for (auto &[Leaf, ArrayTy] : llvm::reverse(Elementwise.Leaves))
     Leaf->Ty = ArrayTy;
   Elementwise.Leaves = std::move(SavedLeaves);
+  if (!RT->isError() && !lazyElementsSupported(A->RHS, A->OpTarget))
+    return Ctx.getVoid();
   if (RT->isError() || (OpResult && OpResult->isError()))
     return Ctx.getVoid();
   if (UserOp) {
@@ -8422,6 +8584,9 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       static const std::vector<TypeRepr *> NoArgs;
       return resolveCall(E, Name, Required, nullptr, NoArgs, Hint);
     }
+    if (It == Functions.end() &&
+        (Name == "any" || Name == "all" || Name == "count"))
+      return checkArrayReduce(E, Name);
     if (It == Functions.end())
       for (MathFn Fn = MathFn::Sqrt;; Fn = MathFn(unsigned(Fn) + 1)) {
         if (Name == getMathFnName(Fn))

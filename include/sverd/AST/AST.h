@@ -34,7 +34,7 @@ class ConstDecl;
 enum class UnaryOp { Neg, Not, BitNot };
 enum class BinaryOp;
 /// Whether \p Op applies element by element in an expression on arrays
-/// (plan §3.6): the arithmetic and the operations on bits.
+/// (plan §3.6): all of them do.
 bool isElementOp(BinaryOp Op);
 enum class BinaryOp {
   Mul,
@@ -326,6 +326,10 @@ public:
 class TernaryExpr : public Expr {
 public:
   Expr *Cond, *Then, *Else;
+  /// Set by Sema in an expression on arrays: the condition has an array,
+  /// and the choice is made for each element. Else the choice is made
+  /// once, and the expression is an operand like another.
+  bool PerElement = false;
   TernaryExpr(SourceLoc Loc, Expr *Cond, Expr *Then, Expr *Else)
       : Expr(EK_Ternary, Loc), Cond(Cond), Then(Then), Else(Else) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_Ternary; }
@@ -339,6 +343,10 @@ enum class BuiltinFn {
   Drop,
   Math,
   Clone, // clone(&x), when the program has no `clone` for the type
+  // The reductions of an expression on arrays (plan §3.6, D72).
+  ArrayAny,   // any(a < b)
+  ArrayAll,   // all(a == b)
+  ArrayCount, // count(a > t)
   // The operations of `Array` and `View` (plan §3.6).
   ArrayNew,    // Array::<T, R>::new(n0, ...)
   ArrayLike,   // Array::<T, R>::like(v)
@@ -381,6 +389,10 @@ class CallExpr : public Expr {
 public:
   Expr *Callee;
   std::vector<Expr *> Args;
+  /// Set by Sema on `any`, `all` and `count` of an expression on arrays:
+  /// nothing with an effect is evaluated before the call in its
+  /// statement, so its loop can be made ahead of the statement.
+  bool Hoisted = false;
   /// Set by Sema: the overload chosen.
   FunctionDecl *Target = nullptr;
   /// Set by Sema when Target is generic: the type each of its parameters

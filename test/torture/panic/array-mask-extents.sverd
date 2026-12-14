@@ -1,0 +1,8 @@
+// The arrays compared in a reduction have the same extents.
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(3);
+    let b = Array::<f64, 1>::new(4);
+    let n = count(a == b);
+    return n as i32;
+}
+// panic: the arrays of an assignment have different extents

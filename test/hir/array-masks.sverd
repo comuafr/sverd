@@ -1,0 +1,14 @@
+// A choice for each element is a select in the nest; `count` is a
+// variable the nest adds to, ahead of the statement, and no array.
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+pub fn relu(x: View<mut f64, 1>, y: View<f64, 1>) { x = y > 0.0 ? y : 0.0; }
+// CHECK-LABEL: relu{{.*}} -> void {
+// CHECK: (copy dst)[copy i] = ((copy (copy [[Y:src[#0-9]*]])[copy i] > 0f64) ? copy (copy {{src[#0-9]*}})[copy i] : 0f64);
+
+pub fn cnt(y: View<f64, 1>, t: f64) -> isize { return count(y > t); }
+// CHECK-LABEL: cnt{{.*}} -> isize {
+// CHECK-NOT: ::new
+// CHECK: let mut [[N:count[#0-9]*]]: isize = 0isize;
+// CHECK: [[N]] = (copy [[N]] + ((copy (copy {{src[#0-9]*}})[copy i{{[#0-9]*}}] > copy val{{[#0-9]*}}) ? 1isize : 0isize));
+// CHECK: return copy [[N]];

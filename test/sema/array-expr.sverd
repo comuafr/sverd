@@ -15,9 +15,7 @@ fn f(a: View<f64, 1>, b: View<f64, 2>, k: View<K, 1>, n: View<i32, 1>) -> Array<
   let w = k + k; // expected-error {{an expression on arrays makes an array of what it gives for each element, and a 'M' is not copied}}
   let v: View<f64, 1> = a + a; // expected-error {{expected 'View<f64, 1>', found 'Array<f64, 1>'}}
   let u: Array<i32, 1> = a + a; // expected-error {{expected 'Array<i32, 1>', found 'Array<f64, 1>'}}
-  let t = a < a; // expected-error {{operator '<' is not defined for 'View<f64, 1>' and 'View<f64, 1>'}}
   let s = a & a; // expected-error {{operator '&' does not apply to 'f64'}}
-  let r = !n; // expected-error {{operator '!' is not defined for 'View<i32, 1>'}}
   let q = (a + a).len(); // expected-error {{an expression on arrays makes a new array, which needs a name: it is the value of a 'let' or of a 'return', or the right-hand side of an assignment to an array}}
   let mut o = Array::<f64, 1>::new(3);
   o = (a + a) + o;

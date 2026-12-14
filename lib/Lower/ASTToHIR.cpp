@@ -648,7 +648,7 @@ class Lowering {
     // of the statement, and is the value.
     if (E->MakesArray) {
       hir::Local *Made = nullptr;
-      lowerArrayAssign(E->MakesArray, Loc, &Made);
+      lowerArrayAssign(E->MakesArray, Loc, &Made, dyn_cast<CallExpr>(E));
       return Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(Made, Loc), Loc);
     }
     switch (E->getKind()) {
@@ -894,8 +894,11 @@ class Lowering {
   /// With \p Made, the left-hand side is a new array, which takes the
   /// extents of the first array of the right-hand side: the statements
   /// go ahead of the current one, and \p Made is that array.
+  /// With \p Reduce too, `any`, `all` or `count` (D72), no array is made:
+  /// \p Made is the variable the nest reduces the values into.
   hir::Stmt *lowerArrayAssign(const AssignExpr *A, SourceLoc Loc,
-                              hir::Local **Made = nullptr) {
+                              hir::Local **Made = nullptr,
+                              const CallExpr *Reduce = nullptr) {
     auto *LD = cast<DescriptorType>(A->LHS->Ty);
     Type *Elem = LD->getElement();
     unsigned Rank = LD->getRank();
@@ -938,15 +941,16 @@ class Lowering {
         case Expr::EK_Paren:
           return Collect(cast<ParenExpr>(E)->Sub);
         case Expr::EK_Unary:
-          if (cast<UnaryExpr>(E)->Op != UnaryOp::Not)
-            return Collect(cast<UnaryExpr>(E)->Sub);
-          break;
+          return Collect(cast<UnaryExpr>(E)->Sub);
         case Expr::EK_Binary:
-          if (isElementOp(cast<BinaryExpr>(E)->Op)) {
-            Collect(cast<BinaryExpr>(E)->LHS);
-            return Collect(cast<BinaryExpr>(E)->RHS);
-          }
-          break;
+          Collect(cast<BinaryExpr>(E)->LHS);
+          return Collect(cast<BinaryExpr>(E)->RHS);
+        case Expr::EK_Ternary:
+          if (!cast<TernaryExpr>(E)->PerElement)
+            break;
+          Collect(cast<TernaryExpr>(E)->Cond);
+          Collect(cast<TernaryExpr>(E)->Then);
+          return Collect(cast<TernaryExpr>(E)->Else);
         case Expr::EK_Call:
           if (cast<CallExpr>(E)->Builtin == BuiltinFn::Math) {
             for (const Expr *Arg : cast<CallExpr>(E)->Args)
@@ -975,7 +979,26 @@ class Lowering {
       Arrays.push_back(L);
     };
     Collect(A->RHS);
-    if (Made) {
+    // What a node of the right-hand side gives for an element.
+    auto TypeOf = [&](const Expr *E) -> Type * {
+      return Made && !Reduce && E == A->RHS ? Elem : E->Ty;
+    };
+    hir::Local *Acc = nullptr;
+    if (Reduce) {
+      // The extents are those of the first array, and nothing is written
+      // but the variable.
+      Dst = Arrays[0];
+      bool Count = Reduce->Builtin == BuiltinFn::ArrayCount;
+      Acc = makeTemp(Count ? "count" : "mask", Reduce->Ty);
+      Acc->Mutable = true;
+      hir::Expr *Init =
+          Count ? Int(0)
+                : static_cast<hir::Expr *>(Ctx.make<hir::BoolLitExpr>(
+                      Reduce->Builtin == BuiltinFn::ArrayAll, Ctx.getBool(),
+                      Loc));
+      Stmts.push_back(Ctx.make<hir::LetStmt>(Acc, Init, Loc));
+      *Made = Acc;
+    } else if (Made) {
       hir::Local *New = makeTemp("array", A->LHS->Ty);
       New->Mutable = true;
       std::vector<hir::Expr *> Extents;
@@ -1007,15 +1030,16 @@ class Lowering {
     if (Opts.Checks && RankParam && !Arrays.empty()) {
       std::vector<hir::Stmt *> Each;
       for (hir::Local *Src : Arrays)
-        Each.push_back(DifferentExtents(Ctx.make<hir::BinaryExpr>(
-            BinaryOp::Ne, EachDim(Src), EachDim(Dst), Ctx.getBool(), Loc)));
+        if (Src != Dst)
+          Each.push_back(DifferentExtents(Ctx.make<hir::BinaryExpr>(
+              BinaryOp::Ne, EachDim(Src), EachDim(Dst), Ctx.getBool(), Loc)));
       auto *Block = Ctx.make<hir::BlockStmt>(std::move(Each), Loc);
       Block->PerDim = RankParam;
       Stmts.push_back(Block);
     }
     if (Opts.Checks)
       for (hir::Local *Src : Arrays)
-        for (unsigned D = 0; D != Rank; ++D) {
+        for (unsigned D = 0; D != Rank && Src != Dst; ++D) {
           hir::Expr *Differ = Ctx.make<hir::BinaryExpr>(
               BinaryOp::Ne, Extent(Src, D), Extent(Dst, D), Ctx.getBool(), Loc);
           hir::Expr *Message = Ctx.make<hir::StringLitExpr>(
@@ -1172,9 +1196,17 @@ class Lowering {
         }
         L = Held(L);
         hir::Expr *R = Value(B->RHS, Idx);
-        auto *N = Ctx.make<hir::BinaryExpr>(B->Op, L, R, L->Ty, E->Loc);
+        auto *N = Ctx.make<hir::BinaryExpr>(B->Op, L, R, TypeOf(E), E->Loc);
         N->Checked = Opts.Checks && isCheckedOp(B->Op, L->Ty);
         return N;
+      }
+      case Expr::EK_Ternary: {
+        // For each element, the branch chosen and no other.
+        const auto *T = cast<TernaryExpr>(E);
+        hir::Expr *Cond = Value(T->Cond, Idx);
+        hir::Expr *Then = coerce(Value(T->Then, Idx), TypeOf(E));
+        return Ctx.make<hir::SelectExpr>(
+            Cond, Then, coerce(Value(T->Else, Idx), TypeOf(E)), E->Loc);
       }
       case Expr::EK_Call: {
         const auto *C = cast<CallExpr>(E);
@@ -1182,7 +1214,7 @@ class Lowering {
         for (const Expr *Arg : C->Args)
           Args.push_back(Held(Value(Arg, Idx)));
         {
-          Type *Ty = Made ? Args[0]->Ty : Elem;
+          Type *Ty = TypeOf(E);
           auto *Mx =
               Ctx.make<hir::MathExpr>(C->Math, std::move(Args), Ty, E->Loc);
           Mx->Checked = Opts.Checks && C->Math == MathFn::Abs;
@@ -1219,7 +1251,27 @@ class Lowering {
     };
     bool Compound = A->HasOp && A->OpTarget && A->OpIsCompound;
 
-    if (A->Array == AssignExpr::AK_Temporary) {
+    if (Reduce) {
+      Nest(
+          [&](const Indices &Idx) -> hir::Stmt * {
+            hir::Expr *V = Value(A->RHS, Idx);
+            hir::Expr *Old = Read(Acc);
+            hir::Expr *New;
+            if (Reduce->Builtin == BuiltinFn::ArrayCount)
+              New = Ctx.make<hir::BinaryExpr>(
+                  BinaryOp::Add, Old,
+                  Ctx.make<hir::SelectExpr>(V, Int(1), Int(0), Loc), ISize,
+                  Loc);
+            else
+              New = Ctx.make<hir::BinaryExpr>(
+                  Reduce->Builtin == BuiltinFn::ArrayAny ? BinaryOp::BitOr
+                                                         : BinaryOp::BitAnd,
+                  Old, V, Ctx.getBool(), Loc);
+            return Ctx.make<hir::AssignStmt>(Ctx.make<hir::LocalExpr>(Acc, Loc),
+                                             New, false, BinaryOp::Add, Loc);
+          },
+          -1);
+    } else if (A->Array == AssignExpr::AK_Temporary) {
       // The right-hand side whole, then the copy. `operator op=` is what
       // writes the left-hand side: it takes the values one by one.
       hir::Local *Tmp = makeTemp("tmp", Ctx.getHeapArrayOf(Elem, RankTy));

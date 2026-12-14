@@ -1,0 +1,37 @@
+// masks: comparisons, logical operators and ?: element by element; any, all, count.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn clamp<R: isize>(v: View<mut f64, R>, lo: f64) -> isize { let n = count(v < lo); v = v < lo ? lo : v; return n; }
+fn same<T, R: isize>(a: View<T, R>, b: View<T, R>) -> bool where T: Eq { return all(a == b); }
+concept Eq<T> requires Copy<T> { fn operator==(a: T, b: T) -> bool; }
+fn masks() {
+  let mut a = Array::<f64, 1>::new(5); let mut b = Array::<f64, 1>::new(5);
+  for i in 0..5 { a[i] = (i - 2) as f64; b[i] = 1.0; }
+  let m = a < b;
+  let mut x = Array::<f64, 1>::new(5);
+  x = a > 0.0 ? sqrt(a) : -a;
+  let y = (a >= 0.0 && a < 2.0) || !(a > -2.0) ? 1 : 0;
+  let mut k = Array::<bool, 1>::new(5); k = a != b; k = !k || m;
+  let mut q = Array::<i32, 2>::new(2, 2); q = 3;
+  let any0 = any(a < -5.0); let c = count(m) + count(a > 0.0);
+  let am = any(m); if all(a == a) && am { unsafe { printf("ok "); } }
+  let n = clamp(a, -1.0); let sq = same(q, q); let sab = same(a, b); let q3 = all(q == 3);
+  unsafe { printf("%d %d %d | %g %g %g | %d %d %d %d %d | %d %d | %d %ld | %ld %g | %d %d %d\n", m[0] as i32, m[2] as i32, m[3] as i32, x[0], x[2], x[4], y[0], y[1], y[2], y[3], y[4], k[2] as i32, k[3] as i32, any0 as i32, c, n, a[0], sq as i32, sab as i32, q3 as i32); }
+}
+
+fn f() -> f64 { unsafe { printf("f "); } return 1.0; }
+fn g() -> f64 { unsafe { printf("g "); } return 2.0; }
+// A choice made once, between two values or two views, is an operand:
+// only the branch chosen is evaluated.
+fn once() {
+  let mut a = Array::<f64, 1>::new(3); let mut b = Array::<f64, 1>::new(3); a = 1.0; b = 5.0;
+  let c = a[0] > 0.0;
+  let v = c ? a.view() : b.view();
+  let mut x = Array::<f64, 1>::new(3);
+  x = c ? f() : g();
+  x = x + (c ? b.view() : a.view());
+  let y = (c ? b.view() : a.view()) * 2.0;
+  let z = any((c ? a.view() : b.view()) > 4.0);
+  unsafe { printf("%g %g %g %d\n", v[0], x[1], y[2], z as i32); }
+}
+
+fn main() -> i32 { masks(); once(); return 0; }

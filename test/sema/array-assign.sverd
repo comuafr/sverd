@@ -44,7 +44,7 @@ fn f(x: View<mut f64, 1>, y: View<f64, 1>, a: View<mut f64, 2>, k: View<mut i32,
   x[..] = k; // expected-error {{expected an array or a view of rank 1 of 'f64', like the left-hand side, found 'View<mut i32, 1>'}}
   x[..] = y + 1; // expected-error {{operands of '+' have different types 'f64' and 'isize'}}
   x[..] = elemental(y); // expected-error {{expected 'f64', found 'View<f64, 1>'}}
-  x[..] = y < x; // expected-error {{operator '<' is not defined for 'View<f64, 1>' and 'View<mut f64, 1>'}}
+  x[..] = y < x; // expected-error {{expected 'f64', the type of the elements, found 'bool'}}
   p[..] = p; // elements that are copied
   p[..] += p; // expected-error {{operator '+' is not defined for 'P' and 'P'}}
   k[..] = 1.5; // expected-error {{expected 'i32', the type of the elements, found 'f64'}}

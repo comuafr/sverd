@@ -65,23 +65,7 @@ const char *sverd::getSpelling(UnaryOp Op) {
   return "";
 }
 
-bool sverd::isElementOp(BinaryOp Op) {
-  switch (Op) {
-  case BinaryOp::Mul:
-  case BinaryOp::Div:
-  case BinaryOp::Rem:
-  case BinaryOp::Add:
-  case BinaryOp::Sub:
-  case BinaryOp::Shl:
-  case BinaryOp::Shr:
-  case BinaryOp::BitAnd:
-  case BinaryOp::BitXor:
-  case BinaryOp::BitOr:
-    return true;
-  default:
-    return false;
-  }
-}
+bool sverd::isElementOp(BinaryOp) { return true; }
 
 const char *sverd::getSpelling(BinaryOp Op) {
   static const char *const Names[] = {

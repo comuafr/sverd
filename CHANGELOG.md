@@ -1887,3 +1887,21 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Détails choisis sans l'auteur, notés au point 56 : chaque opérande tableau a son propre type d'élément (même rang exigé) ; un opérande tableau doit être nommé (`make(3) * 2.0` refusé) ; un opérateur que le programme définit sur des tableaux ou des vues garde la priorité.
 - `let v: View<f64, 1> = a + b` est refusé (le tableau créé n'aurait pas de nom).
 - Le message de panic d'extents différents reste celui de l'affectation (« the arrays of an assignment have different extents »).
+
+### Tour 107 : masques et réductions de tableaux (D72)
+
+**Demandé** : point 1 de la suite ; options A et A : le ternaire élément par élément pour l'affectation masquée, et `any`, `all`, `count` sur une expression de tableaux. Pousser le tour 106.
+
+**Fait** :
+- Tour 106 poussé (suite complète verte, 2518 tests).
+- Comparaisons, `&&`, `||`, `!` et `?:` élément par élément dans une affectation de tableaux et dans une valeur (`let m = a < b;`, `x = y > 0.0 ? sqrt(y) : x;`). Seule la branche choisie est évaluée pour chaque élément.
+- `any`, `all`, `count` : une boucle fusionnée, aucun tableau créé, rang connu ou paramètre, opérateurs du programme ou d'un concept (`all(a == b)` avec `T: Eq`).
+- Assembleur à `-O2 -march=skylake-avx512` : `x = y > 0.0 ? y : 0.0`, `x = y > 0.0 ? sqrt(y) : x`, `count(y > t)` et `any(y < 0.0)` sont vectorisés.
+- D72 DÉCIDÉ (table §2 ; §13, point 57 ; §3.6), CLAUDE.md, README.
+- Tests : `test/exec|sema|hir/array-masks.sverd`, torture `execute/array-masks`, `reject/array-mask-while`, `panic/array-mask-extents` ; `test/sema/array-assign.sverd` et `array-expr.sverd` adaptés.
+
+**Écarts** :
+- `any`, `all`, `count` ne sont **pas admis partout**, contrairement à ce que j'avais annoncé : leur boucle est faite devant l'instruction, donc pas à droite d'un `&&` ou `||`, pas après un appel dans la même instruction, pas dans la condition d'un `while`. `if any(a < 0.0) { }`, `let n = count(...)`, `return all(...)` passent ; ailleurs le message dit de nommer le résultat par un `let`. Lever cette limite demande une expression à instructions dans le HIR.
+- Un `?:` n'est élément par élément que si sa condition contient un tableau : `let t = c ? v : w` entre deux vues garde son sens (un choix fait une fois), ce qu'un test de torture existant a rappelé.
+- `?:`, `&&`, `||` élément par élément avec un opérateur du programme qui prend une référence : refusé (« not supported yet »).
+- Les opérandes scalaires d'une branche sont évalués une fois avant la boucle, comme tout opérande scalaire, même si aucun élément ne prend cette branche.
