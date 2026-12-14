@@ -395,6 +395,14 @@ class Sema {
 
   // Declarations.
   Type *resolveType(const TypeRepr *T, bool AllowVoid = false);
+  Type *resolveTypeImpl(const TypeRepr *T, bool AllowVoid);
+  /// In an arm of a `match` on a value parameter (D79), the number the
+  /// parameter is there: every type read in the arm has it in place of
+  /// the parameter.
+  TypeMap Refined;
+  Type *refined(Type *T) {
+    return T && !Refined.empty() ? Ctx.substitute(T, Refined) : T;
+  }
   void declareStructs(TranslationUnit &TU);
   void declareEnums(TranslationUnit &TU);
   void declareFunctions(TranslationUnit &TU);

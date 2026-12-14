@@ -1,0 +1,40 @@
+// `match R { 2 => ... }` on a value parameter (D79): in the arm of a
+// literal the parameter is that number, and an instance keeps one arm.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: 9 19.5 16 8 | 3 -1
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn trace<R: isize>(v: View<f64, R>) -> f64 {
+  match R {
+    1 => { return v[0]; }
+    2 => {
+      let mut s = 0.0;
+      for i in 0..min(v.extent(0), v.extent(1)) { s += v[i, i]; }
+      return s;
+    }
+    _ => { return sum(v); }
+  }
+}
+fn corner<R: isize>(v: View<mut f64, R>, x: f64) {
+  match R {
+    1 => { v[0] = x; }
+    2 => { v[0, 0] = x; let w: View<mut f64, R> = v; w[1, 1] = x; }
+    3 => { v[0, 0, 0] = x; }
+    _ => { v = x; }
+  }
+}
+fn len<N: isize>(a: &[N]f64) -> f64 {
+  match N { 2 => { let b: [2]f64 = *a; return b[0] + b[1]; } _ => { return 0.0 - 1.0; } }
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(3); a = 2.0;
+  let mut b = Array::<f64, 2>::new(3, 3); b = 1.5;
+  let mut c = Array::<f64, 3>::new(2, 2, 2); c = 1.0;
+  let mut d = Array::<f64, 4>::new(1, 1, 2, 1); d = 1.0;
+  corner(a, 9.0); corner(b, 9.0); corner(c, 9.0); corner(d, 4.0);
+  let p = [1.0, 2.0]; let q = [1.0, 2.0, 3.0];
+  unsafe { printf("%g %g %g %g | %g %g\n", trace(a), trace(b), trace(c), trace(d), len(&p), len(&q)); }
+  return 0;
+}

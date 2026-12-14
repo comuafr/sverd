@@ -1,0 +1,30 @@
+// An instance keeps the arm of its value (D79).
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+fn first<R: isize>(v: View<f64, R>) -> f64 {
+  match R {
+    1 => { return v[0]; }
+    2 => { return v[0, 0]; }
+    _ => { return 0.0; }
+  }
+}
+
+fn main() -> i32 {
+  let a = Array::<f64, 1>::new(2);
+  let b = Array::<f64, 2>::new(2, 2);
+  let c = Array::<f64, 3>::new(2, 2, 2);
+  return (first(a) + first(b) + first(c)) as i32;
+}
+
+// CHECK: fn {{.*}}first{{.*}}(v: View<f64, 1>) -> f64 {
+// CHECK-NOT: if
+// CHECK: return copy (copy v)[0isize];
+// CHECK-NOT: return
+// CHECK: fn {{.*}}first{{.*}}(v: View<f64, 2>) -> f64 {
+// CHECK-NOT: if
+// CHECK: return copy (copy v)[0isize, 0isize];
+// CHECK-NOT: return
+// CHECK: fn {{.*}}first{{.*}}(v: View<f64, 3>) -> f64 {
+// CHECK-NOT: if
+// CHECK: return 0f64;
+// CHECK-NOT: return

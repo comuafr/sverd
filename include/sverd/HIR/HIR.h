@@ -676,6 +676,11 @@ public:
   Expr *Cond;
   BlockStmt *Then;
   BlockStmt *Else; // may be null
+  /// An arm of a `match` on a value parameter (D79): the test is
+  /// `OnParam == Value`, and an instance keeps only the branch taken. The
+  /// other one may not even be well typed in it.
+  TypeParamType *OnParam = nullptr;
+  int64_t Value = 0;
   IfStmt(Expr *Cond, BlockStmt *Then, BlockStmt *Else, SourceLoc Loc)
       : Stmt(SK_If, Loc), Cond(Cond), Then(Then), Else(Else) {}
   static bool classof(const Stmt *S) { return S->getKind() == SK_If; }

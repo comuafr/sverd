@@ -115,6 +115,10 @@ static LitClass literalClass(const Expr *E) {
 //===----------------------------------------------------------------------===//
 
 Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
+  return refined(resolveTypeImpl(T, AllowVoid));
+}
+
+Type *Sema::resolveTypeImpl(const TypeRepr *T, bool AllowVoid) {
   switch (T->K) {
   case TypeRepr::Value:
     Diags.error(T->Loc, "expected a type, not a value");
@@ -2917,7 +2921,7 @@ void Sema::checkStmt(Stmt *S) {
   }
   case Stmt::SK_Return: {
     auto *R = cast<ReturnStmt>(S);
-    Type *Ret = CurFn->Ty->getResult();
+    Type *Ret = refined(CurFn->Ty->getResult());
     if (!ParallelFrames.empty())
       Diags.error(R->Loc, "'return' is not allowed in a 'parallel for'");
     TryScope Tries(*this);
@@ -3047,6 +3051,8 @@ void Sema::checkMatch(MatchStmt *M) {
     U = Ctx.getError();
   }
   M->MatchedTy = U;
+  if (auto *N = dyn_cast<NameExpr>(ignoreParens(M->Subject)))
+    M->OnParam = N->ValueParam;
   M->SubjectIsPlace = classifyPlace(M->Subject) != PlaceKind::NotPlace;
   EnumDecl *D = ET ? ET->getDecl() : nullptr;
   // An instance is spelled by the name of its generic: `Option::Some(x)`.
@@ -3173,11 +3179,24 @@ void Sema::checkMatch(MatchStmt *M) {
         Diags.note(It->second->Loc, "the first arm is here");
       }
     }
+    // In the arm of a literal, a value parameter is that number: a view
+    // of that rank is indexed there.
+    TypeMap Outer = Refined;
+    if (M->OnParam && A.K == Arm::Literal && Key && Ok) {
+      for (auto &[P, V] : Refined)
+        V = Ctx.substitute(
+            V,
+            TypeMap{{M->OnParam, Ctx.getConstInt(static_cast<int64_t>(*Key))}});
+      Refined[M->OnParam] = Ctx.getConstInt(static_cast<int64_t>(*Key));
+      A.Refines = true;
+      A.Number = static_cast<int64_t>(*Key);
+    }
     Scopes.emplace_back();
     for (VarDecl *V : Vars)
       declareVar(V);
     checkBlock(A.Body);
     Scopes.pop_back();
+    Refined = std::move(Outer);
   }
   if (U->isError() || CatchAll)
     return;
@@ -3971,7 +3990,7 @@ Type *Sema::check(Expr *E, Type *Hint) {
       lookupVar(cast<NameExpr>(PerElem->Callee)->Name))
     PerElem = nullptr;
   size_t LeavesBefore = Elementwise.Leaves.size();
-  E->Ty = checkImpl(E, Hint);
+  E->Ty = refined(checkImpl(E, Hint));
   if (PerElem && PerElem->Builtin == BuiltinFn::None &&
       Elementwise.Leaves.size() != LeavesBefore && !E->Ty->isError()) {
     PerElem->PerElement = true;
@@ -6898,7 +6917,7 @@ Type *Sema::resolveGenericArg(const TypeRepr *A) {
     V = sizeValue(A->Size);
   } else if (A->K == TypeRepr::Named) {
     if (auto It = TypeScope.find(A->Name); It != TypeScope.end())
-      return It->second;
+      return refined(It->second);
     if (lookupNamedType(A->Name) || !Consts.count(A->Name))
       return resolveType(A);
     V = sizeValue(Ctx.make<NameExpr>(A->Loc, A->Name));
@@ -7012,6 +7031,13 @@ Type *Sema::symbolicValue(const Expr *E) {
 /// in a generic an expression on its value parameters. Null if it has
 /// none, an error being reported.
 Type *Sema::sizeValue(Expr *E) {
+  if (!Refined.empty()) {
+    TypeMap Saved = std::move(Refined);
+    Refined.clear();
+    Type *V = sizeValue(E);
+    Refined = std::move(Saved);
+    return refined(V);
+  }
   if (!mentionsValueParam(E)) {
     auto N = evalConstISize(E);
     return N ? Ctx.getConstInt(*N) : nullptr;

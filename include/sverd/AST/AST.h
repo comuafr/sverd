@@ -701,6 +701,10 @@ public:
     BlockStmt *Body = nullptr;
     /// Set by Sema for a Variant.
     unsigned Index = 0;
+    /// Set by Sema for a Literal of a match on a value parameter: in the
+    /// arm the parameter is `Number`.
+    bool Refines = false;
+    int64_t Number = 0;
   };
   /// How the names of the patterns get what the variant carries: `match e`
   /// takes the values, `match &e` and `match &mut e` refer to them.
@@ -717,6 +721,10 @@ public:
   bool SubjectIsPlace = false;
   /// Set by Sema: the type matched on, behind the reference if any.
   Type *MatchedTy = nullptr;
+  /// Set by Sema: the subject is this value parameter of the generic
+  /// (D79). An instance keeps the one arm of its value, and in the arm of
+  /// a literal the parameter is that number.
+  TypeParamType *OnParam = nullptr;
   MatchStmt(SourceLoc Loc, Expr *Subject)
       : Stmt(SK_Match, Loc), Subject(Subject) {}
   static bool classof(const Stmt *S) { return S->getKind() == SK_Match; }

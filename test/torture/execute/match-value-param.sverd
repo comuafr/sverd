@@ -1,0 +1,43 @@
+// match on a rank: lambdas, moves, sections and a generic struct in the arms.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Vec<N: isize> { x: [N]f64 }
+impl<N: isize> Vec<N> {
+  fn cross(a: &Vec<N>, b: &Vec<N>) -> f64 {
+    match N {
+      2 => { return a.x[0] * b.x[1] - a.x[1] * b.x[0]; }
+      _ => { let mut s = 0.0; for i in 0..N { s += a.x[i] * b.x[i]; } return s; }
+    }
+  }
+}
+fn apply<R: isize>(v: View<mut f64, R>, k: f64) -> f64 {
+  let w = v;
+  let mut t = Array::<f64, R>::like(v);
+  t = v * k;
+  let mut r = 0.0;
+  match (R) {
+    1 => {
+      let f = [&t, k](i: isize) -> f64 { return (*t)[i] + k; };
+      for x in w { r += x; }
+      w[0] = f(1);
+      let u = t;
+      r += u[0];
+    }
+    2 => {
+      w = t + 1.0;
+      for j in 0..w.extent(1), i in 0..w.extent(0) { r += w[i, j]; }
+      let s = w[0.., 1];
+      r += apply(s, 1.0);
+    }
+    _ => { r = sum(t); }
+  }
+  return r;
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(3); a = 2.0;
+  let mut b = Array::<f64, 2>::new(2, 2); b = 1.5;
+  let mut c = Array::<f64, 3>::new(2, 2, 2); c = 1.0;
+  let p = Vec::<2> { x: [1.0, 2.0] }; let q = Vec::<2> { x: [3.0, 5.0] };
+  let p3 = Vec::<3> { x: [1.0, 2.0, 3.0] };
+  unsafe { printf("%g %g %g | %g | %g %g\n", apply(a, 3.0), apply(b, 2.0), apply(c, 0.5), a[0], Vec::<2>::cross(&p, &q), Vec::<3>::cross(&p3, &p3)); }
+  return 0;
+}

@@ -1,0 +1,29 @@
+// `match R { 2 => ... }` on a value parameter (D79): in the arm of a
+// literal the parameter is that number, and an instance keeps one arm.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+// CHECK: 37 4 3 -1 1.5
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Box { p: *mut f64 }
+fn drop(b: &mut Box) { }
+const fn pick<N: isize>() -> isize { match N { 3 => { return 30; } 4 => { return 40; } _ => { return N; } } }
+const K: isize = pick::<3>() + pick::<7>();
+fn both<R: isize, N: isize>(v: View<f64, R>, w: View<f64, N>) -> f64 {
+  match R { 1 => { match N { 1 => { return v[0] + w[0]; } 2 => { return v[1] * w[1, 1]; } _ => { return 0.0; } } } _ => { return 0.0 - 1.0; } }
+}
+fn inner<R: isize>(v: View<f64, R>) -> f64 { return sum(v); }
+fn outer<R: isize>(v: View<f64, R>) -> View<f64, R> {
+  match R {
+    2 => { let w: View<f64, 2> = v; let s = inner(w) + inner::<R>(v); if s > 100.0 { return w; } return v; }
+    _ => { return v; }
+  }
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(3); a = 2.0;
+  let mut b = Array::<f64, 2>::new(3, 3); b = 1.5;
+  let o = outer(b);
+  unsafe { printf("%ld %g %g %g %g\n", K, both(a, a), both(a, b), both(b, a), o[2, 2]); }
+  return 0;
+}

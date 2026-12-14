@@ -2062,3 +2062,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Tests : `test/exec|sema/from-raw-like.sverd`, torture `execute/from-raw-like`.
 
 **Écarts** : aucun.
+
+### Tour 119 : `match` sur un paramètre de valeur (D79)
+
+**Demandé** : le `match` sur le rang ; réponse : `match R { 2 => ... }`.
+
+**Fait** :
+- `match R { 1 => { ... } 2 => { ... } _ => { ... } }` sur un paramètre de valeur : dans le bras d'un littéral le paramètre vaut ce nombre pour tous les types (`View<T, R>` s'y indexe, s'y sectionne, se passe à une fonction de rang fixe, `[N]f64` y est un `[2]f64`) ; chaque instance ne garde que son bras. Vaut dans une `const fn`, dans un `impl<N> S<N>`, emboîté sur deux paramètres, avec lambdas et moves dans les bras.
+- D79 DÉCIDÉ ; §3.9 ; point 53 (option D faite) ; CLAUDE.md.
+- Tests : `test/exec/match-value-param*.sverd`, `test/sema|hir/match-value-param.sverd`, torture `execute/match-value-param*`, `reject/match-value-param-arm`.
+
+**Écarts** :
+- Le bras `_` reste obligatoire, même quand les littéraux couvrent les rangs 1 à 7.
+- Un bras `0 =>` devant une vue donne le message du rang calculé (« computed from parameters, '0' ») : correct mais peu parlant.
+- Reste du point 53 : l'indexation par un tableau d'indices (option B), toujours écartée.

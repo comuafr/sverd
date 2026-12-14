@@ -588,8 +588,21 @@ class Cloner {
       return Ctx.make<hir::ExprStmt>(expr(cast<hir::ExprStmt>(S)->E), Loc);
     case hir::Stmt::SK_If: {
       const auto *I = cast<hir::IfStmt>(S);
-      return Ctx.make<hir::IfStmt>(expr(I->Cond), block(I->Then),
-                                   block(I->Else), Loc);
+      // The arm of a `match` on a value parameter: the one of the value,
+      // the others not even looked at.
+      Type *On = I->OnParam ? Ctx.substitute(I->OnParam, Map) : nullptr;
+      if (const auto *V = llvm::dyn_cast_or_null<ConstIntType>(On)) {
+        if (V->getValue() == I->Value)
+          return block(I->Then);
+        if (I->Else)
+          return block(I->Else);
+        return Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{}, Loc);
+      }
+      auto *If = Ctx.make<hir::IfStmt>(expr(I->Cond), block(I->Then),
+                                       block(I->Else), Loc);
+      If->OnParam = llvm::dyn_cast_or_null<TypeParamType>(On);
+      If->Value = I->Value;
+      return If;
     }
     case hir::Stmt::SK_While: {
       const auto *W = cast<hir::WhileStmt>(S);

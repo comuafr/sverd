@@ -1,0 +1,19 @@
+// `match` on a value parameter (D79): what is refused.
+// RUN: %sverdc --verify %s
+
+fn a<R: isize>(v: View<f64, R>) -> f64 {
+  match R {
+    0 => { return v[0]; } // expected-error {{a 'View<f64, 0>' is not indexed: its rank is computed from parameters, '0'; its elements are reached by an array assignment or by 'for x in v'}}
+    2 => { return v[0]; } // expected-error {{'View<f64, 2>' takes 2 indices, 1 given}} // expected-note {{the first arm is here}}
+    9 => { return 1.0; }
+    2 => { return 2.0; } // expected-error {{'2' is matched twice}}
+    _ => { return v[0]; } // expected-error {{a 'View<f64, R>' is not indexed: its rank is the parameter 'R'; its elements are reached by an array assignment or by 'for x in v'}}
+  }
+}
+fn b<R: isize>(v: View<f64, R>) -> f64 {
+  match R { 1 => { return v[0]; } } // expected-error {{a match on a value of type 'isize' needs a '_' arm: the literals cannot cover every value}}
+}
+fn c<R: isize, N: isize>(v: View<f64, R>, w: View<f64, N>) -> f64 {
+  match R { 1 => { match N { 1 => { return v[0] + w[0]; } _ => { return w[0]; } } } _ => { return 0.0; } } // expected-error {{a 'View<f64, N>' is not indexed: its rank is the parameter 'N'; its elements are reached by an array assignment or by 'for x in v'}}
+}
+fn main() -> i32 { return 0; }

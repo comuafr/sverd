@@ -1,0 +1,10 @@
+// in the arm of 2 the view has two indices; outside an arm it has none.
+fn f<R: isize>(v: View<f64, R>) -> f64 {
+    match R {
+        2 => { return v[0]; }
+        _ => { return v[0]; }
+    }
+}
+fn main() -> i32 { return 0; }
+// error: 'View<f64, 2>' takes 2 indices, 1 given
+// error: a 'View<f64, R>' is not indexed: its rank is the parameter 'R'

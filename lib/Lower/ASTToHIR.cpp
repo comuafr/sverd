@@ -1955,7 +1955,11 @@ class Lowering {
         Chain = B;
         continue;
       }
-      hir::Stmt *If = Ctx.make<hir::IfStmt>(Test(A), B, Chain, A.Loc);
+      auto *If = Ctx.make<hir::IfStmt>(Test(A), B, Chain, A.Loc);
+      if (A.Refines) {
+        If->OnParam = M->OnParam;
+        If->Value = A.Number;
+      }
       Chain = Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{If}, A.Loc);
     }
     std::vector<hir::Stmt *> Stmts;
