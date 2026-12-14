@@ -1,0 +1,38 @@
+// a condition on a value in the where clause of an impl: of a struct and of a concept.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+
+struct M<N: isize> { a: [N]i32 }
+fn first2<N: isize>(a: &[N]i32) -> i32 where N > 1 { return a[0] + a[1]; }
+
+impl<N: isize> M<N> where N > 1 {
+    fn head(m: &M<N>) -> i32 { return first2(&m.a); }
+    fn tail(m: &M<N>) -> i32 { return m.a[N - 1]; }
+    fn scaled<K: isize>(m: &M<N>) -> isize where K > 0 { return K * N; }
+}
+
+concept Sz<T> { fn size(x: &T) -> isize; fn name(x: &T) -> i32; }
+impl<N: isize> Sz<M<N>> for M<N> where N > 1 {
+    fn size(x: &M<N>) -> isize { return N + first2(&x.a) as isize; }
+    fn name(x: &M<N>) -> i32 { return 77; }
+}
+// A condition on a type too.
+struct P<T> { v: T }
+impl<T> Sz<P<T>> for P<T> where sizeof(T) >= 4, T: Numeric {
+    fn size(x: &P<T>) -> isize { return sizeof(T) as isize; }
+    fn name(x: &P<T>) -> i32 { return 88; }
+}
+
+fn use_it<T>(x: &T) -> isize where T: Sz { return size(x) + name(x) as isize; }
+// In a generic, the condition is that of the function around.
+fn gen<K: isize>(m: &M<K>) -> isize where K > 1 { return use_it(m) + m.head() as isize; }
+fn gen_p<U>(p: &P<U>) -> isize where sizeof(U) >= 4, U: Numeric { return use_it(p); }
+
+fn main() -> i32 {
+    let a = M::<3> { a: [1, 2, 3] };
+    let b = M::<2> { a: [10, 20] };
+    let p = P::<f64> { v: 1.0 };
+    let q = P::<i32> { v: 1 };
+    unsafe { printf("%ld %ld %d %d %ld\n", use_it(&a), gen(&a), a.head(), a.tail(), use_it(&b)); }
+    unsafe { printf("%ld %ld %ld\n", use_it(&p), gen_p(&q), M::<3>::scaled::<2>(&a)); }
+    return 0;
+}

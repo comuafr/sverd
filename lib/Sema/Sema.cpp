@@ -2028,6 +2028,15 @@ void Sema::preparePredicates(FunctionDecl *F) {
   prepareWhere(F->Generics, F->Where);
 }
 
+void Sema::preparePredicates(ConceptImplDecl *I) {
+  if (I->PredicatesDone || !I->isGeneric())
+    return;
+  I->PredicatesDone = true;
+  FreshContext Fresh(*this);
+  ModuleScope InModule(*this, I->Module);
+  prepareWhere(I->Generics, I->Where);
+}
+
 void Sema::preparePredicates(TypeDecl *S) {
   if (S->PredicatesDone || !S->isGeneric() || S->Unsupported)
     return;
@@ -5528,6 +5537,39 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
                             " does not satisfy: " + Inner,
                         GI->Loc);
         }
+      }
+      // Its conditions on values: computed for these arguments, or, in
+      // a generic, among those of the declaration around.
+      preparePredicates(GI);
+      for (const WherePredicate &W : GI->Where) {
+        if (!W.Cond || !W.CondFn)
+          continue;
+        std::string With;
+        bool Known = true;
+        for (const GenericParam &P : GI->Generics) {
+          Type *A = ImplMap[P.Ty];
+          Known &= P.isValue() ? isa<ConstIntType>(A)
+                               : (!W.OnTypes || !A->isDependent());
+          if (P.isValue() || W.OnTypes)
+            With +=
+                (With.empty() ? "" : ", ") + P.Name.str() + " = " + A->str();
+        }
+        std::string Head = "the impl of '" + C->Name.str() + "' for " +
+                           quote(GI->ForTy) + " has a condition ";
+        if (Known) {
+          auto V = runConst(W.CondFn, GI->Loc, &ImplMap);
+          if (V && V->Int)
+            continue;
+          return Fail(Head + "that does not hold with " + With, W.Loc);
+        }
+        if (predicateStated(W.Cond, ImplMap))
+          continue;
+        // Not kept: another declaration may state it.
+        Why = Head + "that nothing here tells to hold, with " + With +
+              ": the same condition must be in the 'where' clause of the "
+              "declaration around";
+        WhyLoc = W.Loc;
+        return false;
       }
       std::vector<Type *> Assoc;
       for (Type *T : GI->AssocGiven)

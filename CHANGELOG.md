@@ -1685,3 +1685,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - D63 et D64 venaient d'être tranchés ; ces ajouts les étendent (ce qui était « not supported yet » ne l'est plus) sans changer ce qui était décidé. À relire par l'auteur.
 - La contrainte `fn(...)` reste refusée sur un opérateur générique et sur ce destructeur.
+
+### Tour 93 : condition sur une valeur dans le `where` d'un `impl`
+
+**Demandé** : « continue avec ce qui reste de M3 ».
+
+**Fait** :
+- `impl<N: isize> M<N> where N > 1 { ... }` : la condition est celle de chaque fonction du bloc.
+- `impl<N: isize> Sz<M<N>> for M<N> where N > 1 { ... }` : l'`impl` d'un concept ne vaut que pour les instances qui tiennent la condition (aussi `sizeof(T) >= 4`) ; l'erreur cite la condition et les valeurs. Dans un générique, la condition doit être dans la clause autour.
+- Le parseur relit la clause pour chaque fonction du bloc, l'expression d'une condition ne pouvant pas être partagée entre des fonctions qui ont chacune leurs paramètres.
+- Tests : `test/sema/impl-where-condition.sverd`, `test/exec/impl-where-condition.sverd`, torture `execute/gen-impl-where-condition`, `modules/gen-impl-where-condition`, `reject/gen-impl-where-condition` ; `test/sema/impl-where.sverd` et `test/parse/errors.sverd` adaptés (le refus n'existe plus).
+
+**Écarts** :
+- Deux `impl` du même motif aux conditions disjointes restent un conflit (pas de spécialisation, règle existante).
+- Un `impl` de struct sans fonction ne vérifie pas sa condition (elle n'est celle d'aucune fonction).

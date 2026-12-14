@@ -47,8 +47,6 @@ fn qualified(x: T::Scalar::More) { }
 
 impl Zero<bool> for bool where bool: Copy { }
 // CHECK: errors.sverd:[[@LINE-1]]:26: error: a 'where' clause needs generic parameters
-impl<T, N: isize> Grid<T, N> where N > 0 { }
-// CHECK: errors.sverd:[[@LINE-1]]:36: error: a condition in the 'where' clause of an impl is not supported yet; write it on each function
 
 enum Named { Circle { r: f64 } }
 // CHECK: errors.sverd:[[@LINE-1]]:21: error: a variant carries values without names: 'Circle(f64, i32)'

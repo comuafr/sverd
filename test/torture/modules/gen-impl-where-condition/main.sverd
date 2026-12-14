@@ -1,0 +1,10 @@
+// Impls with a condition on a value, of a struct and of a concept, declared in another module.
+import mat;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn gen<K: isize>(m: &M<K>) -> isize where K > 1 { return mat::use_it(m) + m.head() as isize; }
+fn main() -> i32 {
+    let a = M::<3> { a: [1, 2, 3] };
+    let b = M::<2> { a: [10, 20] };
+    unsafe { printf("%ld %ld %d %d %ld\n", mat::use_it(&a), gen(&a), a.head(), a.tail(), gen(&b)); }
+    return 0;
+}

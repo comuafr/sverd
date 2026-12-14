@@ -1150,6 +1150,8 @@ public:
   std::vector<Associated> AssocTypes;
   /// `impl<T> Concept<S<T>> for S<T> where T: Other`: the parameters of
   /// the block and its `where` clause, which each function has too.
+  /// PredicatesDone: its conditions on values are checked and lowered.
+  bool PredicatesDone = false;
   std::vector<GenericParam> Generics;
   std::vector<WherePredicate> Where;
   bool isGeneric() const { return !Generics.empty(); }

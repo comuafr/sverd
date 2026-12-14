@@ -465,20 +465,22 @@ void Parser::parseImpl(TranslationUnit &TU) {
   }
   // `impl<T> ... where T: C`: the clause of each function of the block.
   std::vector<WherePredicate> Where;
+  // With a condition on a value, each function reads the clause again:
+  // the expression is checked with the parameters of each.
+  size_t WherePos = 0;
+  bool Reread = false;
   if (at(TK::KwWhere)) {
     SourceLoc WhereLoc = tok().Loc;
+    unsigned Before = Diags.getNumErrors();
+    WherePos = Pos;
     Where = parseWhere();
     if (Generics.empty()) {
       Diags.error(WhereLoc, "a 'where' clause needs generic parameters");
       Where.clear();
     }
-    for (const WherePredicate &W : Where)
-      if (W.Cond) {
-        Diags.error(W.Loc, "a condition in the 'where' clause of an impl is "
-                           "not supported yet; write it on each function");
-        Where.clear();
-        break;
-      }
+    Reread =
+        Diags.getNumErrors() == Before &&
+        llvm::any_of(Where, [](const WherePredicate &W) { return W.Cond; });
     if (OfConcept)
       OfConcept->Where = Where;
   }
@@ -534,7 +536,14 @@ void Parser::parseImpl(TranslationUnit &TU) {
       // The parameters of the block are those of each of its functions.
       F->NumImplGenerics = Generics.size();
       F->Generics.insert(F->Generics.begin(), Generics.begin(), Generics.end());
-      F->Where.insert(F->Where.begin(), Where.begin(), Where.end());
+      std::vector<WherePredicate> Own = Where;
+      if (Reread) {
+        size_t Back = Pos;
+        Pos = WherePos;
+        Own = parseWhere();
+        Pos = Back;
+      }
+      F->Where.insert(F->Where.begin(), Own.begin(), Own.end());
       F->ConceptImpl = OfConcept;
       if (OfConcept)
         OfConcept->Functions.push_back(F);

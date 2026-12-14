@@ -299,6 +299,7 @@ class Sema {
                                      const TypeMap *Values);
   void preparePredicates(FunctionDecl *F);
   void preparePredicates(TypeDecl *S);
+  void preparePredicates(ConceptImplDecl *I);
   void prepareWhere(const std::vector<GenericParam> &Generics,
                     std::vector<WherePredicate> &Where);
   bool samePredicate(const Expr *Theirs, const Expr *Ours, const TypeMap &Map,
