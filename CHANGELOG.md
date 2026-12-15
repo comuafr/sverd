@@ -2384,3 +2384,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Correctif (`lib/Driver/Driver.cpp`) : avant de lier les thunks au module, le pilote leur retire `target-cpu`, `tune-cpu` et `target-features` et leur donne ceux des fonctions du module (`CodeGenOptions::CPU`, `Features`).
 
 **Écarts** : le correctif n'est vérifié sur ARM que par la reproduction avec `opt`, pas par `sverdc` lui-même, qui n'a pas d'option de cible croisée ; c'est le job `aarch64` qui le dira. Pas de test nouveau : sur x86 l'inliner tolère l'écart, et la garde reste le `IR-NOT` du test existant sur le job `aarch64`. M5 reste « en cours » dans le README tant que ce job n'est pas vert.
+
+### Tour 144 : M5 et M5b faits
+
+**Demandé** : pousser `0dccb1f` sur `main` une fois la suite complète verte.
+
+**Fait** :
+- Suite complète verte sur `0dccb1f` (2678 tests), puis push (`2d88ddc..0dccb1f`).
+- CI de ce push verte, jobs `test` et `aarch64` : le correctif des thunks est confirmé sur une machine ARM.
+- README et plan : M5 et M5b marqués faits.
+
+**Écarts** : aucun sur ce qui était demandé. Restent hors jalons la branche Windows du runtime, jamais compilée, et la question ouverte de §13 point 64.
