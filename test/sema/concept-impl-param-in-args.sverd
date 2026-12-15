@@ -1,0 +1,22 @@
+// `impl<V> Mul<Mat, V> for Mat`: each parameter is in the type or among
+// the arguments of the concept, and no other impl covers the same types.
+// RUN: %sverdc --verify %s
+
+concept Mul<T, Rhs> { fn mul(a: &T, b: &Rhs) -> f64; }
+concept Val<T> { fn val(a: &T) -> f64; }
+concept One1<T> { fn one1(a: &T) -> f64; }
+struct Mat { x: f64 }
+struct Vec { x: f64 }
+struct No { x: f64 }
+impl Val<Vec> for Vec { fn val(a: &Vec) -> f64 { return a.x; } }
+impl<V> Mul<Mat, V> for Mat where V: Val { fn mul(a: &Mat, b: &V) -> f64 { return a.x * val(b); } } // expected-note {{the generic impl is here}} expected-note {{the impl of 'Mul' for 'Mat' requires 'V: Val', which 'No' does not satisfy: there is no 'val(&No) -> f64'}}
+impl Mul<Mat, Vec> for Mat { fn mul(a: &Mat, b: &Vec) -> f64 { return 0.0; } } // expected-error {{'Mul<Vec>' already has an impl for 'Mat': that of 'Mat'}}
+impl<V, W> Mul<Vec, V> for Vec { fn mul(a: &Vec, b: &V) -> f64 { return 0.0; } } // expected-error {{the parameter 'W' of the impl is not in 'Vec' nor in the arguments of the concept: nothing would tell what it is}}
+impl<V> One1<Mat> for Mat { fn one1(a: &Mat) -> f64 { return 0.0; } } // expected-error {{the parameter 'V' of the impl is not in 'Mat': nothing would tell what it is}}
+fn go<M, V>(m: &M, v: &V) -> f64 where M: Mul<V> { return mul(m, v); } // expected-note {{the constraint is here}}
+fn main() -> i32 {
+  let m = Mat { x: 2.0 };
+  let n = No { x: 1.0 };
+  let r = go(&m, &n); // expected-error {{'Mat' does not satisfy 'M: Mul<V>', which 'go' requires}}
+  return 0;
+}

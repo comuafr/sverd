@@ -2206,3 +2206,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - §3.9. Tests : `test/exec|sema/concept-several-direct.sverd`, torture `execute/concept-several-direct`.
 
 **Écarts** : reste de D67, un paramètre d'`impl` qui n'est que dans les arguments (`impl<V> Mul<Mat, V> for Mat`).
+
+### Tour 130 : paramètre d'`impl` dans les seuls arguments du concept (D67)
+
+**Demandé** : finir M3 (suite).
+
+**Fait** :
+- `impl<V> Mul<Mat, V> for Mat where V: Val` : un paramètre de l'`impl` qui n'est que dans les arguments du concept, pour un struct, un type du langage (`f64`) ou un motif (`impl<T, V> Mul<Box<T>, V> for Box<T>`). L'`impl` d'un type précis est rangé sous ce type.
+- Un `impl` pour des arguments précis (`impl Mul<Mat, Vec> for Mat`) à côté d'un tel `impl` est refusé (« already has an impl »), contrôle qui ne portait que sur les motifs.
+- §3.9 : la liste « pas encore là » de D67 est vide. Tests : `test/exec|sema/concept-impl-param-in-args.sverd`, torture `execute/concept-impl-param-in-args`.
+
+**Écarts** : `impl<V> One1<Mat> for Mat` (un paramètre nulle part) dit maintenant « the parameter 'V' of the impl is not in 'Mat' » au lieu de « not supported yet ».

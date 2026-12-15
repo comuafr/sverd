@@ -786,6 +786,12 @@ ConceptImplDecl *ASTContext::genericImplFor(const ConceptDecl *C, Type *X,
     for (ConceptImplDecl *I : All->second)
       if (matchImpl(I, C, X, Map))
         return I;
+  // `impl<V> Mul<Mat, V> for Mat`: kept under the type itself.
+  if (auto Own = GenericImpls.find({conceptKey(C), X});
+      Own != GenericImpls.end())
+    for (ConceptImplDecl *I : Own->second)
+      if (matchImpl(I, C, X, Map))
+        return I;
   const void *Generic = implKey(X);
   if (!Generic)
     return nullptr;

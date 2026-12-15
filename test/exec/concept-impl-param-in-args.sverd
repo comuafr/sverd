@@ -1,0 +1,24 @@
+// A parameter of an impl that is only among the arguments of the concept
+// (plan §3.9, D67): `impl<V> Mul<Mat, V> for Mat where V: Val`.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// CHECK: 6 20 4 10.5 6 20
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Mul<T, Rhs> { type Out; fn mul(a: &T, b: &Rhs) -> T::Out; }
+concept Val<T> { fn val(a: &T) -> f64; }
+struct Mat { x: f64 }
+struct Vec { x: f64 }
+struct Sc { k: f64 }
+struct Box<T> { v: T }
+impl Val<Vec> for Vec { fn val(a: &Vec) -> f64 { return a.x; } }
+impl Val<Sc> for Sc { fn val(a: &Sc) -> f64 { return a.k * 10.0; } }
+impl<V> Mul<Mat, V> for Mat where V: Val { type Out = f64; fn mul(a: &Mat, b: &V) -> f64 { return a.x * val(b); } }
+impl<T, V> Mul<Box<T>, V> for Box<T> where V: Val, T: Numeric { type Out = f64; fn mul(a: &Box<T>, b: &V) -> f64 { return val(b) + 1.0; } }
+impl<V> Mul<f64, V> for f64 where V: Val { type Out = f64; fn mul(a: &f64, b: &V) -> f64 { return *a + val(b); } }
+fn go<M, V>(m: &M, v: &V) -> M::Out where M: Mul<V> { return mul(m, v); }
+fn main() -> i32 {
+  let m = Mat { x: 2.0 }; let v = Vec { x: 3.0 }; let s = Sc { k: 1.0 }; let b = Box { v: 7 }; let f = 0.5;
+  unsafe { printf("%g %g %g %g %g %g\n", go(&m, &v), go(&m, &s), go(&b, &v), go(&f, &s), mul(&m, &v), m.mul(&s)); }
+  return 0;
+}

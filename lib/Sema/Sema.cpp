@@ -5965,6 +5965,10 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
       }
       // `impl<T> C<T> for T`: every type that satisfies its `where`.
       bool ForAll = isa<TypeParamType>(I->ForTy);
+      // `impl<V> Mul<Mat, V> for Mat` (D67): the type names no parameter,
+      // the arguments of the concept do; the impl is kept under the type.
+      if (!ForAll && !I->ForTy->isDependent())
+        ForGeneric = I->ForTy;
       if (!ForAll && (!ForGeneric || !Plain(Plain, I->ForTy))) {
         Diags.error(I->ForRepr->Loc,
                     "a generic impl of a concept for " + quote(I->ForTy) +
@@ -5976,12 +5980,20 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
       }
       TypeMap Uses;
       ASTContext::matchPattern(I->ForTy, I->ForTy, Uses);
+      // The arguments of a concept of several parameters tell too.
+      for (Type *A : C->TypeArgs)
+        if (Plain(Plain, A))
+          ASTContext::matchPattern(A, A, Uses);
       bool AllUsed = true;
       for (const GenericParam &P : I->Generics)
         if (!Uses.count(P.Ty)) {
-          Diags.error(P.Loc, "the parameter '" + P.Name +
-                                 "' of the impl is not in " + quote(I->ForTy) +
-                                 ": nothing would tell what it is");
+          Diags.error(P.Loc,
+                      "the parameter '" + P.Name + "' of the impl is not in " +
+                          quote(I->ForTy) +
+                          (C->TypeArgs.empty()
+                               ? ""
+                               : " nor in the arguments of the concept") +
+                          ": nothing would tell what it is");
           AllUsed = false;
         }
       if (!AllUsed)
@@ -6143,9 +6155,9 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
         I->Concept = nullptr;
         continue;
       }
-    const void *Generic =
-        I->Concept && !I->isGeneric() ? ASTContext::implKey(I->ForTy) : nullptr;
-    if (!Generic)
+    // Also the generic impl kept under the type itself, whose parameters
+    // are in the arguments of the concept (D67).
+    if (!I->Concept || I->isGeneric())
       continue;
     TypeMap Unused;
     const ConceptImplDecl *Over =
