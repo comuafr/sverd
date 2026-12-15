@@ -63,7 +63,7 @@ jobs:
       - name: Sanitizers
         run: |
           python3 test/sanitize.py --sverdc build/sverdc --cc clang-$LLVM
-          python3 test/sanitize.py --sverdc build/sverdc --cc clang-$LLVM -I examples/common examples/*/main.sverd
+          python3 test/sanitize.py --sverdc build/sverdc --cc clang-$LLVM examples/*/main.sverd
 
       - name: Report
         if: always() && hashFiles('results.xml') != ''

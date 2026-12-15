@@ -1,0 +1,36 @@
+// complex<f32> and complex<f64> of the library (D89): operators, a
+// generic function over them, an elementwise expression, formats.
+import io;
+// A function of the program named as one of the language does not reach
+// into the library.
+extern "C" { fn sqrt(x: f64) -> f64; }
+
+fn total<T>(v: View<T, 1>) -> T where T: Numeric {
+  let mut s = T::zero();
+  for i in 0..v.len() { s = s + v[i]; }
+  return s;
+}
+
+fn unit<T>() -> T where T: One { return T::one(); }
+
+fn run() -> Result<Unit, IoError> {
+  let a = complex(1.0, 2.0);
+  let b: complex<f64> = complex(0.5, -1.0);
+  println($"{a * b + conj(a) - 2.0 * b} {a / b} {norm2(a)} {modulus(complex(3.0, 4.0))}");
+  println($"{-a} {a + 2.0} {a / 2.0} {a * 2.0} {a == a} {a != b} {a == b}");
+  let f = complex(1.0f32, 0.5f32) * complex(2.0f32, 0.0f32);
+  println($"{f} {sizeof(complex<f64>)} {sizeof(complex<f32>)} {complex(1.0, -0.0):F2}");
+  let mut v = Array::<complex<f64>, 1>::new(3);
+  for i in 0..3 { v[i] = complex(i as f64, 1.0); }
+  println($"{total(v.view())} {total(v[0..0])} {unit::<complex<f64>>()}");
+  // Elementwise, as any type with operators.
+  let mut w = Array::<complex<f64>, 1>::new(3);
+  w = v * v + v;
+  println($"{w[2]}");
+  unsafe { let r = sqrt(2.25); println($"{r}"); }
+  return Result::Ok(Unit { });
+}
+
+fn main() -> i32 {
+  match run() { Result::Ok(u) => { return 0; } Result::Err(e) => { println($"{e}"); return 1; } }
+}

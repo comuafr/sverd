@@ -875,4 +875,99 @@ impl Plain<u64> for u64 { fn npy_descr(x: u64) -> str { return "<u8"; } }
 impl Plain<usize> for usize { fn npy_descr(x: usize) -> str { return "<u8"; } }
 impl Plain<f32> for f32 { fn npy_descr(x: f32) -> str { return "<f4"; } }
 impl Plain<f64> for f64 { fn npy_descr(x: f64) -> str { return "<f8"; } }
+
+/// The floating-point types, `f32` and `f64`: what `complex<T>` is made
+/// of. A program has no impl of this concept.
+pub concept Float<T> requires Copy<T>, Zero<T>, One<T> {
+    fn operator+(a: T, b: T) -> T;
+    fn operator-(a: T, b: T) -> T;
+    fn operator*(a: T, b: T) -> T;
+    fn operator/(a: T, b: T) -> T;
+    fn operator==(a: T, b: T) -> bool;
+    fn float_sqrt(x: T) -> T;
+    fn float_neg(x: T) -> T;
+}
+impl Float<f64> for f64 {
+    [[pure]] fn float_sqrt(x: f64) -> f64 { return sqrt(x); }
+    [[pure]] fn float_neg(x: f64) -> f64 { return -x; }
+}
+impl Float<f32> for f32 {
+    [[pure]] fn float_sqrt(x: f32) -> f32 { return sqrt(x); }
+    [[pure]] fn float_neg(x: f32) -> f32 { return -x; }
+}
+
+/// A complex number, `complex<f32>` or `complex<f64>`: its real and
+/// imaginary parts, laid out as `_Complex` of C99.
+pub struct complex<T> where T: Float { pub re: T, pub im: T }
+
+/// `complex(re, im)`.
+[[pure]] fn complex<T>(re: T, im: T) -> complex<T> where T: Float { return complex::<T> { re: re, im: im }; }
+
+[[pure]] fn operator+<T>(a: complex<T>, b: complex<T>) -> complex<T> where T: Float {
+    return complex::<T> { re: a.re + b.re, im: a.im + b.im };
+}
+[[pure]] fn operator-<T>(a: complex<T>, b: complex<T>) -> complex<T> where T: Float {
+    return complex::<T> { re: a.re - b.re, im: a.im - b.im };
+}
+[[pure]] fn operator*<T>(a: complex<T>, b: complex<T>) -> complex<T> where T: Float {
+    return complex::<T> { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re };
+}
+/// The quotient by the formula of the textbook: no scaling against
+/// overflow of the squares.
+[[pure]] fn operator/<T>(a: complex<T>, b: complex<T>) -> complex<T> where T: Float {
+    let d = b.re * b.re + b.im * b.im;
+    return complex::<T> { re: (a.re * b.re + a.im * b.im) / d, im: (a.im * b.re - a.re * b.im) / d };
+}
+[[pure]] fn operator-<T>(a: complex<T>) -> complex<T> where T: Float {
+    return complex::<T> { re: float_neg(a.re), im: float_neg(a.im) };
+}
+[[pure]] fn operator==<T>(a: complex<T>, b: complex<T>) -> bool where T: Float { return a.re == b.re && a.im == b.im; }
+[[pure]] fn operator!=<T>(a: complex<T>, b: complex<T>) -> bool where T: Float { return !(a.re == b.re && a.im == b.im); }
+// With a real on one side.
+[[pure]] fn operator*<T>(k: T, a: complex<T>) -> complex<T> where T: Float { return complex::<T> { re: k * a.re, im: k * a.im }; }
+[[pure]] fn operator*<T>(a: complex<T>, k: T) -> complex<T> where T: Float { return complex::<T> { re: a.re * k, im: a.im * k }; }
+[[pure]] fn operator/<T>(a: complex<T>, k: T) -> complex<T> where T: Float { return complex::<T> { re: a.re / k, im: a.im / k }; }
+[[pure]] fn operator+<T>(a: complex<T>, k: T) -> complex<T> where T: Float { return complex::<T> { re: a.re + k, im: a.im }; }
+[[pure]] fn operator+<T>(k: T, a: complex<T>) -> complex<T> where T: Float { return complex::<T> { re: k + a.re, im: a.im }; }
+[[pure]] fn operator-<T>(a: complex<T>, k: T) -> complex<T> where T: Float { return complex::<T> { re: a.re - k, im: a.im }; }
+
+/// The conjugate.
+[[pure]] fn conj<T>(a: complex<T>) -> complex<T> where T: Float { return complex::<T> { re: a.re, im: float_neg(a.im) }; }
+/// The square of the modulus.
+[[pure]] fn norm2<T>(a: complex<T>) -> T where T: Float { return a.re * a.re + a.im * a.im; }
+/// The modulus, by the square root of `norm2`.
+[[pure]] fn modulus<T>(a: complex<T>) -> T where T: Float { return float_sqrt(a.re * a.re + a.im * a.im); }
+
+impl<T> Zero<complex<T>> for complex<T> where T: Float {
+    [[pure]] fn zero() -> complex<T> { return complex::<T> { re: T::zero(), im: T::zero() }; }
+}
+impl<T> One<complex<T>> for complex<T> where T: Float {
+    [[pure]] fn one() -> complex<T> { return complex::<T> { re: T::one(), im: T::zero() }; }
+}
+
+// `1.5+2i`, each part with the format of the hole.
+impl Format<complex<f64>> for complex<f64> {
+    fn fmt(x: &complex<f64>, [[replaces]] out: &mut String, spec: str) {
+        fmt_float(out, x.re, 0i32, spec);
+        let mut im = String::new();
+        fmt_float(&mut im, x.im, 0i32, spec);
+        if !starts_with(im.as_str(), "-") { push_str(out, "+"); }
+        push_str(out, im.as_str());
+        push_str(out, "i");
+    }
+}
+impl Format<complex<f32>> for complex<f32> {
+    fn fmt(x: &complex<f32>, [[replaces]] out: &mut String, spec: str) {
+        fmt_float(out, x.re as f64, 1i32, spec);
+        let mut im = String::new();
+        fmt_float(&mut im, x.im as f64, 1i32, spec);
+        if !starts_with(im.as_str(), "-") { push_str(out, "+"); }
+        push_str(out, im.as_str());
+        push_str(out, "i");
+    }
+}
+// Any bits are a complex number: arrays of them are read and written as
+// they are, and are the `complex128` and `complex64` of NumPy.
+impl Plain<complex<f64>> for complex<f64> { fn npy_descr(x: complex<f64>) -> str { return "<c16"; } }
+impl Plain<complex<f32>> for complex<f32> { fn npy_descr(x: complex<f32>) -> str { return "<c8"; } }
 )sverd"

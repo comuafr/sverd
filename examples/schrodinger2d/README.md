@@ -12,7 +12,7 @@ après un premier pas d'Euler. Le schéma est explicite et stable pour `dt = 0.2
 
 ## En Sverd
 
-`psi` est un tableau de `Complex` (`../common/cplx.sverd`), un struct du programme avec ses opérateurs : la ligne du stencil s'écrit comme la formule. Le type `complex<f64>` du plan n'est pas encore dans le compilateur.
+`psi` est un tableau de `complex<f64>`, le type complexe de la bibliothèque, avec ses opérateurs : la ligne du stencil s'écrit comme la formule.
 
 Deux tableaux suffisent : le nouveau `psi` est écrit à la place de l'ancien, puis les deux vues sont échangées par `swap`. Le compilateur sait que des vues échangées par `swap` ne se recouvrent toujours pas, et accepte l'appel sans `unsafe` ; cela vaut aussi pour trois tableaux que deux `swap` font tourner.
 

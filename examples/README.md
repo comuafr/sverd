@@ -16,7 +16,7 @@ Des programmes complets en Sverd, chacun avec la même chose écrite en C, en C+
 ```bash
 lit-23 -v examples                      # tous les exemples
 lit-23 -v examples/montecarlo           # un seul
-test/sanitize.py -I examples/common examples/*/main.sverd   # sous ASan et UBSan
+test/sanitize.py examples/*/main.sverd   # sous ASan et UBSan
 ```
 
 Il faut `gfortran` et NumPy ; sans eux les exemples sont `UNSUPPORTED`. `SVERD_PYTHON=<python>` donne un Python qui a NumPy quand celui qui lance lit ne l'a pas.

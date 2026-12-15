@@ -1,22 +1,20 @@
 // Stencil générique : une fonction, trois instances. Voir README.md.
 // REQUIRES: numpy, gfortran
 // RUN: rm -rf %t.d && mkdir %t.d && cd %t.d
-// RUN: %sverdc -O2 -I %S/../common %s -o %t.d/sverd && %t.d/sverd sverd | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.d/sverd && %t.d/sverd sverd | %FileCheck %s
 // RUN: %clang -O2 -ffp-contract=off -I%S/../common %S/ref.c -lm -o %t.d/c && %t.d/c c
 // RUN: %cxx -O2 -ffp-contract=off -I%S/../common %S/ref.cpp -o %t.d/cpp && %t.d/cpp cpp
 // RUN: %gfortran -O2 -ffp-contract=off -J%t.d %S/../common/npy.f90 %S/ref.f90 -o %t.d/f90 && %t.d/f90 f90
-// RUN: %python %S/../common/compare.py --rtol 1e-12 jacobi diffusion_re diffusion_im | %FileCheck %s --check-prefix=SAME
+// RUN: %python %S/../common/compare.py --rtol 1e-12 jacobi diffusion | %FileCheck %s --check-prefix=SAME
 // RUN: %python %S/../common/compare.py --rtol 1e-5 blur | %FileCheck %s --check-prefix=SAME32
 // CHECK: jacobi 91.883612 1.545659
 // CHECK-NEXT: blur 0.84544
-// CHECK-NEXT: diffusion 0.446814 -0.129045
+// CHECK-NEXT: diffusion 0.446814-0.129045i
 // SAME: jacobi: c cpp f90 agree with sverd
-// SAME: diffusion_re: c cpp f90 agree with sverd
-// SAME: diffusion_im: c cpp f90 agree with sverd
+// SAME: diffusion: c cpp f90 agree with sverd
 // SAME32: blur: c cpp f90 agree with sverd
 
 import io;
-import cplx;
 
 // Applique à l'intérieur de `src` le stencil carré de rayon `R` et de poids
 // `w`, et range le résultat dans `dst` ; les bords, sur une largeur `R`,
@@ -75,13 +73,12 @@ fn blur(prefix: str) -> Result<Unit, IoError> {
     return write_npy($"{prefix}_blur.npy", a.view());
 }
 
-// Diffusion à coefficient complexe : un `Complex` du programme dans la même
-// fonction.
+// Diffusion à coefficient complexe : `complex<f64>` dans la même fonction.
 fn diffusion(prefix: str) -> Result<Unit, IoError> {
     let nx = 40;
     let ny = 40;
-    let mut a = Array::<Complex, 2>::new(nx, ny);
-    let mut b = Array::<Complex, 2>::new(nx, ny);
+    let mut a = Array::<complex<f64>, 2>::new(nx, ny);
+    let mut b = Array::<complex<f64>, 2>::new(nx, ny);
     for j in 0..ny { for i in 0..nx {
         let x = (i - nx / 2) as f64 / 4.0;
         let y = (j - ny / 2) as f64 / 4.0;
@@ -92,14 +89,11 @@ fn diffusion(prefix: str) -> Result<Unit, IoError> {
     let k = complex(0.1, 0.05);
     let o = complex(0.0, 0.0);
     let center = complex(1.0, 0.0) - 4.0 * k;
-    let w: [3][3]Complex = [[o, k, o], [k, center, k], [o, k, o]];
-    iterate::<Complex, 1>(a.view_mut(), b.view_mut(), &w, 20);
-    let mut re = Array::<f64, 2>::new(nx, ny);
-    let mut im = Array::<f64, 2>::new(nx, ny);
-    for j in 0..ny { for i in 0..nx { re[i, j] = a[i, j].re; im[i, j] = a[i, j].im; } }
-    println($"diffusion {re[nx / 2, ny / 2]:F6} {im[nx / 2, ny / 2]:F6}");
-    try write_npy($"{prefix}_diffusion_re.npy", re.view());
-    return write_npy($"{prefix}_diffusion_im.npy", im.view());
+    let w: [3][3]complex<f64> = [[o, k, o], [k, center, k], [o, k, o]];
+    iterate::<complex<f64>, 1>(a.view_mut(), b.view_mut(), &w, 20);
+    let mid = a[nx / 2, ny / 2];
+    println($"diffusion {mid:F6}");
+    return write_npy($"{prefix}_diffusion.npy", a.view());
 }
 
 fn run(prefix: str) -> Result<Unit, IoError> {

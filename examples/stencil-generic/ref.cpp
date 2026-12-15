@@ -88,14 +88,7 @@ void diffusion(const std::string &prefix) {
   const C center = C(1.0, 0.0) - 4.0 * k;
   const Weights<C, 1> w = {{{o, k, o}, {k, center, k}, {o, k, o}}};
   iterate<C, 1>(a, b, w, 20);
-  Grid<double> re(nx, ny), im(nx, ny);
-  for (long j = 0; j < ny; ++j)
-    for (long i = 0; i < nx; ++i) {
-      re(i, j) = a(i, j).real();
-      im(i, j) = a(i, j).imag();
-    }
-  save(prefix, "diffusion_re", "<f8", re);
-  save(prefix, "diffusion_im", "<f8", im);
+  save(prefix, "diffusion", "<c16", a);
 }
 
 } // namespace

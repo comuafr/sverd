@@ -1,0 +1,50 @@
+// `complex<f32>` and `complex<f64>` (D89): a generic struct of the library
+// with its operators, laid out as `_Complex` of C; a `Numeric`, formatted,
+// and read and written as the complex types of NumPy.
+// RUN: rm -rf %t.d && mkdir %t.d && %sverdc -O0 %s -o %t && cd %t.d && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.2 && cd %t.d && %t.2 | %FileCheck %s
+
+import io;
+// A function of the program named as one of the language does not reach
+// into the library.
+extern "C" { fn sqrt(x: f64) -> f64; }
+
+fn total<T>(v: View<T, 1>) -> T where T: Numeric {
+  let mut s = T::zero();
+  for i in 0..v.len() { s = s + v[i]; }
+  return s;
+}
+
+fn unit<T>() -> T where T: One { return T::one(); }
+
+fn run() -> Result<Unit, IoError> {
+  let a = complex(1.0, 2.0);
+  let b: complex<f64> = complex(0.5, -1.0);
+  // CHECK: 2.5+0i -1.2+1.6i 5 5
+  println($"{a * b + conj(a) - 2.0 * b} {a / b} {norm2(a)} {modulus(complex(3.0, 4.0))}");
+  // CHECK-NEXT: -1-2i 3+2i 0.5+1i 2+4i true true false
+  println($"{-a} {a + 2.0} {a / 2.0} {a * 2.0} {a == a} {a != b} {a == b}");
+  // CHECK-NEXT: 2+1i 16 8 1.00-0.00i
+  let f = complex(1.0f32, 0.5f32) * complex(2.0f32, 0.0f32);
+  println($"{f} {sizeof(complex<f64>)} {sizeof(complex<f32>)} {complex(1.0, -0.0):F2}");
+  let mut v = Array::<complex<f64>, 1>::new(3);
+  for i in 0..3 { v[i] = complex(i as f64, 1.0); }
+  // CHECK-NEXT: 3+3i 0+0i 1+0i
+  println($"{total(v.view())} {total(v[0..0])} {unit::<complex<f64>>()}");
+  // Elementwise, as any type with operators.
+  let mut w = Array::<complex<f64>, 1>::new(3);
+  w = v * v + v;
+  // CHECK-NEXT: 5+5i
+  println($"{w[2]}");
+  try write_npy("v.npy", v.view());
+  let back = try read_npy::<complex<f64>, 1>("v.npy");
+  // CHECK-NEXT: 2+1i 3
+  println($"{back[2]} {back.len()}");
+  unsafe { let r = sqrt(2.25); println($"{r}"); }
+  // CHECK-NEXT: 1.5
+  return Result::Ok(Unit { });
+}
+
+fn main() -> i32 {
+  match run() { Result::Ok(u) => { return 0; } Result::Err(e) => { println($"{e}"); return 1; } }
+}

@@ -168,7 +168,7 @@ Type *Sema::resolveTypeImpl(const TypeRepr *T, bool AllowVoid) {
     if (T->Name == "View" || T->Name == "Array" || T->Name == "Split")
       Diags.error(T->Loc, "'" + T->Name + "' needs type arguments: '" +
                               T->Name + "<T, R>'");
-    else if (T->Name == "f16" || T->Name == "bf16" || T->Name == "complex")
+    else if (T->Name == "f16" || T->Name == "bf16")
       Diags.error(T->Loc, "type '" + T->Name + "' is not supported yet");
     else if (T->Name != "<error>") {
       Diags.error(T->Loc, "unknown type '" + T->Name + "'");
@@ -1750,7 +1750,7 @@ const ModuleInfo *Sema::homeOf(const Type *T) {
 /// a value, which the library reads from bytes. Only the prelude says
 /// which they are; a program that could would read a `bool` from a file.
 bool Sema::isSealed(const ConceptDecl *C) const {
-  return C->Loc.isPrelude() && C->Name == "Plain";
+  return C->Loc.isPrelude() && (C->Name == "Plain" || C->Name == "Float");
 }
 
 bool Sema::mayWitness(const ModuleInfo *M, const Type *X,
@@ -4723,6 +4723,10 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
                           std::vector<Type *> &TypeArgs, bool Diagnose) {
   llvm::StringRef Name = Ctx.intern(("operator" + Op).str());
   std::vector<FunctionDecl *> Candidates = visibleFunctions(Name);
+  // The operators of the library that the operands cannot be for are not
+  // candidates (D86): a type without the operator is told so, not shown
+  // those of `str` or of `complex`.
+  prunePrelude(Candidates, Args, nullptr, /*Always=*/true);
   // A type parameter has the operators its concepts require, and no other.
   if (slotsNamed(Name, nullptr, false).empty())
     for (const Expr *A : Args)
@@ -9967,7 +9971,9 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
         (Name == "any" || Name == "all" || Name == "count" || Name == "sum" ||
          Name == "product" || Name == "minval" || Name == "maxval"))
       return checkArrayReduce(E, Name);
-    if (It == Functions.end())
+    // In the library `sqrt` is that of the language, whatever function of
+    // that name the program declares.
+    if (It == Functions.end() || E->Loc.isPrelude())
       for (MathFn Fn = MathFn::Sqrt;; Fn = MathFn(unsigned(Fn) + 1)) {
         if (Name == getMathFnName(Fn))
           return checkMath(E, Fn, Hint);

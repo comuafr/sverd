@@ -8,7 +8,7 @@ module npy
 
   interface npy_write
     module procedure write_r8_1, write_r8_2, write_r8_3
-    module procedure write_r4_1, write_r4_2, write_i8_1
+    module procedure write_r4_1, write_r4_2, write_i8_1, write_c8_2
   end interface
 
 contains
@@ -88,6 +88,15 @@ contains
     real(real32), intent(in) :: a(:, :)
     integer :: u
     call header(u, path, '<f4', shape(a))
+    write (u) a
+    close (u)
+  end subroutine
+
+  subroutine write_c8_2(path, a)
+    character(*), intent(in) :: path
+    complex(real64), intent(in) :: a(:, :)
+    integer :: u
+    call header(u, path, '<c16', shape(a))
     write (u) a
     close (u)
   end subroutine

@@ -1,7 +1,7 @@
 // Équation de Schrödinger 2D : un paquet d'onde et deux fentes. Voir README.md.
 // REQUIRES: numpy, gfortran
 // RUN: rm -rf %t.d && mkdir %t.d && cd %t.d
-// RUN: %sverdc -O2 -I %S/../common %s -o %t.d/sverd && %t.d/sverd sverd | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.d/sverd && %t.d/sverd sverd | %FileCheck %s
 // RUN: %clang -O2 -ffp-contract=off -I%S/../common %S/ref.c -lm -o %t.d/c && %t.d/c c
 // RUN: %cxx -O2 -ffp-contract=off -I%S/../common %S/ref.cpp -o %t.d/cpp && %t.d/cpp cpp
 // RUN: %gfortran -O2 -ffp-contract=off -J%t.d %S/../common/npy.f90 %S/ref.f90 -o %t.d/f90 && %t.d/f90 f90
@@ -12,7 +12,6 @@
 // SAME: norm: c cpp f90 agree with sverd
 
 import io;
-import cplx;
 
 const NX: isize = 96;
 const NY: isize = 64;
@@ -30,8 +29,8 @@ fn potential() -> Array<f64, 2> {
 }
 
 // Un paquet gaussien qui avance vers les x croissants, normalisé.
-fn packet() -> Array<Complex, 2> {
-    let mut psi = Array::<Complex, 2>::new(NX, NY);
+fn packet() -> Array<complex<f64>, 2> {
+    let mut psi = Array::<complex<f64>, 2>::new(NX, NY);
     let mut n = 0.0;
     for j in 1..NY - 1 {
         for i in 1..NX - 1 {
@@ -49,7 +48,7 @@ fn packet() -> Array<Complex, 2> {
 
 // old = old + f * H psi à l'intérieur, où H = -1/2 laplacien + V (stencil à
 // cinq points, pas d'espace 1). Les bords restent nuls.
-fn advance(old: View<mut Complex, 2>, psi: View<Complex, 2>, v: View<f64, 2>, f: Complex) {
+fn advance(old: View<mut complex<f64>, 2>, psi: View<complex<f64>, 2>, v: View<f64, 2>, f: complex<f64>) {
     for j in 1..NY - 1 {
         for i in 1..NX - 1 {
             let lap = psi[i - 1, j] + psi[i + 1, j] + psi[i, j - 1] + psi[i, j + 1] - 4.0 * psi[i, j];
@@ -59,7 +58,7 @@ fn advance(old: View<mut Complex, 2>, psi: View<Complex, 2>, v: View<f64, 2>, f:
     }
 }
 
-fn norm(psi: View<Complex, 2>) -> f64 {
+fn norm(psi: View<complex<f64>, 2>) -> f64 {
     let mut n = 0.0;
     for j in 0..NY { for i in 0..NX { n = n + norm2(psi[i, j]); } }
     return n;
@@ -68,7 +67,7 @@ fn norm(psi: View<Complex, 2>) -> f64 {
 fn run(prefix: str) -> Result<Unit, IoError> {
     let v = potential();
     let mut a = packet();
-    let mut b = Array::<Complex, 2>::new(NX, NY);
+    let mut b = Array::<complex<f64>, 2>::new(NX, NY);
     let mut norms = Array::<f64, 1>::new(STEPS / 10 + 1);
     norms[0] = norm(a.view());
 

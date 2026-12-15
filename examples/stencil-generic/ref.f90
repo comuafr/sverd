@@ -164,8 +164,7 @@ contains
     w(1, 2) = k
     w(1, 1) = cmplx(1.0_real64, 0.0_real64, real64) - 4.0_real64 * k
     call iterate(a, b, w, 20)
-    call npy_write(npy_name(prefix, 'diffusion_re'), real(a, real64))
-    call npy_write(npy_name(prefix, 'diffusion_im'), aimag(a))
+    call npy_write(npy_name(prefix, 'diffusion'), a)
   end subroutine
 
 end program

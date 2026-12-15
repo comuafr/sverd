@@ -2477,3 +2477,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Écart d'un bit de la référence Fortran du Radon sismique : gfortran vectorise `exp` et `sin` par `libmvec`. La référence est compilée avec `-fno-tree-vectorize` et donne maintenant les nombres de Sverd au bit près.
 
 **Écarts** : la rotation par `=>` avec une vue temporaire (`let t = prev; prev => psi; ...`) reste refusée : seul `swap` est suivi. `complex<f64>` n'est pas fait dans ce commit (voir le tour suivant). La correction de `CMPLX` n'est vérifiée qu'ici, où `CMPLX` existait déjà : c'est la CI qui le dira.
+
+### Tour 153 : `complex<f32>` et `complex<f64>` (D89)
+
+**Demandé** : corriger tout ce que les exemples ont révélé (suite du tour 152).
+
+**Fait** :
+- `complex<T> where T: Float` dans le prélude : struct générique, opérateurs génériques (`+ - * /`, `==`, `!=`, moins unaire, réel d'un côté), `conj`, `norm2`, `modulus`, `Zero`, `One`, `Format` (`1.5+2i`), `Plain` (`<c16`, `<c8` : échangé avec NumPy). `Float` est un concept scellé.
+- Dans le prélude, `sqrt` et les autres fonctions `Math` sont celles du langage même quand le programme déclare une fonction de ce nom. Les opérateurs du prélude qui ne peuvent pas viser les opérandes ne sont plus candidats : « operator '+' is not defined for 'S' and 'S' » est gardé.
+- Exemples `stencil-generic` et `schrodinger2d` passés à `complex<f64>` ; le module `examples/common/cplx.sverd` est retiré ; la diffusion s'écrit en un seul `.npy` complexe (`npy.f90` écrit `<c16`).
+- Tests : `test/exec/complex.sverd`, `test/sema/complex.sverd`, `test/torture/execute/complex.sverd`.
+- Plan : D89, §13 point 65, état de M6. `CLAUDE.md`.
+
+**Écarts** : c'est une décision de langage prise en route (complexes en bibliothèque plutôt qu'en type du compilateur), à confirmer. Pas fait : passage d'un complexe à C ou à Fortran, littéral imaginaire, `exp`/`sqrt`/`arg` complexes, division à l'abri du débordement, sémantique des infinis de l'annexe G. Deux types complexes différents dans une opération donnent « no overload of 'operator+' », pas « is not defined ». `complex<f64>::zero()` ne s'écrit pas (il faut passer par une fonction générique).

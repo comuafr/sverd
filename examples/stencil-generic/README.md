@@ -12,9 +12,9 @@ Trois instances :
 |---|---|---|---|
 | `jacobi` | `f64` | 1 | Équation de Laplace, bord gauche à 100, 200 pas de Jacobi sur 48 x 40 |
 | `blur` | `f32` | 2 | Flou binomial 5 x 5, trois passes sur une image de 64 x 48 |
-| `diffusion` | `Complex` | 1 | Diffusion à coefficient complexe `k = 0.1 + 0.05i`, 20 pas sur 40 x 40 |
+| `diffusion` | `complex<f64>` | 1 | Diffusion à coefficient complexe `k = 0.1 + 0.05i`, 20 pas sur 40 x 40 |
 
-`Complex` est un struct écrit en Sverd (`../common/cplx.sverd`, module `cplx`), avec ses opérateurs : il suffit de lui donner un zéro (`impl Zero<Complex> for Complex`) pour qu'il passe dans la fonction générique. Le type `complex<f64>` du plan n'est pas encore dans le compilateur.
+`complex<f64>` est le type complexe de la bibliothèque : un struct générique avec ses opérateurs, qui a un zéro, `+` et `*`, et passe donc dans la fonction générique comme `f64`. Un tableau de complexes s'écrit tel quel en `.npy` (`complex128` de NumPy).
 
 ## Les références
 
@@ -26,4 +26,4 @@ Les quatre font les mêmes sommes dans le même ordre (les poids ligne par ligne
 
 ## Ce qui est comparé
 
-`jacobi`, `diffusion_re`, `diffusion_im` à `1e-12` près, `blur` à `1e-5` près. Ici `jacobi` et `blur` sont identiques au bit près, et la diffusion à `2e-16` près : la multiplication de complexes de C et de C++ passe par une fonction de la bibliothèque qui n'arrondit pas tout à fait comme la formule directe.
+`jacobi` et `diffusion` à `1e-12` près, `blur` à `1e-5` près. Ici `jacobi` et `blur` sont identiques au bit près, et la diffusion à `2e-16` près : la multiplication de complexes de C et de C++ passe par une fonction de la bibliothèque qui n'arrondit pas tout à fait comme la formule directe.

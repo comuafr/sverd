@@ -81,18 +81,10 @@ static void diffusion(const char *prefix) {
   const double complex center = cplx(1.0, 0.0) - 4.0 * k;
   const double complex w[9] = {o, k, o, k, center, k, o, k, o};
   iterate_c64(nx, ny, 1, a, b, w, 20);
-  double *re = malloc(nx * ny * sizeof *re), *im = malloc(nx * ny * sizeof *im);
-  for (long n = 0; n < nx * ny; ++n) {
-    re[n] = creal(a[n]);
-    im[n] = cimag(a[n]);
-  }
   char path[256];
-  npy_write(npy_name(path, sizeof path, prefix, "diffusion_re"), "<f8", 2, (long[]){nx, ny}, 8, re);
-  npy_write(npy_name(path, sizeof path, prefix, "diffusion_im"), "<f8", 2, (long[]){nx, ny}, 8, im);
+  npy_write(npy_name(path, sizeof path, prefix, "diffusion"), "<c16", 2, (long[]){nx, ny}, 16, a);
   free(a);
   free(b);
-  free(re);
-  free(im);
 }
 
 int main(int argc, char **argv) {

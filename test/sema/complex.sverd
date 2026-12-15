@@ -1,0 +1,16 @@
+// `complex<T>` (D89) is made of a floating-point type, and `Float` is the
+// library's to give.
+// RUN: %sverdc --verify %s
+
+struct S { x: f64 }
+impl Float<S> for S { } // expected-error {{'Float' is given by the language to its numbers: a program has no impl of it}}
+fn main() -> i32 {
+  let a = complex(1.0, 2.0);
+  let b = complex(1.0f32, 2.0f32);
+  let c: complex<i32> = complex(1, 2); // expected-error {{'isize' does not satisfy 'T: Float', which 'complex' requires}} expected-error {{'i32' does not satisfy 'T: Float', which struct 'complex' requires}}
+  let d = a + b; // expected-error {{no overload of 'operator+' accepts arguments (complex<f64>, complex<f32>)}}
+  let e = a < a; // expected-error {{operator '<' is not defined for 'complex<f64>' and 'complex<f64>'}}
+  let s = S { x: 1.0 };
+  let t = s + s; // expected-error {{operator '+' is not defined for 'S' and 'S'}}
+  return 0;
+}
