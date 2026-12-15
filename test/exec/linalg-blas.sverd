@@ -190,9 +190,13 @@ fn systems() -> Result<Unit, LinalgError> {
     let id = matmul(a, inv);
     // CHECK-NEXT: true true
     println($"{close(id[2, 2], 1.0)} {abs(id[1, 4]) < 1.0e-12}");
-    // A singular matrix is an error, not a panic.
+    // A singular matrix is an error, not a panic. Its rows are one row
+    // times 1, 2 and 4: the elimination is exact on every machine.
     let mut z = Array::<f64, 2>::new(3, 3);
-    for j in 0..3, i in 0..3 { z[i, j] = ((i + 1) * (j + 1)) as f64; }
+    for j in 0..3 {
+        let mut r = 1.0;
+        for i in 0..3 { z[i, j] = r * (j + 1) as f64; r = r * 2.0; }
+    }
     let mut zb = Array::<f64, 2>::new(3, 1);
     match solve(z, zb) {
         // CHECK-NEXT: the matrix is singular (2)
