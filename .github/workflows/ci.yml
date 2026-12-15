@@ -51,6 +51,12 @@ jobs:
         run: |
           lit-$LLVM -q test --xunit-xml-output results.xml
 
+      # The examples: each program against its C, C++ and Fortran
+      # references (examples/README.md).
+      - name: Examples
+        run: |
+          lit-$LLVM -v examples
+
       # The programs of the torture suite with the runtime under
       # AddressSanitizer and UndefinedBehaviorSanitizer (plan §9, M5b): the
       # memory of the library of the prelude and of `io`.

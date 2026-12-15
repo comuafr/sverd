@@ -2408,3 +2408,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Plan (§2, §3.7, §13), `CLAUDE.md`.
 
 **Écarts** : la durée de vie est le bloc, pas l'instruction comme l'issue (a) le disait : c'est ce qui rend les garde-fous gratuits, mais un temporaire emprunté dans la condition d'un `if` vit jusqu'à la fin du bloc autour. Les surcharges par valeur de M5b ne sont pas retirées : `println(name)` consomme toujours `name`. Refusé pour l'instant : dans une expression de tableaux, la borne d'un indice interne de `for` (message « expected '&C', found 'C' », peu clair), une constante. Le message d'une fuite nomme la variable `temporary`. `mk().len()` et `mk().view()` sur un tableau temporaire restent refusés par leurs règles d'avant.
+
+### Tour 146 : exemples, étape 0 : socle commun et Monte-Carlo
+
+**Demandé** : pousser `466aa2d` puis attendre ; ensuite une liste de programmes d'exemple (Radon pour la prospection et le scanner, un stencil compliqué, un sur des complexes, un générique, un Monte-Carlo), tous testés contre une référence en C, en C++ et en Fortran. Plan approuvé : `examples/<nom>/`, comparaison par fichiers `.npy` avec tolérance, lancés par lit.
+
+**Fait** :
+- `466aa2d` poussé sur `main`.
+- `examples/common` : `npy.h` et `npy.f90` (écrivains `.npy` des références), `compare.py` ; `examples/lit.cfg.py` (configuration de `test/` plus `%cxx`) ; `examples/README.md`.
+- `examples/montecarlo` : option asiatique, `xoshiro256**` et Box-Muller, en Sverd, C, C++ et Fortran. Les quatre donnent les mêmes nombres au bit près.
+- Étape `Examples` dans la CI ; ligne dans `CLAUDE.md`.
+
+**Écarts** : le plan annonçait `reduce(+:)` dans le Monte-Carlo ; la boucle est séquentielle, parce que chaque tirage dépend de l'état du générateur. Les exemples ne sont pas dans `check-sverd`, la CI les lance par une étape à part, pas encore exécutée. NumPy ne vient ici que de `SVERD_PYTHON`.

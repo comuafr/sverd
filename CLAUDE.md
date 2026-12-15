@@ -13,6 +13,7 @@ lit-23 -q test/torture                                         # la suite de tor
 clang-format-23 -i <fichiers>                                  # avant de committer du C++
 bench/run.py                                                   # suite de performance M-1, et le code de sverdc (variante S)
 test/sanitize.py                                               # les programmes de torture/execute, runtime sous ASan et UBSan
+lit-23 -v examples                                             # les exemples, chacun contre ses références C, C++ et Fortran
 ```
 
 L'intégration continue (`.github/workflows/ci.yml`) fait la même chose à chaque push sur `main` : compilation, `clang-format --dry-run`, toute la suite, puis `test/report.py` publie le rapport sur la branche `ci-report`, que le `README.md` affiche. `include/sverd/Lex/Token.h` est exclu du contrôle de format.
@@ -49,6 +50,7 @@ Pipeline : `Lex` → `Parse` (AST) → `Sema` (annote l'AST : types, déclaratio
 - Le runtime (`runtime/sverd_rt.c`, `libsverd_rt.a` à côté de `sverdc`) est lié à chaque exécutable. `-fcore-dump` (`CodeGenOptions::CoreDump`) fait définir `sverd_core_dump` à 1 par le module de `main` ; la définition du runtime est faible, et sans l'option un panic ne laisse pas de core dump. Les attributs LLVM de ses déclarations (`readonly captures(none)` sur les extents) sont une promesse sur son code : les deux se changent ensemble.
 - Les erreurs de move et de garde-fous (§3.4) viennent de l'élaboration, qui ne tourne que si `Sema` n'a rien signalé : un test `--verify` ne mélange pas les deux familles d'erreurs.
 - Suite de torture (`test/torture/`, voir son `README.md`) : des programmes sans ligne `RUN`, que le format de `torture_format.py` compile avec sept jeux d'options ; `execute/` rend 0 et écrit la même chose partout, `modules/<cas>/main.sverd` aussi avec `--build-dir`, `reject/` est refusé avec le statut 1 et le texte de ses lignes `// error:`. `panic/` s'arrête sur un panic, avec le texte de ses lignes `// panic:`, aux quatre jeux qui gardent les contrôles debug. Un bogue corrigé y laisse un test `fix-*`.
+- Exemples (`examples/`, voir son `README.md`) : un répertoire par programme, `main.sverd` avec ses lignes `RUN`, `ref.c`, `ref.cpp`, `ref.f90` ; chacun écrit `<préfixe>_<nom>.npy`, et `examples/common/compare.py` exige que les trois références soient d'accord avec Sverd. `examples/lit.cfg.py` reprend la configuration de `test/` (features `numpy`, `gfortran`) et ajoute `%cxx` ; ce n'est pas dans `check-sverd`, la CI le lance à part.
 - Tests : `test/driver` (options du pilote, `--build-dir` après chaque sorte de modification), `test/parse` (`--emit-ast`), `test/sema` (`--verify` avec commentaires `// expected-error {{...}}`), `test/hir` (`--emit-hir`), `test/codegen` (`--emit-llvm`), `test/exec` (compile et exécute). Toute fonctionnalité arrive avec ses tests.
 
 ## Conventions

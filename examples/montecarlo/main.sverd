@@ -1,0 +1,125 @@
+// Monte-Carlo : prix d'une option asiatique, voir README.md.
+// REQUIRES: numpy, gfortran
+// RUN: rm -rf %t.d && mkdir %t.d && cd %t.d
+// RUN: %sverdc -O2 %s -o %t.d/sverd && %t.d/sverd sverd 20000 | %FileCheck %s
+// RUN: %clang -O2 -ffp-contract=off -I%S/../common %S/ref.c -lm -o %t.d/c && %t.d/c c 20000
+// RUN: %cxx -O2 -ffp-contract=off -I%S/../common %S/ref.cpp -o %t.d/cpp && %t.d/cpp cpp 20000
+// RUN: %gfortran -O2 -ffp-contract=off -fwrapv -J%t.d %S/../common/npy.f90 %S/ref.f90 -o %t.d/f90 && %t.d/f90 f90 20000
+// RUN: %python %S/../common/compare.py --rtol 1e-12 result draws | %FileCheck %s --check-prefix=SAME
+// CHECK: paths 20000
+// CHECK: price 6.0375 +- 0.0591
+// SAME: result: c cpp f90 agree with sverd
+// SAME: draws: c cpp f90 agree with sverd
+
+import io;
+
+// xoshiro256** (Blackman et Vigna), semé par splitmix64 : des entiers non
+// signés, dont l'arithmétique boucle.
+struct Rng { s0: u64, s1: u64, s2: u64, s3: u64 }
+
+fn rotl(x: u64, k: u64) -> u64 { return (x << k) | (x >> (64u64 - k)); }
+
+fn splitmix(state: &mut u64) -> u64 {
+    *state = *state + 0x9e3779b97f4a7c15u64;
+    let mut z = *state;
+    z = (z ^ (z >> 30u64)) * 0xbf58476d1ce4e5b9u64;
+    z = (z ^ (z >> 27u64)) * 0x94d049bb133111ebu64;
+    return z ^ (z >> 31u64);
+}
+
+fn seeded(seed: u64) -> Rng {
+    let mut s = seed;
+    let a = splitmix(&mut s);
+    let b = splitmix(&mut s);
+    let c = splitmix(&mut s);
+    let d = splitmix(&mut s);
+    return Rng { s0: a, s1: b, s2: c, s3: d };
+}
+
+fn next(r: &mut Rng) -> u64 {
+    let result = rotl(r.s1 * 5u64, 7u64) * 9u64;
+    let t = r.s1 << 17u64;
+    r.s2 = r.s2 ^ r.s0;
+    r.s3 = r.s3 ^ r.s1;
+    r.s1 = r.s1 ^ r.s2;
+    r.s0 = r.s0 ^ r.s3;
+    r.s2 = r.s2 ^ t;
+    r.s3 = rotl(r.s3, 45u64);
+    return result;
+}
+
+// Un réel de ]0, 1[ : les 53 bits de poids fort, décalés d'un demi-pas.
+fn uniform(r: &mut Rng) -> f64 {
+    return ((next(r) >> 11u64) as f64 + 0.5) * (1.0 / 9007199254740992.0);
+}
+
+// Une gaussienne centrée réduite par Box-Muller (deux tirages uniformes).
+fn normal(r: &mut Rng) -> f64 {
+    let u1 = uniform(r);
+    let u2 = uniform(r);
+    return sqrt(-2.0 * log(u1)) * cos(6.283185307179586 * u2);
+}
+
+const S0: f64 = 100.0;
+const STRIKE: f64 = 100.0;
+const RATE: f64 = 0.05;
+const SIGMA: f64 = 0.2;
+const MATURITY: f64 = 1.0;
+const STEPS: isize = 16;
+
+// Le gain actualisé d'une trajectoire : max(moyenne des cours - K, 0).
+fn payoff(r: &mut Rng) -> f64 {
+    let dt = MATURITY / STEPS as f64;
+    let drift = (RATE - 0.5 * SIGMA * SIGMA) * dt;
+    let vol = SIGMA * sqrt(dt);
+    let mut s = S0;
+    let mut sum = 0.0;
+    for k in 0..STEPS {
+        s = s * exp(drift + vol * normal(r));
+        sum = sum + s;
+    }
+    return exp(-RATE * MATURITY) * max(sum / STEPS as f64 - STRIKE, 0.0);
+}
+
+fn run(prefix: str, paths: isize) -> Result<Unit, IoError> {
+    // Les premiers tirages, pour comparer les générateurs bit à bit.
+    let mut g = seeded(42u64);
+    let mut draws = Array::<u64, 1>::new(16);
+    for i in 0..16 { draws[i] = next(&mut g); }
+
+    let mut r = seeded(2026u64);
+    let mut total = 0.0;
+    let mut squares = 0.0;
+    for p in 0..paths {
+        let x = payoff(&mut r);
+        total = total + x;
+        squares = squares + x * x;
+    }
+    let n = paths as f64;
+    let price = total / n;
+    let stderr = sqrt((squares / n - price * price) / (n - 1.0));
+    println($"paths {paths}");
+    println($"price {price:F4} +- {stderr:F4}");
+
+    let mut result = Array::<f64, 1>::new(3);
+    result[0] = price; result[1] = stderr; result[2] = n;
+    try write_npy($"{prefix}_result.npy", result.view());
+    try write_npy($"{prefix}_draws.npy", draws.view());
+    return Result::Ok(Unit { });
+}
+
+fn main() -> i32 {
+    let given = args();
+    let prefix = given.len() > 1 ? given.get(1).as_str() : "sverd";
+    let mut paths = 20000;
+    if given.len() > 2 {
+        match isize::parse(given.get(2).as_str()) {
+            Option::Some(n) => { paths = n; }
+            Option::None => { eprintln("usage: montecarlo [prefix] [paths]"); return 2; }
+        }
+    }
+    match run(prefix, paths) {
+        Result::Ok(u) => { return 0; }
+        Result::Err(e) => { eprintln($"error: {e}"); return 1; }
+    }
+}

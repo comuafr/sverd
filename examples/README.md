@@ -1,0 +1,28 @@
+# Exemples
+
+Des programmes complets en Sverd, chacun avec la même chose écrite en C, en C++ et en Fortran. Les quatre versions écrivent leurs résultats dans des fichiers `.npy`, et un script les compare : l'exemple n'est juste que si les trois références sont d'accord avec lui.
+
+| Répertoire | Programme |
+|---|---|
+| `montecarlo` | Prix d'une option asiatique par simulation de trajectoires |
+
+## Lancer
+
+```bash
+lit-23 -v examples                      # tous les exemples
+lit-23 -v examples/montecarlo           # un seul
+```
+
+Il faut `gfortran` et NumPy ; sans eux les exemples sont `UNSUPPORTED`. `SVERD_PYTHON=<python>` donne un Python qui a NumPy quand celui qui lance lit ne l'a pas.
+
+## Forme d'un exemple
+
+- `main.sverd` : le programme, et en tête les lignes `RUN` qui construisent et comparent tout.
+- `ref.c`, `ref.cpp`, `ref.f90` : les références, écrites comme on les écrirait dans chaque langage, avec les mêmes opérations dans le même ordre.
+- `README.md` : le problème, les formules, ce qui est comparé.
+
+Chaque programme prend un préfixe en premier argument et écrit `<préfixe>_<nom>.npy` dans le répertoire courant. `common/npy.h` et `common/npy.f90` écrivent le format pour les références ; Sverd a `write_npy` dans sa bibliothèque.
+
+`common/compare.py` lit `sverd_<nom>.npy` et les trois autres : mêmes formes, mêmes types, entiers identiques, flottants à `max|ref - sverd| <= rtol * max|sverd|`. Les références sont compilées avec `-ffp-contract=off` (pas de FMA) pour que les arrondis soient les mêmes ; la tolérance couvre ce qui reste, l'ordre d'une somme qu'un compilateur vectorise.
+
+Les tailles sont petites : ce sont des tests, pas des mesures de performance.
