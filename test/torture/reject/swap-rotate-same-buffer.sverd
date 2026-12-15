@@ -1,0 +1,17 @@
+// Two of the three views rotated look at the same array: the swaps keep
+// apart only what was apart.
+fn advance(prev: View<f64, 1>, cur: View<f64, 1>, next: View<mut f64, 1>) { }
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(8);
+  let mut b = Array::<f64, 1>::new(8);
+  let mut prev = a.view_mut();
+  let mut cur = b.view_mut();
+  let mut next = a.view_mut();
+  for s in 0..5 {
+    advance(prev, cur, next);
+    swap(&mut prev, &mut cur);
+    swap(&mut cur, &mut next);
+  }
+  return 0;
+}
+// error: arguments 1 and 3 may overlap

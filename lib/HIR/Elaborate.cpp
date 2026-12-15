@@ -1297,9 +1297,21 @@ class Elaborator {
       bool Swap = isSwap(C, A, B) && S.Roots.count(A) && S.Roots.count(B);
       bool WereApart = Swap && S.apart(A, B);
       RootSet RA, RB;
+      // What each of the two is apart from goes with what it holds: after
+      // the swap, the other one is apart from it. This is what keeps three
+      // buffers that two swaps rotate apart, pair by pair.
+      std::vector<Local *> FromA, FromB;
       if (Swap) {
         RA = S.Roots[A];
         RB = S.Roots[B];
+        for (const auto &[X, Unused] : S.Roots) {
+          if (X == A || X == B)
+            continue;
+          if (S.apart(A, X))
+            FromA.push_back(X);
+          if (S.apart(B, X))
+            FromB.push_back(X);
+        }
       }
       // Two variables are two places, whatever their views look at.
       checkArgs(C->Args, C->Callee, C->InUnsafe || Swap);
@@ -1308,8 +1320,14 @@ class Elaborator {
       if (Swap && !S.Dead) {
         S.Roots[A] = RB;
         S.Roots[B] = RA;
+        S.forget(A);
+        S.forget(B);
         if (WereApart)
           S.Apart.insert(State::pairOf(A, B));
+        for (Local *X : FromA)
+          S.Apart.insert(State::pairOf(B, X));
+        for (Local *X : FromB)
+          S.Apart.insert(State::pairOf(A, X));
       }
       return;
     }

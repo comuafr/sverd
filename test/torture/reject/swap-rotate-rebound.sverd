@@ -1,0 +1,18 @@
+// A view rebound in the loop is no longer known apart from the others.
+fn advance(prev: View<f64, 1>, cur: View<f64, 1>, next: View<mut f64, 1>) { }
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(8);
+  let mut b = Array::<f64, 1>::new(8);
+  let mut c = Array::<f64, 1>::new(8);
+  let mut x = a.view_mut();
+  let mut y = b.view_mut();
+  let mut z = c.view_mut();
+  for s in 0..5 {
+    advance(x, y, z);
+    swap(&mut x, &mut y);
+    swap(&mut y, &mut z);
+    if s == 2 { z => x; }
+  }
+  return 0;
+}
+// error: arguments 1 and 3 may overlap
