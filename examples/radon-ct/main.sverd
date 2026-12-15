@@ -1,0 +1,158 @@
+// Transformée de Radon d'un scanner : sinogramme et rétroprojection filtrée.
+// Voir README.md.
+// REQUIRES: numpy, gfortran
+// RUN: rm -rf %t.d && mkdir %t.d && cd %t.d
+// RUN: %sverdc -O2 %s -o %t.d/sverd && %t.d/sverd sverd | %FileCheck %s
+// RUN: %clang -O2 -ffp-contract=off -I%S/../common %S/ref.c -lm -o %t.d/c && %t.d/c c
+// RUN: %cxx -O2 -ffp-contract=off -I%S/../common %S/ref.cpp -o %t.d/cpp && %t.d/cpp cpp
+// RUN: %gfortran -O2 -ffp-contract=off -J%t.d %S/../common/npy.f90 %S/ref.f90 -o %t.d/f90 && %t.d/f90 f90
+// RUN: %python %S/../common/compare.py --rtol 1e-12 phantom sinogram reconstruction | %FileCheck %s --check-prefix=SAME
+// CHECK: mass 512.800 projections 512.800 509.960
+// CHECK-NEXT: rms error 0.0887
+// SAME: phantom: c cpp f90 agree with sverd
+// SAME: sinogram: c cpp f90 agree with sverd
+// SAME: reconstruction: c cpp f90 agree with sverd
+
+import io;
+
+const N: isize = 64;       // côté de l'image
+const ND: isize = 95;      // détecteurs : un peu plus que la diagonale
+const NA: isize = 90;      // angles, de 0 à pi
+const PI: f64 = 3.141592653589793;
+
+// Le fantôme de Shepp-Logan : dix ellipses (densité, demi-axes, centre,
+// inclinaison en degrés) dans le carré [-1, 1]^2.
+fn phantom() -> Array<f64, 2> {
+    let e: [10][6]f64 = [
+        [1.0, 0.69, 0.92, 0.0, 0.0, 0.0],
+        [-0.8, 0.6624, 0.874, 0.0, -0.0184, 0.0],
+        [-0.2, 0.11, 0.31, 0.22, 0.0, -18.0],
+        [-0.2, 0.16, 0.41, -0.22, 0.0, 18.0],
+        [0.1, 0.21, 0.25, 0.0, 0.35, 0.0],
+        [0.1, 0.046, 0.046, 0.0, 0.1, 0.0],
+        [0.1, 0.046, 0.046, 0.0, -0.1, 0.0],
+        [0.1, 0.046, 0.023, -0.08, -0.605, 0.0],
+        [0.1, 0.023, 0.023, 0.0, -0.606, 0.0],
+        [0.1, 0.023, 0.046, 0.06, -0.605, 0.0]];
+    let mut img = Array::<f64, 2>::new(N, N);
+    for j in 0..N {
+        for i in 0..N {
+            let x = (2.0 * i as f64 + 1.0 - N as f64) / N as f64;
+            let y = (2.0 * j as f64 + 1.0 - N as f64) / N as f64;
+            let mut v = 0.0;
+            for k in 0..10 {
+                let phi = e[k][5] * PI / 180.0;
+                let dx = x - e[k][3];
+                let dy = y - e[k][4];
+                let xr = dx * cos(phi) + dy * sin(phi);
+                let yr = dy * cos(phi) - dx * sin(phi);
+                if (xr / e[k][1]) * (xr / e[k][1]) + (yr / e[k][2]) * (yr / e[k][2]) <= 1.0 { v = v + e[k][0]; }
+            }
+            img[i, j] = v;
+        }
+    }
+    return img;
+}
+
+// La valeur de l'image au point (x, y), en mailles, par interpolation
+// bilinéaire ; zéro en dehors.
+[[pure]] fn sample(img: View<f64, 2>, x: f64, y: f64) -> f64 {
+    if !(x >= 0.0 && x < (N - 1) as f64 && y >= 0.0 && y < (N - 1) as f64) { return 0.0; }
+    let i = floor(x) as isize;
+    let j = floor(y) as isize;
+    let fx = x - i as f64;
+    let fy = y - j as f64;
+    return (1.0 - fx) * (1.0 - fy) * img[i, j] + fx * (1.0 - fy) * img[i + 1, j]
+        + (1.0 - fx) * fy * img[i, j + 1] + fx * fy * img[i + 1, j + 1];
+}
+
+// La transformée de Radon : pour chaque angle et chaque détecteur,
+// l'intégrale de l'image le long du rayon, par pas d'une maille.
+fn project(img: View<f64, 2>, sino: View<mut f64, 2>) {
+    let c = (N - 1) as f64 / 2.0;
+    let half = (ND - 1) as f64 / 2.0;
+    parallel for a in 0..NA {
+        let ct = cos(PI * a as f64 / NA as f64);
+        let st = sin(PI * a as f64 / NA as f64);
+        for d in 0..ND {
+            let s = d as f64 - half;
+            let mut acc = 0.0;
+            reduce(+: acc) for k in 0..ND {
+                let t = k as f64 - half;
+                acc += sample(img, c + s * ct - t * st, c + s * st + t * ct);
+            }
+            sino[d, a] = acc;
+        }
+    }
+}
+
+// Le filtre rampe (Ram-Lak) en espace : h(0) = 1/4, h(n) = -1 / (pi n)^2
+// pour n impair, 0 pour n pair. Convolution directe le long des détecteurs.
+fn filter(sino: View<f64, 2>, out: View<mut f64, 2>) {
+    let mut h = Array::<f64, 1>::new(ND);
+    h[0] = 0.25;
+    for n in 1..ND { if n % 2 == 1 { h[n] = -1.0 / (PI * PI * (n * n) as f64); } }
+    parallel for a in 0..NA {
+        for d in 0..ND {
+            let mut acc = 0.0;
+            reduce(+: acc) for e in 0..ND {
+                acc += h[abs(d - e)] * sino[e, a];
+            }
+            out[d, a] = acc;
+        }
+    }
+}
+
+// La rétroprojection : chaque maille reçoit, de chaque angle, la valeur du
+// sinogramme filtré là où elle se projette.
+fn backproject(q: View<f64, 2>, img: View<mut f64, 2>) {
+    let c = (N - 1) as f64 / 2.0;
+    let half = (ND - 1) as f64 / 2.0;
+    let mut ct = Array::<f64, 1>::new(NA);
+    let mut st = Array::<f64, 1>::new(NA);
+    for a in 0..NA { ct[a] = cos(PI * a as f64 / NA as f64); st[a] = sin(PI * a as f64 / NA as f64); }
+    parallel for j in 0..N, i in 0..N {
+        let x = i as f64 - c;
+        let y = j as f64 - c;
+        let mut acc = 0.0;
+        reduce(+: acc) for a in 0..NA {
+            let s = x * ct[a] + y * st[a] + half;
+            let d = floor(s) as isize;
+            let w = s - d as f64;
+            acc += d >= 0 && d < ND - 1 ? (1.0 - w) * q[d, a] + w * q[d + 1, a] : 0.0;
+        }
+        img[i, j] = acc * PI / NA as f64;
+    }
+}
+
+fn run(prefix: str) -> Result<Unit, IoError> {
+    let img = phantom();
+    let mut sino = Array::<f64, 2>::new(ND, NA);
+    let mut filtered = Array::<f64, 2>::new(ND, NA);
+    let mut rec = Array::<f64, 2>::new(N, N);
+    project(img.view(), sino.view_mut());
+    filter(sino.view(), filtered.view_mut());
+    backproject(filtered.view(), rec.view_mut());
+
+    // Deux contrôles : chaque projection porte la masse de l'image, et la
+    // reconstruction est proche du fantôme.
+    let mass = sum(img);
+    let first = sum(sino[.., 0]);
+    let quarter = sum(sino[.., NA / 4]);
+    let mut err = 0.0;
+    for j in 0..N { for i in 0..N { err = err + (rec[i, j] - img[i, j]) * (rec[i, j] - img[i, j]); } }
+    println($"mass {mass:F3} projections {first:F3} {quarter:F3}");
+    println($"rms error {sqrt(err / (N * N) as f64):F4}");
+    try write_npy($"{prefix}_phantom.npy", img.view());
+    try write_npy($"{prefix}_sinogram.npy", sino.view());
+    return write_npy($"{prefix}_reconstruction.npy", rec.view());
+}
+
+fn main() -> i32 {
+    let given = args();
+    let prefix = given.len() > 1 ? given.get(1).as_str() : "sverd";
+    match run(prefix) {
+        Result::Ok(u) => { return 0; }
+        Result::Err(e) => { eprintln($"error: {e}"); return 1; }
+    }
+}

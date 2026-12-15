@@ -2446,3 +2446,11 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Fait** : `examples/wave3d` : équation des ondes 3D, ordre 8 en espace (25 points), deux couches de vitesse, couche absorbante, source de Ricker ; sorties : une coupe et un sismogramme. Références C, C++, Fortran. Identique au bit près, Sverd étant compilé à `-O3`. Le pic de l'onde directe arrive au pas attendu.
 
 **Écarts** : l'amortissement est celui de l'équation amortie (terme `2 sigma du/dt`), pas l'éponge multiplicative de Cerjan : il s'écrit en place avec deux tableaux. Je n'ai pas lu l'assembleur du noyau à cette étape, donc je ne dis rien de sa vectorisation.
+
+### Tour 150 : exemples, étape 4 : Radon du scanner
+
+**Demandé** : suite du plan des exemples.
+
+**Fait** : `examples/radon-ct` : fantôme de Shepp-Logan, projection parallèle (90 angles, 95 détecteurs, interpolation bilinéaire), filtre rampe en convolution directe, rétroprojection ; `parallel for` et `reduce` dans les trois étapes. Références C, C++, Fortran. Fantôme et sinogramme identiques au bit près, reconstruction à 5e-15 près.
+
+**Écarts** : la reconstruction est à 0,09 d'écart quadratique du fantôme : c'est la précision de la méthode à 64 x 64, pas un défaut de l'exemple, mais je ne l'ai comparée à aucune autre implémentation de la rétroprojection filtrée que les trois références écrites ici. Le programme n'est pas lancé avec `-fthreads`.
