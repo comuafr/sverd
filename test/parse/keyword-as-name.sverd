@@ -1,0 +1,6 @@
+// A keyword where a name is expected: the message says it is one.
+// RUN: %not %sverdc --emit-ast %s 2>&1 | %FileCheck %s
+// CHECK: [[#@LINE+1]]:4: error: expected 'identifier' as function name: 'step' is a keyword of the language
+fn step(x: i32) -> i32 { return x; }
+// CHECK: [[#@LINE+1]]:24: error: expected 'identifier' as variable name: 'where' is a keyword of the language
+fn main() -> i32 { let where = 1; return 0; }

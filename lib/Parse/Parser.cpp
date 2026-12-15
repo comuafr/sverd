@@ -15,6 +15,18 @@ Parser::Parser(Lexer &Lex, ASTContext &Ctx, DiagnosticEngine &Diags)
   }
 }
 
+/// Whether \p K is a word of the language, which is no name.
+static bool isKeyword(TK K) {
+  switch (K) {
+#define X(Name, Spelling) case TK::Kw##Name:
+    SVERD_KEYWORDS(X)
+#undef X
+    return true;
+  default:
+    return false;
+  }
+}
+
 bool Parser::expect(TK K, const char *Context) {
   if (tryConsume(K))
     return true;
@@ -22,6 +34,14 @@ bool Parser::expect(TK K, const char *Context) {
   // misses there says nothing.
   if (TooDeep)
     return false;
+  // A name was expected and a word of the language is there: say so, the
+  // word looks like a name to who wrote it.
+  if (K == TK::Identifier && isKeyword(tok().Kind)) {
+    Diags.error(tok().Loc, llvm::Twine("expected 'identifier' ") + Context +
+                               ": '" + getTokenSpelling(tok().Kind) +
+                               "' is a keyword of the language");
+    return false;
+  }
   Diags.error(tok().Loc,
               llvm::Twine("expected '") + getTokenSpelling(K) + "' " + Context);
   return false;

@@ -2465,3 +2465,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Les six exemples passent sous lit et sous ASan/UBSan.
 
 **Écarts** : la cause de l'écart d'un bit de la référence Fortran n'est pas cherchée. La CI n'a encore lancé ni l'étape `Examples` ni les exemples sous sanitizers. Rien n'est poussé. Par rapport au plan : le Monte-Carlo n'a pas de `reduce` (boucle séquentielle par nature), le Radon sismique n'utilise pas de sections de tableaux hors du passage `dots[0..2]`, et aucun assembleur n'a été lu pour ces programmes.
+
+### Tour 152 : ce que les exemples ont révélé : rotation de trois vues, mot réservé, références
+
+**Demandé** : pousser les six commits des exemples, puis corriger tout ce que ces tests ont révélé.
+
+**Fait** :
+- Six commits poussés (`466aa2d..6bf6568`). La CI de ce push échoue à l'étape `Examples` : `CMPLX` n'existe pas pour Clang avec la glibc de la CI, deux références C ne compilaient pas. Corrigé (`re + im * I`).
+- Rotation de trois vues : à un `swap`, ce dont chaque vue était séparée suit ce qu'elle tient (`lib/HIR/Elaborate.cpp`). Trois tampons que deux `swap` font tourner restent séparés ; deux vues du même tableau, ou une vue réaffectée dans la boucle, restent refusées. Tests `torture/execute/fix-swap-rotate-three`, `reject/swap-rotate-same-buffer`, `reject/swap-rotate-rebound`.
+- Mot réservé pris pour un nom : « expected 'identifier' as function name: 'step' is a keyword of the language » (`Parser::expect`). Test `test/parse/keyword-as-name.sverd`.
+- Écart d'un bit de la référence Fortran du Radon sismique : gfortran vectorise `exp` et `sin` par `libmvec`. La référence est compilée avec `-fno-tree-vectorize` et donne maintenant les nombres de Sverd au bit près.
+
+**Écarts** : la rotation par `=>` avec une vue temporaire (`let t = prev; prev => psi; ...`) reste refusée : seul `swap` est suivi. `complex<f64>` n'est pas fait dans ce commit (voir le tour suivant). La correction de `CMPLX` n'est vérifiée qu'ici, où `CMPLX` existait déjà : c'est la CI qui le dira.
