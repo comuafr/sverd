@@ -5686,9 +5686,32 @@ Type *Sema::checkAssign(AssignExpr *A) {
   // An array a call has just made is moved into an `Array`, which takes
   // its extents, as an allocatable does in Fortran.
   // A function of `math` makes no array: it applies to the elements.
+  // Nor does a function that none of its declarations has return one
+  // (`a = complex(0.0, 1.0)`): its value is given to every element.
+  auto MakesNoArray = [&](const Expr *E) {
+    auto *N = dyn_cast<NameExpr>(ignoreParens(cast<CallExpr>(E)->Callee));
+    if (!N || lookupVar(N->Name))
+      return false;
+    // What a concept requires is the function of each type: `clone` of
+    // an array makes one.
+    if (N->Name == "clone")
+      return false;
+    for (const ConceptDecl *C : Unit->Concepts)
+      for (const FunctionDecl *R : C->Requirements)
+        if (R->Name == N->Name)
+          return false;
+    std::vector<FunctionDecl *> Fns = visibleFunctions(N->Name);
+    return !Fns.empty() && llvm::all_of(Fns, [](const FunctionDecl *F) {
+      Type *R = F->Ty ? F->Ty->getResult() : nullptr;
+      // A type parameter may stand for an array.
+      return R && !R->isError() && !isa<TypeParamType>(R) &&
+             !isa<AssocType>(R) && !isa<HeapArrayType>(R);
+    });
+  };
   bool Moves = A->Rebind || isa<HeapArrayType>(LT) && !A->HasOp &&
                                 isa<CallExpr>(ignoreParens(A->RHS)) &&
-                                !isElementwiseOp(ignoreParens(A->RHS));
+                                !isElementwiseOp(ignoreParens(A->RHS)) &&
+                                !MakesNoArray(ignoreParens(A->RHS));
   if (isa<DescriptorType>(LT) && !Moves)
     return checkArrayAssign(A, LT, IsSection);
   bool Writable =

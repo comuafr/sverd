@@ -1,0 +1,29 @@
+// An array is filled with the value of a call that makes no array
+// (`h = complex(0.0, 1.0)`), the call evaluated once; an array a call
+// returns is still moved into the `Array` (D33). Before the fix the fill
+// was refused ("expected 'Array<complex<f64>, 1>', found 'complex<f64>'").
+struct P { x: f64 }
+fn make() -> P { return P { x: 2.0 }; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); a = 3.0; return a; }
+fn id<T>(x: T) -> T { return x; }
+fn count(n: &mut isize) -> f64 { *n = *n + 1; return *n as f64; }
+
+fn main() -> i32 {
+  let mut h = Array::<complex<f64>, 1>::new(2);
+  h = complex(0.0, 1.0);
+  h = h + complex(1.0, 0.0);
+  let mut q = Array::<P, 1>::new(2);
+  q = make();
+  let mut m = Array::<complex<f32>, 2>::new(2, 2);
+  m[.., 1] = complex(1.5f32, 0.0f32);
+  println($"{h[1]} {q[1].x} {m[1, 1]} {m[1, 0]}");
+  let mut a = Array::<f64, 1>::new(2);
+  a = mk(5);
+  let mut b = Array::<f64, 1>::new(1);
+  b = id(mk(4));
+  let mut k = 0;
+  let mut c = Array::<f64, 1>::new(3);
+  c = count(&mut k);
+  println($"{a.len()} {b.len()} {c[0]} {c[2]} {k}");
+  return 0;
+}

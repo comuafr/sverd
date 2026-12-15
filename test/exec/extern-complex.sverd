@@ -14,7 +14,7 @@ extern "fortran" {
 extern "C" {
   fn cabs(z: complex<f64>) -> f64;
   fn csqrt(z: complex<f64>) -> complex<f64>;
-  fn cpowf(z: complex<f32>, w: complex<f32>) -> complex<f32>;
+  fn conjf(z: complex<f32>) -> complex<f32>;
 }
 
 fn count(n: &mut i32) -> f64 { *n = *n + 1; return *n as f64; }
@@ -30,8 +30,8 @@ fn main() -> i32 {
     zaxpy1(&n, &a, x.as_ptr(), y.as_mut_ptr());
     // CHECK: -6+6i 3-2i -2+4i
     println($"{zsum(&n, y.as_ptr())} {cscale(&k, &complex(1.5f32, -1.0f32))} {y[2]}");
-    // CHECK-NEXT: 5 0+2i 4+0i
-    println($"{cabs(complex(3.0, 4.0))} {csqrt(complex(-4.0, 0.0))} {cpowf(complex(2.0f32, 0.0f32), complex(2.0f32, 0.0f32))}");
+    // CHECK-NEXT: 5 0+2i 2-1i
+    println($"{cabs(complex(3.0, 4.0))} {csqrt(complex(-4.0, 0.0))} {conjf(complex(2.0f32, 1.0f32))}");
     // The arguments are evaluated once, in order; the result is a value
     // like another.
     let mut c = 0i32;
