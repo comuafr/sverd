@@ -2454,3 +2454,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Fait** : `examples/radon-ct` : fantôme de Shepp-Logan, projection parallèle (90 angles, 95 détecteurs, interpolation bilinéaire), filtre rampe en convolution directe, rétroprojection ; `parallel for` et `reduce` dans les trois étapes. Références C, C++, Fortran. Fantôme et sinogramme identiques au bit près, reconstruction à 5e-15 près.
 
 **Écarts** : la reconstruction est à 0,09 d'écart quadratique du fantôme : c'est la précision de la méthode à 64 x 64, pas un défaut de l'exemple, mais je ne l'ai comparée à aucune autre implémentation de la rétroprojection filtrée que les trois références écrites ici. Le programme n'est pas lancé avec `-fthreads`.
+
+### Tour 151 : exemples, étapes 5 et 6 : Radon sismique, README
+
+**Demandé** : suite et fin du plan des exemples.
+
+**Fait** :
+- `examples/radon-seismic` : Radon linéaire (tau-p) et son adjointe, génériques sur `f32` et `f64` par un concept `Real` du programme, test du produit scalaire. Références C (macro), C++ (templates), Fortran (écrit deux fois). C et C++ identiques au bit près ; Fortran à un dernier bit près en `f64`.
+- `examples/README.md` complété, section Exemples du `README.md`.
+- Les six exemples passent sous lit et sous ASan/UBSan.
+
+**Écarts** : la cause de l'écart d'un bit de la référence Fortran n'est pas cherchée. La CI n'a encore lancé ni l'étape `Examples` ni les exemples sous sanitizers. Rien n'est poussé. Par rapport au plan : le Monte-Carlo n'a pas de `reduce` (boucle séquentielle par nature), le Radon sismique n'utilise pas de sections de tableaux hors du passage `dots[0..2]`, et aucun assembleur n'a été lu pour ces programmes.

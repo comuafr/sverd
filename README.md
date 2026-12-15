@@ -26,6 +26,10 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 | M7, parallélisme | Commencé : `-fthreads` partage un `parallel for` entre les threads du runtime OpenMP, réductions comprises, au-dessus d'un seuil d'itérations qui suit le coût du corps ; *unroll-and-jam* à `-O3`. Reste : MLIR |
 | M8 | À faire |
 
+## Exemples
+
+`examples/` contient six programmes complets, chacun vérifié contre la même chose écrite en C, en C++ et en Fortran (`lit-23 -v examples`, voir `examples/README.md`) : un Monte-Carlo (option asiatique), un stencil générique sur le type et le rayon, l'équation de Schrödinger 2D sur des complexes, l'onde acoustique 3D à 25 points, la transformée de Radon du scanner avec rétroprojection filtrée, et la transformée de Radon linéaire de la sismique avec son adjointe.
+
 Ce que `sverdc` compile aujourd'hui : fonctions (surcharge comprise), structs, enums sans charge utile et à charge utile (`Shape::Circle(1.0)`), `match`, tableaux `[N]T`, `Array<T, R>` et `View<T, R>` avec indexation N-dim, sous-vues `a[1..n, ..]` et `split_at`, références `&T` et `&mut T`, pointeurs bruts et `unsafe`, blocs `impl`, appels `x.f(y)`, opérateurs surchargés, destructeurs `drop` et types move-only, `if`, `while`, `for` (pas quelconque, forme multi-indice), `panic`, `assert`, fonctions de `math`, pointeurs de fonction `fn(A) -> B`, lambdas `[k, &acc](x: f64) -> f64 { ... }`, `extern "C"`. Pas encore : affectation de tableaux, génériques, enums à charge utile, `parallel for`, `reduce`, modules.
 
 ## Construire et tester

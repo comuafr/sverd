@@ -1,0 +1,155 @@
+// Transformée de Radon linéaire (tau-p) d'un panneau sismique, et son
+// adjointe. Voir README.md.
+// REQUIRES: numpy, gfortran
+// RUN: rm -rf %t.d && mkdir %t.d && cd %t.d
+// RUN: %sverdc -O2 %s -o %t.d/sverd && %t.d/sverd sverd | %FileCheck %s
+// RUN: %clang -O2 -ffp-contract=off -I%S/../common %S/ref.c -lm -o %t.d/c && %t.d/c c
+// RUN: %cxx -O2 -ffp-contract=off -I%S/../common %S/ref.cpp -o %t.d/cpp && %t.d/cpp cpp
+// RUN: %gfortran -O2 -ffp-contract=off -J%t.d %S/../common/npy.f90 %S/ref.f90 -o %t.d/f90 && %t.d/f90 f90
+// RUN: %python %S/../common/compare.py --rtol 1e-12 data64 stack64 dots | %FileCheck %s --check-prefix=SAME
+// RUN: %python %S/../common/compare.py --rtol 1e-5 data32 stack32 | %FileCheck %s --check-prefix=SAME32
+// CHECK: 64: peak at t 40 p 10, <Lm, y> -2.50593686E-02 <m, L'y> -2.50593686E-02
+// CHECK-NEXT: 32: peak at t 40 p 10,
+// SAME: data64: c cpp f90 agree with sverd
+// SAME: stack64: c cpp f90 agree with sverd
+// SAME: dots: c cpp f90 agree with sverd
+// SAME32: data32: c cpp f90 agree with sverd
+// SAME32: stack32: c cpp f90 agree with sverd
+
+import io;
+
+const NT: isize = 128;        // échantillons en temps
+const NX: isize = 32;         // traces
+const NP: isize = 41;         // lenteurs
+const DT: f64 = 0.004;        // pas de temps, en secondes
+const DX: f64 = 25.0;         // distance entre traces, en mètres
+const DP: f64 = 0.00002;      // pas de lenteur, en secondes par mètre
+
+// Ce que la transformée demande au type des échantillons : être un nombre,
+// et aller et venir vers `f64`, où se fait la géométrie.
+concept Real<T> requires Numeric<T> {
+    fn of(x: f64) -> T;
+    fn value(x: T) -> f64;
+}
+impl Real<f64> for f64 {
+    fn of(x: f64) -> f64 { return x; }
+    fn value(x: f64) -> f64 { return x; }
+}
+impl Real<f32> for f32 {
+    fn of(x: f64) -> f32 { return x as f32; }
+    fn value(x: f32) -> f64 { return x as f64; }
+}
+
+// L'échantillon, pas forcément entier, où la droite de lenteur `ip` partie
+// de `it` croise la trace `ix`.
+[[pure]] fn crossing(it: isize, ip: isize, ix: isize) -> f64 {
+    let p = (ip - (NP - 1) / 2) as f64 * DP;
+    let x = (ix as f64 - (NX - 1) as f64 / 2.0) * DX;
+    return it as f64 + p * x / DT;
+}
+
+// L : du modèle (tau, p) aux données (t, x). Chaque point du modèle est
+// étalé le long de sa droite, entre les deux échantillons qui l'encadrent.
+fn forward<T>(m: View<T, 2>, d: View<mut T, 2>) where T: Real {
+    for ix in 0..NX { for it in 0..NT { d[it, ix] = T::zero(); } }
+    for ip in 0..NP {
+        for ix in 0..NX {
+            for it in 0..NT {
+                let s = crossing(it, ip, ix);
+                let i = floor(s) as isize;
+                if i >= 0 && i < NT - 1 {
+                    let w = s - i as f64;
+                    d[i, ix] = d[i, ix] + T::of(1.0 - w) * m[it, ip];
+                    d[i + 1, ix] = d[i + 1, ix] + T::of(w) * m[it, ip];
+                }
+            }
+        }
+    }
+}
+
+// L' : des données au modèle, la sommation oblique (« slant stack »).
+// Chaque point du modèle ramasse les données le long de sa droite, avec les
+// mêmes poids : c'est exactement la transposée de L.
+fn adjoint<T>(d: View<T, 2>, m: View<mut T, 2>) where T: Real {
+    for ip in 0..NP {
+        for it in 0..NT {
+            let mut acc = T::zero();
+            for ix in 0..NX {
+                let s = crossing(it, ip, ix);
+                let i = floor(s) as isize;
+                if i >= 0 && i < NT - 1 {
+                    let w = s - i as f64;
+                    acc = acc + T::of(1.0 - w) * d[i, ix] + T::of(w) * d[i + 1, ix];
+                }
+            }
+            m[it, ip] = acc;
+        }
+    }
+}
+
+fn dot<T>(a: View<T, 2>, b: View<T, 2>) -> f64 where T: Real {
+    let mut s = 0.0;
+    for j in 0..a.extent(1) { for i in 0..a.extent(0) { s = s + value(a[i, j]) * value(b[i, j]); } }
+    return s;
+}
+
+// L'ondelette de Ricker de 30 Hz.
+[[pure]] fn ricker(t: f64) -> f64 {
+    let a = 3.141592653589793 * 30.0 * t;
+    return (1.0 - 2.0 * a * a) * exp(-a * a);
+}
+
+// Trois événements : (temps à l'origine, lenteur, amplitude).
+fn model<T>() -> Array<T, 2> where T: Real {
+    let events: [3][3]f64 = [[40.0, 10.0, 1.0], [64.0, 20.0, -0.7], [90.0, 35.0, 0.5]];
+    let mut m = Array::<T, 2>::new(NT, NP);
+    for e in 0..3 {
+        let ip = events[e][1] as isize;
+        for it in 0..NT { m[it, ip] = T::of(events[e][2] * ricker((it as f64 - events[e][0]) * DT)); }
+    }
+    return m;
+}
+
+// Fait le panneau, sa sommation oblique et le test du produit scalaire :
+// <L m, y> et <m, L' y> pour un y quelconque.
+fn run<T>(prefix: str, kind: str, dots: View<mut f64, 1>) -> Result<Unit, IoError> where T: Real, T: Plain {
+    let m = model::<T>();
+    let mut d = Array::<T, 2>::new(NT, NX);
+    let mut stack = Array::<T, 2>::new(NT, NP);
+    forward(m.view(), d.view_mut());
+    adjoint(d.view(), stack.view_mut());
+
+    let mut y = Array::<T, 2>::new(NT, NX);
+    let mut aty = Array::<T, 2>::new(NT, NP);
+    for ix in 0..NX { for it in 0..NT { y[it, ix] = T::of(sin(0.1 * it as f64 + 0.3 * ix as f64)); } }
+    adjoint(y.view(), aty.view_mut());
+    dots[0] = dot(d.view(), y.view());
+    dots[1] = dot(m.view(), aty.view());
+
+    // Où la sommation est la plus forte : le premier événement.
+    let mut best = 0.0;
+    let mut at_t = 0;
+    let mut at_p = 0;
+    for ip in 0..NP { for it in 0..NT {
+        if value(stack[it, ip]) > best { best = value(stack[it, ip]); at_t = it; at_p = ip; }
+    } }
+    println($"{kind}: peak at t {at_t} p {at_p}, <Lm, y> {dots[0]:E8} <m, L'y> {dots[1]:E8}");
+    try write_npy($"{prefix}_data{kind}.npy", d.view());
+    return write_npy($"{prefix}_stack{kind}.npy", stack.view());
+}
+
+fn both(prefix: str) -> Result<Unit, IoError> {
+    let mut dots = Array::<f64, 1>::new(4);
+    try run::<f64>(prefix, "64", dots[0..2]);
+    try run::<f32>(prefix, "32", dots[2..4]);
+    return write_npy($"{prefix}_dots.npy", dots.view());
+}
+
+fn main() -> i32 {
+    let given = args();
+    let prefix = given.len() > 1 ? given.get(1).as_str() : "sverd";
+    match both(prefix) {
+        Result::Ok(u) => { return 0; }
+        Result::Err(e) => { eprintln($"error: {e}"); return 1; }
+    }
+}
