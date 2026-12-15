@@ -890,17 +890,61 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
   {
     std::vector<hir::Function *> Todo;
     std::set<const hir::Function *> Kept;
+    auto Keep = [&](hir::Function *F) {
+      if (Kept.insert(F).second)
+        Todo.push_back(F);
+    };
     for (hir::Function *F : Concrete)
       if (F->PreludeFn ? false : !F->PreludeWitness || F->Used)
-        if (Kept.insert(F).second)
-          Todo.push_back(F);
+        Keep(F);
+    // A destructor is called by no one: it is kept for the types of the
+    // values that the kept functions have.
+    std::set<const Type *> Seen;
+    auto Holds = [&](auto &&Self, const Type *T) -> void {
+      if (!T || !Seen.insert(T).second)
+        return;
+      if (const auto *P = dyn_cast<PointerType>(T))
+        return Self(Self, P->getPointee());
+      if (const auto *R = dyn_cast<ReferenceType>(T))
+        return Self(Self, R->getPointee());
+      if (const auto *A = dyn_cast<ArrayType>(T))
+        return Self(Self, A->getElement());
+      if (const auto *D = dyn_cast<DescriptorType>(T))
+        return Self(Self, D->getElement());
+      if (const auto *Fn = dyn_cast<FunctionType>(T)) {
+        for (const Type *P : Fn->getParams())
+          Self(Self, P);
+        return Self(Self, Fn->getResult());
+      }
+      if (const auto *S = dyn_cast<StructType>(T)) {
+        if (auto It = M.Destructors.find(S->getDecl());
+            It != M.Destructors.end())
+          Keep(It->second);
+        for (const FieldDecl *F : S->getDecl()->Fields)
+          Self(Self, F->Ty);
+        return;
+      }
+      if (const auto *E = dyn_cast<EnumType>(T))
+        for (const EnumDecl::Variant &V : E->getDecl()->Variants)
+          for (const Type *P : V.Payload)
+            Self(Self, P);
+    };
     while (!Todo.empty()) {
       hir::Function *F = Todo.back();
       Todo.pop_back();
+      Holds(Holds, F->Ty);
+      for (const hir::Local *L : F->Params)
+        Holds(Holds, L->Ty);
+      for (const hir::Local *L : F->Locals)
+        Holds(Holds, L->Ty);
       for (hir::Function *C : F->PreludeCalls)
-        if (C->PreludeFn && Kept.insert(C).second)
-          Todo.push_back(C);
+        if (C->PreludeFn)
+          Keep(C);
     }
+    for (auto It = M.Destructors.begin(); It != M.Destructors.end();)
+      It = It->second->PreludeFn && !Kept.count(It->second)
+               ? M.Destructors.erase(It)
+               : std::next(It);
     llvm::erase_if(Concrete, [&](const hir::Function *F) {
       return (F->PreludeWitness && !F->Used) ||
              (F->PreludeFn && !Kept.count(F));

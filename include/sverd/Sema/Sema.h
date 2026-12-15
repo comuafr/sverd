@@ -262,6 +262,15 @@ class Sema {
   /// `str` of the prelude (D81), the type of a string literal; and whether
   /// what is being checked is the prelude itself, which sees its fields.
   StructDecl *StrDecl = nullptr;
+  /// The structs of the prelude that the program masks with one of its
+  /// own name: the prelude finds its own under `maskedName`, which
+  /// `nameAt` gives for a name written in the prelude.
+  llvm::StringSet<> MaskedPrelude;
+  llvm::StringRef maskedName(llvm::StringRef Name);
+  void prunePrelude(std::vector<FunctionDecl *> &Candidates,
+                    llvm::ArrayRef<Expr *> Args, Type *Recv,
+                    bool Always = false);
+  llvm::StringRef nameAt(llvm::StringRef Name, SourceLoc At);
   Type *StrTy = nullptr;
   /// The type an unsuffixed literal has when nothing says another, and
   /// whether it can be of the type \p T.

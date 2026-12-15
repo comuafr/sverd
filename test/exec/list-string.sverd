@@ -1,0 +1,54 @@
+// `List<T>` and `String` of the prelude (D81): values that grow, are moved
+// and destroyed; a string is always UTF-8.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: rm -rf %t.d && %sverdc -O2 --build-dir %t.d %s -o %t.sep && %t.sep | %FileCheck %s
+// CHECK: 10 120.5 100 0 1 100
+// CHECK-NEXT: drop 3
+// CHECK-NEXT: len 1 id 2
+// CHECK-NEXT: [héllo, wörld😀!]
+// CHECK-NEXT: 19 1 1 1
+// CHECK-NEXT: [padded]
+// CHECK-NEXT: [hé]
+// CHECK-NEXT: at 1
+// CHECK-NEXT: bad utf8 at 0
+// CHECK-NEXT: [CAB]
+// CHECK-NEXT: 1 0
+// CHECK-NEXT: drop 1
+// CHECK-NEXT: drop 2
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Tok { id: i32 }
+fn drop(t: &mut Tok) { unsafe { printf("drop %d\n", t.id); } }
+fn show(s: str) { unsafe { printf("[%.*s]\n", s.len() as i32, s.bytes().as_ptr()); } }
+fn main() -> i32 {
+  let mut l = List::<f64>::new();
+  for i in 0..10 { l.push(i as f64 * 0.5); }
+  l.insert(0, 100.0);
+  let r = l.remove(1);
+  let old = l.set(2, -1.0);
+  unsafe { printf("%ld %g %g %g %g %g\n", l.len(), sum(l.view()), *l.get(0), r, old, maxval(l.view())); }
+  let mut t = List::<Tok>::new();
+  t.push(Tok { id: 1 }); t.push(Tok { id: 2 }); t.push(Tok { id: 3 });
+  let gone = t.remove(0);
+  t.truncate(1);
+  unsafe { printf("len %ld id %d\n", t.len(), t.get(0).id); }
+  let mut s = String::from("héllo");
+  s.push_str(", wörld");
+  s.push_char(0x1F600u32);
+  s.push_char(33u32);
+  show(s.as_str());
+  let u = s.clone();
+  unsafe { printf("%ld %d %d %d\n", s.len(), (s == u) as i32, s.starts_with("hé") as i32, s.contains("wörld") as i32); }
+  show(trim("  \t padded \n"));
+  show(slice("héllo", 0, 3));
+  match find("a=b", "=") { Option::Some(i) => { unsafe { printf("at %ld\n", i); } } Option::None => { } }
+  let mut raw = Array::<u8, 1>::new(3);
+  raw[0] = 0xE9u8; raw[1] = 65u8; raw[2] = 66u8;
+  match str::from_utf8(raw.view()) { Result::Ok(x) => { show(x); } Result::Err(e) => { unsafe { printf("bad utf8 at %ld\n", e.at); } } }
+  raw[0] = 67u8;
+  match String::from_utf8(raw.view()) { Result::Ok(x) => { show(x.as_str()); } Result::Err(e) => { unsafe { printf("bad\n"); } } }
+  let ll = List::<List<i32>>::new();
+  unsafe { printf("%d %d\n", ("abc" < "abd") as i32, ("b" < "abd") as i32); }
+  return 0;
+}

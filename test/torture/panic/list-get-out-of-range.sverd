@@ -1,0 +1,2 @@
+// panic: index out of the range of a list
+fn main() -> i32 { let l = List::<i32>::new(); let x = *l.get(3); return 0; }

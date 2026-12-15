@@ -397,20 +397,34 @@ void ASTContext::completeInstance(EnumDecl *D) {
 }
 
 void ASTContext::completeInstances() {
-  // Completing one may make others.
+  // Completing one may make others. Those whose generic has no fields
+  // yet (a call made early, for a `sizeof` in a declaration) go on
+  // waiting.
+  std::vector<StructDecl *> Waiting;
+  std::vector<EnumDecl *> WaitingEnums;
   while (!Incomplete.empty() || !IncompleteEnums.empty()) {
     if (!Incomplete.empty()) {
       StructDecl *D = Incomplete.back();
       Incomplete.pop_back();
-      if (!D->FieldsResolved && D->GenericOf->FieldsResolved)
+      if (D->FieldsResolved)
+        continue;
+      if (D->GenericOf->FieldsResolved)
         completeInstance(D);
+      else
+        Waiting.push_back(D);
       continue;
     }
     EnumDecl *D = IncompleteEnums.back();
     IncompleteEnums.pop_back();
-    if (!D->PayloadsResolved && D->GenericOf->PayloadsResolved)
+    if (D->PayloadsResolved)
+      continue;
+    if (D->GenericOf->PayloadsResolved)
       completeInstance(D);
+    else
+      WaitingEnums.push_back(D);
   }
+  Incomplete = std::move(Waiting);
+  IncompleteEnums = std::move(WaitingEnums);
 }
 
 Type *ASTContext::substitute(Type *T, const TypeMap &Map) {

@@ -1,0 +1,12 @@
+// A struct of the program masks the List of the library.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct List<T> { head: T, n: i32 }
+struct Unit { w: f64 }
+fn len<T>(l: &List<T>) -> isize { return 77; }
+fn main() -> i32 {
+  let l = List { head: 1.5, n: 2 };
+  let u = Unit { w: 2.0 };
+  let s = String::from("xyz");
+  unsafe { printf("%ld %g %ld\n", l.len(), u.w, s.len()); }
+  return 0;
+}

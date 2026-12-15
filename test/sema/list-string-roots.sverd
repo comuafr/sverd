@@ -1,0 +1,22 @@
+// A view or a reference into a `List` or a `String` dies when the value
+// may move its block: the functions that grow it take it `[[replaces]]`.
+// RUN: %sverdc --verify %s
+
+fn keep() -> str { let s = String::from("abc"); return s.as_str(); } // expected-error {{cannot return a value that refers to the local variable 's'}}
+fn main() -> i32 {
+  let mut s = String::from("abc");
+  let v = s.as_str();
+  s.push_str("def"); // expected-note {{assigned here}}
+  let n = v.len(); // expected-error {{use of 'v' after 's', which it refers to, was assigned}}
+  let mut l = List::<String>::new();
+  l.push(String::from("a"));
+  let r = l.get(0);
+  l.clear(); // expected-note {{assigned here}}
+  let k = r.len(); // expected-error {{use of 'r' after 'l', which it refers to, was assigned}}
+  let mut f = List::<f64>::new();
+  f.push(1.0);
+  let w = f.view();
+  f.push(2.0); // expected-note {{assigned here}}
+  let z = w[0]; // expected-error {{use of 'w' after 'f', which it refers to, was assigned}}
+  return 0;
+}

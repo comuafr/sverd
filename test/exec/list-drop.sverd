@@ -1,0 +1,23 @@
+// The values of a `List<T>` are destroyed with it, wherever it is held.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: rm -rf %t.d && %sverdc -O2 --build-dir %t.d %s -o %t.sep && %t.sep | %FileCheck %s
+// CHECK: drop 7
+// CHECK-NEXT: drop 9
+// CHECK-NEXT: end
+// CHECK-NEXT: drop 1
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Tok { id: i32 }
+fn drop(t: &mut Tok) { unsafe { printf("drop %d\n", t.id); } }
+struct Holder { l: List<Tok> }
+fn mk() -> Option<List<Tok>> { let mut l = List::<Tok>::new(); l.push(Tok { id: 7 }); return Option::Some(l); }
+fn nested() { let mut ll = List::<List<Tok>>::new(); let mut a = List::<Tok>::new(); a.push(Tok { id: 9 }); ll.push(a); }
+fn main() -> i32 {
+  let mut h = Holder { l: List::<Tok>::new() };
+  h.l.push(Tok { id: 1 });
+  mk();
+  nested();
+  unsafe { printf("end\n"); }
+  return 0;
+}

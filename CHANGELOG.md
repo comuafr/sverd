@@ -2290,3 +2290,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Tests : `test/exec|sema/str-literal.sverd`, torture `execute/str-literal`. Adaptés : `test/sema/extern-fortran.sverd`, torture `execute/kern-text-bytes` (`let s: *u8 = "..."` là où la variable va à C), `reject/ice-fbodytype` (message).
 
 **Écarts** : changement visible pour du code existant : `let s = "abc";` est maintenant un `str`, plus un `*u8` ; trois tests ont dû l'écrire. `from_utf8` et les autres fonctions de `str` viennent avec `String`.
+
+### Tour 137 : M5b, morceau 3 : `List<T>` et `String` (D81), le programme passe devant la bibliothèque (D86)
+
+**Demandé** : suite du jalon IO, en autonomie.
+
+**Fait** :
+- `List<T>` dans le prélude : `new`, `with_capacity`, `len`, `is_empty`, `capacity`, `reserve`, `push`, `pop`, `get`, `get_mut`, `set`, `insert`, `remove`, `truncate`, `clear`, `view`, `view_mut`, `extend`, `clone`, et son destructeur. Sa mémoire vient de trois fonctions du runtime (`sverd_mem_realloc`, `sverd_mem_free`, `sverd_mem_move`), qui paniquent sur un débordement ou un manque de mémoire. Ce qui peut déplacer le bloc prend la liste `[[replaces]]` : une référence, une vue ou un `str` pris avant sont refusés après.
+- `String` : `new`, `with_capacity`, `from`, `from_utf8`, `as_str`, `len`, `is_empty`, `bytes`, `push_str`, `push_char`, `clear`, `clone`, `==`, `!=`, `starts_with`, `ends_with`, `contains`, `find`, `trim`. `str` : `from_utf8`, `slice`, `is_char_boundary`, `starts_with`, `ends_with`, `find`, `contains`, `trim`, `trim_start`, `trim_end`, `<`, `to_string`. La vérification UTF-8 refuse les formes trop longues, les surrogates et ce qui dépasse U+10FFFF.
+- D86 : un struct du programme masque celui du prélude de même nom (sauf `str` et `String`), et les fonctions du prélude que les arguments ne peuvent pas viser ne sont pas candidates là où le programme a des fonctions du nom.
+- La monomorphisation ne garde une fonction du prélude, une instance d'un de ses génériques ou un de ses destructeurs que si quelque chose de gardé s'en sert.
+- Bogue corrigé en passant : `ASTContext::completeInstances` oubliait une instance dont le générique n'avait pas encore ses champs (appel fait tôt pour un `sizeof` dans une déclaration).
+- Tests : `test/exec/list-string.sverd`, `list-drop.sverd`, `prelude-masked.sverd`, `test/sema/list-string.sverd`, `list-string-roots.sverd`, torture `execute/` (trois) et `panic/list-get-out-of-range`.
+
+**Écarts** : D86 est une décision prise en route, notée à confirmer (§13, point 62). `len`, `is_empty` et `capacity` d'une `List` ne sont pas `[[pure]]` : une fonction pure ne prend pas de struct qui tient un `*mut`. `clone` d'une `List<Own>` sans `clone` donne « no overload of 'clone' », pas la contrainte manquante. Pas de `l[i]` : l'indexation passe par `get` et `set`. Les fonctions de `sverd_mem_*` n'ont pas encore tourné sous ASan (morceau 9).

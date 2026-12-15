@@ -161,3 +161,24 @@ int sverd_views_overlap(intptr_t a, int64_t sa, int64_t na, intptr_t b,
     k0 += ((least - k0 + q - 1) / q) * q;
   return k0 < na && (k0 * p - e) / q < nb;
 }
+
+/* The memory of the containers of the library (`List`, `String`; plan §9,
+ * M5b). One block of `count` values of `size` bytes, never null: a list
+ * of values without size still has an address. */
+void *sverd_mem_realloc(void *p, int64_t count, int64_t size) {
+  int64_t bytes;
+  if (count < 0 || size < 0 || __builtin_mul_overflow(count, size, &bytes))
+    sverd_panic("the size of a list overflows", "<runtime>", 0, 0);
+  void *q = realloc(p, bytes ? (size_t)bytes : 1);
+  if (!q)
+    sverd_panic("out of memory while growing a list", "<runtime>", 0, 0);
+  return q;
+}
+
+void sverd_mem_free(void *p) { free(p); }
+
+/* `count` values moved within a block, the two ranges may overlap. */
+void sverd_mem_move(void *dst, const void *src, int64_t count, int64_t size) {
+  if (count > 0 && size > 0)
+    memmove(dst, src, (size_t)count * (size_t)size);
+}

@@ -145,7 +145,7 @@ Type *Sema::resolveTypeImpl(const TypeRepr *T, bool AllowVoid) {
       }
       return B;
     }
-    auto It = Structs.find(T->Name);
+    auto It = Structs.find(nameAt(T->Name, T->Loc));
     if (It != Structs.end()) {
       StructDecl *S = It->second;
       if (!S->isGeneric())
@@ -724,6 +724,18 @@ void Sema::declareStructs(TranslationUnit &TU) {
       continue;
     }
     auto [It, Inserted] = Structs.emplace(S->Name, S);
+    // A struct of the program masks the one of the library of that name
+    // (`List`, `Unit`), which the library goes on using; `str` and
+    // `String` are those of literals, and stay.
+    if (!Inserted && It->second->Loc.isPrelude() && !S->Loc.isPrelude() &&
+        S->Name != "str" && S->Name != "String") {
+      if (!MultiModule) {
+        Structs[maskedName(S->Name)] = It->second;
+        MaskedPrelude.insert(S->Name);
+      }
+      It->second = S;
+      Inserted = true;
+    }
     if (!Inserted) {
       Diags.error(S->Loc, "redefinition of struct '" + S->Name + "'");
       Diags.note(It->second->Loc, "previous definition is here");
@@ -1406,7 +1418,10 @@ void Sema::declareFunctions(TranslationUnit &TU) {
         Repeated = true; // the same declaration again: one candidate
         break;
       }
-      if (Identical || F->IsExternC || Other->IsExternC ||
+      // A C function may have the name of a function of the library
+      // (`remove`, `truncate`): the arguments tell them apart.
+      bool OfPrelude = F->Loc.isPrelude() != Other->Loc.isPrelude();
+      if (Identical || ((F->IsExternC || Other->IsExternC) && !OfPrelude) ||
           (F->Name == "main" && !F->ImplOf)) {
         Diags.error(F->Loc, Identical
                                 ? "redefinition of function '" + F->Name + "'"
@@ -1756,6 +1771,79 @@ static std::string privateTo(const StructDecl *S) {
   return M ? "module '" + M->Name.str() + "'" : "the standard library";
 }
 
+/// Where the program has functions of the name, those of the library that
+/// the arguments cannot be for are left out: the call is then resolved,
+/// and an error said, as if the program had the name to itself. An
+/// argument tells its type when it is a variable, behind `&` or not, or a
+/// literal; \p Recv is the type of the receiver of `x.f(...)`.
+void Sema::prunePrelude(std::vector<FunctionDecl *> &Candidates,
+                        llvm::ArrayRef<Expr *> Args, Type *Recv, bool Always) {
+  auto OfLibrary = [](const FunctionDecl *F) {
+    return F->Loc.isPrelude() && !F->SlotConcept;
+  };
+  if ((!Always && llvm::all_of(Candidates, OfLibrary)) ||
+      llvm::none_of(Candidates, OfLibrary))
+    return;
+  auto Peek = [&](auto &&Self, const Expr *A) -> Type * {
+    A = ignoreParens(A);
+    if (A->Ty)
+      return A->Ty;
+    if (const auto *R = dyn_cast<AddrOfExpr>(A))
+      return Self(Self, R->Sub);
+    if (const auto *N = dyn_cast<NameExpr>(A))
+      if (VarDecl *V = lookupVar(N->Name))
+        return V->Ty;
+    return nullptr;
+  };
+  // Whether a value of type \p A may be given for a parameter \p P: the
+  // same type, or the same generic, kind for kind.
+  auto Fits = [&](auto &&Self, Type *P, Type *A) -> bool {
+    P = stripReferences(P);
+    A = stripReferences(A);
+    if (P == A || isa<TypeParamType>(P) || A->isError())
+      return true;
+    // A parameter of the function around is no type of the library.
+    if (isa<TypeParamType>(A) || isa<AssocType>(A))
+      return false;
+    if (P->getKind() != A->getKind())
+      return false;
+    const std::vector<Type *> *PArgs = nullptr, *AArgs = nullptr;
+    if (const void *G = ASTContext::instanceOf(P, PArgs))
+      return G == ASTContext::instanceOf(A, AArgs);
+    if (isa<StructType>(P) || isa<EnumType>(P) || isa<BuiltinType>(P))
+      return false;
+    return true;
+  };
+  size_t Offset = Recv ? 1 : 0;
+  llvm::erase_if(Candidates, [&](const FunctionDecl *F) {
+    if (!OfLibrary(F) || !F->Ty)
+      return false;
+    if (F->Params.size() != Args.size() + Offset)
+      return true;
+    if (Recv && !Fits(Fits, F->Params[0]->Ty, Recv))
+      return true;
+    for (size_t I = 0; I != Args.size(); ++I) {
+      Type *P = F->Params[I + Offset]->Ty;
+      if (LitClass C = literalClass(Args[I]); C != LitClass::None) {
+        if (!isa<TypeParamType>(stripReferences(P)) && !literalFits(C, P))
+          return true;
+        continue;
+      }
+      if (Type *A = Peek(Peek, Args[I]); A && !Fits(Fits, P, A))
+        return true;
+    }
+    return false;
+  });
+}
+
+llvm::StringRef Sema::maskedName(llvm::StringRef Name) {
+  return Ctx.intern(("<prelude>::" + Name).str());
+}
+
+llvm::StringRef Sema::nameAt(llvm::StringRef Name, SourceLoc At) {
+  return At.isPrelude() && MaskedPrelude.count(Name) ? maskedName(Name) : Name;
+}
+
 Type *Sema::literalDefault(LitClass C) {
   return C == LitClass::Int     ? Ctx.getISize()
          : C == LitClass::Float ? Ctx.getF64()
@@ -1818,8 +1906,14 @@ void Sema::seedImportedNames(TranslationUnit &TU) {
     };
     for (StructDecl *S : TU.Structs)
       if (Sees(S->Module, S->IsPub))
-        if (auto [It, New] = NS.Structs.emplace(S->Name, S); !New)
-          Clash(It->second->Module, S->Module, S->Name);
+        if (auto [It, New] = NS.Structs.emplace(S->Name, S); !New) {
+          // The struct of a module comes before that of the library.
+          if (It->second->Loc.isPrelude() && S->Name != "str" &&
+              S->Name != "String")
+            It->second = S;
+          else
+            Clash(It->second->Module, S->Module, S->Name);
+        }
     for (EnumDecl *E : TU.Enums)
       if (Sees(E->Module, E->IsPub))
         if (auto [It, New] = NS.Enums.emplace(E->Name, E); !New)
@@ -5681,7 +5775,10 @@ void Sema::declareConcepts(TranslationUnit &TU) {
     }
     // A type of the program may have the name of a concept of the
     // prelude: each is found where its kind is expected.
-    if (lookupNamedType(C->Name) && !C->Loc.isPrelude()) {
+    auto *Named = dyn_cast_or_null<StructType>(lookupNamedType(C->Name));
+    bool OfLibrary = Named && Named->getDecl()->Loc.isPrelude() &&
+                     C->Name != "str" && C->Name != "String";
+    if (lookupNamedType(C->Name) && !C->Loc.isPrelude() && !OfLibrary) {
       Diags.error(C->Loc, "'" + C->Name + "' is already the name of a type");
       continue;
     }
@@ -7493,7 +7590,7 @@ Type *Sema::resolveInstance(const TypeRepr *T, EnumDecl *QualEnum,
       return Ctx.getError();
     return checkTypeValid(T->Loc, D->Ty) ? D->Ty : Ctx.getError();
   }
-  auto It = Structs.find(T->Name);
+  auto It = Structs.find(nameAt(T->Name, T->Loc));
   if (!QualStruct && (It == Structs.end() || TypeScope.count(T->Name) ||
                       !It->second->isGeneric())) {
     if (TypeScope.count(T->Name) || lookupNamedType(T->Name))
@@ -8376,7 +8473,7 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
     }
     S = Found->second;
   } else {
-    auto It = Structs.find(L->Name);
+    auto It = Structs.find(nameAt(L->Name, L->Loc));
     if (It == Structs.end() || TypeScope.count(L->Name)) {
       Diags.error(L->Loc, "unknown struct '" + L->Name + "'");
       return CheckFieldsOnly();
@@ -8891,6 +8988,14 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
                                Type *Hint, FunctionDecl *&Chosen,
                                const std::vector<TypeRepr *> &Written,
                                std::vector<Type *> &TypeArgs, Type *QualTy) {
+  // The functions of the program first: those of the library of the same
+  // name are not what the name says there.
+  std::vector<FunctionDecl *> Own;
+  for (FunctionDecl *C : Candidates)
+    if (!C->Loc.isPrelude() || C->SlotConcept)
+      Own.push_back(C);
+  if (!Own.empty() && Own.size() != Candidates.size())
+    Candidates = Own;
   FunctionDecl *F = nullptr;
   if (Candidates.size() == 1) {
     F = Candidates[0];
@@ -9455,6 +9560,7 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       return Ctx.getVoid();
     }
     Candidates = visibleFunctions(Name);
+    prunePrelude(Candidates, E->Args, BaseTy);
     // Or what a concept requires of the type of the receiver, which
     // satisfies it through an impl (D66); a function of the program with
     // this very signature passes first.
@@ -9683,9 +9789,17 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       }
       return Ctx.getVoid();
     }
+    // The name is only that of functions of the library, and none is for
+    // these arguments: it is looked for as if they were not there.
+    bool NoneFits = false;
+    if (It != Functions.end()) {
+      std::vector<FunctionDecl *> Fitting = It->second;
+      prunePrelude(Fitting, E->Args, nullptr, /*Always=*/true);
+      NoneFits = Fitting.empty();
+    }
     // No function has the name: every argument may tell the type whose
     // concept requires it, none having a type to expect.
-    if (It == Functions.end()) {
+    if (It == Functions.end() || NoneFits) {
       bool Failed = false;
       std::vector<FunctionDecl *> OfTypes =
           requirementsFor(E, Name, Failed, /*All=*/true);
@@ -9697,6 +9811,12 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
                        [](const FunctionDecl *S) { return !S->isGeneric(); });
       if (!OfTypes.empty())
         return resolveCall(E, Name, OfTypes, nullptr, N->TypeArgs, Hint);
+    }
+    if (NoneFits && Name == "clone" && Required.empty()) {
+      Diags.error(N->Loc, "no 'clone' for these arguments: 'clone(&x)' "
+                          "copies a value that is copied or an 'Array'; "
+                          "another type needs its 'fn clone(x: &T) -> T'");
+      return CheckArgsOnly();
     }
     if (It == Functions.end()) {
       if (Methods.count(Name))
@@ -9720,6 +9840,7 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     return checkIndirectCall(E, check(E->Callee, nullptr));
   }
 
+  prunePrelude(Candidates, E->Args, nullptr);
   static const std::vector<TypeRepr *> None;
   return resolveCall(E, Name, Candidates, QualTy, TypeArgs ? *TypeArgs : None,
                      Hint);

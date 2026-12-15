@@ -1,0 +1,15 @@
+// What `List<T>` and `String` keep to themselves, and what they refuse.
+// RUN: %sverdc --verify %s
+
+struct Own { a: Array<f64, 1> }
+fn main() -> i32 {
+  let mut l = List::<String>::new();
+  let q = l.p; // expected-error {{the field 'p' of struct 'List<String>' is private to the standard library}}
+  let st = String { b: List::<u8>::new() }; // expected-error {{the field 'b' of struct 'String' is private to the standard library}}
+  l.push("abc"); // expected-error {{expected 'String', found 'str'}}
+  let v = l.view(); // expected-error {{'String' does not satisfy 'T: Copy', which 'view' requires}} expected-note {{a value of this type is moved: the type has a destructor, or holds a value that has one}}
+  let o = List::<Own>::new();
+  let c = o.clone(); // expected-error {{no overload of 'clone' accepts arguments (&List<Own>)}}
+  let s: String = "abc"; // expected-error {{expected 'String', found 'str'}}
+  return 0;
+}

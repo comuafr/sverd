@@ -2207,8 +2207,7 @@ public:
       bool IsMain = FD->Name == "main" && !FD->IsExternC && !FD->ImplOf;
       F->PreludeWitness =
           FD->Loc.isPrelude() && FD->ConceptImpl && !FD->isGeneric();
-      F->PreludeFn = FD->Loc.isPrelude() && FD->Body && !FD->ConceptImpl &&
-                     !FD->isGeneric() && !FD->IsDestructor;
+      F->PreludeFn = FD->Loc.isPrelude() && !FD->ConceptImpl;
       if (!FD->ExportName.empty())
         F->Symbol = FD->ExportName.str();
       else if (FD->IsFortran)

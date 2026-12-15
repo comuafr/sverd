@@ -18,4 +18,331 @@ pub struct Utf8Error { pub at: isize }
     return true;
 }
 [[pure]] fn operator!=(a: str, b: str) -> bool { return !(a == b); }
+
+extern "C" {
+    fn sverd_mem_realloc(p: *mut u8, count: isize, size: isize) -> *mut u8;
+    fn sverd_mem_free(p: *mut u8);
+    fn sverd_mem_move(dst: *mut u8, src: *u8, count: isize, size: isize);
+}
+
+/// The value of a function that returns nothing but may fail:
+/// `Result<Unit, IoError>`.
+pub struct Unit { }
+
+/// A growable array (D81): its values are its own, in one block that
+/// moves when it grows. A function that may move or destroy a value takes
+/// the list `[[replaces]]`: the references and views taken before the call
+/// are dead after it.
+pub struct List<T> { p: *mut T, n: isize, cap: isize }
+
+fn drop<T>(l: &mut List<T>) {
+    unsafe {
+        for i in 0..l.n {
+            let gone = l.p.offset(i).read();
+        }
+        sverd_mem_free(l.p as *mut u8);
+    }
+}
+
+impl<T> List<T> {
+    fn new() -> List<T> {
+        unsafe { return List { p: 0 as usize as *mut T, n: 0, cap: 0 }; }
+    }
+    fn with_capacity(n: isize) -> List<T> {
+        let mut l = List::<T>::new();
+        reserve(&mut l, n);
+        return l;
+    }
+}
+
+fn len<T>(l: &List<T>) -> isize { return l.n; }
+fn is_empty<T>(l: &List<T>) -> bool { return l.n == 0; }
+fn capacity<T>(l: &List<T>) -> isize { return l.cap; }
+
+/// Room for `more` values beyond those the list has.
+fn reserve<T>([[replaces]] l: &mut List<T>, more: isize) {
+    if more < 0 || more > 0x7fffffffffffffff - l.n {
+        panic("the size of a list overflows");
+    }
+    if l.n + more <= l.cap { return; }
+    let mut cap = l.cap < 4 ? 4 : (l.cap > 0x3fffffffffffffff ? l.n + more : l.cap * 2);
+    if cap < l.n + more { cap = l.n + more; }
+    unsafe { l.p = sverd_mem_realloc(l.p as *mut u8, cap, sizeof(T)) as *mut T; }
+    l.cap = cap;
+}
+
+fn push<T>([[replaces]] l: &mut List<T>, v: T) {
+    if l.n == l.cap { reserve(l, 1); }
+    unsafe { l.p.offset(l.n).write(v); }
+    l.n = l.n + 1;
+}
+
+fn pop<T>([[replaces]] l: &mut List<T>) -> Option<T> {
+    if l.n == 0 { return Option::None; }
+    l.n = l.n - 1;
+    unsafe { return Option::Some(l.p.offset(l.n).read()); }
+}
+
+/// The value at `i`; a panic when there is none.
+fn get<T>(l: &List<T>, i: isize) -> &T {
+    if i < 0 || i >= l.n { panic("index out of the range of a list"); }
+    unsafe { return &*l.p.offset(i); }
+}
+fn get_mut<T>(l: &mut List<T>, i: isize) -> &mut T {
+    if i < 0 || i >= l.n { panic("index out of the range of a list"); }
+    unsafe { return &mut *l.p.offset(i); }
+}
+
+/// The value at `i` replaced by `v`; the one that was there is returned.
+fn set<T>([[replaces]] l: &mut List<T>, i: isize, v: T) -> T {
+    if i < 0 || i >= l.n { panic("index out of the range of a list"); }
+    unsafe {
+        let old = l.p.offset(i).read();
+        l.p.offset(i).write(v);
+        return old;
+    }
+}
+
+/// `v` put at `i`, the values from there on moving up.
+fn insert<T>([[replaces]] l: &mut List<T>, i: isize, v: T) {
+    if i < 0 || i > l.n { panic("index out of the range of a list"); }
+    if l.n == l.cap { reserve(l, 1); }
+    unsafe {
+        sverd_mem_move(l.p.offset(i + 1) as *mut u8, l.p.offset(i) as *u8, l.n - i, sizeof(T));
+        l.p.offset(i).write(v);
+    }
+    l.n = l.n + 1;
+}
+
+/// The value at `i` taken out, the values after it moving down.
+fn remove<T>([[replaces]] l: &mut List<T>, i: isize) -> T {
+    if i < 0 || i >= l.n { panic("index out of the range of a list"); }
+    unsafe {
+        let v = l.p.offset(i).read();
+        sverd_mem_move(l.p.offset(i) as *mut u8, l.p.offset(i + 1) as *u8, l.n - i - 1, sizeof(T));
+        l.n = l.n - 1;
+        return v;
+    }
+}
+
+/// The values from `n` on destroyed.
+fn truncate<T>([[replaces]] l: &mut List<T>, n: isize) {
+    if n < 0 { panic("index out of the range of a list"); }
+    while l.n > n {
+        l.n = l.n - 1;
+        unsafe { let gone = l.p.offset(l.n).read(); }
+    }
+}
+fn clear<T>([[replaces]] l: &mut List<T>) { truncate(l, 0); }
+
+/// The values as a view, which `for x in l.view()`, `sum` and the array
+/// expressions take; of values that are copied only.
+fn view<T>(l: &List<T>) -> View<T, 1> where T: Copy {
+    unsafe { return View::<T, 1>::from_raw(l.p as *T, l.n); }
+}
+fn view_mut<T>(l: &mut List<T>) -> View<mut T, 1> where T: Copy {
+    unsafe { return View::<mut T, 1>::from_raw(l.p, l.n); }
+}
+
+/// The values of `v` added at the end.
+fn extend<T>([[replaces]] l: &mut List<T>, v: View<T, 1>) where T: Copy {
+    reserve(l, v.len());
+    for i in 0..v.len() {
+        unsafe { l.p.offset(l.n + i).write(v[i]); }
+    }
+    l.n = l.n + v.len();
+}
+
+fn clone<T>(l: &List<T>) -> List<T> where T: Clone {
+    let mut r = List::<T>::with_capacity(l.n);
+    for i in 0..l.n {
+        push(&mut r, clone(get(l, i)));
+    }
+    return r;
+}
+
+/// Where the bytes of `v` stop being UTF-8, or -1 when they all are: no
+/// byte that cannot start or continue a character, no character written
+/// longer than it needs, no surrogate, nothing above U+10FFFF.
+[[pure]] fn utf8_error_at(v: View<u8, 1>) -> isize {
+    let n = v.len();
+    let mut i = 0;
+    while i < n {
+        let c = v[i] as u32;
+        if c < 0x80 { i = i + 1; continue; }
+        let mut more = 0;
+        let mut low = 0x80u32;
+        let mut high = 0xBFu32;
+        if c >= 0xC2 && c <= 0xDF { more = 1; }
+        else if c == 0xE0 { more = 2; low = 0xA0u32; }
+        else if c == 0xED { more = 2; high = 0x9Fu32; }
+        else if c >= 0xE1 && c <= 0xEF { more = 2; }
+        else if c == 0xF0 { more = 3; low = 0x90u32; }
+        else if c >= 0xF1 && c <= 0xF3 { more = 3; }
+        else if c == 0xF4 { more = 3; high = 0x8Fu32; }
+        else { return i; }
+        if i + more >= n { return i; }
+        let second = v[i + 1] as u32;
+        if second < low || second > high { return i; }
+        for k in 2..more + 1 {
+            let next = v[i + k] as u32;
+            if next < 0x80 || next > 0xBF { return i; }
+        }
+        i = i + more + 1;
+    }
+    return -1;
+}
+
+impl str {
+    /// The bytes of `v` as a string, when they are UTF-8.
+    fn from_utf8(v: View<u8, 1>) -> Result<str, Utf8Error> {
+        let at = utf8_error_at(v);
+        if at >= 0 { return Result::Err(Utf8Error { at: at }); }
+        return Result::Ok(str { v: v });
+    }
+}
+
+/// Whether a character starts at the byte `i` of `s`, or `s` ends there.
+[[pure]] fn is_char_boundary(s: str, i: isize) -> bool {
+    if i < 0 || i > s.v.len() { return false; }
+    if i == s.v.len() { return true; }
+    return (s.v[i] as u32 & 0xC0u32) != 0x80u32;
+}
+
+/// The bytes `a..b` of `s`; a panic when they are not whole characters of
+/// it.
+fn slice(s: str, a: isize, b: isize) -> str {
+    if a > b || !is_char_boundary(s, a) || !is_char_boundary(s, b) {
+        panic("the slice of a string is not on characters of it");
+    }
+    return str { v: s.v[a..b] };
+}
+
+[[pure]] fn starts_with(s: str, p: str) -> bool {
+    if p.v.len() > s.v.len() { return false; }
+    for i in 0..p.v.len() {
+        if s.v[i] != p.v[i] { return false; }
+    }
+    return true;
+}
+[[pure]] fn ends_with(s: str, p: str) -> bool {
+    let d = s.v.len() - p.v.len();
+    if d < 0 { return false; }
+    for i in 0..p.v.len() {
+        if s.v[d + i] != p.v[i] { return false; }
+    }
+    return true;
+}
+
+/// Where `p` first is in `s`, in bytes.
+[[pure]] fn find(s: str, p: str) -> Option<isize> {
+    let n = s.v.len();
+    let m = p.v.len();
+    let mut i = 0;
+    while i + m <= n {
+        let mut same = true;
+        for k in 0..m {
+            if s.v[i + k] != p.v[k] { same = false; break; }
+        }
+        if same { return Option::Some(i); }
+        i = i + 1;
+    }
+    return Option::None;
+}
+[[pure]] fn contains(s: str, p: str) -> bool {
+    match find(s, p) {
+        Option::Some(_) => { return true; }
+        Option::None => { return false; }
+    }
+}
+
+[[pure]] fn is_space_byte(c: u8) -> bool {
+    return c == 32u8 || (c >= 9u8 && c <= 13u8);
+}
+/// `s` without the ASCII spaces (space, tab, line ends) around it.
+fn trim_start(s: str) -> str {
+    let mut a = 0;
+    while a < s.v.len() && is_space_byte(s.v[a]) { a = a + 1; }
+    return str { v: s.v[a..s.v.len()] };
+}
+fn trim_end(s: str) -> str {
+    let mut b = s.v.len();
+    while b > 0 && is_space_byte(s.v[b - 1]) { b = b - 1; }
+    return str { v: s.v[0..b] };
+}
+fn trim(s: str) -> str { return trim_end(trim_start(s)); }
+
+/// The order of the bytes, which is that of the code points.
+[[pure]] fn operator<(a: str, b: str) -> bool {
+    let n = a.v.len() < b.v.len() ? a.v.len() : b.v.len();
+    for i in 0..n {
+        if a.v[i] != b.v[i] { return a.v[i] < b.v[i]; }
+    }
+    return a.v.len() < b.v.len();
+}
+
+/// A string that owns its bytes and grows (D81): always UTF-8.
+pub struct String { b: List<u8> }
+
+impl String {
+    fn new() -> String { return String { b: List::<u8>::new() }; }
+    fn with_capacity(n: isize) -> String {
+        return String { b: List::<u8>::with_capacity(n) };
+    }
+    fn from(s: str) -> String {
+        let mut r = String::new();
+        push_str(&mut r, s);
+        return r;
+    }
+    /// A string of the bytes of `v`, when they are UTF-8.
+    fn from_utf8(v: View<u8, 1>) -> Result<String, Utf8Error> {
+        let at = utf8_error_at(v);
+        if at >= 0 { return Result::Err(Utf8Error { at: at }); }
+        let mut r = String::new();
+        extend(&mut r.b, v);
+        return Result::Ok(r);
+    }
+}
+
+fn as_str(s: &String) -> str { return str { v: view(&s.b) }; }
+fn len(s: &String) -> isize { return s.b.n; }
+fn is_empty(s: &String) -> bool { return s.b.n == 0; }
+fn bytes(s: &String) -> View<u8, 1> { return view(&s.b); }
+fn to_string(s: str) -> String { return String::from(s); }
+fn clone(s: &String) -> String { return String::from(as_str(s)); }
+
+fn push_str([[replaces]] s: &mut String, t: str) { extend(&mut s.b, t.v); }
+
+/// The character of code point `c` added; a panic when `c` is none.
+fn push_char([[replaces]] s: &mut String, c: u32) {
+    if c > 0x10FFFFu32 || (c >= 0xD800u32 && c <= 0xDFFFu32) {
+        panic("not the code point of a character");
+    }
+    if c < 0x80u32 {
+        push(&mut s.b, c as u8);
+    } else if c < 0x800u32 {
+        push(&mut s.b, (0xC0u32 | (c >> 6u32)) as u8);
+        push(&mut s.b, (0x80u32 | (c & 0x3Fu32)) as u8);
+    } else if c < 0x10000u32 {
+        push(&mut s.b, (0xE0u32 | (c >> 12u32)) as u8);
+        push(&mut s.b, (0x80u32 | ((c >> 6u32) & 0x3Fu32)) as u8);
+        push(&mut s.b, (0x80u32 | (c & 0x3Fu32)) as u8);
+    } else {
+        push(&mut s.b, (0xF0u32 | (c >> 18u32)) as u8);
+        push(&mut s.b, (0x80u32 | ((c >> 12u32) & 0x3Fu32)) as u8);
+        push(&mut s.b, (0x80u32 | ((c >> 6u32) & 0x3Fu32)) as u8);
+        push(&mut s.b, (0x80u32 | (c & 0x3Fu32)) as u8);
+    }
+}
+fn clear([[replaces]] s: &mut String) { truncate(&mut s.b, 0); }
+
+fn operator==(a: &String, b: &String) -> bool { return as_str(a) == as_str(b); }
+fn operator==(a: &String, b: str) -> bool { return as_str(a) == b; }
+fn operator!=(a: &String, b: &String) -> bool { return !(as_str(a) == as_str(b)); }
+fn operator!=(a: &String, b: str) -> bool { return !(as_str(a) == b); }
+fn starts_with(s: &String, p: str) -> bool { return starts_with(as_str(s), p); }
+fn ends_with(s: &String, p: str) -> bool { return ends_with(as_str(s), p); }
+fn contains(s: &String, p: str) -> bool { return contains(as_str(s), p); }
+fn find(s: &String, p: str) -> Option<isize> { return find(as_str(s), p); }
+fn trim(s: &String) -> str { return trim(as_str(s)); }
 )sverd"
