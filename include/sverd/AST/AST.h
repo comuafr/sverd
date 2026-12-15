@@ -774,6 +774,15 @@ public:
   };
   std::vector<Iter> Iters;
   BlockStmt *Body;
+  /// Made by the parser for `for x in e`: what the loop is when `e` is not
+  /// an array but a value with a `next` (D84),
+  /// `{ let mut it = e; while true { match next(&mut it) {
+  /// Option::Some(x) => body  Option::None => { break; } } } }`, the body
+  /// being shared; `IterNext` is the call in it. Sema sets `OverIterator`
+  /// when the loop is that one, and the lowering then reads nothing else.
+  BlockStmt *AsIterator = nullptr;
+  CallExpr *IterNext = nullptr;
+  bool OverIterator = false;
   ForStmt(SourceLoc Loc, std::vector<Iter> Iters, BlockStmt *Body)
       : Stmt(SK_For, Loc), Iters(std::move(Iters)), Body(Body) {}
   static bool classof(const Stmt *S) { return S->getKind() == SK_For; }

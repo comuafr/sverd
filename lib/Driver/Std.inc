@@ -549,4 +549,116 @@ fn eprintln() { print_bytes("", 1i32, 1i32); }
 fn eprintln(s: str) { print_bytes(s, 1i32, 1i32); }
 fn eprintln(s: &String) { print_bytes(as_str(s), 1i32, 1i32); }
 fn eprintln(s: String) { print_bytes(as_str(&s), 1i32, 1i32); }
+
+/// A value that gives others one after another, until it has none (D84).
+/// `for x in it` asks no more than a `next` of this shape; the concept is
+/// for generic code, `where I: Iterator`.
+pub concept Iterator<I> {
+    type Item;
+    fn next(it: &mut I) -> Option<I::Item>;
+}
+
+/// The values of a list one after another, by reference:
+/// `for s in names.iter() { ... }`.
+/// The view of the bytes of the block is what ties the iterator to the
+/// list: while it is used, the list cannot be changed.
+pub struct ListIter<T> { block: View<u8, 1>, i: isize, n: isize }
+fn iter<T>(l: &List<T>) -> ListIter<T> {
+    unsafe {
+        return ListIter { block: View::<u8, 1>::from_raw(l.p as *u8, l.n * sizeof(T)), i: 0, n: l.n };
+    }
+}
+fn next<T>(it: &mut ListIter<T>) -> Option<&T> {
+    if it.i >= it.n { return Option::None; }
+    it.i = it.i + 1;
+    unsafe { return Option::Some(&*(it.block.as_ptr() as *T).offset(it.i - 1)); }
+}
+
+/// The values of a list taken out of it, the list being consumed:
+/// `for s in names.into_iter() { ... }`.
+pub struct ListIntoIter<T> { l: List<T>, i: isize }
+fn drop<T>(it: &mut ListIntoIter<T>) {
+    // Those that were not taken; the list then has none to destroy.
+    while it.i < it.l.n {
+        unsafe { let gone = it.l.p.offset(it.i).read(); }
+        it.i = it.i + 1;
+    }
+    it.l.n = 0;
+}
+fn into_iter<T>(l: List<T>) -> ListIntoIter<T> { return ListIntoIter { l: l, i: 0 }; }
+fn next<T>(it: &mut ListIntoIter<T>) -> Option<T> {
+    if it.i >= it.l.n { return Option::None; }
+    it.i = it.i + 1;
+    unsafe { return Option::Some(it.l.p.offset(it.i - 1).read()); }
+}
+
+/// The characters of a string, each as its code point.
+pub struct StrChars { rest: View<u8, 1> }
+fn chars(s: str) -> StrChars { return StrChars { rest: s.v }; }
+fn next(c: &mut StrChars) -> Option<u32> {
+    let n = c.rest.len();
+    if n == 0 { return Option::None; }
+    let b = c.rest[0] as u32;
+    let mut more = 0;
+    let mut code = b;
+    if b >= 0xF0u32 { more = 3; code = b & 0x07u32; }
+    else if b >= 0xE0u32 { more = 2; code = b & 0x0Fu32; }
+    else if b >= 0xC0u32 { more = 1; code = b & 0x1Fu32; }
+    for k in 1..more + 1 {
+        code = (code << 6u32) | (c.rest[k] as u32 & 0x3Fu32);
+    }
+    c.rest => c.rest[more + 1..n];
+    return Option::Some(code);
+}
+
+/// The pieces of a string between the occurrences of a separator, the
+/// empty ones included: `"a,,b"` gives `a`, an empty piece and `b`.
+pub struct StrSplit { rest: str, sep: str, done: bool }
+fn split(s: str, sep: str) -> StrSplit {
+    if sep.v.len() == 0 { panic("the separator of 'split' is empty"); }
+    return StrSplit { rest: s, sep: sep, done: false };
+}
+fn next(s: &mut StrSplit) -> Option<str> {
+    if s.done { return Option::None; }
+    match find(s.rest, s.sep) {
+        Option::Some(i) => {
+            let piece = str { v: s.rest.v[0..i] };
+            s.rest = str { v: s.rest.v[i + s.sep.v.len()..s.rest.v.len()] };
+            return Option::Some(piece);
+        }
+        Option::None => {
+            s.done = true;
+            return Option::Some(s.rest);
+        }
+    }
+}
+
+/// The lines of a string, without their end (`\n` or `\r\n`); a last line
+/// without end counts, an end at the end of the string adds none.
+pub struct StrLines { rest: str }
+fn lines(s: str) -> StrLines { return StrLines { rest: s }; }
+fn next(l: &mut StrLines) -> Option<str> {
+    let n = l.rest.v.len();
+    if n == 0 { return Option::None; }
+    let mut end = 0;
+    while end < n && l.rest.v[end] != 10u8 { end = end + 1; }
+    let after = end < n ? end + 1 : n;
+    let stop = end > 0 && l.rest.v[end - 1] == 13u8 ? end - 1 : end;
+    let line = str { v: l.rest.v[0..stop] };
+    l.rest = str { v: l.rest.v[after..n] };
+    return Option::Some(line);
+}
+
+/// The words of a string: what the ASCII spaces separate.
+pub struct StrWords { rest: str }
+fn split_whitespace(s: str) -> StrWords { return StrWords { rest: s }; }
+fn next(w: &mut StrWords) -> Option<str> {
+    let s = trim_start(w.rest);
+    let n = s.v.len();
+    if n == 0 { return Option::None; }
+    let mut end = 0;
+    while end < n && !is_space_byte(s.v[end]) { end = end + 1; }
+    w.rest = str { v: s.v[end..n] };
+    return Option::Some(str { v: s.v[0..end] });
+}
 )sverd"

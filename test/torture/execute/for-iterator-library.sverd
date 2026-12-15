@@ -1,0 +1,24 @@
+// The iterators of the library.
+struct Tok { id: i32 }
+fn drop(t: &mut Tok) { println($"drop {t.id}"); }
+fn main() -> i32 {
+  let mut names = List::<String>::new();
+  names.push(String::from("ada")); names.push(String::from("bob")); names.push(String::from("cy"));
+  for s in names.iter() { println($"ref {s} {s.len()}"); }
+  println($"still {names.len()}");
+  for s in names.into_iter() { println($"own {s}"); }
+  let mut t = List::<Tok>::new();
+  t.push(Tok { id: 1 }); t.push(Tok { id: 2 }); t.push(Tok { id: 3 });
+  for x in t.into_iter() { if x.id == 2 { break; } }
+  println("after break");
+  for c in chars("aé€😀") { println($"U+{c:X4}"); }
+  for p in split("a,,b,", ",") { println($"[{p}]"); }
+  for l in lines("one\r\ntwo\n\nlast") { println($"<{l}>"); }
+  for w in split_whitespace("  the quick\tfox \n") { println($"({w})"); }
+  let mut total = 0.0;
+  for l in lines("1.5 2.5\n3\n") { for w in split_whitespace(l) { total = total + 1.0; } }
+  println($"{total}");
+  let e = List::<i32>::new();
+  for x in e.iter() { println("never"); }
+  return 0;
+}

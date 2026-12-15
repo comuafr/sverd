@@ -2321,3 +2321,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Tests : `test/exec/interp-string.sverd`, `eprintln.sverd`, `test/parse/interp-string.sverd`, `interp-string-errors.sverd`, `test/sema/interp-string.sverd`, torture `execute/interp-string`, `panic/str-slice-inside-char`, `modules/interp-exported`.
 
 **Écarts** : le format d'un type du programme, ou d'un `T` générique, n'est connu qu'à l'exécution : un format inconnu y est un panic, situé dans le prélude. `println(name)` avec une `String` la déplace ; `println(&name)` la garde. Un temporaire ne s'emprunte pas : `show(&7)` est refusé, d'où `push_str` par valeur. Le point décimal suit la locale de C si une bibliothèque C appelle `setlocale`. Pas de séparateur de milliers (`N`) ni de format de date.
+
+### Tour 139 : M5b, morceau 5 : `for` sur un itérateur (D84)
+
+**Demandé** : suite du jalon IO, en autonomie.
+
+**Fait** :
+- `for x in e` quand `e` n'est pas un tableau : toute valeur qui a un `next(&mut It) -> Option<T>`, par valeur ou par `&mut`, avec `break`, `continue` et `try` dans `e`. Le parseur fait la forme `while` / `match`, `Sema` choisit d'après le type et dit ce qui manque au `next`.
+- Concept `Iterator` (type associé `Item`) pour le code générique.
+- Itérateurs de la bibliothèque : `iter` (références) et `into_iter` (valeurs, la liste consommée, le reste détruit) d'une `List`, `chars`, `split`, `lines`, `split_whitespace` d'un `str`.
+- Tests : `test/exec/for-iterator.sverd`, `for-iterator-library.sverd`, `test/sema/for-iterator.sverd`, `for-iterator-roots.sverd`, deux tests de torture `execute/`.
+
+**Écarts** : un littéral de struct juste après `in` se met entre parenthèses (son accolade serait celle du corps). `parallel for` et `reduce(...) for` refusent un itérateur. Les messages de l'élaboration nomment la variable cachée `<iter>` et le temporaire `match`. Un champ ne peut pas être une référence et une vue n'a pas d'éléments move-only : `ListIter` tient une vue des octets du bloc pour rester enraciné dans la liste. Les types des itérateurs de chaînes s'appellent `StrSplit`, `StrLines`... : `Split` est déjà le type que rend `split_at`. `where I::Item: Format` n'existe pas dans le langage (un type associé est contraint dans son concept).

@@ -1,0 +1,14 @@
+// An iterator over a list refers to it: the list cannot change while the
+// loop runs, nor the iterator outlive it.
+// RUN: %sverdc --verify %s
+
+fn bad() -> ListIter<String> { let l = List::<String>::new(); return l.iter(); } // expected-error {{cannot return a value that refers to the local variable 'l'}}
+fn main() -> i32 {
+  let mut names = List::<String>::new();
+  names.push(String::from("ada"));
+  for s in names.iter() { // expected-error {{use of '<iter>' after 'names', which it refers to, was assigned}} expected-error {{use of 'match' after 'names', which it refers to, was assigned}}
+    names.push(String::from("x")); // expected-note 3 {{assigned here}}
+    println(s); // expected-error {{use of 's' after 'names', which it refers to, was assigned}}
+  }
+  return 0;
+}

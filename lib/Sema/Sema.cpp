@@ -3399,8 +3399,81 @@ void Sema::checkStmt(Stmt *S) {
     return;
   }
   case Stmt::SK_For: {
+    auto *F = cast<ForStmt>(S);
+    // `for x in e` where `e` is no array: a value asked for the next one
+    // until it has none (D84). The type of `e` says which loop it is; `e`
+    // is then checked as the value of a variable.
+    if (F->AsIterator && F->Iters[0].Lo) {
+      Type *T;
+      {
+        std::vector<TryExpr *> Scratch;
+        llvm::SaveAndRestore<std::vector<TryExpr *> *> Peek(TryList, &Scratch);
+        llvm::SaveAndRestore<std::vector<const Expr *>> NoSpill(Spills);
+        llvm::SaveAndRestore<bool> NoMark(SawElementwise);
+        T = check(F->Iters[0].Lo, nullptr);
+      }
+      if (T->isError())
+        return;
+      Type *U = stripReferences(T);
+      if (isa<StructType>(U) || isa<EnumType>(U) || isa<TypeParamType>(U) ||
+          isa<AssocType>(U)) {
+        const char *Kind = F->IsParallel  ? "a 'parallel for'"
+                           : F->HasReduce ? "a 'reduce(...) for'"
+                                          : nullptr;
+        if (Kind) {
+          Diags.error(F->Loc, Twine(Kind) +
+                                  " takes ranges or the elements of an "
+                                  "array, not the values of an iterator");
+          return;
+        }
+        if (inConst()) {
+          Diags.error(F->Loc, Twine("a loop over an iterator is not "
+                                    "supported in ") +
+                                  constContext());
+          return;
+        }
+        F->OverIterator = true;
+        // A reference to the iterator is the `&mut` that `next` takes.
+        if (isa<ReferenceType>(T))
+          F->IterNext->Args[0] = cast<AddrOfExpr>(F->IterNext->Args[0])->Sub;
+        // The `next` of the type, called on a variable of its type before
+        // the loop is checked: what is wrong with it is said of the loop.
+        SourceLoc At = F->Iters[0].Lo->Loc;
+        std::string Asks = "'for " + F->Iters[0].Var->Name.str() +
+                           " in' over a value of type " + quote(U) +
+                           " calls 'next(&mut " + U->str() +
+                           ") -> Option<T>' for each value";
+        auto *Probe = Ctx.make<VarDecl>(At, "<iter>", nullptr, nullptr);
+        Probe->Ty = T;
+        Probe->Mutable = true;
+        Expr *Arg = Ctx.make<NameExpr>(At, Probe->Name);
+        if (!isa<ReferenceType>(T))
+          Arg = Ctx.make<AddrOfExpr>(At, /*Mut=*/true, Arg);
+        auto *Call = Ctx.make<CallExpr>(At, Ctx.make<NameExpr>(At, "next"),
+                                        std::vector<Expr *>{Arg});
+        Scopes.emplace_back();
+        declareVar(Probe);
+        unsigned Before = Diags.getNumErrors();
+        Type *R = check(Call, nullptr);
+        Scopes.pop_back();
+        auto *Opt = dyn_cast<EnumType>(R);
+        if (R->isError() || Diags.getNumErrors() != Before) {
+          Diags.note(At, Asks);
+          return;
+        }
+        if (!Opt || !Opt->getDecl()->GenericOf ||
+            !Opt->getDecl()->GenericOf->IsOption) {
+          Diags.error(At, "the 'next' of " + quote(U) + " returns " + quote(R) +
+                              ", not an 'Option'");
+          Diags.note(At, Asks);
+          return;
+        }
+        checkStmt(F->AsIterator);
+        return;
+      }
+    }
     llvm::SaveAndRestore<std::vector<TryExpr *> *> NoTry(TryList, nullptr);
-    checkFor(cast<ForStmt>(S), 0);
+    checkFor(F, 0);
     return;
   }
   case Stmt::SK_Match:

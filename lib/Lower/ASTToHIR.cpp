@@ -1955,6 +1955,9 @@ class Lowering {
           Ctx.make<hir::BlockStmt>(std::move(Tests), Loc), Loc);
     }
     case Stmt::SK_For:
+      // Over an iterator (D84), the loop is the `while` the parser made.
+      if (cast<ForStmt>(S)->OverIterator)
+        return lowerStmt(cast<ForStmt>(S)->AsIterator);
       return lowerFor(cast<ForStmt>(S), 0);
     case Stmt::SK_Match:
       return lowerMatch(cast<MatchStmt>(S));

@@ -1526,7 +1526,38 @@ Stmt *Parser::parseFor() {
     Iters.push_back(It);
   } while (tryConsume(TK::Comma));
   BlockStmt *Body = parseBlock();
-  return Ctx.make<ForStmt>(Loc, std::move(Iters), Body);
+  auto *F = Ctx.make<ForStmt>(Loc, std::move(Iters), Body);
+  if (F->Iters.size() == 1 && F->Iters[0].Elements && Body) {
+    // What the loop is over an iterator (D84); Sema chooses.
+    const ForStmt::Iter &It = F->Iters[0];
+    SourceLoc At = It.Lo ? It.Lo->Loc : Loc;
+    llvm::StringRef Hidden = "<iter>";
+    auto *Var = Ctx.make<VarDecl>(At, Hidden, nullptr, It.Lo);
+    Var->Mutable = true;
+    F->IterNext = Ctx.make<CallExpr>(
+        At, Ctx.make<NameExpr>(At, "next"),
+        std::vector<Expr *>{Ctx.make<AddrOfExpr>(
+            At, /*Mut=*/true, Ctx.make<NameExpr>(At, Hidden))});
+    auto *Match = Ctx.make<MatchStmt>(Loc, F->IterNext);
+    MatchStmt::Arm Some, None;
+    Some.K = None.K = MatchStmt::Arm::Variant;
+    Some.Loc = Some.NameLoc = None.Loc = None.NameLoc = It.Var->Loc;
+    Some.Qualifier = None.Qualifier = "Option";
+    Some.Name = "Some";
+    Some.HasParens = true;
+    Some.Bindings.push_back({It.Var->Loc, It.Var->Name});
+    Some.Body = Body;
+    None.Name = "None";
+    None.Body =
+        Ctx.make<BlockStmt>(Loc, std::vector<Stmt *>{Ctx.make<BreakStmt>(Loc)});
+    Match->Arms = {Some, None};
+    auto *While = Ctx.make<WhileStmt>(
+        Loc, Ctx.make<BoolLitExpr>(Loc, true),
+        Ctx.make<BlockStmt>(Loc, std::vector<Stmt *>{Match}));
+    F->AsIterator = Ctx.make<BlockStmt>(
+        Loc, std::vector<Stmt *>{Ctx.make<LetStmt>(At, Var), While});
+  }
+  return F;
 }
 
 //===----------------------------------------------------------------------===//

@@ -1,0 +1,18 @@
+// What `for x in e` asks of a value that is no array (D84).
+// RUN: %sverdc --verify %s
+
+struct Q { a: i32 }
+struct Bad { a: i32 }
+fn next(b: &mut Bad) -> i32 { return 1; }
+struct Lone { a: i32 }
+fn main() -> i32 {
+  let q = Q { a: 1 };
+  for x in q { } // expected-error {{expected '&mut Bad', found '&mut Q'}} expected-note {{'for x in' over a value of type 'Q' calls 'next(&mut Q) -> Option<T>' for each value}}
+  for x in (Bad { a: 1 }) { } // expected-error {{the 'next' of 'Bad' returns 'i32', not an 'Option'}} expected-note {{'for x in' over a value of type 'Bad' calls 'next(&mut Bad) -> Option<T>' for each value}}
+  for x in 3 { } // expected-error {{'for x in' is followed by a range, 'a..b', or by an 'Array' or a 'View' whose elements it visits; found 'isize'}}
+  let mut s = 0;
+  reduce(+: s) for x in (Q { a: 1 }) { s += 1; } // expected-error {{a 'reduce(...) for' takes ranges or the elements of an array, not the values of an iterator}}
+  parallel for x in chars("ab") { } // expected-error {{a 'parallel for' takes ranges or the elements of an array, not the values of an iterator}}
+  for c in chars("ab") { let y: i32 = c; } // expected-error {{expected 'i32', found 'u32'}}
+  return 0;
+}

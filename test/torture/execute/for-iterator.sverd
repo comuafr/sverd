@@ -1,0 +1,48 @@
+// for over a value with a next.
+struct Count { i: i32, n: i32 }
+fn next(c: &mut Count) -> Option<i32> {
+  if c.i >= c.n { return Option::None; }
+  c.i = c.i + 1;
+  return Option::Some(c.i);
+}
+struct Words { rest: str }
+fn next(w: &mut Words) -> Option<str> {
+  let s = trim_start(w.rest);
+  if s.is_empty() { return Option::None; }
+  match find(s, " ") {
+    Option::Some(i) => { w.rest = slice(s, i, s.len()); return Option::Some(slice(s, 0, i)); }
+    Option::None => { w.rest = slice(s, s.len(), s.len()); return Option::Some(s); }
+  }
+}
+struct Owned { l: List<String> }
+fn next([[replaces]] o: &mut Owned) -> Option<String> { return o.l.pop(); }
+fn mk(ok: bool) -> Result<Count, i32> { if ok { return Result::Ok(Count { i: 0, n: 2 }); } return Result::Err(7i32); }
+fn run(ok: bool) -> Result<i32, i32> {
+  let mut s = 0i32;
+  for x in try mk(ok) { s = s + x; }
+  return Result::Ok(s);
+}
+fn total<I>(it: I) -> i32 where I: Iterator {
+  let mut n = 0i32;
+  for x in it { n = n + 1i32; }
+  return n;
+}
+impl Iterator<Count> for Count { type Item = i32; fn next(c: &mut Count) -> Option<i32> { return next(c); } }
+fn words(s: str) -> Words { return Words { rest: s }; }
+fn upto(n: i32) -> Count { return Count { i: 0, n: n }; }
+fn main() -> i32 {
+  for x in (Count { i: 0, n: 3 }) { println($"x = {x}"); }
+  let mut c = Count { i: 0, n: 10 };
+  for x in &mut c { if x == 2 { continue; } if x == 5 { break; } println($"y = {x}"); }
+  println($"left at {c.i}");
+  let text = "  the quick  brown fox ";
+  for w in words(text) { println($"[{w}]"); }
+  let mut o = Owned { l: List::<String>::new() };
+  o.l.push(String::from("a")); o.l.push(String::from("b"));
+  for s in o { println(s); }
+  match run(true) { Result::Ok(v) => { println($"ok {v}"); } Result::Err(e) => { println($"err {e}"); } }
+  match run(false) { Result::Ok(v) => { println($"ok {v}"); } Result::Err(e) => { println($"err {e}"); } }
+  println($"total {total(Count { i: 0, n: 2 })}");
+  for i in 0..2 { for x in upto(2i32) { println($"{i} {x}"); } }
+  return 0;
+}
