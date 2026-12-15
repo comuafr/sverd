@@ -288,6 +288,13 @@ class Sema {
   std::vector<TryExpr *> *TryList = nullptr;
   /// The borrows of a temporary (D88) of the statement being checked.
   std::vector<AddrOfExpr *> *TempList = nullptr;
+  /// The temporary arrays used in place in that statement.
+  std::vector<Expr *> *HeldList = nullptr;
+  std::set<const Expr *> Holding;
+  /// Whether \p Base, the array a method or an index is applied to, is a
+  /// temporary; \p Held when it can live in a variable ahead of the
+  /// statement, and is then marked so.
+  bool temporaryArray(Expr *Base, bool &Held);
   /// The variables of the `reduce` of the loops around, and the uses of
   /// their names that are their updates.
   std::map<const VarDecl *, ReduceOp> ReduceVars;

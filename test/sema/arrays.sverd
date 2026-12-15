@@ -40,7 +40,7 @@ fn creation(n: isize, i: i32) {
     let d = Array::<f64, 1>::make(n);         // expected-error {{no function 'make' in 'Array<f64, 1>'; an array is created by 'new' or by 'like'}}
     let e = View::<f64, 1>::new(n);           // expected-error {{no function 'new' in 'View<f64, 1>'; a view is made from an array}}
     let f: Array<f32, 1> = Array::<f64, 1>::new(n);   // expected-error {{expected 'Array<f32, 1>', found 'Array<f64, 1>'}}
-    let g = Array::<f64, 1>::new(n).view();   // expected-error {{cannot take a view of a temporary array}}
+    let g = Array::<f64, 1>::new(n).view_mut();   // expected-error {{cannot take a view of a temporary array}}
 }
 
 fn read(v: View<f64, 1>) { }
@@ -120,7 +120,7 @@ fn subviews(a: &Array<f64, 2>, m: &mut Array<f64, 2>, ro: View<f64, 2>, s: View<
     let w = a[-1.., 0];           // expected-error {{bound -1 is negative}}
     let x = a[3..1, 0];           // expected-error {{range 3..1 ends before it starts}}
     let y = stack[1..2];          // expected-error {{a sub-view of a '[4]f64' is not supported yet; only arrays and views have sub-views}}
-    let z = Array::<f64, 1>::new(4)[1..];     // expected-error {{cannot take a view of a temporary array}}
+    let z = Array::<f64, 1>::new(4)[1..];
     m[.., 0] = a[.., 1];
     let r = &a[.., 0]; // a temporary is borrowed (D88)
     let c: View<f64, 2, Strided> = ro;

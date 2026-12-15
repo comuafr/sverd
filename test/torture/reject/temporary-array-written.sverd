@@ -1,0 +1,4 @@
+// What is written to a temporary array would be lost.
+fn mk(n: isize) -> Array<f64, 1> { return Array::<f64, 1>::new(n); }
+fn main() -> i32 { let v = mk(3).view_mut(); return 0; }
+// error: cannot take a view of a temporary array

@@ -1,0 +1,5 @@
+// The view of a temporary array is that of a variable of the function.
+fn mk(n: isize) -> Array<f64, 1> { return Array::<f64, 1>::new(n); }
+fn keep() -> View<f64, 1> { return mk(3).view(); }
+fn main() -> i32 { let v = keep(); return 0; }
+// error: cannot return a view of the local variable 'temporary'

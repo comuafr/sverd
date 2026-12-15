@@ -2490,3 +2490,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Plan : D89, §13 point 65, état de M6. `CLAUDE.md`.
 
 **Écarts** : c'est une décision de langage prise en route (complexes en bibliothèque plutôt qu'en type du compilateur), à confirmer. Pas fait : passage d'un complexe à C ou à Fortran, littéral imaginaire, `exp`/`sqrt`/`arg` complexes, division à l'abri du débordement, sémantique des infinis de l'annexe G. Deux types complexes différents dans une opération donnent « no overload of 'operator+' », pas « is not defined ». `complex<f64>::zero()` ne s'écrit pas (il faut passer par une fonction générique).
+
+### Tour 154 : lacunes notées en route, puis M6
+
+**Demandé** : D89 confirmé (complexes en struct de la bibliothèque) ; corriger les lacunes (rotation par `=>`, `complex<f64>::zero()`, `mk().len()`), puis finir M6 en autonomie, `linalg` n'étant que des wrappers de BLAS.
+
+**Fait** :
+- D89 passé à DÉCIDÉ dans le plan.
+- Tableau temporaire en place (D88 étendu) : `make().len()`, `make().extent(d)`, `make()[2]`, `make()[1..3]`, `make().view()`, `make().c.view()`, `&make()[0]` ; le tableau vit dans une variable devant l'instruction jusqu'à la fin du bloc, dans l'ordre d'évaluation du source. `test/torture/execute/temporary-array-in-place.sverd`, deux `reject` ; quatre anciens `reject` qui attendaient le refus sont retirés, deux attentes mises à jour.
+- Rotation de trois vues par `=>` et une quatrième variable : acceptée sans `unsafe` (`fix-rebind-rotate-three`), une rotation qui laisse deux noms sur le même tampon reste refusée (`rebind-rotate-same-buffer`).
+
+**Écarts** : `complex<f64>::zero()` n'était pas une lacune : la forme du langage est `complex::<f64>::zero()`, qui marchait déjà ; rien de changé, le test des complexes la couvre maintenant. Restent refusés sur un tableau temporaire : `view_mut`, `as_ptr`, `as_mut_ptr`, `split_at`, et un temporaire dans une branche de `?:` (« is not supported yet »).

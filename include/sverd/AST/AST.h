@@ -154,6 +154,10 @@ public:
   /// its value goes to a variable ahead of the statement, in the order of
   /// the source, before the test of the `try`.
   bool Spill = false;
+  /// Set by Sema on a temporary array used in place (`make().len()`,
+  /// `make()[1..3]`, D88): its value goes to a variable ahead of the
+  /// statement, which `Spill` then says.
+  bool HeldTemp = false;
   /// Set by Sema on `c ? x : y`, `a && b` or `a || b` when an operand
   /// that is not always evaluated has a `try`: the whole choice is made
   /// ahead of the statement, each `try` in its branch.

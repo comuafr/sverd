@@ -2927,12 +2927,15 @@ struct Sema::TryScope {
   std::vector<TryExpr *> *Saved;
   std::vector<AddrOfExpr *> Temps;
   std::vector<AddrOfExpr *> *SavedTemps;
+  std::vector<Expr *> Held;
+  std::vector<Expr *> *SavedHeld;
   bool SavedSaw;
   explicit TryScope(Sema &S)
-      : S(S), Saved(S.TryList), SavedTemps(S.TempList),
+      : S(S), Saved(S.TryList), SavedTemps(S.TempList), SavedHeld(S.HeldList),
         SavedSaw(S.SawElementwise) {
     S.TryList = &List;
     S.TempList = &Temps;
+    S.HeldList = &Held;
     S.SawElementwise = false;
   }
   void finish(Expr *Root) { finish(llvm::ArrayRef<Expr *>(Root)); }
@@ -2940,9 +2943,10 @@ struct Sema::TryScope {
   void finish(llvm::ArrayRef<Expr *> Roots) {
     S.TryList = Saved;
     S.TempList = SavedTemps;
+    S.HeldList = SavedHeld;
     bool Saw = S.SawElementwise;
     S.SawElementwise = SavedSaw || Saw;
-    if (List.empty() && Temps.empty())
+    if (List.empty() && Temps.empty() && Held.empty())
       return;
     S.Spills.clear();
     S.SawElementwise = Saw;
@@ -2964,6 +2968,12 @@ struct Sema::TryScope {
         S.Diags.error(A->Sub->Loc,
                       "borrowing a temporary value here is not supported "
                       "yet: bind it with 'let' ahead of this statement");
+    std::set<Expr *> SaidHeld;
+    for (Expr *E : Held)
+      if (!E->Spill && SaidHeld.insert(E).second)
+        S.Diags.error(E->Loc, "using a temporary array in place here is not "
+                              "supported yet: bind it with 'let' ahead of this "
+                              "statement");
   }
 };
 
@@ -2971,6 +2981,9 @@ struct Sema::TryScope {
 static bool hasTry(const Expr *E) {
   if (!E)
     return false;
+  // A temporary array used in place is made ahead of the statement too.
+  if (E->HeldTemp)
+    return true;
   switch (E->getKind()) {
   case Expr::EK_Ternary:
     return hasTry(cast<TernaryExpr>(E)->Cond) ||
@@ -3001,7 +3014,8 @@ static bool hasTry(const Expr *E) {
   case Expr::EK_Assign:
     return hasTry(cast<AssignExpr>(E)->RHS) || hasTry(cast<AssignExpr>(E)->LHS);
   case Expr::EK_Call:
-    return llvm::any_of(cast<CallExpr>(E)->Args, hasTry);
+    return hasTry(cast<CallExpr>(E)->Callee) ||
+           llvm::any_of(cast<CallExpr>(E)->Args, hasTry);
   case Expr::EK_StructLit:
     return llvm::any_of(cast<StructLitExpr>(E)->Fields,
                         [](const auto &F) { return hasTry(F.Value); });
@@ -3030,6 +3044,18 @@ bool Sema::spillBefore(Expr *E, llvm::ArrayRef<Expr *> After) {
 /// \p E itself has no effect and reads nothing that can change, once its
 /// `try` are made ahead.
 bool Sema::tryOrder(Expr *E) {
+  // A temporary array used in place (D88): what it is made of is ordered
+  // first, then it goes to a variable ahead of the statement.
+  if (E->HeldTemp && !E->Spill && !Holding.count(E)) {
+    Holding.insert(E);
+    tryOrder(E);
+    Holding.erase(E);
+    if (SawElementwise || E->Elementwise)
+      return false;
+    E->Spill = true;
+    Spills.push_back(E);
+    return true;
+  }
   switch (E->getKind()) {
   case Expr::EK_IntLit:
   case Expr::EK_FloatLit:
@@ -3446,6 +3472,9 @@ void Sema::checkStmt(Stmt *S) {
         std::vector<AddrOfExpr *> ScratchTemps;
         llvm::SaveAndRestore<std::vector<AddrOfExpr *> *> PeekTemps(
             TempList, &ScratchTemps);
+        std::vector<Expr *> ScratchHeld;
+        llvm::SaveAndRestore<std::vector<Expr *> *> PeekHeld(HeldList,
+                                                             &ScratchHeld);
         llvm::SaveAndRestore<std::vector<const Expr *>> NoSpill(Spills);
         llvm::SaveAndRestore<bool> NoMark(SawElementwise);
         T = check(F->Iters[0].Lo, nullptr);
@@ -5729,13 +5758,15 @@ Type *Sema::checkElementOrSubview(IndexExpr *I, DescriptorType *D) {
                             Twine(I->Indices.size()) + " given");
     return Ctx.getError();
   }
+  // A temporary array is read from a variable made for it (D88).
+  bool Held = false;
+  bool Temporary = temporaryArray(I->Base, Held);
   if (Ranges == 0)
     return D->getElement();
 
   // A sub-view. Its elements are writable when those of the base are.
   auto *V = dyn_cast<ViewType>(D);
-  if (!V && !isa<ReferenceType>(I->Base->Ty) &&
-      classifyPlace(I->Base) == PlaceKind::NotPlace) {
+  if (Temporary && !Held) {
     Diags.error(I->Loc, "cannot take a view of a temporary array");
     return Ctx.getError();
   }
@@ -9439,6 +9470,23 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
   return T;
 }
 
+bool Sema::temporaryArray(Expr *Base, bool &Held) {
+  Held = false;
+  if (!Base->Ty || !isa<HeapArrayType>(Base->Ty) ||
+      classifyPlace(Base) != PlaceKind::NotPlace)
+    return false;
+  if (TryList && HeldList && CurFn && !inConst()) {
+    // `make().c.view()`: the whole value is kept, and its field read.
+    Expr *Root = ignoreParens(Base);
+    while (auto *F = dyn_cast<FieldExpr>(Root))
+      Root = ignoreParens(F->Base);
+    Held = true;
+    Root->HeldTemp = true;
+    HeldList->push_back(Root);
+  }
+  return true;
+}
+
 /// `len`, `extent`, `view`, `view_mut` and `split_at` of an array or a
 /// view; the receiver is used in place, not moved.
 Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
@@ -9458,6 +9506,13 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
     return Ctx.getError();
   }
   auto *V = dyn_cast<ViewType>(D);
+  // A temporary array is read in place from a variable made for it (D88);
+  // what would write to it, or leave a pointer into it, is refused.
+  bool Held = false;
+  bool Temporary = temporaryArray(Callee->Base, Held);
+  if (Held &&
+      (Name == "len" || Name == "extent" || Name == "stride" || Name == "view"))
+    Temporary = false;
   if (Name == "len") {
     E->Builtin = BuiltinFn::Len;
     return Ctx.getISize();
@@ -9474,8 +9529,6 @@ Type *Sema::checkDescriptorMethod(CallExpr *E, FieldExpr *Callee,
                                        " is out of bounds for " + quote(D));
     return Ctx.getISize();
   }
-  bool Temporary = !V && !isa<ReferenceType>(Callee->Base->Ty) &&
-                   classifyPlace(Callee->Base) == PlaceKind::NotPlace;
   if (Name == "split_at") {
     expectType(E->Args[0], Ctx.getISize());
     if (auto C = evalConstInt(E->Args[0]); C && *C < 0)

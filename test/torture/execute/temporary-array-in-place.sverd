@@ -1,0 +1,29 @@
+// A temporary array is used in place (D88): it lives in a variable made
+// ahead of the statement, to the end of the block, so its length, its
+// elements and a read-only view of it are those of a variable.
+struct Poly { c: Array<f64, 1> }
+fn poly() -> Poly { let mut p = Poly { c: Array::<f64, 1>::new(3) }; p.c[1] = 4.0; return p; }
+fn mk(n: isize) -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(n); for i in 0..n { a[i] = (i + 1) as f64; } return a; }
+fn total(v: View<f64, 1>) -> f64 { return sum(v); }
+fn count(n: &mut isize) -> isize { *n = *n + 1; return *n; }
+
+fn main() -> i32 {
+  let n = mk(4).len();
+  let s = total(mk(3).view());
+  let t = total(mk(5)[1..4]);
+  let e = mk(4)[2];
+  let x = mk(2).extent(0) + mk(6).len();
+  println($"{n} {s} {t} {e} {x}");
+  let v = mk(3)[0..2];
+  let w: View<f64, 1> = Array::<f64, 1>::new(1)[..];
+  let f = poly().c.view();
+  println($"{v[1]} {w.len()} {f[1]}");
+  match Option::Some(mk(4).view()) { Option::Some(y) => { println($"{y[3]}"); } Option::None => { } }
+  let r = &mk(4)[0];
+  println($"{*r}");
+  // The order of evaluation is that of the source.
+  let mut k = 0;
+  let o = count(&mut k) * 10 + mk(count(&mut k)).len();
+  println($"{o}");
+  return 0;
+}

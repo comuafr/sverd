@@ -30,7 +30,7 @@ fn run() -> Result<Unit, IoError> {
   let mut v = Array::<complex<f64>, 1>::new(3);
   for i in 0..3 { v[i] = complex(i as f64, 1.0); }
   // CHECK-NEXT: 3+3i 0+0i 1+0i
-  println($"{total(v.view())} {total(v[0..0])} {unit::<complex<f64>>()}");
+  println($"{total(v.view())} {complex::<f64>::zero()} {unit::<complex<f64>>()}");
   // Elementwise, as any type with operators.
   let mut w = Array::<complex<f64>, 1>::new(3);
   w = v * v + v;

@@ -6,4 +6,4 @@ fn main() -> i32 {
   let r = c ? mk().view() : mk().view();
   return r[0] as i32;
 }
-// error: cannot take a view of a temporary array
+// error: using a temporary array in place here is not supported yet
