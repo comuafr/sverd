@@ -5,7 +5,7 @@
 // RUN: %sverdc -O2 %s -o %t.d/sverd && %t.d/sverd sverd | %FileCheck %s
 // RUN: %clang -O2 -ffp-contract=off -I%S/../common %S/ref.c -lm -o %t.d/c && %t.d/c c
 // RUN: %cxx -O2 -ffp-contract=off -I%S/../common %S/ref.cpp -o %t.d/cpp && %t.d/cpp cpp
-// RUN: %gfortran -O2 -ffp-contract=off -J%t.d %S/../common/npy.f90 %S/ref.f90 -o %t.d/f90 && %t.d/f90 f90
+// RUN: %gfortran -O2 -ffp-contract=off -fno-tree-vectorize -J%t.d %S/../common/npy.f90 %S/ref.f90 -o %t.d/f90 && %t.d/f90 f90
 // RUN: %python %S/../common/compare.py --rtol 1e-12 data64 stack64 dots | %FileCheck %s --check-prefix=SAME
 // RUN: %python %S/../common/compare.py --rtol 1e-5 data32 stack32 | %FileCheck %s --check-prefix=SAME32
 // CHECK: 64: peak at t 40 p 10, <Lm, y> -2.50593686E-02 <m, L'y> -2.50593686E-02

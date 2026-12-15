@@ -7,6 +7,9 @@
 
 #include "npy.h"
 
+/* CMPLX de C11 manque à certaines bibliothèques avec Clang. */
+static double complex cplx(double re, double im) { return re + im * I; }
+
 #define DEFINE_STENCIL(NAME, T)                                                \
   static void apply_##NAME(long nx, long ny, int r, const T *src, T *dst,      \
                            const T *w) {                                       \
@@ -72,10 +75,10 @@ static void diffusion(const char *prefix) {
     for (long i = 0; i < nx; ++i) {
       double x = (double)(i - nx / 2) / 4.0, y = (double)(j - ny / 2) / 4.0;
       double g = exp(-(x * x + y * y));
-      a[i + nx * j] = b[i + nx * j] = CMPLX(g * cos(2.0 * x), g * sin(2.0 * x));
+      a[i + nx * j] = b[i + nx * j] = cplx(g * cos(2.0 * x), g * sin(2.0 * x));
     }
-  const double complex k = CMPLX(0.1, 0.05), o = 0.0;
-  const double complex center = CMPLX(1.0, 0.0) - 4.0 * k;
+  const double complex k = cplx(0.1, 0.05), o = 0.0;
+  const double complex center = cplx(1.0, 0.0) - 4.0 * k;
   const double complex w[9] = {o, k, o, k, center, k, o, k, o};
   iterate_c64(nx, ny, 1, a, b, w, 20);
   double *re = malloc(nx * ny * sizeof *re), *im = malloc(nx * ny * sizeof *im);

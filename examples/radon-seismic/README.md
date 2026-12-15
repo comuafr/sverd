@@ -28,6 +28,6 @@ C écrit les fonctions par une macro, C++ par des templates ; en Fortran elles s
 
 - `data64`, `stack64`, `dots` à `1e-12` près ; `data32`, `stack32` à `1e-5` près.
 
-C et C++ donnent exactement les nombres de Sverd. Fortran s'en écarte d'un dernier bit en double précision (`2e-16` sur les données, `2e-15` sur les produits scalaires) ; je n'en ai pas cherché la cause, gfortran ayant le droit d'évaluer `p * x / dt` autrement.
+Les trois références donnent exactement les nombres de Sverd. La référence Fortran est compilée avec `-fno-tree-vectorize` : sans cela gfortran vectorise les boucles qui appellent `exp` et `sin` avec les versions vectorielles de la bibliothèque (`libmvec`), qui n'arrondissent pas comme les versions scalaires, et le résultat s'écarte d'un dernier bit.
 
 Le test du produit scalaire tient à tous les chiffres affichés en `f64`. En `f32` les deux produits ne coïncident qu'à `2e-4` près : les sommes se compensent presque (le résultat est cent fois plus petit que ses termes).

@@ -14,9 +14,7 @@ après un premier pas d'Euler. Le schéma est explicite et stable pour `dt = 0.2
 
 `psi` est un tableau de `Complex` (`../common/cplx.sverd`), un struct du programme avec ses opérateurs : la ligne du stencil s'écrit comme la formule. Le type `complex<f64>` du plan n'est pas encore dans le compilateur.
 
-Deux tableaux suffisent : le nouveau `psi` est écrit à la place de l'ancien, puis les deux vues sont échangées par `swap`. Le compilateur sait que deux vues échangées ne se recouvrent toujours pas, et accepte l'appel sans `unsafe`. Une rotation de trois vues (ancien, courant, nouveau) est refusée : les garde-fous ne suivent pas trois vues qui tournent, il faudrait un bloc `unsafe`.
-
-`step` est un mot réservé (le pas d'un intervalle) : la fonction s'appelle `advance`.
+Deux tableaux suffisent : le nouveau `psi` est écrit à la place de l'ancien, puis les deux vues sont échangées par `swap`. Le compilateur sait que des vues échangées par `swap` ne se recouvrent toujours pas, et accepte l'appel sans `unsafe` ; cela vaut aussi pour trois tableaux que deux `swap` font tourner.
 
 ## Ce qui est comparé
 

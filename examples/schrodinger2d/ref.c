@@ -6,6 +6,9 @@
 
 #include "npy.h"
 
+/* CMPLX de C11 manque à certaines bibliothèques avec Clang. */
+static double complex cplx(double re, double im) { return re + im * I; }
+
 enum { NX = 96, NY = 64, STEPS = 200 };
 static const double DT = 0.2;
 
@@ -45,7 +48,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i < NX - 1; ++i) {
       double x = (double)(i - 24), y = (double)(j - 32);
       double g = exp(-(x * x + y * y) / 72.0);
-      AT(a, i, j) = CMPLX(g * cos(x), g * sin(x));
+      AT(a, i, j) = cplx(g * cos(x), g * sin(x));
       n = n + norm2(AT(a, i, j));
     }
   double k = 1.0 / sqrt(n);
@@ -56,11 +59,11 @@ int main(int argc, char **argv) {
   norms[0] = norm(a);
   for (int m = 0; m < NX * NY; ++m)
     b[m] = a[m];
-  advance(b, a, v, CMPLX(0.0, -DT));
+  advance(b, a, v, cplx(0.0, -DT));
 
   double complex *old = a, *psi = b;
   for (int s = 1; s < STEPS; ++s) {
-    advance(old, psi, v, CMPLX(0.0, -2.0 * DT));
+    advance(old, psi, v, cplx(0.0, -2.0 * DT));
     double complex *t = old;
     old = psi;
     psi = t;
