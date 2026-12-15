@@ -77,6 +77,8 @@ struct Options {
   int Checks = -1;
   /// `-f[no-]unroll-and-jam`: -1 follows the optimisation level.
   int UnrollAndJam = -1;
+  /// `-ftile`: cache blocking of loop nests (lib/HIR/Tile.cpp).
+  bool Tile = false;
   /// `-l`, `-L` and the objects and archives named on the command line:
   /// given to the linker after the objects of the program, in this order.
   std::vector<std::string> LinkArgs;
@@ -209,6 +211,9 @@ const char *const Usage =
     "  -f[no-]unroll-and-jam  fuse two passes of the outer loop of a pair in\n"
     "                      the inner one, where they write the same\n"
     "                      elements (default: at -O3)\n"
+    "  -f[no-]tile         cut into tiles the loop nests that read a block\n"
+    "                      of an array again and again, as a product of\n"
+    "                      matrices does (experimental; default: off)\n"
     "  -fthreads-min=<n>   fewest iterations that are worth threads, for\n"
     "                      the simplest body; a body that costs more needs\n"
     "                      fewer (default: 1000)\n"
@@ -306,6 +311,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.CG.Threads = A == "-fthreads";
     } else if (A == "-funroll-and-jam" || A == "-fno-unroll-and-jam") {
       O.UnrollAndJam = A == "-funroll-and-jam";
+    } else if (A == "-ftile" || A == "-fno-tile") {
+      O.Tile = A == "-ftile";
     } else if (A.consume_front("-fthreads-min=")) {
       if (A.getAsInteger(10, O.CG.ThreadsMin) || O.CG.ThreadsMin == 0)
         return Fail("-fthreads-min= takes a positive number");
@@ -1136,8 +1143,9 @@ int compile(Options O, const char *Argv0) {
   hir::Module HIR;
   if (!Diags.hasErrors()) {
     HIR = lowerToHIR(TU, Ctx, O.Lower);
-    if (monomorphize(HIR, Ctx, Diags) && hir::elaborate(HIR, Ctx, Diags))
-      hir::analyzeEffects(HIR, Diags);
+    if (monomorphize(HIR, Ctx, Diags) && hir::elaborate(HIR, Ctx, Diags) &&
+        hir::analyzeEffects(HIR, Diags) && O.Tile && !Diags.hasErrors())
+      hir::tileLoops(HIR, Ctx, O.CG.Threads);
   }
   if (O.Verify)
     return verifyDiagnostics(SM, Diags);
@@ -1534,7 +1542,7 @@ public:
        << O.Prelude << O.WarnTemporary << O.WarnArrayCopy << O.Lower.Checks
        << O.Lower.CheckAlias << O.Lower.Asserts << O.CG.FPContract
        << O.CG.DebugInfo << O.CG.NoAlias << O.CG.Threads << O.CG.UnrollAndJam
-       << O.CG.CoreDump << ' ' << O.CG.ThreadsMin << '\n';
+       << O.CG.CoreDump << O.Tile << ' ' << O.CG.ThreadsMin << '\n';
   }
 
   int run() {

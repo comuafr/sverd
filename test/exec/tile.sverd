@@ -1,0 +1,76 @@
+// `-ftile` (plan §7, M7): the nest of a product of matrices is cut into
+// tiles. Each element is still computed in the order of the source, so
+// the result is the same bit for bit, whatever the extents are next to the
+// tiles (256 by 64 for `f64`).
+//
+// RUN: %sverdc -O3 -ftile %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 -ftile -fthreads %s -o %t.t && env OMP_NUM_THREADS=3 %t.t | %FileCheck %s
+// RUN: %sverdc -O0 -fno-checks -ftile %s -o %t.0 && %t.0 | %FileCheck %s
+// RUN: %sverdc -O3 %s -o %t.n && %t.n | %FileCheck %s
+
+fn gemm<T>(a: View<T, 2>, b: View<T, 2>, c: View<mut T, 2>) where T: Numeric {
+  for j in 0..c.extent(1), k in 0..a.extent(1), i in 0..c.extent(0) {
+    c[i, j] += a[i, k] * b[k, j];
+  }
+}
+
+// Inclusive ranges that do not start at zero, and a `parallel for`.
+fn inner(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+  parallel for j in 1..c.extent(1) - 1 {
+    for k in 2..=a.extent(1) - 2 {
+      for i in 1..=c.extent(0) - 3 { c[i, j] += a[i, k] * b[k, j]; }
+    }
+  }
+}
+
+// Not tiled: each element reads the one before, which a tile would
+// have finished too early.
+fn chain(a: View<f64, 2>, c: View<mut f64, 2>) {
+  for j in 0..c.extent(1), k in 0..a.extent(1), i in 1..c.extent(0) {
+    c[i, j] = c[i - 1, j] * 0.5 + a[i, k];
+  }
+}
+
+fn run(n: isize, m: isize, p: isize) {
+  let mut a = Array::<f64, 2>::new(n, m);
+  let mut b = Array::<f64, 2>::new(m, p);
+  let mut c = Array::<f64, 2>::new(n, p);
+  let mut d = Array::<f64, 2>::new(n, p);
+  let mut e = Array::<f64, 2>::new(n, p);
+  for j in 0..m, i in 0..n { a[i, j] = ((i * 7 + j * 3) % 11) as f64 * 0.1 - 0.5; }
+  for j in 0..p, i in 0..m { b[i, j] = ((i + j * 5) % 13) as f64 * 0.3; }
+  gemm(a.view(), b.view(), c.view_mut());
+  inner(a.view(), b.view(), d.view_mut());
+  chain(a.view(), e.view_mut());
+  // The same sums, element by element, in the order of the source.
+  let mut worst = 0.0;
+  for j in 0..p, i in 0..n {
+    let mut s = 0.0;
+    for k in 0..m { s += a[i, k] * b[k, j]; }
+    worst = max(worst, abs(s - c[i, j]));
+  }
+  println($"{n} {m} {p}: {worst < 1.0e-9} {sum(c):F3} {sum(d):F3} {sum(e):F3}");
+}
+
+fn main() -> i32 {
+  // CHECK: 3 4 2: true 0.630 0.000 -0.800
+  run(3, 4, 2);
+  // CHECK: 256 64 5: true 3.510 0.000 3.192
+  run(256, 64, 5);
+  // CHECK: 257 65 7: true 1.380 -2.790 -2.591
+  run(257, 65, 7);
+  // CHECK: 700 150 3: true 2.940 -1.380 2.515
+  run(700, 150, 3);
+  // CHECK: 0 5 2: true 0.000 0.000 0.000
+  run(0, 5, 2);
+
+  let mut x = Array::<complex<f32>, 2>::new(300, 70);
+  let mut y = Array::<complex<f32>, 2>::new(70, 3);
+  let mut z = Array::<complex<f32>, 2>::new(300, 3);
+  for j in 0..70, i in 0..300 { x[i, j] = complex((i % 5) as f32, (j % 3) as f32); }
+  for j in 0..3, i in 0..70 { y[i, j] = complex(1.0 as f32, (i % 2) as f32); }
+  gemm(x.view(), y.view(), z.view_mut());
+  // CHECK: 95400+125100i
+  println($"{sum(z)}");
+  return 0;
+}

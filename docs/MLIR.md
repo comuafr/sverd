@@ -31,3 +31,13 @@ Critère C de M-1 : écrit à la main, `dgemm` avec tuilage, empaquetage et bloc
 
 - A, B, ou rien pour l'instant.
 - Si A : tuilage décidé par le compilateur seul (modèle de coût, extents souvent inconnus à la compilation), ou aussi demandé par le programme (un attribut sur la boucle, à la manière de `reduce`).
+
+## Suite (2026-12-15) : la voie A est commencée
+
+L'auteur ayant dit de continuer M7, la voie A est commencée derrière `-ftile` (D92, `lib/HIR/Tile.cpp`), éteinte par défaut.
+
+- Ce qui est tuilé : un nid parfait d'au moins trois boucles (sous la boucle partagée d'un `parallel for` avec `-fthreads`), à pas 1, aux bornes calculables avant le nid, dont le corps ne fait que calculer sur des éléments sans contrôle debug, et qui lit un bloc d'au moins deux dimensions dont aucun indice n'est la variable de la première boucle. Les boucles de ce bloc sont coupées : 64 itérations, et pour la plus interne 2048 octets d'éléments.
+- Légalité : deux itérations ne changent d'ordre que si elles sont dans deux tuiles d'une boucle tuilée `t` et diffèrent par une boucle `f` avant elle. Elles touchent le même élément écrit seulement si elles ont les mêmes valeurs de la clé du tableau (les variables qui indicent tous ses accès, avec le même décalage). Donc : aucun tableau écrit n'a `t` et `f` toutes deux hors de sa clé. Un produit de matrices passe (`c[i, j]`, clé `i` et `j`) ; `c[i, j] = c[i - 1, j] + ...` est refusé (pas de clé en `i`).
+- Vérifié : résultats identiques au bit près avec et sans l'option (`test/exec/tile.sverd`), boucle interne toujours vectorisée (FMA sur `zmm` pour znver4).
+- Constat à l'assembleur : dans le nid tuilé, LLVM ne fait plus l'*unroll-and-jam* que CodeGen demande sur la paire interne (une diffusion par passe au lieu de deux passes fondues). La cause n'est pas trouvée. Tant que c'est le cas, une matrice qui tient en cache perd avec `-ftile` ce que D54 avait gagné.
+- Non mesuré : le gain hors cache, les tailles de tuiles. Pas d'empaquetage : les colonnes du bloc de `a` restent à leur place.

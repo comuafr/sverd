@@ -1,0 +1,97 @@
+// `-ftile` (plan §7, M7): a perfect nest that reads a block of an array at
+// each turn of a loop around it is cut into tiles, the loops over the
+// tiles around the nest. Legal without a dependence analysis when every
+// array written has, as a subscript of all its accesses, the variable of
+// each tiled loop or those of all the loops before it.
+// RUN: %sverdc --emit-hir -O3 -ftile %s | %FileCheck %s
+// RUN: %sverdc --emit-hir -O3 -ftile -fthreads %s | %FileCheck %s --check-prefix=THR
+// RUN: %sverdc --emit-hir -O3 %s | %FileCheck %s --check-prefix=OFF
+// With the debug checks a nest is left alone: a panic would come at another
+// iteration.
+// RUN: %sverdc --emit-hir -O0 -ftile %s | %FileCheck %s --check-prefix=OFF
+
+// OFF-NOT: for tile#
+
+// CHECK-LABEL: fn {{.*}}gemm
+// CHECK: let tile.hi#[[KH:[0-9]+]]: isize = extent(copy a, 1isize);
+// CHECK: let tile.hi#[[IH:[0-9]+]]: isize = extent(copy c, 0isize);
+// CHECK: for tile#[[KT:[0-9]+]] in 0isize..copy tile.hi#[[KH]] step 64isize {
+// CHECK:   let tile.end#[[KE:[0-9]+]]: isize = (((copy tile.hi#[[KH]] - copy tile#[[KT]]) > 64isize) ? (copy tile#[[KT]] + 64isize) : copy tile.hi#[[KH]]);
+// CHECK:   for tile#[[IT:[0-9]+]] in 0isize..copy tile.hi#[[IH]] step 256isize {
+// CHECK:     let tile.end#[[IE:[0-9]+]]: isize = (((copy tile.hi#[[IH]] - copy tile#[[IT]]) > 256isize) ? (copy tile#[[IT]] + 256isize) : copy tile.hi#[[IH]]);
+// CHECK:     for j in 0isize..extent(copy c, 1isize) step 1isize {
+// CHECK:       for k in copy tile#[[KT]]..copy tile.end#[[KE]] step 1isize {
+// CHECK:         for i in copy tile#[[IT]]..copy tile.end#[[IE]] step 1isize {
+pub fn gemm(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+  for j in 0..c.extent(1), k in 0..a.extent(1), i in 0..c.extent(0) {
+    c[i, j] += a[i, k] * b[k, j];
+  }
+}
+
+// Elements of four bytes: twice as many in a tile. An inclusive range.
+// CHECK-LABEL: fn {{.*}}single
+// CHECK: for tile#{{[0-9]+}} in 1isize..=copy tile.hi#{{[0-9]+}} step 64isize {
+// CHECK:   let tile.end#{{[0-9]+}}: isize = (((copy tile.hi#{{[0-9]+}} - copy tile#{{[0-9]+}}) >= 64isize) ? (copy tile#{{[0-9]+}} + 63isize) : copy tile.hi#{{[0-9]+}});
+// CHECK:   for tile#{{[0-9]+}} in 0isize..copy tile.hi#{{[0-9]+}} step 512isize {
+pub fn single(n: isize, a: View<f32, 2>, b: View<f32, 2>, c: View<mut f32, 2>) {
+  for j in 0..c.extent(1), k in 1..=n, i in 0..c.extent(0) {
+    c[i, j] += a[i, k] * b[k, j];
+  }
+}
+
+// With threads the loop that is shared out stays the outermost: two loops
+// are left under it, and nothing is read again under one of them only.
+// THR-LABEL: fn {{.*}}shared
+// THR-NOT: for tile#
+// THR-LABEL: fn {{.*}}chain
+// CHECK-LABEL: fn {{.*}}shared
+// CHECK: for tile#
+// CHECK: parallel for j in
+pub fn shared(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+  parallel for j in 0..c.extent(1) {
+    for k in 0..a.extent(1) {
+      for i in 0..c.extent(0) { c[i, j] += a[i, k] * b[k, j]; }
+    }
+  }
+}
+
+// An element that reads the one before it: a tile would have finished
+// the first one too early.
+// CHECK-LABEL: fn {{.*}}chain
+// CHECK-NOT: for tile#
+pub fn chain(a: View<f64, 2>, c: View<mut f64, 2>) {
+  for j in 0..c.extent(1), k in 0..a.extent(1), i in 1..c.extent(0) {
+    c[i, j] = c[i - 1, j] * 0.5 + a[i, k];
+  }
+}
+
+// Two loops, a sweep over a grid, a call in the body, an array that may
+// alias another: left as they are.
+// CHECK-LABEL: fn {{.*}}matvec
+// CHECK-NOT: for tile#
+pub fn matvec(a: View<f64, 2>, x: View<f64, 1>, y: View<mut f64, 1>) {
+  for j in 0..a.extent(1), i in 0..a.extent(0) { y[i] += a[i, j] * x[j]; }
+}
+// CHECK-LABEL: fn {{.*}}sweep
+// CHECK-NOT: for tile#
+pub fn sweep(a: View<f64, 3>, b: View<mut f64, 3>) {
+  for k in 1..a.extent(2) - 1, j in 1..a.extent(1) - 1, i in 1..a.extent(0) - 1 {
+    b[i, j, k] = a[i - 1, j, k] + a[i + 1, j, k] + a[i, j - 1, k] + a[i, j, k + 1];
+  }
+}
+fn scale(x: f64) -> f64 { return x * 2.0; }
+// CHECK-LABEL: fn {{.*}}called
+// CHECK-NOT: for tile#
+pub fn called(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+  for j in 0..c.extent(1), k in 0..a.extent(1), i in 0..c.extent(0) {
+    c[i, j] += scale(a[i, k]) * b[k, j];
+  }
+}
+// CHECK-LABEL: fn {{.*}}aliased
+// CHECK-NOT: for tile#
+pub fn aliased([[may_alias]] a: View<f64, 2>, b: View<f64, 2>, [[may_alias]] c: View<mut f64, 2>) {
+  for j in 0..c.extent(1), k in 0..a.extent(1), i in 0..c.extent(0) {
+    c[i, j] += a[i, k] * b[k, j];
+  }
+}
+fn main() -> i32 { return 0; }

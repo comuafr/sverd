@@ -944,6 +944,12 @@ std::optional<ConstValue> evaluate(const Function &F, DiagnosticEngine &Diags,
 /// after an error.
 bool analyzeEffects(Module &M, DiagnosticEngine &Diags);
 
+/// Cache blocking (`-ftile`, plan §7): tiles the perfect nests that read a
+/// block of an array at each turn of a loop around it (lib/HIR/Tile.cpp).
+/// With \p Threads, the loop of a `parallel for` that is shared out stays
+/// the outermost.
+void tileLoops(Module &M, ASTContext &Ctx, bool Threads);
+
 /// Prints the module in a stable textual form (`sverdc --emit-hir`).
 void print(const Module &M, llvm::raw_ostream &OS);
 
