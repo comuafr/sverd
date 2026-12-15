@@ -2535,10 +2535,12 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Fait** :
 - Poussé les quatre commits en attente (correctif du test `linalg` sur ARM, M9 au plan, threads, étude) après la suite complète verte sur `1301ef6` ; la CI est verte sur `7a7cc4e`, les deux jobs.
 - Voie A de l'étude, derrière `-ftile` (D92, éteint par défaut) : `lib/HIR/Tile.cpp` coupe en tuiles le nid parfait qui relit un bloc d'un tableau sous une boucle autour (produit de matrices), avec une règle de légalité sans analyse de dépendances. Tests : `test/hir/tile.sverd` (ce qui est tuilé, ce qui ne l'est pas : chaîne `c[i - 1, j]`, deux boucles, balayage d'une grille, appel, `[[may_alias]]`, threads, contrôles debug), `test/exec/tile.sverd` (mêmes résultats avec et sans, bornes inclusives, extents à côté des tailles de tuiles, zéro itération).
+- *Unroll-and-jam* gardé dans les tuiles : une première version bornait chaque tuile par un `min`, et LLVM refusait alors la fusion de D54 (lu à l'assembleur). Cause trouvée par essai : son analyse de dépendances veut des tuiles de longueur constante. La boucle la plus interne a donc des tuiles fixes et un second nid pour le reste ; à l'assembleur les deux nids ont les passes fondues.
 - Plan : D92, M7, §13 point 69 ; `docs/MLIR.md` complété ; `CLAUDE.md`, `README.md`.
 
 **Écarts** :
 - L'auteur n'a pas choisi entre les voies de l'étude : « continue M7 » a été lu comme un accord sur la proposition (voie A). D92 est à confirmer.
 - Aucun temps mesuré : l'option est éteinte par défaut et ses tailles de tuiles ne sont pas réglées.
-- Dans le nid tuilé, LLVM ne fait plus l'*unroll-and-jam* de D54 ; cause non trouvée. Avec `-ftile`, un produit de matrices qui tient en cache est donc probablement plus lent.
+- Une boucle interne à borne inclusive (`..=`) garde des tuiles bornées par un `min`, où LLVM ne fait pas l'*unroll-and-jam*.
+- Le second nid partage le corps du premier (les mêmes nœuds du HIR, les mêmes variables) : rien d'autre dans le compilateur ne fait cela après la monomorphisation.
 - Pas d'échange ni de fusion de boucles ; pas d'empaquetage.

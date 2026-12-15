@@ -15,13 +15,21 @@
 // CHECK-LABEL: fn {{.*}}gemm
 // CHECK: let tile.hi#[[KH:[0-9]+]]: isize = extent(copy a, 1isize);
 // CHECK: let tile.hi#[[IH:[0-9]+]]: isize = extent(copy c, 0isize);
+// CHECK: let tile.lo: isize = 0isize;
+// CHECK: let tile.full: isize = (copy tile.lo + (((copy tile.hi#[[IH]] - copy tile.lo) / 256isize) * 256isize));
 // CHECK: for tile#[[KT:[0-9]+]] in 0isize..copy tile.hi#[[KH]] step 64isize {
 // CHECK:   let tile.end#[[KE:[0-9]+]]: isize = (((copy tile.hi#[[KH]] - copy tile#[[KT]]) > 64isize) ? (copy tile#[[KT]] + 64isize) : copy tile.hi#[[KH]]);
-// CHECK:   for tile#[[IT:[0-9]+]] in 0isize..copy tile.hi#[[IH]] step 256isize {
-// CHECK:     let tile.end#[[IE:[0-9]+]]: isize = (((copy tile.hi#[[IH]] - copy tile#[[IT]]) > 256isize) ? (copy tile#[[IT]] + 256isize) : copy tile.hi#[[IH]]);
+//
+// The innermost loop: tiles of one length, which lets LLVM fuse two passes
+// of `k` in them (unroll-and-jam), and a second nest for what is left.
+// CHECK:   for tile#[[IT:[0-9]+]] in copy tile.lo..copy tile.full step 256isize {
+// CHECK:     let tile.end#[[IE:[0-9]+]]: isize = (copy tile#[[IT]] + 256isize);
 // CHECK:     for j in 0isize..extent(copy c, 1isize) step 1isize {
 // CHECK:       for k in copy tile#[[KT]]..copy tile.end#[[KE]] step 1isize {
 // CHECK:         for i in copy tile#[[IT]]..copy tile.end#[[IE]] step 1isize {
+// CHECK:   for j in 0isize..extent(copy c, 1isize) step 1isize {
+// CHECK:     for k in copy tile#[[KT]]..copy tile.end#[[KE]] step 1isize {
+// CHECK:       for i in copy tile.full..copy tile.hi#[[IH]] step 1isize {
 pub fn gemm(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
   for j in 0..c.extent(1), k in 0..a.extent(1), i in 0..c.extent(0) {
     c[i, j] += a[i, k] * b[k, j];
@@ -32,7 +40,7 @@ pub fn gemm(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
 // CHECK-LABEL: fn {{.*}}single
 // CHECK: for tile#{{[0-9]+}} in 1isize..=copy tile.hi#{{[0-9]+}} step 64isize {
 // CHECK:   let tile.end#{{[0-9]+}}: isize = (((copy tile.hi#{{[0-9]+}} - copy tile#{{[0-9]+}}) >= 64isize) ? (copy tile#{{[0-9]+}} + 63isize) : copy tile.hi#{{[0-9]+}});
-// CHECK:   for tile#{{[0-9]+}} in 0isize..copy tile.hi#{{[0-9]+}} step 512isize {
+// CHECK:   for tile#{{[0-9]+}} in copy tile.lo..copy tile.full step 512isize {
 pub fn single(n: isize, a: View<f32, 2>, b: View<f32, 2>, c: View<mut f32, 2>) {
   for j in 0..c.extent(1), k in 1..=n, i in 0..c.extent(0) {
     c[i, j] += a[i, k] * b[k, j];

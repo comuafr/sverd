@@ -4,6 +4,7 @@
 // tiles (256 by 64 for `f64`).
 //
 // RUN: %sverdc -O3 -ftile %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 -g -ftile -march=znver4 -S %s -o %t.s
 // RUN: %sverdc -O2 -ftile -fthreads %s -o %t.t && env OMP_NUM_THREADS=3 %t.t | %FileCheck %s
 // RUN: %sverdc -O0 -fno-checks -ftile %s -o %t.0 && %t.0 | %FileCheck %s
 // RUN: %sverdc -O3 %s -o %t.n && %t.n | %FileCheck %s

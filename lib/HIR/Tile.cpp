@@ -353,47 +353,102 @@ class Tiler {
     // The bounds of the tiled loops, once, ahead of the nest; then a loop
     // over the tiles of each, around the nest, and each loop inside its
     // tile.
+    //
+    // The innermost loop has tiles of one length, and what is left after
+    // the last whole one is done by a second nest, the same but for that
+    // loop: LLVM proves that two tiles have no element in common only
+    // when it knows their length, and without it refuses to fuse two
+    // passes of the loop around (unroll-and-jam, D54).
     Stmt *Body = Nest[0];
     std::vector<Stmt *> Lets;
     std::vector<ForStmt *> TileLoops;
     std::vector<Stmt *> Ends;
+    Local *RestLo = nullptr, *RestHi = nullptr;
     for (size_t T : Tiled) {
       ForStmt *L = Nest[T];
       SourceLoc Loc = L->Loc;
-      uint64_t Size = T + 1 == Nest.size()
-                          ? std::max<uint64_t>(InnerTileBytes / ElemBytes, 16)
-                          : OuterTile;
-      Local *Hi = makeLocal("tile.hi", ISize);
-      Lets.push_back(Ctx.make<LetStmt>(Hi, L->Hi, Loc));
-      Local *Tv = makeLocal("tile", ISize);
+      bool Last = T + 1 == Nest.size();
+      uint64_t Size =
+          Last ? std::max<uint64_t>(InnerTileBytes / ElemBytes, 16) : OuterTile;
       auto Lit = [&](uint64_t V) {
         return Ctx.make<IntLitExpr>(V, ISize, Loc);
       };
-      TileLoops.push_back(Ctx.make<ForStmt>(Tv, L->Lo, read(Hi, Loc), Lit(Size),
-                                            L->Inclusive, nullptr, Loc));
-      // `tile..min(tile + size, hi)`, or `tile..=min(tile + size - 1, hi)`;
-      // the sum is only made when it is under `hi`.
-      Expr *Left = Ctx.make<BinaryExpr>(BinaryOp::Sub, read(Hi, Loc),
-                                        read(Tv, Loc), ISize, Loc);
-      Expr *More =
-          Ctx.make<BinaryExpr>(L->Inclusive ? BinaryOp::Ge : BinaryOp::Gt, Left,
-                               Lit(Size), Ctx.getBool(), Loc);
-      Expr *End =
-          Ctx.make<BinaryExpr>(BinaryOp::Add, read(Tv, Loc),
-                               Lit(L->Inclusive ? Size - 1 : Size), ISize, Loc);
-      // The end of the tile is computed once a tile, not once a turn of
-      // the loops between: the loop inside keeps bounds as plain as it had.
+      auto Bin = [&](BinaryOp Op, Expr *A, Expr *B) {
+        return Ctx.make<BinaryExpr>(Op, A, B, ISize, Loc);
+      };
+      Local *Hi = makeLocal("tile.hi", ISize);
+      Lets.push_back(Ctx.make<LetStmt>(Hi, L->Hi, Loc));
+      Local *Tv = makeLocal("tile", ISize);
       Local *EndV = makeLocal("tile.end", ISize);
-      Ends.push_back(Ctx.make<LetStmt>(
-          EndV, Ctx.make<SelectExpr>(More, End, read(Hi, Loc), Loc), Loc));
+      if (Last && !L->Inclusive) {
+        // `lo + (hi - lo) / size * size`: where the whole tiles end.
+        Local *Lo = makeLocal("tile.lo", ISize);
+        Lets.push_back(Ctx.make<LetStmt>(Lo, L->Lo, Loc));
+        Local *Full = makeLocal("tile.full", ISize);
+        Expr *Len = Bin(BinaryOp::Sub, read(Hi, Loc), read(Lo, Loc));
+        Lets.push_back(Ctx.make<LetStmt>(
+            Full,
+            Bin(BinaryOp::Add, read(Lo, Loc),
+                Bin(BinaryOp::Mul, Bin(BinaryOp::Div, Len, Lit(Size)),
+                    Lit(Size))),
+            Loc));
+        TileLoops.push_back(Ctx.make<ForStmt>(Tv, read(Lo, Loc),
+                                              read(Full, Loc), Lit(Size), false,
+                                              nullptr, Loc));
+        Ends.push_back(Ctx.make<LetStmt>(
+            EndV, Bin(BinaryOp::Add, read(Tv, Loc), Lit(Size)), Loc));
+        RestLo = Full;
+        RestHi = Hi;
+      } else {
+        TileLoops.push_back(Ctx.make<ForStmt>(
+            Tv, L->Lo, read(Hi, Loc), Lit(Size), L->Inclusive, nullptr, Loc));
+        // `tile..min(tile + size, hi)`, or
+        // `tile..=min(tile + size - 1, hi)`; the sum is only made when it
+        // is under `hi`. Computed once a tile, not once a turn of the
+        // loops between: the loop inside keeps bounds as plain as it had.
+        Expr *Left = Bin(BinaryOp::Sub, read(Hi, Loc), read(Tv, Loc));
+        Expr *More =
+            Ctx.make<BinaryExpr>(L->Inclusive ? BinaryOp::Ge : BinaryOp::Gt,
+                                 Left, Lit(Size), Ctx.getBool(), Loc);
+        Expr *End = Bin(BinaryOp::Add, read(Tv, Loc),
+                        Lit(L->Inclusive ? Size - 1 : Size));
+        Ends.push_back(Ctx.make<LetStmt>(
+            EndV, Ctx.make<SelectExpr>(More, End, read(Hi, Loc), Loc), Loc));
+      }
       L->Lo = read(Tv, Loc);
       L->Hi = read(EndV, Loc);
+    }
+    // The nest for what the whole tiles of the innermost loop leave: new
+    // loops on the same variables and the same body.
+    Stmt *Rest = nullptr;
+    if (RestLo) {
+      BlockStmt *Shared = Nest.back()->Body;
+      for (size_t I = Nest.size(); I-- != 0;) {
+        ForStmt *O = Nest[I];
+        bool Last = I + 1 == Nest.size();
+        auto *N = Ctx.make<ForStmt>(
+            O->Var, Last ? read(RestLo, O->Loc) : O->Lo,
+            Last ? read(RestHi, O->Loc) : O->Hi, O->Step, O->Inclusive,
+            Last ? Shared
+                 : Ctx.make<BlockStmt>(std::vector<Stmt *>{Rest}, O->Loc),
+            O->Loc);
+        N->Parallel = O->Parallel;
+        Rest = N;
+      }
     }
     for (size_t I = TileLoops.size(); I-- != 0;) {
       ForStmt *TL = TileLoops[I];
       TL->Body =
           Ctx.make<BlockStmt>(std::vector<Stmt *>{Ends[I], Body}, TL->Loc);
       Body = TL;
+      // After the loop over the whole tiles of the innermost loop, in the
+      // tile of the loop around.
+      if (Rest && I + 1 == TileLoops.size() && I != 0) {
+        TileLoops[I - 1]->Body = Ctx.make<BlockStmt>(
+            std::vector<Stmt *>{Ends[I - 1], Body, Rest}, TL->Loc);
+        Body = TileLoops[I - 1];
+        --I;
+      }
     }
     Lets.push_back(Body);
     if (Begin == 0) {
