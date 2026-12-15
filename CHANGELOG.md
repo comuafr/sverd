@@ -2183,3 +2183,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - §3.9. Tests : `test/exec/requirement-call-generic.sverd`, `requirement-call-method.sverd`, `test/modules/requirement-call-module*.sverd`, torture `execute/` des deux premiers et `modules/requirement-call-module`.
 
 **Écarts** : `p.fold::<i32>(7)` n'existe pas : la grammaire n'a d'arguments de type écrits sur aucun appel en méthode.
+
+### Tour 128 : un concept à plusieurs paramètres dans la déclaration d'un concept (D67)
+
+**Demandé** : finir M3 (suite).
+
+**Fait** :
+- `concept Ring<T> requires Mul<T, T>, Scaled<T, f64>` : un concept à plusieurs paramètres parmi ceux qu'un concept requiert, y compris à travers un autre concept (`Field` requiert `Ring`) ; `where R: Ring` donne `mul`, `scale` et `R::Out`.
+- `type Vec: Scaled<f64>, Mul<T>;` : un tel concept demandé d'un type associé, vérifié sur le type que donne l'`impl`.
+- Les concepts sont déclarés dans l'ordre où ils se requièrent, plus dans celui du fichier ; la fermeture des concepts requis tient compte du type contraint (`Sema::requiredOf`, `boundOf`).
+- §3.9. Tests : `test/exec/concept-requires-several.sverd`, `concept-assoc-bound-several.sverd`, `test/sema/concept-several-in-concept.sverd`, torture `execute/` des deux ; adaptés : `test/sema/concept-params.sverd` (deux refus devenus des erreurs de nombre d'arguments), `test/parse/errors.sverd` (un cas retiré : `type S: Zero<T>` est maintenant une erreur de `Sema`).
+
+**Écarts** : aucun sur ces deux points. Restent de D67 : un paramètre d'`impl` qui n'est que dans les arguments, l'appel direct d'une exigence sur un type connu et `Mat::Out`.

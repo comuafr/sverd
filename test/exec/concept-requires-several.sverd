@@ -1,0 +1,24 @@
+// A concept of several parameters among those a concept requires (plan
+// §3.9, D67): `requires Mul<T, T>`, also through another concept.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// CHECK: 9 6 1.33333
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Ring<T> requires Mul<T, T>, Scaled<T, f64> { fn unit() -> T; }
+concept Mul<T, Rhs> { type Out; fn mul(a: &T, b: &Rhs) -> T::Out; }
+concept Scaled<T, K> { fn scale(a: &T, k: K) -> T; }
+concept Field<T> requires Ring<T> { fn inv(a: &T) -> T; }
+struct M { x: f64 }
+impl Mul<M, M> for M { type Out = M; fn mul(a: &M, b: &M) -> M { return M { x: a.x * b.x }; } }
+impl Scaled<M, f64> for M { fn scale(a: &M, k: f64) -> M { return M { x: a.x * k }; } }
+impl Ring<M> for M { fn unit() -> M { return M { x: 1.0 }; } }
+impl Field<M> for M { fn inv(a: &M) -> M { return M { x: 1.0 / a.x }; } }
+fn sq<R>(a: &R) -> R::Out where R: Ring { return mul(a, a); }
+fn twice<R>(a: &R) -> R where R: Ring { let u = R::unit(); return scale(a, 2.0); }
+fn f<F>(a: &F) -> F where F: Field { let i = inv(a); let s = scale(&i, 4.0); return s; }
+fn main() -> i32 {
+  let m = M { x: 3.0 };
+  unsafe { printf("%g %g %g\n", sq(&m).x, twice(&m).x, f(&m).x); }
+  return 0;
+}

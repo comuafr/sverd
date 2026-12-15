@@ -236,7 +236,7 @@ void Sema::ensureAssocSlots(Type *T) {
   for (const ConceptDecl::Associated::Bound &B :
        A->getConcept()->AssocTypes[A->getIndex()].Bounds)
     if (B.Concept)
-      conceptClosure(B.Concept, Of, Copy);
+      conceptClosure(boundOf(A->getConcept(), B, A->getBase()), Of, Copy, A);
   for (ConceptDecl *E : Of)
     makeSlots(Root, A, E, A->getConcept()->AssocTypes[A->getIndex()].Loc);
 }
@@ -255,7 +255,8 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
     for (const ConceptDecl::Associated::Bound &B :
          BA->getConcept()->AssocTypes[BA->getIndex()].Bounds)
       if (B.Concept)
-        conceptClosure(B.Concept, All, Ignored);
+        conceptClosure(boundOf(BA->getConcept(), B, BA->getBase()), All,
+                       Ignored, BA);
     AssocType *Found = nullptr;
     const ConceptDecl *In = nullptr;
     for (ConceptDecl *C : All)
@@ -326,9 +327,9 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
   std::vector<ConceptDecl *> All;
   bool Ignored = false;
   if (CurConcept && CurConcept->Generics[0].Ty == TP)
-    conceptClosure(CurConcept, All, Ignored);
+    conceptClosure(CurConcept, All, Ignored, TP);
   for (const ConstraintEnv::Bound &B : Env.concepts(TP))
-    conceptClosure(B.Concept, All, Ignored);
+    conceptClosure(B.Concept, All, Ignored, TP);
   AssocType *Found = nullptr;
   const ConceptDecl *In = nullptr;
   for (ConceptDecl *C : All)
@@ -5622,10 +5623,33 @@ void Sema::declareConcepts(TranslationUnit &TU) {
     declareGenerics(C->Generics, Unsupported);
     C->Unsupported = Unsupported;
   }
-  for (ConceptDecl *C : TU.Concepts) {
+  // A concept of several parameters that another requires is declared
+  // first: `requires Mul<T, T>` names one of its instances (D67).
+  std::vector<ConceptDecl *> Order;
+  {
+    std::set<ConceptDecl *> Seen;
+    auto Place = [&](auto &&Self, ConceptDecl *C) -> void {
+      if (!Seen.insert(C).second)
+        return;
+      ModuleScope InModule(*this, C->Module);
+      for (const ConceptDecl::Required &R : C->Requires)
+        if (ConceptDecl *Named = findConcept(R.Name, R.Loc);
+            Named && Named->takesArgs() &&
+            llvm::is_contained(TU.Concepts, Named))
+          Self(Self, Named);
+      Order.push_back(C);
+    };
+    for (ConceptDecl *C : TU.Concepts)
+      Place(Place, C);
+  }
+  for (ConceptDecl *C : Order) {
     ModuleScope InModule(*this, C->Module);
     if (C->Unsupported)
       continue;
+    struct MarkDeclared {
+      ConceptDecl *C;
+      ~MarkDeclared() { C->Declared = true; }
+    } Mark{C};
     enterGenerics(C->Generics);
     CurConcept = C;
     llvm::StringRef Self = C->Generics[0].Name;
@@ -5640,21 +5664,30 @@ void Sema::declareConcepts(TranslationUnit &TU) {
           break;
         }
     for (ConceptDecl::Required &R : C->Requires) {
-      if (R.Args.size() != 1 || R.Args[0]->K != TypeRepr::Named ||
-          R.Args[0]->Name != Self) {
+      ConceptDecl *Several = findConcept(R.Name, R.Loc);
+      if (Several && !Several->takesArgs())
+        Several = nullptr;
+      if (Several && !R.Args.empty() && R.Args[0]->K == TypeRepr::Named &&
+          R.Args[0]->Name == Self) {
+        // `requires Mul<T, T>`: the concept of one parameter that the
+        // other arguments name (D67), declared before this one.
+        TypeRepr Named(TypeRepr::Instance, R.Loc);
+        Named.Name = R.Name;
+        Named.Args = R.Args;
+        if (ConceptDecl *Inst = conceptNamed(&Named, 1, false))
+          R.Concept = Inst;
+        else
+          C->Unsupported = true;
+      } else if (R.Args.size() != 1 || R.Args[0]->K != TypeRepr::Named ||
+                 R.Args[0]->Name != Self) {
         Diags.error(R.Loc, "a required concept applies to the parameter of "
                            "the concept: '" +
-                               R.Name + "<" + Self + ">'");
+                               R.Name + "<" + Self + (Several ? ", ..." : "") +
+                               ">'");
         C->Unsupported = true;
       } else if (R.Name == "Copy") {
         R.IsCopy = true;
-      } else if (ConceptDecl *Named = findConcept(R.Name, R.Loc);
-                 Named && Named->takesArgs()) {
-        Diags.error(R.Loc, "requiring '" + R.Name +
-                               "', a concept of several parameters, is not "
-                               "supported yet");
-        C->Unsupported = true;
-      } else if (Named) {
+      } else if (ConceptDecl *Named = findConcept(R.Name, R.Loc)) {
         R.Concept = Named;
       } else {
         Diags.error(R.Loc, "unknown concept '" + R.Name + "'");
@@ -5797,12 +5830,19 @@ void Sema::declareConcepts(TranslationUnit &TU) {
           C->Unsupported = true;
           continue;
         }
-        if (Named->takesArgs()) {
-          Diags.error(B.Loc, "constraining an associated type with '" + B.Name +
-                                 "', a concept of several parameters, is not "
-                                 "supported yet");
-          C->Unsupported = true;
-          continue;
+        // `type S: Scaled<f64>;`: the concept of one parameter that the
+        // arguments name (D67); they may name the parameter of `C`.
+        if (Named->takesArgs() || !B.Args.empty()) {
+          TypeRepr Written(TypeRepr::Instance, B.Loc);
+          Written.Name = B.Name;
+          Written.Args = B.Args;
+          enterGenerics(C->Generics);
+          Named = conceptNamed(&Written, 0, false);
+          TypeScope.clear();
+          if (!Named) {
+            C->Unsupported = true;
+            continue;
+          }
         }
         std::vector<ConceptDecl *> All;
         bool Copy = false;
@@ -5957,7 +5997,7 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
         std::vector<ConceptDecl *> Asked;
         bool Copy = false;
         for (const ConstraintEnv::Bound &B : Env.concepts(TP))
-          conceptClosure(B.Concept, Asked, Copy);
+          conceptClosure(B.Concept, Asked, Copy, TP);
         if (llvm::is_contained(Asked, C)) {
           Diags.error(I->Loc, "the impl of '" + C->Name + "' for every type " +
                                   quote(I->ForTy) + " cannot require '" +
@@ -6235,15 +6275,41 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
 /// \p C and every concept it requires, each once, and whether one of them
 /// requires `Copy`.
 void Sema::conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
-                          bool &Copy) const {
+                          bool &Copy, Type *Self) const {
   if (llvm::is_contained(Out, C))
     return;
   Out.push_back(C);
   for (const ConceptDecl::Required &R : C->Requires) {
     Copy |= R.IsCopy;
     if (R.Concept)
-      conceptClosure(R.Concept, Out, Copy);
+      conceptClosure(requiredOf(C, R, Self), Out, Copy, Self);
   }
+}
+
+/// The concept that the declaration of an associated type of \p C asks
+/// of it by \p B, for the type \p Self that satisfies \p C: `type S:
+/// Scaled<T>;` is `Scaled<Self>` (D67).
+ConceptDecl *Sema::boundOf(const ConceptDecl *C,
+                           const ConceptDecl::Associated::Bound &B,
+                           Type *Self) const {
+  if (!Self || !B.Concept->GenericOf)
+    return B.Concept;
+  TypeMap Map;
+  Map[C->Generics[0].Ty] = Self;
+  return Ctx.substituteConcept(B.Concept, Map);
+}
+
+/// The concept that \p R, among those \p C requires, asks of the type
+/// \p Self: `requires Mul<T, T>` is `Mul<Self>` (D67). Without \p Self,
+/// as it is written, on the parameter of \p C.
+ConceptDecl *Sema::requiredOf(const ConceptDecl *C,
+                              const ConceptDecl::Required &R,
+                              Type *Self) const {
+  if (!Self || !R.Concept->GenericOf)
+    return R.Concept;
+  TypeMap Map;
+  Map[C->Generics[0].Ty] = Self;
+  return Ctx.substituteConcept(R.Concept, Map);
 }
 
 /// Whether all that the constraints of \p Mine ask, those of \p Req ask
@@ -6272,10 +6338,10 @@ void Sema::bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc) {
   std::vector<ConceptDecl *> Before, All;
   bool Copy = false, Ignored = false;
   for (const ConstraintEnv::Bound &B : Env.concepts(Self))
-    conceptClosure(B.Concept, Before, Ignored);
+    conceptClosure(B.Concept, Before, Ignored, Self);
   Env.addConcept(Self, C, Loc);
   Self->setHasConcept();
-  conceptClosure(C, All, Copy);
+  conceptClosure(C, All, Copy, Self);
   if (Copy && !Self->isCopy()) {
     Self->setCopy();
     GP.CopyLoc = Loc;
@@ -6290,7 +6356,8 @@ void Sema::bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc) {
       bool AlsoCopy = false;
       for (const ConceptDecl::Associated::Bound &B : D->AssocTypes[I].Bounds)
         if (B.Concept)
-          conceptClosure(B.Concept, Of, AlsoCopy);
+          conceptClosure(boundOf(D, B, Self), Of, AlsoCopy,
+                         Ctx.getAssoc(Self, D, I, D->AssocTypes[I].Name));
       for (ConceptDecl *E : Of)
         makeSlots(Self, Ctx.getAssoc(Self, D, I, D->AssocTypes[I].Name), E,
                   Loc);
@@ -6711,7 +6778,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
     std::vector<ConceptDecl *> Has;
     bool Copy = false;
     for (const ConstraintEnv::Bound &B : Env.concepts(TP))
-      conceptClosure(B.Concept, Has, Copy);
+      conceptClosure(B.Concept, Has, Copy, TP);
     if (llvm::is_contained(Has, C))
       return true;
     // Or by the impl of every type, when the parameter has what it asks.
@@ -6740,7 +6807,8 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
     for (const ConceptDecl::Associated::Bound &B :
          AT->getConcept()->AssocTypes[AT->getIndex()].Bounds)
       if (B.Concept)
-        conceptClosure(B.Concept, Has, Copy);
+        conceptClosure(boundOf(AT->getConcept(), B, AT->getBase()), Has, Copy,
+                       AT);
     if (llvm::is_contained(Has, C))
       return true;
     Why = "an associated type satisfies a concept when its declaration says "
@@ -6795,7 +6863,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
                       "type " +
                       quote(X) + " is moved",
                   R.Loc);
-    if (R.Concept && !satisfies(X, R.Concept, Why, WhyLoc))
+    if (R.Concept && !satisfies(X, requiredOf(C, R, X), Why, WhyLoc))
       return Fail(Why, WhyLoc);
   }
   TypeMap Map;
@@ -6899,8 +6967,9 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
           SourceLoc InnerLoc = B.Loc;
           // Being asked already (`type Real: Scalar;`, and `f64::Real` is
           // `f64`): it holds if the rest does.
-          if (!B.Concept || Satisfying.count({B.Concept, Given->second[I]}) ||
-              satisfies(Given->second[I], B.Concept, Inner, InnerLoc))
+          ConceptDecl *Asked = B.Concept ? boundOf(C, B, X) : nullptr;
+          if (!Asked || Satisfying.count({Asked, Given->second[I]}) ||
+              satisfies(Given->second[I], Asked, Inner, InnerLoc))
             continue;
           return Fail("'" + C->AssocTypes[I].Name.str() + "' is " +
                           quote(Given->second[I]) +
@@ -7879,7 +7948,8 @@ Sema::Facts Sema::constraintFacts(const FunctionDecl *F,
     std::vector<ConceptDecl *> All;
     bool Copy = P->isCopy();
     for (const ConstraintEnv::Bound &B : Env.concepts(P))
-      conceptClosure(Ctx.substituteConcept(B.Concept, Map), All, Copy);
+      conceptClosure(Ctx.substituteConcept(B.Concept, Map), All, Copy,
+                     Bound[I]);
     for (ConceptDecl *C : All)
       Result.insert({Bound[I], C});
     if (Copy)

@@ -1,0 +1,12 @@
+// A concept of several parameters asked of an associated type.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Scaled<T, K> { fn scale(a: &T, k: K) -> T; }
+concept Mul<T, Rhs> { fn mul(a: &T, b: &Rhs) -> T; }
+concept Space<T> { type Vec: Scaled<f64>, Mul<T>; fn origin(a: &T) -> T::Vec; }
+struct V { x: f64 }
+struct S { o: f64 }
+impl Scaled<V, f64> for V { fn scale(a: &V, k: f64) -> V { return V { x: a.x * k }; } }
+impl Mul<V, S> for V { fn mul(a: &V, b: &S) -> V { return V { x: a.x + b.o }; } }
+impl Space<S> for S { type Vec = V; fn origin(a: &S) -> V { return V { x: a.o }; } }
+fn go<P>(p: &P) -> P::Vec where P: Space { let v = origin(p); let w = scale(&v, 3.0); return mul(&w, p); }
+fn main() -> i32 { let s = S { o: 2.0 }; unsafe { printf("%g\n", go(&s).x); } return 0; }

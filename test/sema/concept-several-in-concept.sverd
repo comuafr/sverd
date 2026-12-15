@@ -1,0 +1,21 @@
+// A concept of several parameters in the declaration of a concept:
+// required, or asked of an associated type (D67).
+// RUN: %sverdc --verify %s
+
+concept Mul<T, Rhs> { fn mul(a: &T, b: &Rhs) -> T; } // expected-note {{there is no 'mul(&M, &M) -> M'}} expected-note {{there is no 'mul(&N, &N) -> N'}}
+concept Scaled<T, K> { fn scale(a: &T, k: K) -> T; }
+concept Ring<T> requires Mul<T, T> { fn unit() -> T; }
+concept Bad<T> requires Mul<f64, T> { fn u() -> T; } // expected-error {{a required concept applies to the parameter of the concept: 'Mul<T, ...>'}}
+concept Few<T> requires Mul<T> { fn u2() -> T; } // expected-error {{the concept 'Mul' takes 1 argument with the type it constrains: 'Mul<Rhs>'}}
+concept One1<T> { type S: Zero<T>; fn o(a: &T) -> T::S; } // expected-error {{the concept 'Zero' takes no argument: it constrains one type}}
+concept Space<T> { type Vec: Scaled<f64>; fn origin(a: &T) -> T::Vec; } // expected-note {{'Vec' is 'V', which does not satisfy 'Scaled': there is no 'scale(&V, f64) -> V'}}
+struct M { x: f64 }
+struct N { x: f64 }
+struct V { x: f64 }
+struct S { o: f64 }
+impl Mul<N, f64> for N { fn mul(a: &N, b: &f64) -> N { return N { x: 0.0 }; } }
+impl Ring<M> for M { fn unit() -> M { return M { x: 1.0 }; } } // expected-error {{with this impl, 'M' still does not satisfy 'Ring'}}
+impl Scaled<V, i32> for V { fn scale(a: &V, k: i32) -> V { return V { x: a.x }; } }
+impl Space<S> for S { type Vec = V; fn origin(a: &S) -> V { return V { x: a.o }; } } // expected-error {{with this impl, 'S' still does not satisfy 'Space'}}
+fn use<R>(a: &R) where R: Ring { } // expected-note {{the constraint is here}}
+fn main() -> i32 { let n = N { x: 1.0 }; use(&n); return 0; } // expected-error {{'N' does not satisfy 'R: Ring', which 'use' requires}}

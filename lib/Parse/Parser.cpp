@@ -409,17 +409,15 @@ void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
             Ok = false;
             break;
           }
-          if (at(TK::Less)) {
-            Diags.error(tok().Loc, "the constraint of an associated type is "
-                                   "the name of a concept: 'type " +
-                                       AName.Text + ": " + Bound.Text + ";'");
-            Ok = false;
-            break;
-          }
+          // `type S: Scaled<f64>;`: the other arguments of the concept.
+          std::vector<TypeRepr *> BoundArgs;
+          if (at(TK::Less))
+            BoundArgs = parseTypeArgs();
           if (Bound.Text == "Copy")
             A.IsCopy = true;
           else
-            A.Bounds.push_back({Bound.Loc, Bound.Text});
+            A.Bounds.push_back(
+                {Bound.Loc, Bound.Text, nullptr, std::move(BoundArgs)});
         } while (tryConsume(TK::Comma));
       }
       if (Ok && at(TK::Eq)) {

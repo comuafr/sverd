@@ -38,8 +38,8 @@ fn g2<M, V>(m: M, v: V) -> M::Out where M: Mul<V> { return mul(v, m); } // expec
 fn h<M, V>(m: M, v: V) where M: Mul<V>, M: Mul<M> { let w: M::Out = mul(m, v); } // expected-error {{'M::Out' is ambiguous: 'Mul<V>' and 'Mul<M>' both have an associated type 'Out'}}
 
 // Not yet: among what a concept requires, or asks of an associated type.
-concept Bad<T> requires Mul<T> { } // expected-error {{requiring 'Mul', a concept of several parameters, is not supported yet}}
-concept Bad2<T> { type X: Mul; } // expected-error {{constraining an associated type with 'Mul', a concept of several parameters, is not supported yet}}
+concept Bad<T> requires Mul<T> { } // expected-error {{the concept 'Mul' takes 1 argument with the type it constrains: 'Mul<Rhs>'}}
+concept Bad2<T> { type X: Mul; } // expected-error {{the concept 'Mul' takes 1 argument with the type it constrains: 'Mul<Rhs>'}}
 
 fn main() -> i32 {
     let m = Mat { a: 1.0 };

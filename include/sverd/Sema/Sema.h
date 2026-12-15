@@ -197,7 +197,12 @@ class Sema {
   /// The call whose arguments requirementsFor checked to find a type.
   const CallExpr *PreChecked = nullptr;
   void conceptClosure(ConceptDecl *C, std::vector<ConceptDecl *> &Out,
-                      bool &Copy) const;
+                      bool &Copy, Type *Self = nullptr) const;
+  ConceptDecl *requiredOf(const ConceptDecl *C, const ConceptDecl::Required &R,
+                          Type *Self) const;
+  ConceptDecl *boundOf(const ConceptDecl *C,
+                       const ConceptDecl::Associated::Bound &B,
+                       Type *Self) const;
   void bindConcept(GenericParam &GP, ConceptDecl *C, SourceLoc Loc);
   void makeSlots(TypeParamType *Owner, Type *Self, ConceptDecl *D,
                  SourceLoc Loc);

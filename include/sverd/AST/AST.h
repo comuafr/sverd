@@ -1204,6 +1204,9 @@ public:
       llvm::StringRef Name;
       /// Set by Sema.
       ConceptDecl *Concept = nullptr;
+      /// `type S: Scaled<f64>;`: the other arguments of a concept of
+      /// several parameters (D67).
+      std::vector<TypeRepr *> Args;
     };
     std::vector<Bound> Bounds;
   };
