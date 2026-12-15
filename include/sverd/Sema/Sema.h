@@ -184,7 +184,12 @@ class Sema {
   void ensureAssocSlots(Type *T);
   bool witnessNeedsSlot(const ConceptDecl *C, Type *X, size_t I) const;
   std::vector<FunctionDecl *> requirementsFor(CallExpr *E, llvm::StringRef Name,
-                                              bool &Failed, bool All = false);
+                                              bool &Failed, bool All = false,
+                                              const ModuleInfo *Of = nullptr);
+  std::vector<FunctionDecl *> receiverRequirements(Type *X,
+                                                   llvm::StringRef Name,
+                                                   size_t NumArgs,
+                                                   SourceLoc Loc);
   std::vector<FunctionDecl *> associatedFor(Type *X, llvm::StringRef Name,
                                             SourceLoc Loc);
   std::map<std::tuple<const ConceptDecl *, Type *, size_t>, FunctionDecl *>

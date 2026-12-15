@@ -1,0 +1,5 @@
+// `p.f(1)` borrows its receiver for a generic function whose first parameter names no parameter of the function.
+struct P { v: isize }
+fn f<A>(x: &P, a: A) -> isize { return x.v; }
+fn g<A>(x: &mut P, a: A) { x.v += 1; }
+fn main() -> i32 { let mut p = P { v: 3 }; p.g(2.0); return (p.f(1) - 4) as i32; }

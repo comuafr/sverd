@@ -2170,3 +2170,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - §3.9. Tests : `test/exec/generic-operator-fn-constraint.sverd`, `test/exec/concept-generic-operator.sverd`, `test/sema/generic-operator-constraints.sverd`, torture `execute/` des deux ; `test/sema/concept-generic-requirement.sverd` et `generic-where-conditions.sverd` adaptés (deux refus devenus des cas admis).
 
 **Écarts** : un paramètre d'opérateur doit toujours figurer dans le type d'un opérande (règle existante) : il ne peut pas n'être que dans la signature du callable.
+
+### Tour 127 : appel d'une exigence sur un type connu, les formes restantes (D66)
+
+**Demandé** : finir M3 (suite).
+
+**Fait** :
+- Une exigence générique d'un concept s'appelle sur un type connu : `fold(&p, 4)`, `fold::<i32>(&p, 7)`.
+- Forme méthode : `p.total()`, `p.bump(4)` (receveur emprunté), `q.a.total()`.
+- Par le module : `tot::total(&p)`, `tot::scale::<i32>(&p, 3)`, pour un concept `pub` du module ; aussi avec `--build-dir`.
+- Bogue corrigé au passage : `p.f(1)` n'empruntait pas son receveur pour une fonction générique dont le premier paramètre ne nomme aucun paramètre de la fonction (`fn f<A>(x: &P, a: A)` : « expected '&P', found 'P' »). Torture `execute/fix-receiver-generic-concrete-param`.
+- §3.9. Tests : `test/exec/requirement-call-generic.sverd`, `requirement-call-method.sverd`, `test/modules/requirement-call-module*.sverd`, torture `execute/` des deux premiers et `modules/requirement-call-module`.
+
+**Écarts** : `p.fold::<i32>(7)` n'existe pas : la grammaire n'a d'arguments de type écrits sur aucun appel en méthode.

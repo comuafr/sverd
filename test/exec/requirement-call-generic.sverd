@@ -1,0 +1,18 @@
+// A generic requirement of a concept called on a known type (plan §3.9,
+// D66): `fold(&p, 4)`, and with its parameter written.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// CHECK: 8 3 14 3
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Fold<T> { fn fold<A>(x: &T, a: A) -> A where A: Numeric; fn total(x: &T) -> isize; }
+struct P { v: isize }
+impl Fold<P> for P { fn fold<A>(x: &P, a: A) -> A where A: Numeric { return a + a; } fn total(x: &P) -> isize { return x.v; } }
+fn main() -> i32 {
+  let p = P { v: 3 };
+  let a = fold(&p, 4);
+  let b = fold(&p, 1.5);
+  let c = fold::<i32>(&p, 7);
+  unsafe { printf("%ld %g %d %ld\n", a, b, c, total(&p)); }
+  return 0;
+}

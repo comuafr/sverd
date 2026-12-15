@@ -1,0 +1,25 @@
+// A requirement called as a method of a known type.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Fold<T> { fn fold<A>(x: &T, a: A) -> A where A: Numeric; fn total(x: &T) -> isize; fn bump(x: &mut T, n: isize); fn eat(x: T) -> isize; }
+struct P { v: isize }
+impl Fold<P> for P {
+  fn fold<A>(x: &P, a: A) -> A where A: Numeric { return a + a; }
+  fn total(x: &P) -> isize { return x.v; }
+  fn bump(x: &mut P, n: isize) { x.v += n; }
+  fn eat(x: P) -> isize { return x.v * 10; }
+}
+struct Pair<U> { a: U, b: U }
+impl<U> Fold<Pair<U>> for Pair<U> where U: Fold {
+  fn fold<A>(x: &Pair<U>, a: A) -> A where A: Numeric { return a; }
+  fn total(x: &Pair<U>) -> isize { return total(&x.a) + total(&x.b); }
+  fn bump(x: &mut Pair<U>, n: isize) { }
+  fn eat(x: Pair<U>) -> isize { return 0; }
+}
+fn main() -> i32 {
+  let mut p = P { v: 3 };
+  p.bump(4);
+  let q = Pair { a: P { v: 1 }, b: P { v: 2 } };
+  let r = &p;
+  unsafe { printf("%ld %ld %g %ld %ld %ld\n", p.total(), r.total(), p.fold(1.5), q.total(), q.a.total(), p.eat()); }
+  return 0;
+}

@@ -1,0 +1,13 @@
+// A requirement of a concept of a module, called through the module on a
+// type that satisfies it by an impl (plan §3.9, D66): `tot::total(&p)`.
+// RUN: %sverdc -I %S/Inputs %s -o %t && %t | %FileCheck %s
+// RUN: rm -rf %t.dir && %sverdc -I %S/Inputs --build-dir %t.dir %s -o %t.sep && %t.sep | %FileCheck %s
+// CHECK: 5 5 2.25 9
+
+import tot;
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn main() -> i32 {
+  let p = tot::P { v: 5 };
+  unsafe { printf("%ld %ld %g %d\n", tot::total(&p), p.total(), tot::scale(&p, 1.5), tot::scale::<i32>(&p, 3)); }
+  return 0;
+}

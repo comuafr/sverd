@@ -1,0 +1,5 @@
+pub concept Total<T> { fn total(x: &T) -> isize; fn scale<A>(x: &T, a: A) -> A where A: Numeric; }
+concept Hidden<T> { fn secret(x: &T) -> isize; }
+pub struct P { pub v: isize }
+impl Total<P> for P { fn total(x: &P) -> isize { return x.v; } fn scale<A>(x: &P, a: A) -> A where A: Numeric { return a * a; } }
+impl Hidden<P> for P { fn secret(x: &P) -> isize { return 1; } }

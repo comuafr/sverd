@@ -1,0 +1,12 @@
+// What a module does not export is not called through it, a requirement
+// of one of its concepts included.
+// RUN: %sverdc --verify -I %S/Inputs %s
+
+import tot;
+fn main() -> i32 {
+  let p = tot::P { v: 5 };
+  let a = tot::secret(&p); // expected-error {{the module 'tot' exports no function 'secret'}}
+  let b = p.nothing(); // expected-error {{no function 'nothing' to call on a 'P'}}
+  let c = tot::total(3); // expected-error {{the module 'tot' exports no function 'total'}}
+  return 0;
+}

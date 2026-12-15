@@ -6448,6 +6448,28 @@ FunctionDecl *Sema::slotFor(ConceptDecl *C, Type *X, size_t I) {
   S->RetRepr = R->RetRepr;
   S->Body = nullptr;
   S->Ty = cast<FunctionType>(Ty);
+  // A generic requirement: the slot has parameters of its own, with what
+  // the requirement asks of them (as in makeSlots).
+  if (R->isGeneric()) {
+    S->Generics = R->Generics;
+    bool Unused = false;
+    declareGenerics(S->Generics, Unused);
+    TypeMap Own;
+    for (size_t G = 0; G != R->Generics.size(); ++G)
+      Own[R->Generics[G].Ty] = S->Generics[G].Ty;
+    for (VarDecl *V : S->Params)
+      V->Ty = Ctx.substitute(V->Ty, Own);
+    S->Ty = cast<FunctionType>(Ctx.substitute(S->Ty, Own));
+    for (size_t G = 0; G != R->Generics.size(); ++G) {
+      if (!R->Generics[G].Ty || !S->Generics[G].Ty)
+        continue;
+      if (R->Generics[G].Ty->isCopy())
+        S->Generics[G].Ty->setCopy();
+      for (const ConstraintEnv::Bound &B :
+           std::vector<ConstraintEnv::Bound>(Env.concepts(R->Generics[G].Ty)))
+        bindConcept(S->Generics[G], B.Concept, B.Loc);
+    }
+  }
   S->TakesSelf = R->TakesSelf;
   S->SlotConcept = C;
   S->SlotIndex = I;
@@ -6472,7 +6494,8 @@ bool Sema::witnessNeedsSlot(const ConceptDecl *C, Type *X, size_t I) const {
 /// arguments of \p E satisfy through an impl (D66).
 std::vector<FunctionDecl *> Sema::requirementsFor(CallExpr *E,
                                                   llvm::StringRef Name,
-                                                  bool &Failed, bool All) {
+                                                  bool &Failed, bool All,
+                                                  const ModuleInfo *Of) {
   std::vector<FunctionDecl *> Result;
   // Only an argument whose type no expected type changes tells which type
   // it is: a variable, a field, an element, behind `&` or `*`.
@@ -6495,21 +6518,31 @@ std::vector<FunctionDecl *> Sema::requirementsFor(CallExpr *E,
   };
   std::vector<Expr *> Checked;
   for (ConceptDecl *C : Unit->Concepts) {
+    // `tot::total(&v)`: a concept that the module exports.
     if (C->Unsupported || C->Generics.size() != 1 || !C->Generics[0].Ty ||
-        findConcept(C->Name, E->Loc) != C)
+        (Of ? C->Module != Of || !C->IsPub : findConcept(C->Name, E->Loc) != C))
       continue;
     for (size_t I = 0; I != C->Requirements.size(); ++I) {
       const FunctionDecl *R = C->Requirements[I];
-      if (R->Name != Name || R->isGeneric() || !R->TakesSelf || !R->Ty ||
+      if (R->Name != Name || !R->TakesSelf || !R->Ty ||
           R->Params.size() != E->Args.size())
         continue;
       Deduction D;
       D.Params = {C->Generics[0].Ty};
       D.Bound = {nullptr};
+      // A parameter of a generic requirement is told by the call itself,
+      // once the type is known: an argument of such a type tells nothing.
+      TypeMap Own;
+      for (const GenericParam &G : R->Generics)
+        if (G.Ty)
+          Own[G.Ty] = Ctx.getError();
       bool Ok = true;
       for (size_t A = 0; Ok && A != E->Args.size(); ++A) {
         Expr *Arg = E->Args[A];
         if (literalClass(Arg) != LitClass::None || (!All && !Plain(Plain, Arg)))
+          continue;
+        if (!Own.empty() &&
+            Ctx.substitute(R->Params[A]->Ty, Own) != R->Params[A]->Ty)
           continue;
         if (!Arg->Ty) {
           check(Arg, nullptr);
@@ -6540,6 +6573,38 @@ std::vector<FunctionDecl *> Sema::requirementsFor(CallExpr *E,
   else if (!All)
     for (Expr *A : Checked)
       A->Ty = nullptr;
+  return Result;
+}
+
+/// `v.total()`: the requirements named \p Name whose first parameter is
+/// the type \p X of the receiver, or a reference to it, and that \p X
+/// satisfies through an impl (D66). \p NumArgs counts the receiver.
+std::vector<FunctionDecl *> Sema::receiverRequirements(Type *X,
+                                                       llvm::StringRef Name,
+                                                       size_t NumArgs,
+                                                       SourceLoc Loc) {
+  std::vector<FunctionDecl *> Result;
+  if (X->isError() || isa<TypeParamType>(X) || isa<AssocType>(X) ||
+      isa<ReferenceType>(X))
+    return Result;
+  for (ConceptDecl *C : Unit->Concepts) {
+    if (C->Unsupported || C->Generics.size() != 1 || !C->Generics[0].Ty ||
+        findConcept(C->Name, Loc) != C)
+      continue;
+    for (size_t I = 0; I != C->Requirements.size(); ++I) {
+      const FunctionDecl *R = C->Requirements[I];
+      if (R->Name != Name || !R->TakesSelf || !R->Ty ||
+          R->Params.size() != NumArgs ||
+          stripReferences(R->Params[0]->Ty) != C->Generics[0].Ty)
+        continue;
+      std::string Why;
+      SourceLoc WhyLoc;
+      if (!satisfies(X, C, Why, WhyLoc) || !witnessNeedsSlot(C, X, I))
+        continue;
+      if (FunctionDecl *S = slotFor(C, X, I))
+        Result.push_back(S);
+    }
+  }
   return Result;
 }
 
@@ -8326,7 +8391,9 @@ bool Sema::borrowsReceiver(const Expr *Recv,
     if (F->Params.size() != NumArgs || F->IsVariadic || !F->Params[0]->Ty)
       continue;
     auto Takes = [&](Type *P) {
-      if (!F->isGeneric()) {
+      // A type that names no parameter of the function is compared as it
+      // is: `fn f<A>(x: &P, a: A)` takes a `&P`, not a `P`.
+      if (!F->isGeneric() || !P->isDependent()) {
         bool NeedsMut;
         return isCoercible(T, P) || canViewArg(Recv, P, NeedsMut);
       }
@@ -9038,6 +9105,16 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       return BaseTy;
     }
     Candidates = visibleFunctions(Name);
+    // Or what a concept requires of the type of the receiver, which
+    // satisfies it through an impl (D66); a function of the program with
+    // this very signature passes first.
+    if (!E->IsMethodCall)
+      for (FunctionDecl *S : receiverRequirements(stripReferences(BaseTy), Name,
+                                                  E->Args.size() + 1, E->Loc))
+        if (llvm::none_of(Candidates, [&](const FunctionDecl *F) {
+              return F == S || (!F->isGeneric() && F->Ty == S->Ty);
+            }))
+          Candidates.push_back(S);
     if (Candidates.empty()) {
       Diags.error(Field->Loc,
                   "no function '" + Name + "' to call on a " + quote(BaseTy));
@@ -9109,6 +9186,17 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     const ModuleInfo *M = importedModule(Path->Qualifier);
     Name = Ctx.intern((Path->Qualifier + "::" + Path->Name).str());
     Candidates = exportedFunctions(M, Path->Name);
+    // Or what a concept of the module requires of the type of an
+    // argument (D66).
+    if (Candidates.empty()) {
+      bool Failed = false;
+      Candidates = requirementsFor(E, Path->Name, Failed, /*All=*/true, M);
+      if (Failed)
+        return CheckArgsOnly();
+      if (!Path->TypeArgs.empty())
+        llvm::erase_if(Candidates,
+                       [](const FunctionDecl *S) { return !S->isGeneric(); });
+    }
     if (Candidates.empty()) {
       Diags.error(Path->NameLoc, "the module '" + M->Name +
                                      "' exports no function '" + Path->Name +
@@ -9247,16 +9335,18 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     }
     // No function has the name: every argument may tell the type whose
     // concept requires it, none having a type to expect.
-    if (It == Functions.end() && N->TypeArgs.empty()) {
+    if (It == Functions.end()) {
       bool Failed = false;
       std::vector<FunctionDecl *> OfTypes =
           requirementsFor(E, Name, Failed, /*All=*/true);
       if (Failed)
         return CheckArgsOnly();
-      if (!OfTypes.empty()) {
-        static const std::vector<TypeRepr *> NoArgs;
-        return resolveCall(E, Name, OfTypes, nullptr, NoArgs, Hint);
-      }
+      // `fold::<i32>(&p, 7)`: the parameters of a generic requirement.
+      if (!N->TypeArgs.empty())
+        llvm::erase_if(OfTypes,
+                       [](const FunctionDecl *S) { return !S->isGeneric(); });
+      if (!OfTypes.empty())
+        return resolveCall(E, Name, OfTypes, nullptr, N->TypeArgs, Hint);
     }
     if (It == Functions.end()) {
       if (Methods.count(Name))
