@@ -74,6 +74,9 @@ class ASTContext {
 public:
   ASTContext();
   ~ASTContext();
+  /// The context of the compilation: one at a time. For the functions on
+  /// patterns, which have no context and make a number now and then.
+  static ASTContext *Active;
   ASTContext(const ASTContext &) = delete;
   ASTContext &operator=(const ASTContext &) = delete;
 
@@ -214,6 +217,13 @@ public:
   /// (`Result<T, f64>`) for some types in place of its parameters, which
   /// \p Map then gives. \p X may itself be made with type parameters.
   static bool matchPattern(Type *Pattern, Type *X, TypeMap &Map);
+  /// Whether the value pattern \p P, `N + 1`, is the number \p V for
+  /// some values of its parameters, which \p Map then has.
+  static bool matchValue(Type *P, int64_t V, TypeMap &Map);
+  static bool matchValueFree(Type *P, int64_t V) {
+    TypeMap Map;
+    return matchValue(P, V, Map);
+  }
   /// Whether some type is both of the patterns \p A and \p B, whose
   /// parameters are not the same.
   static bool patternsOverlap(Type *A, Type *B);

@@ -11,7 +11,7 @@ concept D<T> { fn g(x: &T) -> i32; } // expected-note {{there is no 'g(&[2]isize
 impl<T> D<&T> for &T { fn g(x: &&T) -> i32 { return 1; } } // expected-error {{a type that holds a reference or a view satisfies no concept}}
 impl<T, N: isize> D<[N]&T> for [N]&T { fn g(x: &[N]&T) -> i32 { return 5; } } // expected-error {{a type that holds a reference or a view satisfies no concept}}
 impl<T> D<View<T, 1>> for View<T, 1> { fn g(x: &View<T, 1>) -> i32 { return 5; } } // expected-error {{a type that holds a reference or a view satisfies no concept}}
-impl<T, N: isize> D<[N + 1]T> for [N + 1]T { fn g(x: &[N + 1]T) -> i32 { return 1; } } // expected-error {{a generic impl of a concept for '[N + 1]T' is not supported yet: it is for an instance of a generic struct or enum, an array or a pointer, as in 'impl<T> D<S<T>> for S<T>'}}
+impl<T, N: isize> D<[N * N]T> for [N * N]T { fn g(x: &[N * N]T) -> i32 { return 1; } } // expected-error {{an impl for the size 'N * N' is not supported yet: a size is a parameter and a number, as in '[N + 1]T' or '[2 * N]T'}}
 impl<T, N: isize> D<[3]T> for [3]T { fn g(x: &[3]T) -> i32 { return 3; } } // expected-error {{the parameter 'N' of the impl is not in '[3]T': nothing would tell what it is}}
 // Sizes apart, pointers apart: no type in common.
 impl<T> D<[4]T> for [4]T { fn g(x: &[4]T) -> i32 { return 4; } } // expected-note {{previous impl is here}}

@@ -1,0 +1,26 @@
+// Impls for a function type or a computed size: two never have a type in
+// common, and a size is one a number tells the parameter of.
+// RUN: %sverdc --verify %s
+
+concept Tail<T> { fn rest(a: &T) -> isize; } // expected-note {{there is no 'rest(&[0]i32) -> isize'}}
+concept Even<T> { fn half(a: &T) -> isize; } // expected-note {{there is no 'half(&[5]isize) -> isize'}}
+concept Arity<T> { fn arity(f: T) -> isize; }
+concept Sum2<T> { fn s2(a: &T) -> isize; }
+impl<T, N: isize> Tail<[N + 1]T> for [N + 1]T { fn rest(a: &[N + 1]T) -> isize { return N; } } // expected-note {{previous impl is here}}
+impl<T> Tail<[4]T> for [4]T { fn rest(a: &[4]T) -> isize { return 0; } } // expected-error {{'Tail' already has an impl for '[4]T': that of '[N + 1]T', which has types in common with it}}
+impl<T, N: isize> Even<[2 * N]T> for [2 * N]T { fn half(a: &[2 * N]T) -> isize { return N; } }
+// An odd size is none of `2 * N`.
+impl<T> Even<[3]T> for [3]T { fn half(a: &[3]T) -> isize { return 0; } }
+impl<A, B> Arity<fn(A) -> B> for fn(A) -> B { fn arity(f: fn(A) -> B) -> isize { return 1; } } // expected-note {{previous impl is here}}
+impl<B> Arity<fn(i32) -> B> for fn(i32) -> B { fn arity(f: fn(i32) -> B) -> isize { return 1; } } // expected-error {{'Arity' already has an impl for 'fn(i32) -> B': that of 'fn(A) -> B', which has types in common with it}}
+impl<A, B, C> Arity<fn(A, B) -> C> for fn(A, B) -> C { fn arity(f: fn(A, B) -> C) -> isize { return 2; } }
+impl<T, N: isize, M: isize> Sum2<[N + M]T> for [N + M]T { fn s2(a: &[N + M]T) -> isize { return N; } } // expected-error {{an impl for the size 'N + M' is not supported yet: a size is a parameter and a number, as in '[N + 1]T' or '[2 * N]T'}}
+fn tail<A>(a: &A) -> isize where A: Tail { return rest(a); } // expected-note {{the constraint is here}}
+fn hf<A>(a: &A) -> isize where A: Even { return half(a); } // expected-note {{the constraint is here}}
+fn main() -> i32 {
+  let e: [0]i32 = [];
+  let o = [1, 2, 3, 4, 5];
+  let x = tail(&e); // expected-error {{'[0]i32' does not satisfy 'A: Tail', which 'tail' requires}}
+  let y = hf(&o); // expected-error {{'[5]isize' does not satisfy 'A: Even', which 'hf' requires}}
+  return 0;
+}

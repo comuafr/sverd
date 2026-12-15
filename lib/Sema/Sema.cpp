@@ -5943,6 +5943,16 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
           return Self(Self, A->getSizeValue()) && Self(Self, A->getElement());
         if (auto *P = dyn_cast<PointerType>(T))
           return Self(Self, P->getPointee());
+        // A computed size (`[N + 1]T`) and a function type, whose
+        // signature may borrow.
+        if (isa<ConstExprType>(T))
+          return true;
+        if (auto *R = dyn_cast<ReferenceType>(T))
+          return Self(Self, R->getPointee());
+        if (auto *F = dyn_cast<FunctionType>(T))
+          return Self(Self, F->getResult()) &&
+                 llvm::all_of(F->getParams(),
+                              [&](Type *A) { return Self(Self, A); });
         const std::vector<Type *> *Inner = nullptr;
         if (!ASTContext::instanceOf(T, Inner))
           return false;
@@ -5976,6 +5986,58 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                         "generic struct or enum, an array or a pointer, as "
                         "in 'impl<T> " +
                         C->Name + "<S<T>> for S<T>'");
+        continue;
+      }
+      // A computed size is one a number tells the parameter of: `N + 1`,
+      // `2 * N`, not `N + M` nor `N * N`.
+      auto Solvable = [](auto &&Self, Type *T) -> bool {
+        if (isa<TypeParamType>(T))
+          return true;
+        auto *X = dyn_cast<ConstExprType>(T);
+        if (!X)
+          return false;
+        if (X->getOp() == ConstExprType::Neg)
+          return Self(Self, X->getLHS());
+        if (X->getOp() != ConstExprType::Add &&
+            X->getOp() != ConstExprType::Sub &&
+            X->getOp() != ConstExprType::Mul)
+          return false;
+        bool L = isa<ConstIntType>(X->getLHS()),
+             R = isa<ConstIntType>(X->getRHS());
+        return L != R && Self(Self, L ? X->getRHS() : X->getLHS());
+      };
+      Type *Unsolved = nullptr;
+      auto Sizes = [&](auto &&Self, Type *T) -> void {
+        if (isa<ConstExprType>(T)) {
+          if (!Solvable(Solvable, T) && !Unsolved)
+            Unsolved = T;
+          return;
+        }
+        if (auto *A = dyn_cast<ArrayType>(T)) {
+          Self(Self, A->getSizeValue());
+          Self(Self, A->getElement());
+        } else if (auto *P = dyn_cast<PointerType>(T)) {
+          Self(Self, P->getPointee());
+        } else if (auto *R = dyn_cast<ReferenceType>(T)) {
+          Self(Self, R->getPointee());
+        } else if (auto *F = dyn_cast<FunctionType>(T)) {
+          Self(Self, F->getResult());
+          for (Type *A : F->getParams())
+            Self(Self, A);
+        } else if (const std::vector<Type *> *Inner = nullptr;
+                   ASTContext::instanceOf(T, Inner)) {
+          for (Type *A : *Inner)
+            Self(Self, A);
+        }
+      };
+      Sizes(Sizes, I->ForTy);
+      for (Type *A : C->TypeArgs)
+        Sizes(Sizes, A);
+      if (Unsolved) {
+        Diags.error(I->ForRepr->Loc,
+                    "an impl for the size " + quote(Unsolved) +
+                        " is not supported yet: a size is a parameter and "
+                        "a number, as in '[N + 1]T' or '[2 * N]T'");
         continue;
       }
       TypeMap Uses;

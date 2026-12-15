@@ -6,6 +6,8 @@
 
 using namespace sverd;
 
+ASTContext *ASTContext::Active = nullptr;
+
 ASTContext::ASTContext()
     : Builtins{
           BuiltinType(BuiltinType::I8),    BuiltinType(BuiltinType::I16),
@@ -14,9 +16,13 @@ ASTContext::ASTContext()
           BuiltinType(BuiltinType::U16),   BuiltinType(BuiltinType::U32),
           BuiltinType(BuiltinType::U64),   BuiltinType(BuiltinType::USize),
           BuiltinType(BuiltinType::F32),   BuiltinType(BuiltinType::F64),
-          BuiltinType(BuiltinType::Bool),  BuiltinType(BuiltinType::Void)} {}
+          BuiltinType(BuiltinType::Bool),  BuiltinType(BuiltinType::Void)} {
+  Active = this;
+}
 
 ASTContext::~ASTContext() {
+  if (Active == this)
+    Active = nullptr;
   for (auto It = Nodes.rbegin(), E = Nodes.rend(); It != E; ++It)
     It->second(It->first);
 }
@@ -666,13 +672,74 @@ const void *ASTContext::instanceOf(const Type *T,
 }
 
 const void *ASTContext::implKey(const Type *T) {
-  static const char Arrays = 0, Pointers = 0;
+  static const char Arrays = 0, Pointers = 0, Functions = 0;
   if (llvm::isa<ArrayType>(T))
     return &Arrays;
   if (llvm::isa<PointerType>(T))
     return &Pointers;
+  if (llvm::isa<FunctionType>(T))
+    return &Functions;
   const std::vector<Type *> *Args = nullptr;
   return instanceOf(T, Args);
+}
+
+/// The number that the value pattern \p P must be, \p V: `N + 1` is 4
+/// when `N` is 3. Only what has one unknown on one side is solved; a
+/// parameter is never negative, being a size. False when nothing fits.
+static bool solveValue(Type *P, int64_t V, TypeMap &Map) {
+  if (auto *C = llvm::dyn_cast<ConstIntType>(P))
+    return C->getValue() == V;
+  if (auto *TP = llvm::dyn_cast<TypeParamType>(P)) {
+    if (V < 0)
+      return false;
+    auto It = Map.find(TP);
+    if (It != Map.end()) {
+      auto *Known = llvm::dyn_cast<ConstIntType>(It->second);
+      return Known && Known->getValue() == V;
+    }
+    return false; // bound by the caller, which has the context
+  }
+  return false;
+}
+
+bool ASTContext::matchValue(Type *P, int64_t V, TypeMap &Map) {
+  if (auto *TP = llvm::dyn_cast<TypeParamType>(P)) {
+    if (V < 0)
+      return false;
+    Type *N = Active->getConstInt(V);
+    auto [It, New] = Map.emplace(TP, N);
+    return New || It->second == N;
+  }
+  auto *X = llvm::dyn_cast<ConstExprType>(P);
+  if (!X)
+    return solveValue(P, V, Map);
+  auto *L = llvm::dyn_cast<ConstIntType>(X->getLHS());
+  auto *R = X->getRHS() ? llvm::dyn_cast<ConstIntType>(X->getRHS()) : nullptr;
+  switch (X->getOp()) {
+  case ConstExprType::Neg:
+    return matchValue(X->getLHS(), -V, Map);
+  case ConstExprType::Add:
+    if (R)
+      return matchValue(X->getLHS(), V - R->getValue(), Map);
+    if (L)
+      return matchValue(X->getRHS(), V - L->getValue(), Map);
+    return false;
+  case ConstExprType::Sub:
+    if (R)
+      return matchValue(X->getLHS(), V + R->getValue(), Map);
+    if (L)
+      return matchValue(X->getRHS(), L->getValue() - V, Map);
+    return false;
+  case ConstExprType::Mul: {
+    auto *K = R ? R : L;
+    Type *Other = R ? X->getLHS() : X->getRHS();
+    if (!K || K->getValue() == 0 || V % K->getValue() != 0)
+      return false;
+    return matchValue(Other, V / K->getValue(), Map);
+  }
+  default:
+    return false;
+  }
 }
 
 bool ASTContext::matchPattern(Type *Pattern, Type *X, TypeMap &Map) {
@@ -682,6 +749,35 @@ bool ASTContext::matchPattern(Type *Pattern, Type *X, TypeMap &Map) {
   }
   if (!Pattern->isDependent())
     return Pattern == X;
+  // `[N + 1]T`: the size says what `N` is. Against itself, the pattern
+  // only tells which parameters it names.
+  if (auto *PE = llvm::dyn_cast<ConstExprType>(Pattern)) {
+    if (Pattern == X) {
+      matchPattern(PE->getLHS(), PE->getLHS(), Map);
+      if (PE->getRHS())
+        matchPattern(PE->getRHS(), PE->getRHS(), Map);
+      return true;
+    }
+    auto *V = llvm::dyn_cast<ConstIntType>(X);
+    return V && !V->getValueTy() && matchValue(Pattern, V->getValue(), Map);
+  }
+  // `fn(A) -> B`: a function type of what matches.
+  if (auto *PF = llvm::dyn_cast<FunctionType>(Pattern)) {
+    auto *XF = llvm::dyn_cast<FunctionType>(X);
+    if (!XF || PF->getParams().size() != XF->getParams().size() ||
+        PF->isVariadic() != XF->isVariadic())
+      return false;
+    for (size_t I = 0; I != PF->getParams().size(); ++I)
+      if (!matchPattern(PF->getParams()[I], XF->getParams()[I], Map))
+        return false;
+    return matchPattern(PF->getResult(), XF->getResult(), Map);
+  }
+  // `&T` in the signature of a function type.
+  if (auto *PR = llvm::dyn_cast<ReferenceType>(Pattern)) {
+    auto *XR = llvm::dyn_cast<ReferenceType>(X);
+    return XR && PR->isMut() == XR->isMut() &&
+           matchPattern(PR->getPointee(), XR->getPointee(), Map);
+  }
   // `[N]T`, `[4]T`, `*T`: an array or a pointer of what matches.
   if (auto *PA = llvm::dyn_cast<ArrayType>(Pattern)) {
     auto *XA = llvm::dyn_cast<ArrayType>(X);
@@ -719,6 +815,15 @@ static bool occursIn(Type *P, Type *T, const std::map<Type *, Type *> &Bound) {
            occursIn(P, A->getElement(), Bound);
   if (auto *Ptr = llvm::dyn_cast<PointerType>(T))
     return occursIn(P, Ptr->getPointee(), Bound);
+  if (auto *R = llvm::dyn_cast<ReferenceType>(T))
+    return occursIn(P, R->getPointee(), Bound);
+  if (auto *F = llvm::dyn_cast<FunctionType>(T))
+    return occursIn(P, F->getResult(), Bound) ||
+           llvm::any_of(F->getParams(),
+                        [&](Type *A) { return occursIn(P, A, Bound); });
+  if (auto *X = llvm::dyn_cast<ConstExprType>(T))
+    return occursIn(P, X->getLHS(), Bound) ||
+           (X->getRHS() && occursIn(P, X->getRHS(), Bound));
   const std::vector<Type *> *Args = nullptr;
   if (!ASTContext::instanceOf(T, Args))
     return false;
@@ -741,6 +846,31 @@ static bool unifyPatterns(Type *A, Type *B, std::map<Type *, Type *> &Bound) {
       return false;
     Bound[B] = A;
     return true;
+  }
+  // A computed size and a number have a value in common when the number
+  // can be that size; two computed sizes are taken to have one.
+  if (llvm::isa<ConstExprType>(A) || llvm::isa<ConstExprType>(B)) {
+    Type *E = llvm::isa<ConstExprType>(A) ? A : B, *O = E == A ? B : A;
+    if (auto *V = llvm::dyn_cast<ConstIntType>(O)) {
+      TypeMap Unused;
+      return ASTContext::matchValueFree(E, V->getValue());
+    }
+    return O->isValue();
+  }
+  if (auto *AF = llvm::dyn_cast<FunctionType>(A)) {
+    auto *BF = llvm::dyn_cast<FunctionType>(B);
+    if (!BF || AF->getParams().size() != BF->getParams().size() ||
+        AF->isVariadic() != BF->isVariadic())
+      return false;
+    for (size_t I = 0; I != AF->getParams().size(); ++I)
+      if (!unifyPatterns(AF->getParams()[I], BF->getParams()[I], Bound))
+        return false;
+    return unifyPatterns(AF->getResult(), BF->getResult(), Bound);
+  }
+  if (auto *AR = llvm::dyn_cast<ReferenceType>(A)) {
+    auto *BR = llvm::dyn_cast<ReferenceType>(B);
+    return BR && AR->isMut() == BR->isMut() &&
+           unifyPatterns(AR->getPointee(), BR->getPointee(), Bound);
   }
   if (auto *AA = llvm::dyn_cast<ArrayType>(A)) {
     auto *BA = llvm::dyn_cast<ArrayType>(B);

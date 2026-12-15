@@ -1,0 +1,26 @@
+// The impl of a concept for a function type and for a computed size.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Arity<T> { fn arity(f: T) -> isize; }
+concept Tail<T> { fn rest(a: &T) -> isize; }
+concept Even<T> { fn half(a: &T) -> isize; }
+impl<A, B> Arity<fn(A) -> B> for fn(A) -> B { fn arity(f: fn(A) -> B) -> isize { return 1; } }
+impl<A, B, C> Arity<fn(A, B) -> C> for fn(A, B) -> C { fn arity(f: fn(A, B) -> C) -> isize { return 2; } }
+impl<B> Arity<fn() -> B> for fn() -> B { fn arity(f: fn() -> B) -> isize { return 0; } }
+impl<T, N: isize> Tail<[N + 1]T> for [N + 1]T { fn rest(a: &[N + 1]T) -> isize { return N; } }
+impl<T, N: isize> Even<[2 * N]T> for [2 * N]T { fn half(a: &[2 * N]T) -> isize { return N; } }
+struct Duo<T, F> { a: T, f: F }
+impl<T> Arity<Duo<T, fn(T) -> T>> for Duo<T, fn(T) -> T> { fn arity(f: Duo<T, fn(T) -> T>) -> isize { return 10; } }
+fn count<F>(f: F) -> isize where F: Arity { return arity(f); }
+fn tail<A>(a: &A) -> isize where A: Tail { return rest(a); }
+fn hf<A>(a: &A) -> isize where A: Even { return half(a); }
+fn one(x: i32) -> f64 { return 1.0; }
+fn two(x: i32, y: &f64) -> bool { return true; }
+fn zero() -> i32 { return 0; }
+fn inc(x: i32) -> i32 { return x + 1; }
+fn main() -> i32 {
+  let a = [1, 2, 3, 4];
+  let b = [1.5];
+  let d = Duo { a: 1i32, f: inc };
+  unsafe { printf("%ld %ld %ld %ld %ld %ld %ld\n", count(one), count(two), count(zero), tail(&a), tail(&b), hf(&a), count(d)); }
+  return 0;
+}

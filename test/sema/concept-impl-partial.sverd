@@ -21,7 +21,7 @@ impl Code<Duo<bool, f64>> for Duo<bool, f64> { fn code(x: &Duo<bool, f64>) -> i3
 // ---- What a pattern is.
 
 impl<T, U> Code<Box<T>> for Box<T> { fn code(x: &Box<T>) -> i32 { return 5; } } // expected-error {{the parameter 'U' of the impl is not in 'Box<T>': nothing would tell what it is}}
-impl<T> Code<Duo<T, fn(T) -> T>> for Duo<T, fn(T) -> T> { fn code(x: &Duo<T, fn(T) -> T>) -> i32 { return 6; } } // expected-error {{a generic impl of a concept for 'Duo<T, fn(T) -> T>' is not supported yet: it is for an instance of a generic struct or enum, an array or a pointer, as in 'impl<T> Code<S<T>> for S<T>'}}
+impl<T> Code<Duo<T, fn(T) -> T>> for Duo<T, fn(T) -> T> { fn code(x: &Duo<T, fn(T) -> T>) -> i32 { return 6; } }
 
 // ---- At a use.
 

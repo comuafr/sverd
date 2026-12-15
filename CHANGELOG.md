@@ -2217,3 +2217,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - §3.9 : la liste « pas encore là » de D67 est vide. Tests : `test/exec|sema/concept-impl-param-in-args.sverd`, torture `execute/concept-impl-param-in-args`.
 
 **Écarts** : `impl<V> One1<Mat> for Mat` (un paramètre nulle part) dit maintenant « the parameter 'V' of the impl is not in 'Mat' » au lieu de « not supported yet ».
+
+### Tour 131 : `impl` d'un concept pour un type de fonction ou une taille calculée (D52)
+
+**Demandé** : finir M3 (suite).
+
+**Fait** :
+- `impl<A, B> Arity<fn(A) -> B> for fn(A) -> B` : le motif d'un `impl` peut être un type de fonction, ou en contenir (`Duo<T, fn(T) -> T>`). Les `impl` de tous les types de fonction sont rangés sous une clé (`ASTContext::implKey`), comme ceux des tableaux et des pointeurs.
+- `impl<T, N: isize> Tail<[N + 1]T> for [N + 1]T`, `[2 * N]T` : une taille calculée d'un paramètre et de nombres ; la taille du type dit le paramètre (`ASTContext::matchValue`), qui n'est jamais négatif. Le recouvrement en tient compte (`[N + 1]T` et `[4]T` se recouvrent, `[2 * N]T` et `[3]T` non).
+- Une taille que rien ne résout (`[N + M]T`, `[N * N]T`) est refusée à la déclaration (« an impl for the size 'N + M' is not supported yet »).
+- `ASTContext::Active` : le contexte de la compilation, pour les fonctions statiques sur les motifs qui fabriquent un nombre.
+- §3.9. Tests : `test/exec|sema/concept-impl-fn-size-pattern.sverd`, torture `execute/concept-impl-fn-size-pattern` ; adaptés : `test/sema/concept-impl-array.sverd` (le refus porte sur `[N * N]T`), `test/sema/concept-impl-partial.sverd` (`Duo<T, fn(T) -> T>` est accepté).
+
+**Écarts** : les tailles de deux paramètres restent refusées. Deux tailles calculées (`[N + 1]T` et `[2 * M]T`) sont tenues pour se recouvrir sans calcul.
