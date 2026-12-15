@@ -122,4 +122,4 @@ jobs:
 
       - name: Test import c
         run: |
-          lit-$LLVM -v test/exec/import-c.sverd test/exec/import-c-thunks.sverd test/exec/import-c-cblas.sverd test/exec/import-c-redeclared.sverd
+          lit-$LLVM -v test/exec/import-c.sverd test/exec/import-c-thunks.sverd test/exec/import-c-cblas.sverd test/exec/import-c-redeclared.sverd test/exec/import-c-complex.sverd test/exec/extern-complex.sverd test/exec/linalg-blas.sverd test/exec/linalg-checks.sverd

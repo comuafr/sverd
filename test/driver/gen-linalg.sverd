@@ -1,0 +1,4 @@
+// `std/linalg.sverd` is what `tools/gen_linalg.py` writes: the four impls
+// of `Blas` are changed there, not by hand.
+// RUN: %python %S/../../tools/gen_linalg.py %t.sverd && diff %t.sverd %S/../../std/linalg.sverd
+fn main() -> i32 { return 0; }

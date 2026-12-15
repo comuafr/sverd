@@ -1,0 +1,56 @@
+// `linalg` checks what it hands to BLAS and LAPACK: extents that do not
+// agree, or pivots that are not rows of the matrix, are a panic here, not
+// memory read or written out of bounds there.
+//
+// REQUIRES: cblas
+// RUN: %sverdc -O0 %s -L%cblas_lib -lopenblas -o %t
+// RUN: env LD_LIBRARY_PATH=%cblas_lib %not --crash %t gemm 2>&1 | %FileCheck %s --check-prefix=GEMM
+// RUN: env LD_LIBRARY_PATH=%cblas_lib %not --crash %t gemv 2>&1 | %FileCheck %s --check-prefix=GEMV
+// RUN: env LD_LIBRARY_PATH=%cblas_lib %not --crash %t dot 2>&1 | %FileCheck %s --check-prefix=DOT
+// RUN: env LD_LIBRARY_PATH=%cblas_lib %not --crash %t solve 2>&1 | %FileCheck %s --check-prefix=SOLVE
+// RUN: env LD_LIBRARY_PATH=%cblas_lib %not --crash %t pivots 2>&1 | %FileCheck %s --check-prefix=PIVOTS
+// RUN: env LD_LIBRARY_PATH=%cblas_lib %not --crash %t svd 2>&1 | %FileCheck %s --check-prefix=SVD
+// RUN: env LD_LIBRARY_PATH=%cblas_lib %t none | %FileCheck %s --check-prefix=NONE
+
+// GEMM: panic: linalg: gemm: the columns of op(a) are not as many as the rows of op(b)
+// GEMV: panic: linalg: gemv: the vectors do not have the extents of the matrix
+// DOT: panic: linalg: dot: the vectors do not have the same length
+// SOLVE: panic: linalg: solve: the matrix is not square
+// PIVOTS: panic: linalg: lu_solve: a pivot is not a row of the matrix
+// SVD: panic: linalg: svd: 'u' does not have the rows of the matrix and one column for each value
+// NONE: empty: 0 0 -1
+
+import io;
+import linalg;
+
+fn main() -> i32 {
+    let which = args();
+    let mut a = Array::<f64, 2>::new(3, 2);
+    let mut b = Array::<f64, 2>::new(3, 2);
+    let mut c = Array::<f64, 2>::new(3, 2);
+    let mut x = Array::<f64, 1>::new(3);
+    let mut y = Array::<f64, 1>::new(2);
+    if which.len() < 2 { return 2; }
+    let w = which.get(1).as_str();
+    if w == "gemm" { gemm(Trans::None, Trans::None, 1.0, a, b, 0.0, c); }
+    if w == "gemv" { gemv(Trans::None, 1.0, a, x, 0.0, y); }
+    if w == "dot" { println($"{dot(x, y)}"); }
+    if w == "solve" { match solve(a, b) { Result::Ok(u) => { } Result::Err(e) => { } } }
+    if w == "pivots" {
+        let mut s = Array::<f64, 2>::new(2, 2);
+        let mut piv = Array::<i32, 1>::new(2);
+        piv[0] = 1i32; piv[1] = 7i32;
+        let mut r = Array::<f64, 2>::new(2, 1);
+        lu_solve(Trans::None, s, piv, r);
+    }
+    if w == "svd" {
+        let mut s = Array::<f64, 1>::new(2);
+        let mut u = Array::<f64, 2>::new(3, 3);
+        let mut vt = Array::<f64, 2>::new(2, 2);
+        match svd(a, s, u, vt) { Result::Ok(o) => { } Result::Err(e) => { } }
+    }
+    // Nothing to compute is not an error.
+    let e = Array::<f64, 1>::new(0);
+    println($"empty: {dot(e, e)} {nrm2(e)} {iamax(e)}");
+    return 0;
+}

@@ -1,0 +1,1462 @@
+// Linear algebra (plan §11, M6): BLAS and LAPACK behind arrays and views.
+// Nothing is computed here: every function checks the extents, then calls
+// the routine of the library the program is linked with (`-lopenblas`, or
+// `-lblas -llapack`). A view is passed as it is, its stride as the `lda`
+// (plan §3.15): a block `a[i0..i1, j0..j1]` costs no copy.
+//
+// `Blas` is what an element type has routines for: `f32`, `f64`,
+// `complex<f32>`, `complex<f64>`. Its four impls differ by the letter of
+// the routines only (`tools/gen_linalg.py` writes them).
+//
+// Extents that do not agree are a panic, as an index out of bounds is; what
+// depends on the values (a singular matrix, no convergence) is a
+// `LinalgError`.
+module linalg;
+
+/// `Trans::Adjoint` is the conjugate transpose, the transpose of reals.
+pub enum Trans { None, Transpose, Adjoint }
+/// The triangle of a symmetric, Hermitian or triangular matrix that is read.
+pub enum Uplo { Upper, Lower }
+/// Whether the diagonal of a triangular matrix is read or taken for ones.
+pub enum Diag { NonUnit, Unit }
+/// `op(A) X = alpha B` or `X op(A) = alpha B`.
+pub enum Side { Left, Right }
+
+pub enum LinalgErrorKind {
+    /// The matrix is singular, or does not have full rank.
+    Singular,
+    /// The matrix is not positive definite.
+    NotPositiveDefinite,
+    /// The iteration did not converge.
+    NoConvergence,
+}
+/// `info` is what LAPACK said: the index, from 1, of the pivot or of the
+/// minor at fault, or how many values did not converge.
+pub struct LinalgError { pub kind: LinalgErrorKind, pub info: i32 }
+
+impl Format<LinalgError> for LinalgError {
+    fn fmt(e: &LinalgError, [[replaces]] out: &mut String, spec: str) {
+        match e.kind {
+            LinalgErrorKind::Singular => { push_str(out, "the matrix is singular"); }
+            LinalgErrorKind::NotPositiveDefinite => { push_str(out, "the matrix is not positive definite"); }
+            LinalgErrorKind::NoConvergence => { push_str(out, "the iteration did not converge"); }
+        }
+    }
+}
+
+//===--------------------------------------------------------------------===//
+// What every impl shares: the letters, the integers, the extents
+//===--------------------------------------------------------------------===//
+
+fn trans_letter(t: Trans) -> u8 {
+    match t {
+        Trans::None => { return 78u8; }
+        Trans::Transpose => { return 84u8; }
+        Trans::Adjoint => { return 67u8; }
+    }
+}
+fn uplo_letter(u: Uplo) -> u8 { return u == Uplo::Upper ? 85u8 : 76u8; }
+fn diag_letter(d: Diag) -> u8 { return d == Diag::Unit ? 85u8 : 78u8; }
+fn side_letter(s: Side) -> u8 { return s == Side::Left ? 76u8 : 82u8; }
+
+/// The integers of BLAS and LAPACK have 32 bits.
+fn int(n: isize) -> i32 {
+    if n > 2147483647 { panic("linalg: an extent does not fit the 32-bit integers of BLAS"); }
+    return n as i32;
+}
+/// The `lda` of a matrix: its stride, at least 1 as the routines ask.
+fn ld(stride: isize) -> i32 { return int(stride < 1 ? 1 : stride); }
+fn least(a: isize, b: isize) -> isize { return a < b ? a : b; }
+fn most(a: isize, b: isize) -> isize { return a < b ? b : a; }
+
+/// The pivots of `lu`, as LAPACK reads them: rows from 1 to `n`. Anything
+/// else would have it exchange rows that do not exist.
+fn check_pivots(piv: View<i32, 1>, n: isize) {
+    for i in 0..piv.len() {
+        if piv[i] < 1i32 || piv[i] as isize > n { panic("linalg: lu_solve: a pivot is not a row of the matrix"); }
+    }
+}
+
+fn ok() -> Result<Unit, LinalgError> { return Result::Ok(Unit { }); }
+/// What a routine of LAPACK said: 0, or the index of what failed. A
+/// negative number names an argument it refused, which the checks made
+/// here leave no room for.
+fn outcome(info: i32, kind: LinalgErrorKind) -> Result<Unit, LinalgError> {
+    if info < 0i32 { panic("linalg: LAPACK refused an argument"); }
+    if info > 0i32 { return Result::Err(LinalgError { kind: kind, info: info }); }
+    return ok();
+}
+
+//===--------------------------------------------------------------------===//
+// The concept
+//===--------------------------------------------------------------------===//
+
+/// An element type BLAS and LAPACK have routines for.
+pub concept Blas<T> requires Copy<T> {
+    /// `f32` or `f64`: the type of a norm, of an eigenvalue.
+    type Real;
+
+    /// The sum of `conj(x[i]) * y[i]`.
+    fn dot(x: View<T, 1>, y: View<T, 1>) -> T;
+    /// The sum of `x[i] * y[i]`, nothing conjugated.
+    fn dotu(x: View<T, 1>, y: View<T, 1>) -> T;
+    /// The Euclidean norm.
+    fn nrm2(x: View<T, 1>) -> T::Real;
+    /// The sum of the absolute values (of both parts of a complex).
+    fn asum(x: View<T, 1>) -> T::Real;
+    /// The index of the first element of largest absolute value; -1 for
+    /// no element.
+    fn iamax(x: View<T, 1>) -> isize;
+    /// `y = alpha * x + y`.
+    fn axpy(alpha: T, x: View<T, 1>, y: View<mut T, 1>);
+    /// `x = alpha * x`.
+    fn scal(alpha: T, x: View<mut T, 1>);
+
+    /// `y = alpha * op(a) * x + beta * y`.
+    fn gemv(t: Trans, alpha: T, a: View<T, 2>, x: View<T, 1>, beta: T, y: View<mut T, 1>);
+    /// `a = alpha * x * transpose(y) + a`.
+    fn ger(alpha: T, x: View<T, 1>, y: View<T, 1>, a: View<mut T, 2>);
+    /// `a = alpha * x * adjoint(y) + a`.
+    fn gerc(alpha: T, x: View<T, 1>, y: View<T, 1>, a: View<mut T, 2>);
+    /// Solves `op(a) * x = b` for a triangular `a`; `x` holds `b`, then
+    /// the solution.
+    fn trsv(u: Uplo, t: Trans, d: Diag, a: View<T, 2>, x: View<mut T, 1>);
+
+    /// `c = alpha * op(a) * op(b) + beta * c`.
+    fn gemm(ta: Trans, tb: Trans, alpha: T, a: View<T, 2>, b: View<T, 2>, beta: T, c: View<mut T, 2>);
+    /// Solves `op(a) * X = alpha * b`, or `X * op(a) = alpha * b`, for a
+    /// triangular `a`; `b` holds the solution.
+    fn trsm(s: Side, u: Uplo, t: Trans, d: Diag, alpha: T, a: View<T, 2>, b: View<mut T, 2>);
+
+    /// `a = P * L * U` in place, with the rows exchanged in `piv` (one for
+    /// each row or column, whichever are fewer). `Singular`: the
+    /// factorization is there, but `U` has a zero on its diagonal.
+    fn lu(a: View<mut T, 2>, piv: View<mut i32, 1>) -> Result<Unit, LinalgError>;
+    /// Solves `op(A) * X = b` from the `lu` of `A`; `b` holds the solution.
+    fn lu_solve(t: Trans, lu: View<T, 2>, piv: View<i32, 1>, b: View<mut T, 2>);
+    /// Solves `a * X = b`; `a` holds its factorization, `b` the solution.
+    fn solve(a: View<mut T, 2>, b: View<mut T, 2>) -> Result<Unit, LinalgError>;
+    /// Solves `a * x = b` for one right-hand side.
+    fn solve_vec(a: View<mut T, 2>, b: View<mut T, 1>) -> Result<Unit, LinalgError>;
+    /// The inverse, in place.
+    fn inverse(a: View<mut T, 2>) -> Result<Unit, LinalgError>;
+    /// The Cholesky factor of a symmetric (Hermitian) positive definite
+    /// matrix, in the triangle `u` of `a`; the other triangle is left.
+    fn cholesky(u: Uplo, a: View<mut T, 2>) -> Result<Unit, LinalgError>;
+    /// Solves `A * X = b` from the `cholesky` of `A`.
+    fn cholesky_solve(u: Uplo, l: View<T, 2>, b: View<mut T, 2>);
+    /// The `X` that makes `a * X - b` smallest, for an `a` of full rank
+    /// with more rows than columns; the one of smallest norm that solves
+    /// `a * X = b` with fewer. `b` has as many rows as the larger extent of
+    /// `a`, and holds `X` in its first rows. `a` is overwritten.
+    fn lstsq(a: View<mut T, 2>, b: View<mut T, 2>) -> Result<Unit, LinalgError>;
+    /// The eigenvalues of a symmetric (Hermitian) matrix, ascending in
+    /// `w`; with `vectors`, the eigenvectors in the columns of `a`, which
+    /// is overwritten either way.
+    fn eigh(u: Uplo, vectors: bool, a: View<mut T, 2>, w: View<mut T::Real, 1>) -> Result<Unit, LinalgError>;
+    /// The singular values, descending in `s`. `a` is overwritten.
+    fn singular_values(a: View<mut T, 2>, s: View<mut T::Real, 1>) -> Result<Unit, LinalgError>;
+    /// `a = u * diag(s) * vt`, with `k`, the smaller extent of `a`, values
+    /// in `s`, columns in `u` and rows in `vt`. `a` is overwritten.
+    fn svd(a: View<mut T, 2>, s: View<mut T::Real, 1>, u: View<mut T, 2>, vt: View<mut T, 2>) -> Result<Unit, LinalgError>;
+}
+
+/// `a * b`, in a new matrix.
+pub fn matmul<T>(a: View<T, 2>, b: View<T, 2>) -> Array<T, 2> where T: Blas, T: Zero, T: One {
+    let mut c = Array::<T, 2>::new(a.extent(0), b.extent(1));
+    gemm(Trans::None, Trans::None, T::one(), a, b, T::zero(), c.view_mut());
+    return c;
+}
+/// `a * x`, in a new vector.
+pub fn matvec<T>(a: View<T, 2>, x: View<T, 1>) -> Array<T, 1> where T: Blas, T: Zero, T: One {
+    let mut y = Array::<T, 1>::new(a.extent(0));
+    gemv(Trans::None, T::one(), a, x, T::zero(), y.view_mut());
+    return y;
+}
+
+//===--------------------------------------------------------------------===//
+// The routines
+//===--------------------------------------------------------------------===//
+
+extern "fortran" {
+    fn sdot(n: &i32, x: *f32, incx: &i32, y: *f32, incy: &i32) -> f32;
+    fn snrm2(n: &i32, x: *f32, incx: &i32) -> f32;
+    fn sasum(n: &i32, x: *f32, incx: &i32) -> f32;
+    fn isamax(n: &i32, x: *f32, incx: &i32) -> i32;
+    fn saxpy(n: &i32, alpha: &f32, x: *f32, incx: &i32, y: *mut f32, incy: &i32);
+    fn sscal(n: &i32, alpha: &f32, x: *mut f32, incx: &i32);
+    fn sger(m: &i32, n: &i32, alpha: &f32, x: *f32, incx: &i32, y: *f32, incy: &i32, a: *mut f32, lda: &i32);
+    fn sgetrf(m: &i32, n: &i32, a: *mut f32, lda: &i32, ipiv: *mut i32, info: &mut i32);
+    fn sgesv(n: &i32, nrhs: &i32, a: *mut f32, lda: &i32, ipiv: *mut i32, b: *mut f32, ldb: &i32, info: &mut i32);
+    fn sgetri(n: &i32, a: *mut f32, lda: &i32, ipiv: *i32, work: *mut f32, lwork: &i32, info: &mut i32);
+    fn ddot(n: &i32, x: *f64, incx: &i32, y: *f64, incy: &i32) -> f64;
+    fn dnrm2(n: &i32, x: *f64, incx: &i32) -> f64;
+    fn dasum(n: &i32, x: *f64, incx: &i32) -> f64;
+    fn idamax(n: &i32, x: *f64, incx: &i32) -> i32;
+    fn daxpy(n: &i32, alpha: &f64, x: *f64, incx: &i32, y: *mut f64, incy: &i32);
+    fn dscal(n: &i32, alpha: &f64, x: *mut f64, incx: &i32);
+    fn dger(m: &i32, n: &i32, alpha: &f64, x: *f64, incx: &i32, y: *f64, incy: &i32, a: *mut f64, lda: &i32);
+    fn dgetrf(m: &i32, n: &i32, a: *mut f64, lda: &i32, ipiv: *mut i32, info: &mut i32);
+    fn dgesv(n: &i32, nrhs: &i32, a: *mut f64, lda: &i32, ipiv: *mut i32, b: *mut f64, ldb: &i32, info: &mut i32);
+    fn dgetri(n: &i32, a: *mut f64, lda: &i32, ipiv: *i32, work: *mut f64, lwork: &i32, info: &mut i32);
+    fn cdotc(n: &i32, x: *complex<f32>, incx: &i32, y: *complex<f32>, incy: &i32) -> complex<f32>;
+    fn cdotu(n: &i32, x: *complex<f32>, incx: &i32, y: *complex<f32>, incy: &i32) -> complex<f32>;
+    fn scnrm2(n: &i32, x: *complex<f32>, incx: &i32) -> f32;
+    fn scasum(n: &i32, x: *complex<f32>, incx: &i32) -> f32;
+    fn icamax(n: &i32, x: *complex<f32>, incx: &i32) -> i32;
+    fn caxpy(n: &i32, alpha: &complex<f32>, x: *complex<f32>, incx: &i32, y: *mut complex<f32>, incy: &i32);
+    fn cscal(n: &i32, alpha: &complex<f32>, x: *mut complex<f32>, incx: &i32);
+    fn cgeru(m: &i32, n: &i32, alpha: &complex<f32>, x: *complex<f32>, incx: &i32, y: *complex<f32>, incy: &i32, a: *mut complex<f32>, lda: &i32);
+    fn cgerc(m: &i32, n: &i32, alpha: &complex<f32>, x: *complex<f32>, incx: &i32, y: *complex<f32>, incy: &i32, a: *mut complex<f32>, lda: &i32);
+    fn cgetrf(m: &i32, n: &i32, a: *mut complex<f32>, lda: &i32, ipiv: *mut i32, info: &mut i32);
+    fn cgesv(n: &i32, nrhs: &i32, a: *mut complex<f32>, lda: &i32, ipiv: *mut i32, b: *mut complex<f32>, ldb: &i32, info: &mut i32);
+    fn cgetri(n: &i32, a: *mut complex<f32>, lda: &i32, ipiv: *i32, work: *mut complex<f32>, lwork: &i32, info: &mut i32);
+    fn zdotc(n: &i32, x: *complex<f64>, incx: &i32, y: *complex<f64>, incy: &i32) -> complex<f64>;
+    fn zdotu(n: &i32, x: *complex<f64>, incx: &i32, y: *complex<f64>, incy: &i32) -> complex<f64>;
+    fn dznrm2(n: &i32, x: *complex<f64>, incx: &i32) -> f64;
+    fn dzasum(n: &i32, x: *complex<f64>, incx: &i32) -> f64;
+    fn izamax(n: &i32, x: *complex<f64>, incx: &i32) -> i32;
+    fn zaxpy(n: &i32, alpha: &complex<f64>, x: *complex<f64>, incx: &i32, y: *mut complex<f64>, incy: &i32);
+    fn zscal(n: &i32, alpha: &complex<f64>, x: *mut complex<f64>, incx: &i32);
+    fn zgeru(m: &i32, n: &i32, alpha: &complex<f64>, x: *complex<f64>, incx: &i32, y: *complex<f64>, incy: &i32, a: *mut complex<f64>, lda: &i32);
+    fn zgerc(m: &i32, n: &i32, alpha: &complex<f64>, x: *complex<f64>, incx: &i32, y: *complex<f64>, incy: &i32, a: *mut complex<f64>, lda: &i32);
+    fn zgetrf(m: &i32, n: &i32, a: *mut complex<f64>, lda: &i32, ipiv: *mut i32, info: &mut i32);
+    fn zgesv(n: &i32, nrhs: &i32, a: *mut complex<f64>, lda: &i32, ipiv: *mut i32, b: *mut complex<f64>, ldb: &i32, info: &mut i32);
+    fn zgetri(n: &i32, a: *mut complex<f64>, lda: &i32, ipiv: *i32, work: *mut complex<f64>, lwork: &i32, info: &mut i32);
+}
+
+// With a letter among their arguments: `extern "fortran"` only takes a
+// literal for one, so these are declared as C sees them, the lengths of
+// the letters after the arguments, as gfortran and flang pass them.
+extern "C" {
+    fn sgemv_(trans: *u8, m: &i32, n: &i32, alpha: &f32, a: *f32, lda: &i32, x: *f32, incx: &i32, beta: &f32, y: *mut f32, incy: &i32, l0: usize);
+    fn strsv_(uplo: *u8, trans: *u8, diag: *u8, n: &i32, a: *f32, lda: &i32, x: *mut f32, incx: &i32, l0: usize, l1: usize, l2: usize);
+    fn sgemm_(ta: *u8, tb: *u8, m: &i32, n: &i32, k: &i32, alpha: &f32, a: *f32, lda: &i32, b: *f32, ldb: &i32, beta: &f32, c: *mut f32, ldc: &i32, l0: usize, l1: usize);
+    fn strsm_(side: *u8, uplo: *u8, trans: *u8, diag: *u8, m: &i32, n: &i32, alpha: &f32, a: *f32, lda: &i32, b: *mut f32, ldb: &i32, l0: usize, l1: usize, l2: usize, l3: usize);
+    fn sgetrs_(trans: *u8, n: &i32, nrhs: &i32, a: *f32, lda: &i32, ipiv: *i32, b: *mut f32, ldb: &i32, info: &mut i32, l0: usize);
+    fn spotrf_(uplo: *u8, n: &i32, a: *mut f32, lda: &i32, info: &mut i32, l0: usize);
+    fn spotrs_(uplo: *u8, n: &i32, nrhs: &i32, a: *f32, lda: &i32, b: *mut f32, ldb: &i32, info: &mut i32, l0: usize);
+    fn sgels_(trans: *u8, m: &i32, n: &i32, nrhs: &i32, a: *mut f32, lda: &i32, b: *mut f32, ldb: &i32, work: *mut f32, lwork: &i32, info: &mut i32, l0: usize);
+    fn ssyev_(jobz: *u8, uplo: *u8, n: &i32, a: *mut f32, lda: &i32, w: *mut f32, work: *mut f32, lwork: &i32, info: &mut i32, l0: usize, l1: usize);
+    fn sgesvd_(jobu: *u8, jobvt: *u8, m: &i32, n: &i32, a: *mut f32, lda: &i32, s: *mut f32, u: *mut f32, ldu: &i32, vt: *mut f32, ldvt: &i32, work: *mut f32, lwork: &i32, info: &mut i32, l0: usize, l1: usize);
+    fn dgemv_(trans: *u8, m: &i32, n: &i32, alpha: &f64, a: *f64, lda: &i32, x: *f64, incx: &i32, beta: &f64, y: *mut f64, incy: &i32, l0: usize);
+    fn dtrsv_(uplo: *u8, trans: *u8, diag: *u8, n: &i32, a: *f64, lda: &i32, x: *mut f64, incx: &i32, l0: usize, l1: usize, l2: usize);
+    fn dgemm_(ta: *u8, tb: *u8, m: &i32, n: &i32, k: &i32, alpha: &f64, a: *f64, lda: &i32, b: *f64, ldb: &i32, beta: &f64, c: *mut f64, ldc: &i32, l0: usize, l1: usize);
+    fn dtrsm_(side: *u8, uplo: *u8, trans: *u8, diag: *u8, m: &i32, n: &i32, alpha: &f64, a: *f64, lda: &i32, b: *mut f64, ldb: &i32, l0: usize, l1: usize, l2: usize, l3: usize);
+    fn dgetrs_(trans: *u8, n: &i32, nrhs: &i32, a: *f64, lda: &i32, ipiv: *i32, b: *mut f64, ldb: &i32, info: &mut i32, l0: usize);
+    fn dpotrf_(uplo: *u8, n: &i32, a: *mut f64, lda: &i32, info: &mut i32, l0: usize);
+    fn dpotrs_(uplo: *u8, n: &i32, nrhs: &i32, a: *f64, lda: &i32, b: *mut f64, ldb: &i32, info: &mut i32, l0: usize);
+    fn dgels_(trans: *u8, m: &i32, n: &i32, nrhs: &i32, a: *mut f64, lda: &i32, b: *mut f64, ldb: &i32, work: *mut f64, lwork: &i32, info: &mut i32, l0: usize);
+    fn dsyev_(jobz: *u8, uplo: *u8, n: &i32, a: *mut f64, lda: &i32, w: *mut f64, work: *mut f64, lwork: &i32, info: &mut i32, l0: usize, l1: usize);
+    fn dgesvd_(jobu: *u8, jobvt: *u8, m: &i32, n: &i32, a: *mut f64, lda: &i32, s: *mut f64, u: *mut f64, ldu: &i32, vt: *mut f64, ldvt: &i32, work: *mut f64, lwork: &i32, info: &mut i32, l0: usize, l1: usize);
+    fn cgemv_(trans: *u8, m: &i32, n: &i32, alpha: &complex<f32>, a: *complex<f32>, lda: &i32, x: *complex<f32>, incx: &i32, beta: &complex<f32>, y: *mut complex<f32>, incy: &i32, l0: usize);
+    fn ctrsv_(uplo: *u8, trans: *u8, diag: *u8, n: &i32, a: *complex<f32>, lda: &i32, x: *mut complex<f32>, incx: &i32, l0: usize, l1: usize, l2: usize);
+    fn cgemm_(ta: *u8, tb: *u8, m: &i32, n: &i32, k: &i32, alpha: &complex<f32>, a: *complex<f32>, lda: &i32, b: *complex<f32>, ldb: &i32, beta: &complex<f32>, c: *mut complex<f32>, ldc: &i32, l0: usize, l1: usize);
+    fn ctrsm_(side: *u8, uplo: *u8, trans: *u8, diag: *u8, m: &i32, n: &i32, alpha: &complex<f32>, a: *complex<f32>, lda: &i32, b: *mut complex<f32>, ldb: &i32, l0: usize, l1: usize, l2: usize, l3: usize);
+    fn cgetrs_(trans: *u8, n: &i32, nrhs: &i32, a: *complex<f32>, lda: &i32, ipiv: *i32, b: *mut complex<f32>, ldb: &i32, info: &mut i32, l0: usize);
+    fn cpotrf_(uplo: *u8, n: &i32, a: *mut complex<f32>, lda: &i32, info: &mut i32, l0: usize);
+    fn cpotrs_(uplo: *u8, n: &i32, nrhs: &i32, a: *complex<f32>, lda: &i32, b: *mut complex<f32>, ldb: &i32, info: &mut i32, l0: usize);
+    fn cgels_(trans: *u8, m: &i32, n: &i32, nrhs: &i32, a: *mut complex<f32>, lda: &i32, b: *mut complex<f32>, ldb: &i32, work: *mut complex<f32>, lwork: &i32, info: &mut i32, l0: usize);
+    fn cheev_(jobz: *u8, uplo: *u8, n: &i32, a: *mut complex<f32>, lda: &i32, w: *mut f32, work: *mut complex<f32>, lwork: &i32, rwork: *mut f32, info: &mut i32, l0: usize, l1: usize);
+    fn cgesvd_(jobu: *u8, jobvt: *u8, m: &i32, n: &i32, a: *mut complex<f32>, lda: &i32, s: *mut f32, u: *mut complex<f32>, ldu: &i32, vt: *mut complex<f32>, ldvt: &i32, work: *mut complex<f32>, lwork: &i32, rwork: *mut f32, info: &mut i32, l0: usize, l1: usize);
+    fn zgemv_(trans: *u8, m: &i32, n: &i32, alpha: &complex<f64>, a: *complex<f64>, lda: &i32, x: *complex<f64>, incx: &i32, beta: &complex<f64>, y: *mut complex<f64>, incy: &i32, l0: usize);
+    fn ztrsv_(uplo: *u8, trans: *u8, diag: *u8, n: &i32, a: *complex<f64>, lda: &i32, x: *mut complex<f64>, incx: &i32, l0: usize, l1: usize, l2: usize);
+    fn zgemm_(ta: *u8, tb: *u8, m: &i32, n: &i32, k: &i32, alpha: &complex<f64>, a: *complex<f64>, lda: &i32, b: *complex<f64>, ldb: &i32, beta: &complex<f64>, c: *mut complex<f64>, ldc: &i32, l0: usize, l1: usize);
+    fn ztrsm_(side: *u8, uplo: *u8, trans: *u8, diag: *u8, m: &i32, n: &i32, alpha: &complex<f64>, a: *complex<f64>, lda: &i32, b: *mut complex<f64>, ldb: &i32, l0: usize, l1: usize, l2: usize, l3: usize);
+    fn zgetrs_(trans: *u8, n: &i32, nrhs: &i32, a: *complex<f64>, lda: &i32, ipiv: *i32, b: *mut complex<f64>, ldb: &i32, info: &mut i32, l0: usize);
+    fn zpotrf_(uplo: *u8, n: &i32, a: *mut complex<f64>, lda: &i32, info: &mut i32, l0: usize);
+    fn zpotrs_(uplo: *u8, n: &i32, nrhs: &i32, a: *complex<f64>, lda: &i32, b: *mut complex<f64>, ldb: &i32, info: &mut i32, l0: usize);
+    fn zgels_(trans: *u8, m: &i32, n: &i32, nrhs: &i32, a: *mut complex<f64>, lda: &i32, b: *mut complex<f64>, ldb: &i32, work: *mut complex<f64>, lwork: &i32, info: &mut i32, l0: usize);
+    fn zheev_(jobz: *u8, uplo: *u8, n: &i32, a: *mut complex<f64>, lda: &i32, w: *mut f64, work: *mut complex<f64>, lwork: &i32, rwork: *mut f64, info: &mut i32, l0: usize, l1: usize);
+    fn zgesvd_(jobu: *u8, jobvt: *u8, m: &i32, n: &i32, a: *mut complex<f64>, lda: &i32, s: *mut f64, u: *mut complex<f64>, ldu: &i32, vt: *mut complex<f64>, ldvt: &i32, work: *mut complex<f64>, lwork: &i32, rwork: *mut f64, info: &mut i32, l0: usize, l1: usize);
+}
+
+impl Blas<f32> for f32 {
+    type Real = f32;
+
+    fn dot(x: View<f32, 1>, y: View<f32, 1>) -> f32 {
+        if !(x.len() == y.len()) { panic("linalg: dot: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return sdot(&n, x.as_ptr(), &one, y.as_ptr(), &one); }
+    }
+    fn dotu(x: View<f32, 1>, y: View<f32, 1>) -> f32 {
+        if !(x.len() == y.len()) { panic("linalg: dotu: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return sdot(&n, x.as_ptr(), &one, y.as_ptr(), &one); }
+    }
+    fn nrm2(x: View<f32, 1>) -> f32 {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return snrm2(&n, x.as_ptr(), &one); }
+    }
+    fn asum(x: View<f32, 1>) -> f32 {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return sasum(&n, x.as_ptr(), &one); }
+    }
+    fn iamax(x: View<f32, 1>) -> isize {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return isamax(&n, x.as_ptr(), &one) as isize - 1; }
+    }
+    fn axpy(alpha: f32, x: View<f32, 1>, y: View<mut f32, 1>) {
+        if !(x.len() == y.len()) { panic("linalg: axpy: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { saxpy(&n, &alpha, x.as_ptr(), &one, y.as_mut_ptr(), &one); }
+    }
+    fn scal(alpha: f32, x: View<mut f32, 1>) {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { sscal(&n, &alpha, x.as_mut_ptr(), &one); }
+    }
+
+    fn gemv(t: Trans, alpha: f32, a: View<f32, 2>, x: View<f32, 1>, beta: f32, y: View<mut f32, 1>) {
+        let plain = t == Trans::None;
+        if !(x.len() == a.extent(plain ? 1 : 0) && y.len() == a.extent(plain ? 0 : 1)) { panic("linalg: gemv: the vectors do not have the extents of the matrix"); }
+        let tl = trans_letter(t);
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe {
+            sgemv_(&tl as *u8, &m, &n, &alpha, a.as_ptr(), &lda, x.as_ptr(), &one, &beta, y.as_mut_ptr(), &one, 1usize);
+        }
+    }
+    fn ger(alpha: f32, x: View<f32, 1>, y: View<f32, 1>, a: View<mut f32, 2>) {
+        if !(x.len() == a.extent(0) && y.len() == a.extent(1)) { panic("linalg: ger: the vectors do not have the extents of the matrix"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe { sger(&m, &n, &alpha, x.as_ptr(), &one, y.as_ptr(), &one, a.as_mut_ptr(), &lda); }
+    }
+    fn gerc(alpha: f32, x: View<f32, 1>, y: View<f32, 1>, a: View<mut f32, 2>) {
+        if !(x.len() == a.extent(0) && y.len() == a.extent(1)) { panic("linalg: gerc: the vectors do not have the extents of the matrix"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe { sger(&m, &n, &alpha, x.as_ptr(), &one, y.as_ptr(), &one, a.as_mut_ptr(), &lda); }
+    }
+    fn trsv(u: Uplo, t: Trans, d: Diag, a: View<f32, 2>, x: View<mut f32, 1>) {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: trsv: the matrix is not square"); }
+        if !(x.len() == a.extent(0)) { panic("linalg: trsv: the vector does not have the extent of the matrix"); }
+        let ul = uplo_letter(u);
+        let tl = trans_letter(t);
+        let dl = diag_letter(d);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe {
+            strsv_(&ul as *u8, &tl as *u8, &dl as *u8, &n, a.as_ptr(), &lda, x.as_mut_ptr(), &one, 1usize, 1usize, 1usize);
+        }
+    }
+
+    fn gemm(ta: Trans, tb: Trans, alpha: f32, a: View<f32, 2>, b: View<f32, 2>, beta: f32, c: View<mut f32, 2>) {
+        let pa = ta == Trans::None;
+        let pb = tb == Trans::None;
+        if !(a.extent(pa ? 1 : 0) == b.extent(pb ? 0 : 1)) { panic("linalg: gemm: the columns of op(a) are not as many as the rows of op(b)"); }
+        if !(c.extent(0) == a.extent(pa ? 0 : 1) && c.extent(1) == b.extent(pb ? 1 : 0)) { panic("linalg: gemm: the result does not have the extents of the product"); }
+        let tal = trans_letter(ta);
+        let tbl = trans_letter(tb);
+        let m = int(c.extent(0));
+        let n = int(c.extent(1));
+        let k = int(a.extent(pa ? 1 : 0));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let ldc = ld(c.stride(1));
+        unsafe {
+            sgemm_(&tal as *u8, &tbl as *u8, &m, &n, &k, &alpha, a.as_ptr(), &lda, b.as_ptr(), &ldb, &beta,
+                   c.as_mut_ptr(), &ldc, 1usize, 1usize);
+        }
+    }
+    fn trsm(s: Side, u: Uplo, t: Trans, d: Diag, alpha: f32, a: View<f32, 2>, b: View<mut f32, 2>) {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: trsm: the matrix is not square"); }
+        if !(a.extent(0) == b.extent(s == Side::Left ? 0 : 1)) { panic("linalg: trsm: the right-hand side does not have the extent of the matrix"); }
+        let sl = side_letter(s);
+        let ul = uplo_letter(u);
+        let tl = trans_letter(t);
+        let dl = diag_letter(d);
+        let m = int(b.extent(0));
+        let n = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        unsafe {
+            strsm_(&sl as *u8, &ul as *u8, &tl as *u8, &dl as *u8, &m, &n, &alpha, a.as_ptr(), &lda,
+                   b.as_mut_ptr(), &ldb, 1usize, 1usize, 1usize, 1usize);
+        }
+    }
+
+    fn lu(a: View<mut f32, 2>, piv: View<mut i32, 1>) -> Result<Unit, LinalgError> {
+        if !(piv.len() == least(a.extent(0), a.extent(1))) { panic("linalg: lu: there is not one pivot for each row or column, whichever are fewer"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { sgetrf(&m, &n, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn lu_solve(t: Trans, lu: View<f32, 2>, piv: View<i32, 1>, b: View<mut f32, 2>) {
+        if !(lu.extent(0) == lu.extent(1)) { panic("linalg: lu_solve: the matrix is not square"); }
+        if !(piv.len() == lu.extent(0)) { panic("linalg: lu_solve: there is not one pivot for each row"); }
+        if !(b.extent(0) == lu.extent(0)) { panic("linalg: lu_solve: the right-hand side does not have the rows of the matrix"); }
+        check_pivots(piv, lu.extent(0));
+        let tl = trans_letter(t);
+        let n = int(lu.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(lu.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe {
+            sgetrs_(&tl as *u8, &n, &nrhs, lu.as_ptr(), &lda, piv.as_ptr(), b.as_mut_ptr(), &ldb, &mut info, 1usize);
+        }
+        if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
+    }
+    fn solve(a: View<mut f32, 2>, b: View<mut f32, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: solve: the matrix is not square"); }
+        if !(b.extent(0) == a.extent(0)) { panic("linalg: solve: the right-hand side does not have the rows of the matrix"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe { sgesv(&n, &nrhs, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), b.as_mut_ptr(), &ldb, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn solve_vec(a: View<mut f32, 2>, b: View<mut f32, 1>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: solve_vec: the matrix is not square"); }
+        if !(b.len() == a.extent(0)) { panic("linalg: solve_vec: the right-hand side does not have the rows of the matrix"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let nrhs = 1i32;
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.len());
+        let mut info = 0i32;
+        unsafe { sgesv(&n, &nrhs, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), b.as_mut_ptr(), &ldb, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn inverse(a: View<mut f32, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: inverse: the matrix is not square"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { sgetrf(&n, &n, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), &mut info); }
+        try outcome(info, LinalgErrorKind::Singular);
+        // LAPACK says how much room it wants, then works in it.
+        let mut want = 0.0f32;
+        let query = -1i32;
+        unsafe { sgetri(&n, a.as_mut_ptr(), &lda, piv.as_ptr(), &mut want as *mut f32, &query, &mut info); }
+        let lwork = int(most(want as isize, a.extent(0)));
+        let mut work = Array::<f32, 1>::new(lwork as isize);
+        unsafe { sgetri(&n, a.as_mut_ptr(), &lda, piv.as_ptr(), work.as_mut_ptr(), &lwork, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn cholesky(u: Uplo, a: View<mut f32, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: cholesky: the matrix is not square"); }
+        let ul = uplo_letter(u);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { spotrf_(&ul as *u8, &n, a.as_mut_ptr(), &lda, &mut info, 1usize); }
+        return outcome(info, LinalgErrorKind::NotPositiveDefinite);
+    }
+    fn cholesky_solve(u: Uplo, l: View<f32, 2>, b: View<mut f32, 2>) {
+        if !(l.extent(0) == l.extent(1)) { panic("linalg: cholesky_solve: the matrix is not square"); }
+        if !(b.extent(0) == l.extent(0)) { panic("linalg: cholesky_solve: the right-hand side does not have the rows of the matrix"); }
+        let ul = uplo_letter(u);
+        let n = int(l.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(l.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe { spotrs_(&ul as *u8, &n, &nrhs, l.as_ptr(), &lda, b.as_mut_ptr(), &ldb, &mut info, 1usize); }
+        if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
+    }
+    fn lstsq(a: View<mut f32, 2>, b: View<mut f32, 2>) -> Result<Unit, LinalgError> {
+        if !(b.extent(0) == most(a.extent(0), a.extent(1))) { panic("linalg: lstsq: the right-hand side does not have as many rows as the larger extent of the matrix"); }
+        let tl = 78u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let nrhs = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        let mut want = 0.0f32;
+        let query = -1i32;
+        unsafe {
+            sgels_(&tl as *u8, &m, &n, &nrhs, a.as_mut_ptr(), &lda, b.as_mut_ptr(), &ldb, &mut want as *mut f32, &query,
+                   &mut info, 1usize);
+        }
+        let lwork = int(most(want as isize, 1));
+        let mut work = Array::<f32, 1>::new(lwork as isize);
+        unsafe {
+            sgels_(&tl as *u8, &m, &n, &nrhs, a.as_mut_ptr(), &lda, b.as_mut_ptr(), &ldb, work.as_mut_ptr(), &lwork,
+                   &mut info, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn eigh(u: Uplo, vectors: bool, a: View<mut f32, 2>, w: View<mut f32, 1>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: eigh: the matrix is not square"); }
+        if !(w.len() == a.extent(0)) { panic("linalg: eigh: there is not one value for each row"); }
+        let jl = vectors ? 86u8 : 78u8;
+        let ul = uplo_letter(u);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        let mut want = 0.0f32;
+        let query = -1i32;
+        unsafe {
+            ssyev_(&jl as *u8, &ul as *u8, &n, a.as_mut_ptr(), &lda, w.as_mut_ptr(), &mut want as *mut f32, &query, &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want as isize, 1));
+        let mut work = Array::<f32, 1>::new(lwork as isize);
+        unsafe {
+            ssyev_(&jl as *u8, &ul as *u8, &n, a.as_mut_ptr(), &lda, w.as_mut_ptr(), work.as_mut_ptr(), &lwork, &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+    fn singular_values(a: View<mut f32, 2>, s: View<mut f32, 1>) -> Result<Unit, LinalgError> {
+        if !(s.len() == least(a.extent(0), a.extent(1))) { panic("linalg: singular_values: there is not one value for each row or column, whichever are fewer"); }
+        let jl = 78u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let ldu = 1i32;
+        let mut none = 0.0f32;
+        let mut info = 0i32;
+        let mut want = 0.0f32;
+        let query = -1i32;
+        unsafe {
+            sgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), &mut none as *mut f32, &ldu, &mut none as *mut f32, &ldu, &mut want as *mut f32, &query, &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want as isize, 1));
+        let mut work = Array::<f32, 1>::new(lwork as isize);
+        unsafe {
+            sgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), &mut none as *mut f32, &ldu, &mut none as *mut f32, &ldu, work.as_mut_ptr(), &lwork, &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+    fn svd(a: View<mut f32, 2>, s: View<mut f32, 1>, u: View<mut f32, 2>, vt: View<mut f32, 2>) -> Result<Unit, LinalgError> {
+        let k = least(a.extent(0), a.extent(1));
+        if !(s.len() == k) { panic("linalg: svd: there is not one value for each row or column, whichever are fewer"); }
+        if !(u.extent(0) == a.extent(0) && u.extent(1) == k) { panic("linalg: svd: 'u' does not have the rows of the matrix and one column for each value"); }
+        if !(vt.extent(0) == k && vt.extent(1) == a.extent(1)) { panic("linalg: svd: 'vt' does not have one row for each value and the columns of the matrix"); }
+        let jl = 83u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let ldu = ld(u.stride(1));
+        let ldvt = ld(vt.stride(1));
+        let mut info = 0i32;
+        let mut want = 0.0f32;
+        let query = -1i32;
+        unsafe {
+            sgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), u.as_mut_ptr(), &ldu, vt.as_mut_ptr(), &ldvt, &mut want as *mut f32, &query, &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want as isize, 1));
+        let mut work = Array::<f32, 1>::new(lwork as isize);
+        unsafe {
+            sgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), u.as_mut_ptr(), &ldu, vt.as_mut_ptr(), &ldvt, work.as_mut_ptr(), &lwork, &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+}
+
+impl Blas<f64> for f64 {
+    type Real = f64;
+
+    fn dot(x: View<f64, 1>, y: View<f64, 1>) -> f64 {
+        if !(x.len() == y.len()) { panic("linalg: dot: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return ddot(&n, x.as_ptr(), &one, y.as_ptr(), &one); }
+    }
+    fn dotu(x: View<f64, 1>, y: View<f64, 1>) -> f64 {
+        if !(x.len() == y.len()) { panic("linalg: dotu: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return ddot(&n, x.as_ptr(), &one, y.as_ptr(), &one); }
+    }
+    fn nrm2(x: View<f64, 1>) -> f64 {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return dnrm2(&n, x.as_ptr(), &one); }
+    }
+    fn asum(x: View<f64, 1>) -> f64 {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return dasum(&n, x.as_ptr(), &one); }
+    }
+    fn iamax(x: View<f64, 1>) -> isize {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return idamax(&n, x.as_ptr(), &one) as isize - 1; }
+    }
+    fn axpy(alpha: f64, x: View<f64, 1>, y: View<mut f64, 1>) {
+        if !(x.len() == y.len()) { panic("linalg: axpy: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { daxpy(&n, &alpha, x.as_ptr(), &one, y.as_mut_ptr(), &one); }
+    }
+    fn scal(alpha: f64, x: View<mut f64, 1>) {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { dscal(&n, &alpha, x.as_mut_ptr(), &one); }
+    }
+
+    fn gemv(t: Trans, alpha: f64, a: View<f64, 2>, x: View<f64, 1>, beta: f64, y: View<mut f64, 1>) {
+        let plain = t == Trans::None;
+        if !(x.len() == a.extent(plain ? 1 : 0) && y.len() == a.extent(plain ? 0 : 1)) { panic("linalg: gemv: the vectors do not have the extents of the matrix"); }
+        let tl = trans_letter(t);
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe {
+            dgemv_(&tl as *u8, &m, &n, &alpha, a.as_ptr(), &lda, x.as_ptr(), &one, &beta, y.as_mut_ptr(), &one, 1usize);
+        }
+    }
+    fn ger(alpha: f64, x: View<f64, 1>, y: View<f64, 1>, a: View<mut f64, 2>) {
+        if !(x.len() == a.extent(0) && y.len() == a.extent(1)) { panic("linalg: ger: the vectors do not have the extents of the matrix"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe { dger(&m, &n, &alpha, x.as_ptr(), &one, y.as_ptr(), &one, a.as_mut_ptr(), &lda); }
+    }
+    fn gerc(alpha: f64, x: View<f64, 1>, y: View<f64, 1>, a: View<mut f64, 2>) {
+        if !(x.len() == a.extent(0) && y.len() == a.extent(1)) { panic("linalg: gerc: the vectors do not have the extents of the matrix"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe { dger(&m, &n, &alpha, x.as_ptr(), &one, y.as_ptr(), &one, a.as_mut_ptr(), &lda); }
+    }
+    fn trsv(u: Uplo, t: Trans, d: Diag, a: View<f64, 2>, x: View<mut f64, 1>) {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: trsv: the matrix is not square"); }
+        if !(x.len() == a.extent(0)) { panic("linalg: trsv: the vector does not have the extent of the matrix"); }
+        let ul = uplo_letter(u);
+        let tl = trans_letter(t);
+        let dl = diag_letter(d);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe {
+            dtrsv_(&ul as *u8, &tl as *u8, &dl as *u8, &n, a.as_ptr(), &lda, x.as_mut_ptr(), &one, 1usize, 1usize, 1usize);
+        }
+    }
+
+    fn gemm(ta: Trans, tb: Trans, alpha: f64, a: View<f64, 2>, b: View<f64, 2>, beta: f64, c: View<mut f64, 2>) {
+        let pa = ta == Trans::None;
+        let pb = tb == Trans::None;
+        if !(a.extent(pa ? 1 : 0) == b.extent(pb ? 0 : 1)) { panic("linalg: gemm: the columns of op(a) are not as many as the rows of op(b)"); }
+        if !(c.extent(0) == a.extent(pa ? 0 : 1) && c.extent(1) == b.extent(pb ? 1 : 0)) { panic("linalg: gemm: the result does not have the extents of the product"); }
+        let tal = trans_letter(ta);
+        let tbl = trans_letter(tb);
+        let m = int(c.extent(0));
+        let n = int(c.extent(1));
+        let k = int(a.extent(pa ? 1 : 0));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let ldc = ld(c.stride(1));
+        unsafe {
+            dgemm_(&tal as *u8, &tbl as *u8, &m, &n, &k, &alpha, a.as_ptr(), &lda, b.as_ptr(), &ldb, &beta,
+                   c.as_mut_ptr(), &ldc, 1usize, 1usize);
+        }
+    }
+    fn trsm(s: Side, u: Uplo, t: Trans, d: Diag, alpha: f64, a: View<f64, 2>, b: View<mut f64, 2>) {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: trsm: the matrix is not square"); }
+        if !(a.extent(0) == b.extent(s == Side::Left ? 0 : 1)) { panic("linalg: trsm: the right-hand side does not have the extent of the matrix"); }
+        let sl = side_letter(s);
+        let ul = uplo_letter(u);
+        let tl = trans_letter(t);
+        let dl = diag_letter(d);
+        let m = int(b.extent(0));
+        let n = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        unsafe {
+            dtrsm_(&sl as *u8, &ul as *u8, &tl as *u8, &dl as *u8, &m, &n, &alpha, a.as_ptr(), &lda,
+                   b.as_mut_ptr(), &ldb, 1usize, 1usize, 1usize, 1usize);
+        }
+    }
+
+    fn lu(a: View<mut f64, 2>, piv: View<mut i32, 1>) -> Result<Unit, LinalgError> {
+        if !(piv.len() == least(a.extent(0), a.extent(1))) { panic("linalg: lu: there is not one pivot for each row or column, whichever are fewer"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { dgetrf(&m, &n, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn lu_solve(t: Trans, lu: View<f64, 2>, piv: View<i32, 1>, b: View<mut f64, 2>) {
+        if !(lu.extent(0) == lu.extent(1)) { panic("linalg: lu_solve: the matrix is not square"); }
+        if !(piv.len() == lu.extent(0)) { panic("linalg: lu_solve: there is not one pivot for each row"); }
+        if !(b.extent(0) == lu.extent(0)) { panic("linalg: lu_solve: the right-hand side does not have the rows of the matrix"); }
+        check_pivots(piv, lu.extent(0));
+        let tl = trans_letter(t);
+        let n = int(lu.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(lu.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe {
+            dgetrs_(&tl as *u8, &n, &nrhs, lu.as_ptr(), &lda, piv.as_ptr(), b.as_mut_ptr(), &ldb, &mut info, 1usize);
+        }
+        if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
+    }
+    fn solve(a: View<mut f64, 2>, b: View<mut f64, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: solve: the matrix is not square"); }
+        if !(b.extent(0) == a.extent(0)) { panic("linalg: solve: the right-hand side does not have the rows of the matrix"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe { dgesv(&n, &nrhs, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), b.as_mut_ptr(), &ldb, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn solve_vec(a: View<mut f64, 2>, b: View<mut f64, 1>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: solve_vec: the matrix is not square"); }
+        if !(b.len() == a.extent(0)) { panic("linalg: solve_vec: the right-hand side does not have the rows of the matrix"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let nrhs = 1i32;
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.len());
+        let mut info = 0i32;
+        unsafe { dgesv(&n, &nrhs, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), b.as_mut_ptr(), &ldb, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn inverse(a: View<mut f64, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: inverse: the matrix is not square"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { dgetrf(&n, &n, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), &mut info); }
+        try outcome(info, LinalgErrorKind::Singular);
+        // LAPACK says how much room it wants, then works in it.
+        let mut want = 0.0;
+        let query = -1i32;
+        unsafe { dgetri(&n, a.as_mut_ptr(), &lda, piv.as_ptr(), &mut want as *mut f64, &query, &mut info); }
+        let lwork = int(most(want as isize, a.extent(0)));
+        let mut work = Array::<f64, 1>::new(lwork as isize);
+        unsafe { dgetri(&n, a.as_mut_ptr(), &lda, piv.as_ptr(), work.as_mut_ptr(), &lwork, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn cholesky(u: Uplo, a: View<mut f64, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: cholesky: the matrix is not square"); }
+        let ul = uplo_letter(u);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { dpotrf_(&ul as *u8, &n, a.as_mut_ptr(), &lda, &mut info, 1usize); }
+        return outcome(info, LinalgErrorKind::NotPositiveDefinite);
+    }
+    fn cholesky_solve(u: Uplo, l: View<f64, 2>, b: View<mut f64, 2>) {
+        if !(l.extent(0) == l.extent(1)) { panic("linalg: cholesky_solve: the matrix is not square"); }
+        if !(b.extent(0) == l.extent(0)) { panic("linalg: cholesky_solve: the right-hand side does not have the rows of the matrix"); }
+        let ul = uplo_letter(u);
+        let n = int(l.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(l.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe { dpotrs_(&ul as *u8, &n, &nrhs, l.as_ptr(), &lda, b.as_mut_ptr(), &ldb, &mut info, 1usize); }
+        if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
+    }
+    fn lstsq(a: View<mut f64, 2>, b: View<mut f64, 2>) -> Result<Unit, LinalgError> {
+        if !(b.extent(0) == most(a.extent(0), a.extent(1))) { panic("linalg: lstsq: the right-hand side does not have as many rows as the larger extent of the matrix"); }
+        let tl = 78u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let nrhs = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        let mut want = 0.0;
+        let query = -1i32;
+        unsafe {
+            dgels_(&tl as *u8, &m, &n, &nrhs, a.as_mut_ptr(), &lda, b.as_mut_ptr(), &ldb, &mut want as *mut f64, &query,
+                   &mut info, 1usize);
+        }
+        let lwork = int(most(want as isize, 1));
+        let mut work = Array::<f64, 1>::new(lwork as isize);
+        unsafe {
+            dgels_(&tl as *u8, &m, &n, &nrhs, a.as_mut_ptr(), &lda, b.as_mut_ptr(), &ldb, work.as_mut_ptr(), &lwork,
+                   &mut info, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn eigh(u: Uplo, vectors: bool, a: View<mut f64, 2>, w: View<mut f64, 1>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: eigh: the matrix is not square"); }
+        if !(w.len() == a.extent(0)) { panic("linalg: eigh: there is not one value for each row"); }
+        let jl = vectors ? 86u8 : 78u8;
+        let ul = uplo_letter(u);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        let mut want = 0.0;
+        let query = -1i32;
+        unsafe {
+            dsyev_(&jl as *u8, &ul as *u8, &n, a.as_mut_ptr(), &lda, w.as_mut_ptr(), &mut want as *mut f64, &query, &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want as isize, 1));
+        let mut work = Array::<f64, 1>::new(lwork as isize);
+        unsafe {
+            dsyev_(&jl as *u8, &ul as *u8, &n, a.as_mut_ptr(), &lda, w.as_mut_ptr(), work.as_mut_ptr(), &lwork, &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+    fn singular_values(a: View<mut f64, 2>, s: View<mut f64, 1>) -> Result<Unit, LinalgError> {
+        if !(s.len() == least(a.extent(0), a.extent(1))) { panic("linalg: singular_values: there is not one value for each row or column, whichever are fewer"); }
+        let jl = 78u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let ldu = 1i32;
+        let mut none = 0.0;
+        let mut info = 0i32;
+        let mut want = 0.0;
+        let query = -1i32;
+        unsafe {
+            dgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), &mut none as *mut f64, &ldu, &mut none as *mut f64, &ldu, &mut want as *mut f64, &query, &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want as isize, 1));
+        let mut work = Array::<f64, 1>::new(lwork as isize);
+        unsafe {
+            dgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), &mut none as *mut f64, &ldu, &mut none as *mut f64, &ldu, work.as_mut_ptr(), &lwork, &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+    fn svd(a: View<mut f64, 2>, s: View<mut f64, 1>, u: View<mut f64, 2>, vt: View<mut f64, 2>) -> Result<Unit, LinalgError> {
+        let k = least(a.extent(0), a.extent(1));
+        if !(s.len() == k) { panic("linalg: svd: there is not one value for each row or column, whichever are fewer"); }
+        if !(u.extent(0) == a.extent(0) && u.extent(1) == k) { panic("linalg: svd: 'u' does not have the rows of the matrix and one column for each value"); }
+        if !(vt.extent(0) == k && vt.extent(1) == a.extent(1)) { panic("linalg: svd: 'vt' does not have one row for each value and the columns of the matrix"); }
+        let jl = 83u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let ldu = ld(u.stride(1));
+        let ldvt = ld(vt.stride(1));
+        let mut info = 0i32;
+        let mut want = 0.0;
+        let query = -1i32;
+        unsafe {
+            dgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), u.as_mut_ptr(), &ldu, vt.as_mut_ptr(), &ldvt, &mut want as *mut f64, &query, &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want as isize, 1));
+        let mut work = Array::<f64, 1>::new(lwork as isize);
+        unsafe {
+            dgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), u.as_mut_ptr(), &ldu, vt.as_mut_ptr(), &ldvt, work.as_mut_ptr(), &lwork, &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+}
+
+impl Blas<complex<f32>> for complex<f32> {
+    type Real = f32;
+
+    fn dot(x: View<complex<f32>, 1>, y: View<complex<f32>, 1>) -> complex<f32> {
+        if !(x.len() == y.len()) { panic("linalg: dot: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return cdotc(&n, x.as_ptr(), &one, y.as_ptr(), &one); }
+    }
+    fn dotu(x: View<complex<f32>, 1>, y: View<complex<f32>, 1>) -> complex<f32> {
+        if !(x.len() == y.len()) { panic("linalg: dotu: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return cdotu(&n, x.as_ptr(), &one, y.as_ptr(), &one); }
+    }
+    fn nrm2(x: View<complex<f32>, 1>) -> f32 {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return scnrm2(&n, x.as_ptr(), &one); }
+    }
+    fn asum(x: View<complex<f32>, 1>) -> f32 {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return scasum(&n, x.as_ptr(), &one); }
+    }
+    fn iamax(x: View<complex<f32>, 1>) -> isize {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return icamax(&n, x.as_ptr(), &one) as isize - 1; }
+    }
+    fn axpy(alpha: complex<f32>, x: View<complex<f32>, 1>, y: View<mut complex<f32>, 1>) {
+        if !(x.len() == y.len()) { panic("linalg: axpy: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { caxpy(&n, &alpha, x.as_ptr(), &one, y.as_mut_ptr(), &one); }
+    }
+    fn scal(alpha: complex<f32>, x: View<mut complex<f32>, 1>) {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { cscal(&n, &alpha, x.as_mut_ptr(), &one); }
+    }
+
+    fn gemv(t: Trans, alpha: complex<f32>, a: View<complex<f32>, 2>, x: View<complex<f32>, 1>, beta: complex<f32>, y: View<mut complex<f32>, 1>) {
+        let plain = t == Trans::None;
+        if !(x.len() == a.extent(plain ? 1 : 0) && y.len() == a.extent(plain ? 0 : 1)) { panic("linalg: gemv: the vectors do not have the extents of the matrix"); }
+        let tl = trans_letter(t);
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe {
+            cgemv_(&tl as *u8, &m, &n, &alpha, a.as_ptr(), &lda, x.as_ptr(), &one, &beta, y.as_mut_ptr(), &one, 1usize);
+        }
+    }
+    fn ger(alpha: complex<f32>, x: View<complex<f32>, 1>, y: View<complex<f32>, 1>, a: View<mut complex<f32>, 2>) {
+        if !(x.len() == a.extent(0) && y.len() == a.extent(1)) { panic("linalg: ger: the vectors do not have the extents of the matrix"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe { cgeru(&m, &n, &alpha, x.as_ptr(), &one, y.as_ptr(), &one, a.as_mut_ptr(), &lda); }
+    }
+    fn gerc(alpha: complex<f32>, x: View<complex<f32>, 1>, y: View<complex<f32>, 1>, a: View<mut complex<f32>, 2>) {
+        if !(x.len() == a.extent(0) && y.len() == a.extent(1)) { panic("linalg: gerc: the vectors do not have the extents of the matrix"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe { cgerc(&m, &n, &alpha, x.as_ptr(), &one, y.as_ptr(), &one, a.as_mut_ptr(), &lda); }
+    }
+    fn trsv(u: Uplo, t: Trans, d: Diag, a: View<complex<f32>, 2>, x: View<mut complex<f32>, 1>) {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: trsv: the matrix is not square"); }
+        if !(x.len() == a.extent(0)) { panic("linalg: trsv: the vector does not have the extent of the matrix"); }
+        let ul = uplo_letter(u);
+        let tl = trans_letter(t);
+        let dl = diag_letter(d);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe {
+            ctrsv_(&ul as *u8, &tl as *u8, &dl as *u8, &n, a.as_ptr(), &lda, x.as_mut_ptr(), &one, 1usize, 1usize, 1usize);
+        }
+    }
+
+    fn gemm(ta: Trans, tb: Trans, alpha: complex<f32>, a: View<complex<f32>, 2>, b: View<complex<f32>, 2>, beta: complex<f32>, c: View<mut complex<f32>, 2>) {
+        let pa = ta == Trans::None;
+        let pb = tb == Trans::None;
+        if !(a.extent(pa ? 1 : 0) == b.extent(pb ? 0 : 1)) { panic("linalg: gemm: the columns of op(a) are not as many as the rows of op(b)"); }
+        if !(c.extent(0) == a.extent(pa ? 0 : 1) && c.extent(1) == b.extent(pb ? 1 : 0)) { panic("linalg: gemm: the result does not have the extents of the product"); }
+        let tal = trans_letter(ta);
+        let tbl = trans_letter(tb);
+        let m = int(c.extent(0));
+        let n = int(c.extent(1));
+        let k = int(a.extent(pa ? 1 : 0));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let ldc = ld(c.stride(1));
+        unsafe {
+            cgemm_(&tal as *u8, &tbl as *u8, &m, &n, &k, &alpha, a.as_ptr(), &lda, b.as_ptr(), &ldb, &beta,
+                   c.as_mut_ptr(), &ldc, 1usize, 1usize);
+        }
+    }
+    fn trsm(s: Side, u: Uplo, t: Trans, d: Diag, alpha: complex<f32>, a: View<complex<f32>, 2>, b: View<mut complex<f32>, 2>) {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: trsm: the matrix is not square"); }
+        if !(a.extent(0) == b.extent(s == Side::Left ? 0 : 1)) { panic("linalg: trsm: the right-hand side does not have the extent of the matrix"); }
+        let sl = side_letter(s);
+        let ul = uplo_letter(u);
+        let tl = trans_letter(t);
+        let dl = diag_letter(d);
+        let m = int(b.extent(0));
+        let n = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        unsafe {
+            ctrsm_(&sl as *u8, &ul as *u8, &tl as *u8, &dl as *u8, &m, &n, &alpha, a.as_ptr(), &lda,
+                   b.as_mut_ptr(), &ldb, 1usize, 1usize, 1usize, 1usize);
+        }
+    }
+
+    fn lu(a: View<mut complex<f32>, 2>, piv: View<mut i32, 1>) -> Result<Unit, LinalgError> {
+        if !(piv.len() == least(a.extent(0), a.extent(1))) { panic("linalg: lu: there is not one pivot for each row or column, whichever are fewer"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { cgetrf(&m, &n, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn lu_solve(t: Trans, lu: View<complex<f32>, 2>, piv: View<i32, 1>, b: View<mut complex<f32>, 2>) {
+        if !(lu.extent(0) == lu.extent(1)) { panic("linalg: lu_solve: the matrix is not square"); }
+        if !(piv.len() == lu.extent(0)) { panic("linalg: lu_solve: there is not one pivot for each row"); }
+        if !(b.extent(0) == lu.extent(0)) { panic("linalg: lu_solve: the right-hand side does not have the rows of the matrix"); }
+        check_pivots(piv, lu.extent(0));
+        let tl = trans_letter(t);
+        let n = int(lu.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(lu.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe {
+            cgetrs_(&tl as *u8, &n, &nrhs, lu.as_ptr(), &lda, piv.as_ptr(), b.as_mut_ptr(), &ldb, &mut info, 1usize);
+        }
+        if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
+    }
+    fn solve(a: View<mut complex<f32>, 2>, b: View<mut complex<f32>, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: solve: the matrix is not square"); }
+        if !(b.extent(0) == a.extent(0)) { panic("linalg: solve: the right-hand side does not have the rows of the matrix"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe { cgesv(&n, &nrhs, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), b.as_mut_ptr(), &ldb, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn solve_vec(a: View<mut complex<f32>, 2>, b: View<mut complex<f32>, 1>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: solve_vec: the matrix is not square"); }
+        if !(b.len() == a.extent(0)) { panic("linalg: solve_vec: the right-hand side does not have the rows of the matrix"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let nrhs = 1i32;
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.len());
+        let mut info = 0i32;
+        unsafe { cgesv(&n, &nrhs, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), b.as_mut_ptr(), &ldb, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn inverse(a: View<mut complex<f32>, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: inverse: the matrix is not square"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { cgetrf(&n, &n, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), &mut info); }
+        try outcome(info, LinalgErrorKind::Singular);
+        // LAPACK says how much room it wants, then works in it.
+        let mut want = complex(0.0f32, 0.0f32);
+        let query = -1i32;
+        unsafe { cgetri(&n, a.as_mut_ptr(), &lda, piv.as_ptr(), &mut want as *mut complex<f32>, &query, &mut info); }
+        let lwork = int(most(want.re as isize, a.extent(0)));
+        let mut work = Array::<complex<f32>, 1>::new(lwork as isize);
+        unsafe { cgetri(&n, a.as_mut_ptr(), &lda, piv.as_ptr(), work.as_mut_ptr(), &lwork, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn cholesky(u: Uplo, a: View<mut complex<f32>, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: cholesky: the matrix is not square"); }
+        let ul = uplo_letter(u);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { cpotrf_(&ul as *u8, &n, a.as_mut_ptr(), &lda, &mut info, 1usize); }
+        return outcome(info, LinalgErrorKind::NotPositiveDefinite);
+    }
+    fn cholesky_solve(u: Uplo, l: View<complex<f32>, 2>, b: View<mut complex<f32>, 2>) {
+        if !(l.extent(0) == l.extent(1)) { panic("linalg: cholesky_solve: the matrix is not square"); }
+        if !(b.extent(0) == l.extent(0)) { panic("linalg: cholesky_solve: the right-hand side does not have the rows of the matrix"); }
+        let ul = uplo_letter(u);
+        let n = int(l.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(l.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe { cpotrs_(&ul as *u8, &n, &nrhs, l.as_ptr(), &lda, b.as_mut_ptr(), &ldb, &mut info, 1usize); }
+        if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
+    }
+    fn lstsq(a: View<mut complex<f32>, 2>, b: View<mut complex<f32>, 2>) -> Result<Unit, LinalgError> {
+        if !(b.extent(0) == most(a.extent(0), a.extent(1))) { panic("linalg: lstsq: the right-hand side does not have as many rows as the larger extent of the matrix"); }
+        let tl = 78u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let nrhs = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        let mut want = complex(0.0f32, 0.0f32);
+        let query = -1i32;
+        unsafe {
+            cgels_(&tl as *u8, &m, &n, &nrhs, a.as_mut_ptr(), &lda, b.as_mut_ptr(), &ldb, &mut want as *mut complex<f32>, &query,
+                   &mut info, 1usize);
+        }
+        let lwork = int(most(want.re as isize, 1));
+        let mut work = Array::<complex<f32>, 1>::new(lwork as isize);
+        unsafe {
+            cgels_(&tl as *u8, &m, &n, &nrhs, a.as_mut_ptr(), &lda, b.as_mut_ptr(), &ldb, work.as_mut_ptr(), &lwork,
+                   &mut info, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn eigh(u: Uplo, vectors: bool, a: View<mut complex<f32>, 2>, w: View<mut f32, 1>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: eigh: the matrix is not square"); }
+        if !(w.len() == a.extent(0)) { panic("linalg: eigh: there is not one value for each row"); }
+        let jl = vectors ? 86u8 : 78u8;
+        let ul = uplo_letter(u);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        let mut want = complex(0.0f32, 0.0f32);
+        let query = -1i32;
+        let mut rwork = Array::<f32, 1>::new(most(3 * a.extent(0) - 2, 1));
+        unsafe {
+            cheev_(&jl as *u8, &ul as *u8, &n, a.as_mut_ptr(), &lda, w.as_mut_ptr(), &mut want as *mut complex<f32>, &query, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want.re as isize, 1));
+        let mut work = Array::<complex<f32>, 1>::new(lwork as isize);
+        unsafe {
+            cheev_(&jl as *u8, &ul as *u8, &n, a.as_mut_ptr(), &lda, w.as_mut_ptr(), work.as_mut_ptr(), &lwork, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+    fn singular_values(a: View<mut complex<f32>, 2>, s: View<mut f32, 1>) -> Result<Unit, LinalgError> {
+        if !(s.len() == least(a.extent(0), a.extent(1))) { panic("linalg: singular_values: there is not one value for each row or column, whichever are fewer"); }
+        let jl = 78u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let ldu = 1i32;
+        let mut none = complex(0.0f32, 0.0f32);
+        let mut info = 0i32;
+        let mut want = complex(0.0f32, 0.0f32);
+        let query = -1i32;
+        let mut rwork = Array::<f32, 1>::new(most(5 * least(a.extent(0), a.extent(1)), 1));
+        unsafe {
+            cgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), &mut none as *mut complex<f32>, &ldu, &mut none as *mut complex<f32>, &ldu, &mut want as *mut complex<f32>, &query, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want.re as isize, 1));
+        let mut work = Array::<complex<f32>, 1>::new(lwork as isize);
+        unsafe {
+            cgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), &mut none as *mut complex<f32>, &ldu, &mut none as *mut complex<f32>, &ldu, work.as_mut_ptr(), &lwork, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+    fn svd(a: View<mut complex<f32>, 2>, s: View<mut f32, 1>, u: View<mut complex<f32>, 2>, vt: View<mut complex<f32>, 2>) -> Result<Unit, LinalgError> {
+        let k = least(a.extent(0), a.extent(1));
+        if !(s.len() == k) { panic("linalg: svd: there is not one value for each row or column, whichever are fewer"); }
+        if !(u.extent(0) == a.extent(0) && u.extent(1) == k) { panic("linalg: svd: 'u' does not have the rows of the matrix and one column for each value"); }
+        if !(vt.extent(0) == k && vt.extent(1) == a.extent(1)) { panic("linalg: svd: 'vt' does not have one row for each value and the columns of the matrix"); }
+        let jl = 83u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let ldu = ld(u.stride(1));
+        let ldvt = ld(vt.stride(1));
+        let mut info = 0i32;
+        let mut want = complex(0.0f32, 0.0f32);
+        let query = -1i32;
+        let mut rwork = Array::<f32, 1>::new(most(5 * k, 1));
+        unsafe {
+            cgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), u.as_mut_ptr(), &ldu, vt.as_mut_ptr(), &ldvt, &mut want as *mut complex<f32>, &query, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want.re as isize, 1));
+        let mut work = Array::<complex<f32>, 1>::new(lwork as isize);
+        unsafe {
+            cgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), u.as_mut_ptr(), &ldu, vt.as_mut_ptr(), &ldvt, work.as_mut_ptr(), &lwork, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+}
+
+impl Blas<complex<f64>> for complex<f64> {
+    type Real = f64;
+
+    fn dot(x: View<complex<f64>, 1>, y: View<complex<f64>, 1>) -> complex<f64> {
+        if !(x.len() == y.len()) { panic("linalg: dot: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return zdotc(&n, x.as_ptr(), &one, y.as_ptr(), &one); }
+    }
+    fn dotu(x: View<complex<f64>, 1>, y: View<complex<f64>, 1>) -> complex<f64> {
+        if !(x.len() == y.len()) { panic("linalg: dotu: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return zdotu(&n, x.as_ptr(), &one, y.as_ptr(), &one); }
+    }
+    fn nrm2(x: View<complex<f64>, 1>) -> f64 {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return dznrm2(&n, x.as_ptr(), &one); }
+    }
+    fn asum(x: View<complex<f64>, 1>) -> f64 {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return dzasum(&n, x.as_ptr(), &one); }
+    }
+    fn iamax(x: View<complex<f64>, 1>) -> isize {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { return izamax(&n, x.as_ptr(), &one) as isize - 1; }
+    }
+    fn axpy(alpha: complex<f64>, x: View<complex<f64>, 1>, y: View<mut complex<f64>, 1>) {
+        if !(x.len() == y.len()) { panic("linalg: axpy: the vectors do not have the same length"); }
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { zaxpy(&n, &alpha, x.as_ptr(), &one, y.as_mut_ptr(), &one); }
+    }
+    fn scal(alpha: complex<f64>, x: View<mut complex<f64>, 1>) {
+        let n = int(x.len());
+        let one = 1i32;
+        unsafe { zscal(&n, &alpha, x.as_mut_ptr(), &one); }
+    }
+
+    fn gemv(t: Trans, alpha: complex<f64>, a: View<complex<f64>, 2>, x: View<complex<f64>, 1>, beta: complex<f64>, y: View<mut complex<f64>, 1>) {
+        let plain = t == Trans::None;
+        if !(x.len() == a.extent(plain ? 1 : 0) && y.len() == a.extent(plain ? 0 : 1)) { panic("linalg: gemv: the vectors do not have the extents of the matrix"); }
+        let tl = trans_letter(t);
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe {
+            zgemv_(&tl as *u8, &m, &n, &alpha, a.as_ptr(), &lda, x.as_ptr(), &one, &beta, y.as_mut_ptr(), &one, 1usize);
+        }
+    }
+    fn ger(alpha: complex<f64>, x: View<complex<f64>, 1>, y: View<complex<f64>, 1>, a: View<mut complex<f64>, 2>) {
+        if !(x.len() == a.extent(0) && y.len() == a.extent(1)) { panic("linalg: ger: the vectors do not have the extents of the matrix"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe { zgeru(&m, &n, &alpha, x.as_ptr(), &one, y.as_ptr(), &one, a.as_mut_ptr(), &lda); }
+    }
+    fn gerc(alpha: complex<f64>, x: View<complex<f64>, 1>, y: View<complex<f64>, 1>, a: View<mut complex<f64>, 2>) {
+        if !(x.len() == a.extent(0) && y.len() == a.extent(1)) { panic("linalg: gerc: the vectors do not have the extents of the matrix"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe { zgerc(&m, &n, &alpha, x.as_ptr(), &one, y.as_ptr(), &one, a.as_mut_ptr(), &lda); }
+    }
+    fn trsv(u: Uplo, t: Trans, d: Diag, a: View<complex<f64>, 2>, x: View<mut complex<f64>, 1>) {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: trsv: the matrix is not square"); }
+        if !(x.len() == a.extent(0)) { panic("linalg: trsv: the vector does not have the extent of the matrix"); }
+        let ul = uplo_letter(u);
+        let tl = trans_letter(t);
+        let dl = diag_letter(d);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let one = 1i32;
+        unsafe {
+            ztrsv_(&ul as *u8, &tl as *u8, &dl as *u8, &n, a.as_ptr(), &lda, x.as_mut_ptr(), &one, 1usize, 1usize, 1usize);
+        }
+    }
+
+    fn gemm(ta: Trans, tb: Trans, alpha: complex<f64>, a: View<complex<f64>, 2>, b: View<complex<f64>, 2>, beta: complex<f64>, c: View<mut complex<f64>, 2>) {
+        let pa = ta == Trans::None;
+        let pb = tb == Trans::None;
+        if !(a.extent(pa ? 1 : 0) == b.extent(pb ? 0 : 1)) { panic("linalg: gemm: the columns of op(a) are not as many as the rows of op(b)"); }
+        if !(c.extent(0) == a.extent(pa ? 0 : 1) && c.extent(1) == b.extent(pb ? 1 : 0)) { panic("linalg: gemm: the result does not have the extents of the product"); }
+        let tal = trans_letter(ta);
+        let tbl = trans_letter(tb);
+        let m = int(c.extent(0));
+        let n = int(c.extent(1));
+        let k = int(a.extent(pa ? 1 : 0));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let ldc = ld(c.stride(1));
+        unsafe {
+            zgemm_(&tal as *u8, &tbl as *u8, &m, &n, &k, &alpha, a.as_ptr(), &lda, b.as_ptr(), &ldb, &beta,
+                   c.as_mut_ptr(), &ldc, 1usize, 1usize);
+        }
+    }
+    fn trsm(s: Side, u: Uplo, t: Trans, d: Diag, alpha: complex<f64>, a: View<complex<f64>, 2>, b: View<mut complex<f64>, 2>) {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: trsm: the matrix is not square"); }
+        if !(a.extent(0) == b.extent(s == Side::Left ? 0 : 1)) { panic("linalg: trsm: the right-hand side does not have the extent of the matrix"); }
+        let sl = side_letter(s);
+        let ul = uplo_letter(u);
+        let tl = trans_letter(t);
+        let dl = diag_letter(d);
+        let m = int(b.extent(0));
+        let n = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        unsafe {
+            ztrsm_(&sl as *u8, &ul as *u8, &tl as *u8, &dl as *u8, &m, &n, &alpha, a.as_ptr(), &lda,
+                   b.as_mut_ptr(), &ldb, 1usize, 1usize, 1usize, 1usize);
+        }
+    }
+
+    fn lu(a: View<mut complex<f64>, 2>, piv: View<mut i32, 1>) -> Result<Unit, LinalgError> {
+        if !(piv.len() == least(a.extent(0), a.extent(1))) { panic("linalg: lu: there is not one pivot for each row or column, whichever are fewer"); }
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { zgetrf(&m, &n, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn lu_solve(t: Trans, lu: View<complex<f64>, 2>, piv: View<i32, 1>, b: View<mut complex<f64>, 2>) {
+        if !(lu.extent(0) == lu.extent(1)) { panic("linalg: lu_solve: the matrix is not square"); }
+        if !(piv.len() == lu.extent(0)) { panic("linalg: lu_solve: there is not one pivot for each row"); }
+        if !(b.extent(0) == lu.extent(0)) { panic("linalg: lu_solve: the right-hand side does not have the rows of the matrix"); }
+        check_pivots(piv, lu.extent(0));
+        let tl = trans_letter(t);
+        let n = int(lu.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(lu.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe {
+            zgetrs_(&tl as *u8, &n, &nrhs, lu.as_ptr(), &lda, piv.as_ptr(), b.as_mut_ptr(), &ldb, &mut info, 1usize);
+        }
+        if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
+    }
+    fn solve(a: View<mut complex<f64>, 2>, b: View<mut complex<f64>, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: solve: the matrix is not square"); }
+        if !(b.extent(0) == a.extent(0)) { panic("linalg: solve: the right-hand side does not have the rows of the matrix"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe { zgesv(&n, &nrhs, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), b.as_mut_ptr(), &ldb, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn solve_vec(a: View<mut complex<f64>, 2>, b: View<mut complex<f64>, 1>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: solve_vec: the matrix is not square"); }
+        if !(b.len() == a.extent(0)) { panic("linalg: solve_vec: the right-hand side does not have the rows of the matrix"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let nrhs = 1i32;
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.len());
+        let mut info = 0i32;
+        unsafe { zgesv(&n, &nrhs, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), b.as_mut_ptr(), &ldb, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn inverse(a: View<mut complex<f64>, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: inverse: the matrix is not square"); }
+        let mut piv = Array::<i32, 1>::new(a.extent(0));
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { zgetrf(&n, &n, a.as_mut_ptr(), &lda, piv.as_mut_ptr(), &mut info); }
+        try outcome(info, LinalgErrorKind::Singular);
+        // LAPACK says how much room it wants, then works in it.
+        let mut want = complex(0.0, 0.0);
+        let query = -1i32;
+        unsafe { zgetri(&n, a.as_mut_ptr(), &lda, piv.as_ptr(), &mut want as *mut complex<f64>, &query, &mut info); }
+        let lwork = int(most(want.re as isize, a.extent(0)));
+        let mut work = Array::<complex<f64>, 1>::new(lwork as isize);
+        unsafe { zgetri(&n, a.as_mut_ptr(), &lda, piv.as_ptr(), work.as_mut_ptr(), &lwork, &mut info); }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn cholesky(u: Uplo, a: View<mut complex<f64>, 2>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: cholesky: the matrix is not square"); }
+        let ul = uplo_letter(u);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        unsafe { zpotrf_(&ul as *u8, &n, a.as_mut_ptr(), &lda, &mut info, 1usize); }
+        return outcome(info, LinalgErrorKind::NotPositiveDefinite);
+    }
+    fn cholesky_solve(u: Uplo, l: View<complex<f64>, 2>, b: View<mut complex<f64>, 2>) {
+        if !(l.extent(0) == l.extent(1)) { panic("linalg: cholesky_solve: the matrix is not square"); }
+        if !(b.extent(0) == l.extent(0)) { panic("linalg: cholesky_solve: the right-hand side does not have the rows of the matrix"); }
+        let ul = uplo_letter(u);
+        let n = int(l.extent(0));
+        let nrhs = int(b.extent(1));
+        let lda = ld(l.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        unsafe { zpotrs_(&ul as *u8, &n, &nrhs, l.as_ptr(), &lda, b.as_mut_ptr(), &ldb, &mut info, 1usize); }
+        if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
+    }
+    fn lstsq(a: View<mut complex<f64>, 2>, b: View<mut complex<f64>, 2>) -> Result<Unit, LinalgError> {
+        if !(b.extent(0) == most(a.extent(0), a.extent(1))) { panic("linalg: lstsq: the right-hand side does not have as many rows as the larger extent of the matrix"); }
+        let tl = 78u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let nrhs = int(b.extent(1));
+        let lda = ld(a.stride(1));
+        let ldb = ld(b.stride(1));
+        let mut info = 0i32;
+        let mut want = complex(0.0, 0.0);
+        let query = -1i32;
+        unsafe {
+            zgels_(&tl as *u8, &m, &n, &nrhs, a.as_mut_ptr(), &lda, b.as_mut_ptr(), &ldb, &mut want as *mut complex<f64>, &query,
+                   &mut info, 1usize);
+        }
+        let lwork = int(most(want.re as isize, 1));
+        let mut work = Array::<complex<f64>, 1>::new(lwork as isize);
+        unsafe {
+            zgels_(&tl as *u8, &m, &n, &nrhs, a.as_mut_ptr(), &lda, b.as_mut_ptr(), &ldb, work.as_mut_ptr(), &lwork,
+                   &mut info, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::Singular);
+    }
+    fn eigh(u: Uplo, vectors: bool, a: View<mut complex<f64>, 2>, w: View<mut f64, 1>) -> Result<Unit, LinalgError> {
+        if !(a.extent(0) == a.extent(1)) { panic("linalg: eigh: the matrix is not square"); }
+        if !(w.len() == a.extent(0)) { panic("linalg: eigh: there is not one value for each row"); }
+        let jl = vectors ? 86u8 : 78u8;
+        let ul = uplo_letter(u);
+        let n = int(a.extent(0));
+        let lda = ld(a.stride(1));
+        let mut info = 0i32;
+        let mut want = complex(0.0, 0.0);
+        let query = -1i32;
+        let mut rwork = Array::<f64, 1>::new(most(3 * a.extent(0) - 2, 1));
+        unsafe {
+            zheev_(&jl as *u8, &ul as *u8, &n, a.as_mut_ptr(), &lda, w.as_mut_ptr(), &mut want as *mut complex<f64>, &query, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want.re as isize, 1));
+        let mut work = Array::<complex<f64>, 1>::new(lwork as isize);
+        unsafe {
+            zheev_(&jl as *u8, &ul as *u8, &n, a.as_mut_ptr(), &lda, w.as_mut_ptr(), work.as_mut_ptr(), &lwork, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+    fn singular_values(a: View<mut complex<f64>, 2>, s: View<mut f64, 1>) -> Result<Unit, LinalgError> {
+        if !(s.len() == least(a.extent(0), a.extent(1))) { panic("linalg: singular_values: there is not one value for each row or column, whichever are fewer"); }
+        let jl = 78u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let ldu = 1i32;
+        let mut none = complex(0.0, 0.0);
+        let mut info = 0i32;
+        let mut want = complex(0.0, 0.0);
+        let query = -1i32;
+        let mut rwork = Array::<f64, 1>::new(most(5 * least(a.extent(0), a.extent(1)), 1));
+        unsafe {
+            zgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), &mut none as *mut complex<f64>, &ldu, &mut none as *mut complex<f64>, &ldu, &mut want as *mut complex<f64>, &query, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want.re as isize, 1));
+        let mut work = Array::<complex<f64>, 1>::new(lwork as isize);
+        unsafe {
+            zgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), &mut none as *mut complex<f64>, &ldu, &mut none as *mut complex<f64>, &ldu, work.as_mut_ptr(), &lwork, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+    fn svd(a: View<mut complex<f64>, 2>, s: View<mut f64, 1>, u: View<mut complex<f64>, 2>, vt: View<mut complex<f64>, 2>) -> Result<Unit, LinalgError> {
+        let k = least(a.extent(0), a.extent(1));
+        if !(s.len() == k) { panic("linalg: svd: there is not one value for each row or column, whichever are fewer"); }
+        if !(u.extent(0) == a.extent(0) && u.extent(1) == k) { panic("linalg: svd: 'u' does not have the rows of the matrix and one column for each value"); }
+        if !(vt.extent(0) == k && vt.extent(1) == a.extent(1)) { panic("linalg: svd: 'vt' does not have one row for each value and the columns of the matrix"); }
+        let jl = 83u8;
+        let m = int(a.extent(0));
+        let n = int(a.extent(1));
+        let lda = ld(a.stride(1));
+        let ldu = ld(u.stride(1));
+        let ldvt = ld(vt.stride(1));
+        let mut info = 0i32;
+        let mut want = complex(0.0, 0.0);
+        let query = -1i32;
+        let mut rwork = Array::<f64, 1>::new(most(5 * k, 1));
+        unsafe {
+            zgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), u.as_mut_ptr(), &ldu, vt.as_mut_ptr(), &ldvt, &mut want as *mut complex<f64>, &query, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        let lwork = int(most(want.re as isize, 1));
+        let mut work = Array::<complex<f64>, 1>::new(lwork as isize);
+        unsafe {
+            zgesvd_(&jl as *u8, &jl as *u8, &m, &n, a.as_mut_ptr(), &lda, s.as_mut_ptr(), u.as_mut_ptr(), &ldu, vt.as_mut_ptr(), &ldvt, work.as_mut_ptr(), &lwork, rwork.as_mut_ptr(), &mut info, 1usize, 1usize);
+        }
+        return outcome(info, LinalgErrorKind::NoConvergence);
+    }
+}

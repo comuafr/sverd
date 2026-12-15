@@ -1,0 +1,323 @@
+// The module `linalg` (plan §11, M6): BLAS and LAPACK behind arrays and
+// views, for the four element types. Each result is checked here against
+// what the loops of the program give; the routines are those of OpenBLAS.
+//
+// REQUIRES: cblas
+// RUN: %sverdc -O0 %s -L%cblas_lib -lopenblas -o %t && env LD_LIBRARY_PATH=%cblas_lib %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -L%cblas_lib -lopenblas -o %t.2 && env LD_LIBRARY_PATH=%cblas_lib %t.2 | %FileCheck %s
+// RUN: rm -rf %t.d && %sverdc -O2 --build-dir %t.d %s -L%cblas_lib -lopenblas -o %t.sep && env LD_LIBRARY_PATH=%cblas_lib %t.sep | %FileCheck %s
+
+import linalg;
+
+fn close(a: f64, b: f64) -> bool { return abs(a - b) <= 1.0e-9 * (1.0 + abs(b)); }
+fn cclose(a: complex<f64>, b: complex<f64>) -> bool { return modulus(a - b) <= 1.0e-9 * (1.0 + modulus(b)); }
+
+// A matrix with a strong diagonal: well conditioned, not symmetric.
+fn matrix(n: isize) -> Array<f64, 2> {
+    let mut a = Array::<f64, 2>::new(n, n);
+    for j in 0..n, i in 0..n { a[i, j] = 1.0 / ((i + 2 * j + 1) as f64); }
+    for i in 0..n { a[i, i] = a[i, i] + (n as f64); }
+    return a;
+}
+fn cmatrix(n: isize) -> Array<complex<f64>, 2> {
+    let mut a = Array::<complex<f64>, 2>::new(n, n);
+    for j in 0..n, i in 0..n { a[i, j] = complex(1.0 / ((i + 2 * j + 1) as f64), ((i - j) as f64) / 4.0); }
+    for i in 0..n { a[i, i] = a[i, i] + complex(n as f64, 0.0); }
+    return a;
+}
+// The largest difference between `a * x` and `b`, column by column.
+fn residual(a: View<f64, 2>, x: View<f64, 2>, b: View<f64, 2>) -> f64 {
+    let mut worst = 0.0;
+    for j in 0..b.extent(1), i in 0..b.extent(0) {
+        let mut s = 0.0;
+        for k in 0..a.extent(1) { s = s + a[i, k] * x[k, j]; }
+        worst = max(worst, abs(s - b[i, j]));
+    }
+    return worst;
+}
+fn cresidual(a: View<complex<f64>, 2>, x: View<complex<f64>, 2>, b: View<complex<f64>, 2>) -> f64 {
+    let mut worst = 0.0;
+    for j in 0..b.extent(1), i in 0..b.extent(0) {
+        let mut s = complex(0.0, 0.0);
+        for k in 0..a.extent(1) { s = s + a[i, k] * x[k, j]; }
+        worst = max(worst, modulus(s - b[i, j]));
+    }
+    return worst;
+}
+
+fn level1() {
+    let mut x = Array::<f64, 1>::new(4);
+    let mut y = Array::<f64, 1>::new(4);
+    for i in 0..4 { x[i] = (i + 1) as f64; y[i] = (2 * i - 3) as f64; }
+    // CHECK: level 1: 10 10 5.477226 10 3
+    println($"level 1: {dot(x, y)} {dotu(x, y)} {nrm2(x):F6} {asum(x)} {iamax(x)}");
+    axpy(2.0, x, y);
+    scal(0.5, x);
+    // CHECK-NEXT: -1 3 7 11 | 0.5 2
+    println($"{y[0]} {y[1]} {y[2]} {y[3]} | {x[0]} {x[3]}");
+    // Part of a vector is a vector.
+    // CHECK-NEXT: 4.5 3
+    println($"{dot(x[1..3], x[2..4])} {nrm2(y[1..2])}");
+    let mut z = Array::<complex<f64>, 1>::new(2);
+    let mut w = Array::<complex<f64>, 1>::new(2);
+    z[0] = complex(1.0, 1.0); z[1] = complex(0.0, 2.0);
+    w[0] = complex(2.0, 0.0); w[1] = complex(1.0, -1.0);
+    // `dot` conjugates its first vector, `dotu` nothing.
+    // CHECK-NEXT: 0-4i 4+4i 2.449490 4 0
+    println($"{dot(z, w)} {dotu(z, w)} {nrm2(z):F6} {asum(z)} {iamax(z)}");
+    axpy(complex(0.0, 1.0), z, w);
+    scal(complex(0.0, 1.0), z);
+    // CHECK-NEXT: 1+1i -1-1i | -1+1i -2+0i
+    println($"{w[0]} {w[1]} | {z[0]} {z[1]}");
+    let mut s = Array::<f32, 1>::new(3);
+    let mut c = Array::<complex<f32>, 1>::new(3);
+    for i in 0..3 { s[i] = (i + 1) as f32; c[i] = complex(0.0f32, (i + 1) as f32); }
+    // CHECK-NEXT: 14 14+0i 6 2
+    println($"{dot(s, s)} {dot(c, c)} {asum(c)} {iamax(s)}");
+}
+
+fn level2() {
+    let mut a = Array::<f64, 2>::new(3, 2);
+    for j in 0..2, i in 0..3 { a[i, j] = (i + 2 * j) as f64; }
+    let mut x = Array::<f64, 1>::new(2);
+    x[0] = 1.0; x[1] = 2.0;
+    let mut y = Array::<f64, 1>::new(3);
+    gemv(Trans::None, 1.0, a, x, 0.0, y);
+    let mut t = Array::<f64, 1>::new(2);
+    gemv(Trans::Transpose, 1.0, a, y, 0.0, t);
+    // CHECK: level 2: 4 7 10 | 27 69
+    println($"level 2: {y[0]} {y[1]} {y[2]} | {t[0]} {t[1]}");
+    ger(1.0, y, x, a);
+    // CHECK-NEXT: 4 8 12 10 17 24
+    println($"{a[0, 0]} {a[1, 0]} {a[2, 0]} {a[0, 1]} {a[1, 1]} {a[2, 1]}");
+    // A block of a matrix is passed as it is: its stride is the `lda`.
+    let mut big = Array::<f64, 2>::new(5, 4);
+    for j in 0..4, i in 0..5 { big[i, j] = (10 * i + j) as f64; }
+    let mut r = Array::<f64, 1>::new(2);
+    gemv(Trans::None, 1.0, big[1..3, 2..4], x, 0.0, r);
+    // CHECK-NEXT: 38 68
+    println($"{r[0]} {r[1]}");
+    // An upper triangular system.
+    let mut u = Array::<f64, 2>::new(2, 2);
+    u[0, 0] = 2.0; u[0, 1] = 1.0; u[1, 1] = 4.0;
+    let mut b = Array::<f64, 1>::new(2);
+    b[0] = 4.0; b[1] = 8.0;
+    trsv(Uplo::Upper, Trans::None, Diag::NonUnit, u, b);
+    // CHECK-NEXT: 1 2
+    println($"{b[0]} {b[1]}");
+    let mut h = Array::<complex<f64>, 2>::new(2, 2);
+    let mut v = Array::<complex<f64>, 1>::new(2);
+    v[0] = complex(1.0, 1.0); v[1] = complex(0.0, 1.0);
+    // `ger` multiplies by the transpose of the second vector, `gerc` by
+    // its adjoint.
+    ger(complex(1.0, 0.0), v, v, h);
+    // CHECK-NEXT: 0+2i -1+1i -1+0i
+    println($"{h[0, 0]} {h[1, 0]} {h[1, 1]}");
+    for j in 0..2, i in 0..2 { h[i, j] = complex(0.0, 0.0); }
+    gerc(complex(1.0, 0.0), v, v, h);
+    // CHECK-NEXT: 2+0i 1+1i 1-1i 1+0i
+    println($"{h[0, 0]} {h[1, 0]} {h[0, 1]} {h[1, 1]}");
+    let mut hv = Array::<complex<f64>, 1>::new(2);
+    gemv(Trans::Adjoint, complex(1.0, 0.0), h, v, complex(0.0, 0.0), hv);
+    // CHECK-NEXT: 3+3i 0+3i
+    println($"{hv[0]} {hv[1]}");
+}
+
+fn level3() {
+    let a = matrix(4);
+    let mut b = Array::<f64, 2>::new(4, 3);
+    for j in 0..3, i in 0..4 { b[i, j] = (i - j) as f64; }
+    let c = matmul(a, b);
+    // CHECK: level 3: 4 3 true
+    println($"level 3: {c.extent(0)} {c.extent(1)} {residual(a, b, c) < 1.0e-12}");
+    // `transpose(a) * a` is symmetric.
+    let mut s = Array::<f64, 2>::new(4, 4);
+    gemm(Trans::Transpose, Trans::None, 1.0, a, a, 0.0, s);
+    // CHECK-NEXT: true true
+    println($"{close(s[1, 3], s[3, 1])} {close(s[0, 2], a[0, 0] * a[0, 2] + a[1, 0] * a[1, 2] + a[2, 0] * a[2, 2] + a[3, 0] * a[3, 2])}");
+    // The lower triangle of `a`, then `l * X = b`.
+    let mut l = matrix(4);
+    for j in 0..4, i in 0..j { l[i, j] = 0.0; }
+    let mut x = Array::<f64, 2>::new(4, 3);
+    x = b;
+    trsm(Side::Left, Uplo::Lower, Trans::None, Diag::NonUnit, 1.0, l, x);
+    // CHECK-NEXT: true
+    println($"{residual(l, x, b) < 1.0e-12}");
+    let ca = cmatrix(3);
+    let mut cb = Array::<complex<f64>, 2>::new(3, 2);
+    for j in 0..2, i in 0..3 { cb[i, j] = complex(i as f64, j as f64); }
+    let cc = matmul(ca, cb);
+    // CHECK-NEXT: true
+    println($"{cresidual(ca, cb, cc) < 1.0e-12}");
+    let v = matvec(a, b[.., 1]);
+    // CHECK-NEXT: true
+    println($"{close(v[2], c[2, 1])}");
+}
+
+fn systems() -> Result<Unit, LinalgError> {
+    let a = matrix(5);
+    let mut b = Array::<f64, 2>::new(5, 2);
+    for j in 0..2, i in 0..5 { b[i, j] = (i * (j + 1)) as f64 - 2.0; }
+    // `solve` overwrites the matrix and the right-hand side.
+    let mut f = matrix(5);
+    let mut x = Array::<f64, 2>::new(5, 2);
+    x = b;
+    try solve(f, x);
+    // CHECK: systems: true
+    println($"systems: {residual(a, x, b) < 1.0e-12}");
+    let mut v = Array::<f64, 1>::new(5);
+    v = b[.., 1];
+    let mut g = matrix(5);
+    try solve_vec(g, v);
+    // CHECK-NEXT: true
+    println($"{close(v[3], x[3, 1])}");
+    // The factorization once, then as many systems as wanted.
+    let mut lu_a = matrix(5);
+    let mut piv = Array::<i32, 1>::new(5);
+    try lu(lu_a, piv);
+    let mut y = Array::<f64, 2>::new(5, 2);
+    y = b;
+    lu_solve(Trans::None, lu_a, piv, y);
+    let mut yt = Array::<f64, 2>::new(5, 2);
+    yt = b;
+    lu_solve(Trans::Transpose, lu_a, piv, yt);
+    let mut at = Array::<f64, 2>::new(5, 5);
+    for j in 0..5, i in 0..5 { at[i, j] = a[j, i]; }
+    // CHECK-NEXT: true true
+    println($"{residual(a, y, b) < 1.0e-12} {residual(at, yt, b) < 1.0e-12}");
+    let mut inv = matrix(5);
+    try inverse(inv);
+    let id = matmul(a, inv);
+    // CHECK-NEXT: true true
+    println($"{close(id[2, 2], 1.0)} {abs(id[1, 4]) < 1.0e-12}");
+    // A singular matrix is an error, not a panic.
+    let mut z = Array::<f64, 2>::new(3, 3);
+    for j in 0..3, i in 0..3 { z[i, j] = ((i + 1) * (j + 1)) as f64; }
+    let mut zb = Array::<f64, 2>::new(3, 1);
+    match solve(z, zb) {
+        // CHECK-NEXT: the matrix is singular (2)
+        Result::Err(e) => { println($"{e} ({e.info})"); }
+        Result::Ok(u) => { println("solved a singular system"); }
+    }
+    // Symmetric positive definite: `transpose(a) * a`.
+    let mut s = Array::<f64, 2>::new(5, 5);
+    gemm(Trans::Transpose, Trans::None, 1.0, a, a, 0.0, s);
+    let mut c = Array::<f64, 2>::new(5, 5);
+    c = s;
+    try cholesky(Uplo::Lower, c);
+    let mut w = Array::<f64, 2>::new(5, 2);
+    w = b;
+    cholesky_solve(Uplo::Lower, c, w);
+    // CHECK-NEXT: true
+    println($"{residual(s, w, b) < 1.0e-10}");
+    let mut neg = Array::<f64, 2>::new(2, 2);
+    neg[0, 0] = 1.0; neg[1, 1] = -1.0;
+    match cholesky(Uplo::Upper, neg) {
+        // CHECK-NEXT: the matrix is not positive definite (2)
+        Result::Err(e) => { println($"{e} ({e.info})"); }
+        Result::Ok(u) => { println("factored an indefinite matrix"); }
+    }
+    let ca = cmatrix(4);
+    let mut cf = cmatrix(4);
+    let mut cb = Array::<complex<f64>, 2>::new(4, 1);
+    for i in 0..4 { cb[i, 0] = complex(1.0, i as f64); }
+    let mut cx = Array::<complex<f64>, 2>::new(4, 1);
+    cx = cb;
+    try solve(cf, cx);
+    let mut ci = cmatrix(4);
+    try inverse(ci);
+    let cid = matmul(ca, ci);
+    // CHECK-NEXT: true true
+    println($"{cresidual(ca, cx, cb) < 1.0e-12} {cclose(cid[3, 3], complex(1.0, 0.0))}");
+    // Single precision.
+    let mut fa = Array::<f32, 2>::new(2, 2);
+    fa[0, 0] = 4.0f32; fa[0, 1] = 1.0f32; fa[1, 0] = 1.0f32; fa[1, 1] = 3.0f32;
+    let mut fb = Array::<f32, 1>::new(2);
+    fb[0] = 1.0f32; fb[1] = 2.0f32;
+    try solve_vec(fa, fb);
+    let mut ga = Array::<complex<f32>, 2>::new(2, 2);
+    ga[0, 0] = complex(0.0f32, 2.0f32); ga[1, 1] = complex(4.0f32, 0.0f32);
+    let mut gb = Array::<complex<f32>, 1>::new(2);
+    gb[0] = complex(2.0f32, 0.0f32); gb[1] = complex(0.0f32, 4.0f32);
+    try solve_vec(ga, gb);
+    // CHECK-NEXT: 0.0909 0.6364 0-1i 0+1i
+    println($"{fb[0]:F4} {fb[1]:F4} {gb[0]} {gb[1]}");
+    return Result::Ok(Unit { });
+}
+
+fn factorizations() -> Result<Unit, LinalgError> {
+    // More rows than columns: the line through four points.
+    let mut a = Array::<f64, 2>::new(4, 2);
+    let mut b = Array::<f64, 2>::new(4, 1);
+    for i in 0..4 { a[i, 0] = 1.0; a[i, 1] = i as f64; b[i, 0] = 3.0 + 2.0 * (i as f64); }
+    try lstsq(a, b);
+    // CHECK: factorizations: 3.000000 2.000000
+    println($"factorizations: {b[0, 0]:F6} {b[1, 0]:F6}");
+    // A symmetric matrix of known eigenvalues: 1 and 3.
+    let mut s = Array::<f64, 2>::new(2, 2);
+    s[0, 0] = 2.0; s[0, 1] = 1.0; s[1, 0] = 1.0; s[1, 1] = 2.0;
+    let mut w = Array::<f64, 1>::new(2);
+    try eigh(Uplo::Upper, true, s, w);
+    // The eigenvectors are the columns: (1, -1) and (1, 1), normalized.
+    // CHECK-NEXT: 1.000000 3.000000 0.707107 0.707107
+    println($"{w[0]:F6} {w[1]:F6} {abs(s[0, 0]):F6} {abs(s[1, 1]):F6}");
+    // A Hermitian one: 2 - 1 and 2 + 1.
+    let mut h = Array::<complex<f64>, 2>::new(2, 2);
+    h[0, 0] = complex(2.0, 0.0); h[0, 1] = complex(0.0, -1.0);
+    h[1, 0] = complex(0.0, 1.0); h[1, 1] = complex(2.0, 0.0);
+    let mut hw = Array::<f64, 1>::new(2);
+    try eigh(Uplo::Lower, false, h, hw);
+    // CHECK-NEXT: 1.000000 3.000000
+    println($"{hw[0]:F6} {hw[1]:F6}");
+    // The singular values of diag(3, -4) with a column of zeros.
+    let mut d = Array::<f64, 2>::new(2, 3);
+    d[0, 0] = 3.0; d[1, 1] = -4.0;
+    let mut sv = Array::<f64, 1>::new(2);
+    try singular_values(d, sv);
+    // CHECK-NEXT: 4.000000 3.000000
+    println($"{sv[0]:F6} {sv[1]:F6}");
+    // `u * diag(s) * vt` gives the matrix back.
+    let m = matrix(3);
+    let mut work = matrix(3);
+    let mut sm = Array::<f64, 1>::new(3);
+    let mut u = Array::<f64, 2>::new(3, 3);
+    let mut vt = Array::<f64, 2>::new(3, 3);
+    try svd(work, sm, u, vt);
+    for j in 0..3, i in 0..3 { u[i, j] = u[i, j] * sm[j]; }
+    let back = matmul(u, vt);
+    let mut worst = 0.0;
+    for j in 0..3, i in 0..3 { worst = max(worst, abs(back[i, j] - m[i, j])); }
+    // CHECK-NEXT: true true
+    println($"{worst < 1.0e-12} {sm[0] >= sm[1] && sm[1] >= sm[2]}");
+    let mut cm = cmatrix(3);
+    let mut cs = Array::<f64, 1>::new(3);
+    try singular_values(cm, cs);
+    // CHECK-NEXT: true
+    println($"{cs[0] >= cs[1] && cs[2] > 0.0}");
+    return Result::Ok(Unit { });
+}
+
+// Generic code over the element type.
+fn norm_of_product<T>(a: View<T, 2>, x: View<T, 1>) -> T::Real where T: Blas, T: Zero, T: One {
+    let y = matvec(a, x);
+    return nrm2(y);
+}
+
+fn main() -> i32 {
+    level1();
+    level2();
+    level3();
+    match systems() { Result::Ok(u) => { } Result::Err(e) => { println($"systems: {e}"); return 1; } }
+    match factorizations() { Result::Ok(u) => { } Result::Err(e) => { println($"factorizations: {e}"); return 1; } }
+    let mut a = Array::<f64, 2>::new(2, 2);
+    a[0, 0] = 3.0; a[1, 1] = 4.0;
+    let mut x = Array::<f64, 1>::new(2);
+    x = 1.0;
+    let mut ca = Array::<complex<f32>, 2>::new(2, 2);
+    ca[0, 0] = complex(0.0f32, 3.0f32); ca[1, 1] = complex(4.0f32, 0.0f32);
+    let mut cx = Array::<complex<f32>, 1>::new(2);
+    for i in 0..2 { cx[i] = complex(1.0f32, 0.0f32); }
+    // CHECK: generic: 5 5
+    println($"generic: {norm_of_product(a, x)} {norm_of_product(ca, cx)}");
+    return 0;
+}
