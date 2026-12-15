@@ -2333,3 +2333,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Tests : `test/exec/for-iterator.sverd`, `for-iterator-library.sverd`, `test/sema/for-iterator.sverd`, `for-iterator-roots.sverd`, deux tests de torture `execute/`.
 
 **Écarts** : un littéral de struct juste après `in` se met entre parenthèses (son accolade serait celle du corps). `parallel for` et `reduce(...) for` refusent un itérateur. Les messages de l'élaboration nomment la variable cachée `<iter>` et le temporaire `match`. Un champ ne peut pas être une référence et une vue n'a pas d'éléments move-only : `ListIter` tient une vue des octets du bloc pour rester enraciné dans la liste. Les types des itérateurs de chaînes s'appellent `StrSplit`, `StrLines`... : `Split` est déjà le type que rend `split_at`. `where I::Item: Format` n'existe pas dans le langage (un type associé est contraint dans son concept).
+
+### Tour 140 : M5b, morceau 6 : répertoire de la bibliothèque, `import io::raw` (D87), `io::raw`
+
+**Demandé** : suite du jalon IO, en autonomie.
+
+**Fait** :
+- `std/` : les modules de la bibliothèque, copiés par CMake à côté de `sverdc` et cherchés après `-I`.
+- `import io::raw;` et `module io::raw;` (D87) : le chemin dit le répertoire, le nom du module est son dernier composant ; `--build-dir` compris.
+- `runtime/sverd_io.c` : `open`, `read`, `write`, `seek`, `sync`, `close`, `remove`, `mkdir`, `rmdir`, `stat`, lecture d'un répertoire, texte et sorte d'une erreur ; POSIX, avec une branche Windows.
+- Prélude : `IoError` (sorte et code du système), `IoErrorKind`, leur `Format`.
+- `std/io/raw.sverd` : `Fd` (fermé une fois, par `close` ou à sa destruction), `open` avec `READ`, `WRITE`, `CREATE`, `TRUNCATE`, `APPEND`, `EXCLUSIVE`, `read`, `write`, `write_all`, `seek`, `sync`, `close`, `stdin`, `stdout`, `stderr`.
+- Un témoin du prélude n'est gardé que si une fonction gardée l'appelle (il restait dès qu'une fonction du prélude, même retirée, s'en servait).
+- Tests : `test/exec/io-raw-copy.sverd` (premier critère d'acceptation : copie sans `unsafe`), `test/sema/io-raw.sverd`, `io-raw-closed.sverd`, torture `execute/io-raw-stdout` ; deux tests `reject/` adaptés au chemin de module.
+
+**Écarts** : D87 est une décision prise en route (§13, point 63), comme la place d'`IoError` dans le prélude. La branche Windows du runtime n'a jamais été compilée. Un programme n'a pas encore ses arguments de ligne de commande (morceau 7). `SIGPIPE` reste celui du système. Les tests de torture ne font pas de fichiers : ils tournent sans répertoire à eux.

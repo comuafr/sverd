@@ -104,12 +104,15 @@ void Parser::parseInto(TranslationUnit &TU) {
       TU.ModuleName = consume().Text;
     else
       Diags.error(tok().Loc, "expected module name");
-    if (at(TK::ColonColon))
-      unsupported("a nested module path");
-    // The rest of a path, and no further: without its ';' the declaration
-    // would swallow the items that follow.
-    while (at(TK::ColonColon) || at(TK::Identifier))
+    // `module io::raw;` (D87): the module is `raw`; what is before says
+    // the directory of its file.
+    while (at(TK::ColonColon)) {
       consume();
+      if (at(TK::Identifier))
+        TU.ModuleName = consume().Text;
+      else
+        Diags.error(tok().Loc, "expected module name");
+    }
     expect(TK::Semi, "after module declaration");
   }
   parseItems(TU);
@@ -319,13 +322,20 @@ void Parser::parseItem(TranslationUnit &TU) {
       skipToItem();
       return;
     }
-    if (at(TK::ColonColon)) {
-      unsupported("a nested module path");
-      while (tryConsume(TK::ColonColon))
-        tryConsume(TK::Identifier);
+    // `import io::raw;` (D87): the module `raw`, of the file `io/raw.sverd`.
+    std::string Dir;
+    while (tryConsume(TK::ColonColon)) {
+      Token Next = tok();
+      if (!expect(TK::Identifier, "after '::' in the path of a module")) {
+        skipToItem();
+        return;
+      }
+      Dir += (Dir.empty() ? "" : "/") + Name.Text.str();
+      Name = Next;
     }
     expect(TK::Semi, "after the import");
-    TU.Imports.push_back({Loc, Name.Text, nullptr, /*IsC=*/false});
+    TU.Imports.push_back(
+        {Loc, Name.Text, nullptr, /*IsC=*/false, Ctx.intern(Dir)});
     return;
   }
   default:

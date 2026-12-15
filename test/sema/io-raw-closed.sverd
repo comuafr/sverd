@@ -1,0 +1,12 @@
+// A descriptor given to `close` is consumed: it cannot be used, nor
+// closed again.
+// RUN: %sverdc --verify %s
+
+import io::raw;
+fn main() -> i32 {
+  let f = raw::stdout();
+  let r = close(f); // expected-note 2 {{moved here}}
+  let w = write(&f, "x".bytes()); // expected-error {{use of 'f' after it was moved}}
+  let c = close(f); // expected-error {{use of 'f' after it was moved}}
+  return 0;
+}

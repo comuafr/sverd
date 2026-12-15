@@ -58,6 +58,8 @@ struct Options {
   /// `-I dir`: where an imported module is looked for, after the
   /// directory of the file that imports it.
   std::vector<std::string> ImportDirs;
+  /// The modules of the library, next to the compiler: looked in last.
+  std::string StdDir;
   /// `--build-dir dir`: one object and one interface per module, kept
   /// there and made again only when what they depend on changed.
   std::string BuildDir;
@@ -510,10 +512,32 @@ std::string findModuleFile(const llvm::Twine &File,
   return {};
 }
 
+/// The file of the module \p Name that `import dir::Name;` names (D87).
+std::string moduleFile(StringRef Dir, StringRef Name) {
+  return ((Dir.empty() ? "" : Dir + "/") + Name + ".sverd").str();
+}
+
+/// The directory of the modules of the library: `std` next to the
+/// compiler, or `../lib/sverd/std` once installed.
+std::string findStdDir(const char *Argv0) {
+  static int Anchor;
+  std::string Exe = llvm::sys::fs::getMainExecutable(Argv0, &Anchor);
+  llvm::StringRef Dir = llvm::sys::path::parent_path(Exe);
+  for (const char *Rel : {"std", "../lib/sverd/std"}) {
+    llvm::SmallString<256> Path(Dir);
+    llvm::sys::path::append(Path, Rel);
+    if (llvm::sys::fs::is_directory(Path))
+      return std::string(Path);
+  }
+  return "";
+}
+
 /// Where the modules the file \p From imports are looked for.
 std::vector<std::string> moduleDirs(StringRef From, const Options &O) {
   std::vector<std::string> Dirs = {llvm::sys::path::parent_path(From).str()};
   Dirs.insert(Dirs.end(), O.ImportDirs.begin(), O.ImportDirs.end());
+  if (!O.StdDir.empty())
+    Dirs.push_back(O.StdDir);
   return Dirs;
 }
 
@@ -582,10 +606,10 @@ class ModuleLoader {
       TU.CThunks.push_back({C.Thunks, moduleDirs(Path, O)});
   }
 
-  std::string find(StringRef Name, StringRef From) const {
+  std::string find(const ModuleInfo::Import &I, StringRef From) const {
     if (!O.Interfaces.empty())
-      return findModuleFile(Name + ".sverdi", {O.Interfaces});
-    return findModuleFile(Name + ".sverd", moduleDirs(From, O));
+      return findModuleFile(I.Name + ".sverdi", {O.Interfaces});
+    return findModuleFile(moduleFile(I.Dir, I.Name), moduleDirs(From, O));
   }
 
 public:
@@ -612,7 +636,7 @@ public:
       for (const ModuleInfo::Import &J : M->Imports)
         if (&J != &I && !J.IsC && J.Module && J.Name == I.Name)
           Diags.error(I.Loc, "module '" + I.Name + "' is imported twice");
-      std::string Found = find(I.Name, Path);
+      std::string Found = find(I, Path);
       if (Found.empty() && !O.Interfaces.empty()) {
         Diags.error(I.Loc, "cannot find the interface of the module '" +
                                I.Name + "': no file '" + I.Name +
@@ -621,8 +645,8 @@ public:
       }
       if (Found.empty()) {
         Diags.error(I.Loc, "cannot find the module '" + I.Name +
-                               "': no file '" + I.Name +
-                               ".sverd' next to this one or in a "
+                               "': no file '" + moduleFile(I.Dir, I.Name) +
+                               "' next to this one or in a "
                                "directory given with '-I'");
         continue;
       }
@@ -1308,8 +1332,14 @@ class Builder {
       Tokens.push_back(Lex.next());
     while (!Tokens.back().is(TokenKind::Eof));
     if (Tokens.size() > 2 && Tokens[0].is(TokenKind::KwModule) &&
-        Tokens[1].is(TokenKind::Identifier))
+        Tokens[1].is(TokenKind::Identifier)) {
       U.Name = Tokens[1].Text.str();
+      for (size_t I = 2;
+           I + 1 < Tokens.size() && Tokens[I].is(TokenKind::ColonColon) &&
+           Tokens[I + 1].is(TokenKind::Identifier);
+           I += 2)
+        U.Name = Tokens[I + 1].Text.str();
+    }
     std::set<std::string> Imported;
     unsigned Before = Diags.getNumErrors();
     bool Ready = true;
@@ -1328,20 +1358,30 @@ class Builder {
       }
     for (size_t I = 0; I + 2 < Tokens.size(); ++I) {
       if (!Tokens[I].is(TokenKind::KwImport) ||
-          !Tokens[I + 1].is(TokenKind::Identifier) ||
-          !Tokens[I + 2].is(TokenKind::Semi))
+          !Tokens[I + 1].is(TokenKind::Identifier))
         continue;
+      // `import io::raw;`: the module `raw`, in the directory `io`.
       SourceLoc Loc = Tokens[I].Loc;
-      std::string Name = Tokens[I + 1].Text.str();
+      std::string Name = Tokens[I + 1].Text.str(), Dir;
+      size_t End = I + 2;
+      while (End + 1 < Tokens.size() && Tokens[End].is(TokenKind::ColonColon) &&
+             Tokens[End + 1].is(TokenKind::Identifier)) {
+        Dir += (Dir.empty() ? "" : "/") + Name;
+        Name = Tokens[End + 1].Text.str();
+        End += 2;
+      }
+      if (!Tokens[End].is(TokenKind::Semi))
+        continue;
       if (!Imported.insert(Name).second) {
         Diags.error(Loc, "module '" + Name + "' is imported twice");
         continue;
       }
-      std::string Found = findModuleFile(Name + ".sverd", moduleDirs(Path, O));
+      std::string Found =
+          findModuleFile(moduleFile(Dir, Name), moduleDirs(Path, O));
       if (Found.empty()) {
         Diags.error(Loc, "cannot find the module '" + Name + "': no file '" +
-                             Name +
-                             ".sverd' next to this one or in a directory "
+                             moduleFile(Dir, Name) +
+                             "' next to this one or in a directory "
                              "given with '-I'");
         continue;
       }
@@ -1496,6 +1536,7 @@ int sverd::runDriver(int Argc, const char *const *Argv) {
   int Exit = 0;
   if (!parseArgs(Argc, Argv, O, Exit))
     return Exit;
+  O.StdDir = findStdDir(Argv[0]);
   if (O.BuildDir.empty())
     return compile(O, Argv[0]);
 

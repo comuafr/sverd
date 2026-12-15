@@ -661,4 +661,79 @@ fn next(w: &mut StrWords) -> Option<str> {
     w.rest = str { v: s.v[end..n] };
     return Option::Some(str { v: s.v[0..end] });
 }
+
+extern "C" {
+    fn sverd_io_error_kind(code: i32) -> i32;
+    fn sverd_io_error_text(code: i32, buf: *mut u8, cap: isize) -> isize;
+}
+
+/// What went wrong in an operation of the library `io` (D85).
+pub enum IoErrorKind {
+    NotFound, PermissionDenied, AlreadyExists, InvalidInput, InvalidPath,
+    IsDirectory, NotDirectory, NotEmpty, UnexpectedEof, InvalidData, Other
+}
+/// The error of an operation of `io`: its kind, and the code of the
+/// system when it comes from it, else 0.
+pub struct IoError { pub kind: IoErrorKind, pub code: i32 }
+
+impl IoError {
+    fn new(kind: IoErrorKind) -> IoError { return IoError { kind: kind, code: 0i32 }; }
+    /// The error that the system numbers `code`.
+    fn from_os(code: i32) -> IoError {
+        let mut k: i32 = 10;
+        unsafe { k = sverd_io_error_kind(code); }
+        let mut kind = IoErrorKind::Other;
+        if k == 0 { kind = IoErrorKind::NotFound; }
+        else if k == 1 { kind = IoErrorKind::PermissionDenied; }
+        else if k == 2 { kind = IoErrorKind::AlreadyExists; }
+        else if k == 3 { kind = IoErrorKind::InvalidInput; }
+        else if k == 4 { kind = IoErrorKind::InvalidPath; }
+        else if k == 5 { kind = IoErrorKind::IsDirectory; }
+        else if k == 6 { kind = IoErrorKind::NotDirectory; }
+        else if k == 7 { kind = IoErrorKind::NotEmpty; }
+        // A code above those of the system is one of the library.
+        return IoError { kind: kind, code: code > 100000i32 ? 0i32 : code };
+    }
+}
+
+/// What the kind of an error says.
+fn message(kind: IoErrorKind) -> str {
+    match kind {
+        IoErrorKind::NotFound => { return "no such file or directory"; }
+        IoErrorKind::PermissionDenied => { return "permission denied"; }
+        IoErrorKind::AlreadyExists => { return "the file exists already"; }
+        IoErrorKind::InvalidInput => { return "invalid argument"; }
+        IoErrorKind::InvalidPath => { return "invalid path"; }
+        IoErrorKind::IsDirectory => { return "is a directory"; }
+        IoErrorKind::NotDirectory => { return "not a directory"; }
+        IoErrorKind::NotEmpty => { return "the directory is not empty"; }
+        IoErrorKind::UnexpectedEof => { return "unexpected end of file"; }
+        IoErrorKind::InvalidData => { return "invalid data"; }
+        IoErrorKind::Other => { return "input or output error"; }
+    }
+}
+
+impl Format<IoError> for IoError {
+    /// What the system says of the error when it has a code, else the
+    /// text of its kind.
+    fn fmt(e: &IoError, [[replaces]] out: &mut String, spec: str) {
+        if e.code == 0i32 {
+            push_str(out, message(e.kind));
+            return;
+        }
+        reserve(&mut out.b, 256);
+        let start = out.b.n;
+        unsafe {
+            let n = sverd_io_error_text(e.code, out.b.p.offset(out.b.n), 256);
+            out.b.n = out.b.n + n;
+        }
+        // The text of the system is in the encoding of the locale: kept
+        // only when it is UTF-8.
+        if utf8_error_at(view(&out.b)[start..out.b.n]) >= 0 {
+            truncate(&mut out.b, start);
+            push_str(out, message(e.kind));
+        }
+        push_str(out, $" (os error {e.code})");
+    }
+}
 )sverd"

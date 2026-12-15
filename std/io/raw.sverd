@@ -1,0 +1,111 @@
+// The files of the system, at the level of C without its traps (plan §9,
+// M5b, D85): a descriptor that is closed once, buffers that are views with
+// their length, errors that are values.
+module io::raw;
+
+extern "C" {
+    fn sverd_io_open(path: *u8, len: isize, flags: i32) -> i32;
+    fn sverd_io_read(fd: i32, buf: *mut u8, n: isize) -> isize;
+    fn sverd_io_write(fd: i32, buf: *u8, n: isize) -> isize;
+    fn sverd_io_seek(fd: i32, offset: i64, whence: i32) -> i64;
+    fn sverd_io_sync(fd: i32) -> i32;
+    fn sverd_io_close(fd: i32) -> i32;
+}
+
+/// How a file is opened: `READ | WRITE`, with `CREATE` to make it when it
+/// does not exist, `TRUNCATE` to empty it, `APPEND` to write at its end,
+/// `EXCLUSIVE` with `CREATE` to fail when it exists.
+pub const READ: i32 = 1;
+pub const WRITE: i32 = 2;
+pub const CREATE: i32 = 4;
+pub const TRUNCATE: i32 = 8;
+pub const APPEND: i32 = 16;
+pub const EXCLUSIVE: i32 = 32;
+
+/// What an offset given to `seek` counts from.
+pub enum Whence { Start, Current, End }
+
+/// An open file. It is closed when the value is destroyed, or by `close`,
+/// which says whether that failed; never twice.
+pub struct Fd { fd: i32, owned: bool }
+
+fn drop(f: &mut Fd) {
+    if f.owned {
+        unsafe { sverd_io_close(f.fd); }
+    }
+}
+
+pub fn open(path: str, flags: i32) -> Result<Fd, IoError> {
+    let b = path.bytes();
+    let mut r: i32 = 0;
+    unsafe { r = sverd_io_open(b.as_ptr(), b.len(), flags); }
+    if r < 0 { return Result::Err(IoError::from_os(-r)); }
+    return Result::Ok(Fd { fd: r, owned: true });
+}
+
+/// The standard streams: descriptors that are not closed with the value.
+pub fn stdin() -> Fd { return Fd { fd: 0i32, owned: false }; }
+pub fn stdout() -> Fd { return Fd { fd: 1i32, owned: false }; }
+pub fn stderr() -> Fd { return Fd { fd: 2i32, owned: false }; }
+
+/// Reads at most `buf.len()` bytes into `buf`: how many, 0 at the end of
+/// the file. A `View<u8, 1>` is contiguous by its type: a strided view is
+/// another type, which these functions do not take.
+pub fn read(f: &Fd, buf: View<mut u8, 1>) -> Result<isize, IoError> {
+    let mut n = 0;
+    unsafe { n = sverd_io_read(f.fd, buf.as_mut_ptr(), buf.len()); }
+    if n < 0 { return Result::Err(IoError::from_os(-n as i32)); }
+    return Result::Ok(n);
+}
+
+/// Writes at most `buf.len()` bytes of `buf`: how many, which may be
+/// fewer.
+pub fn write(f: &Fd, buf: View<u8, 1>) -> Result<isize, IoError> {
+    let mut n = 0;
+    unsafe { n = sverd_io_write(f.fd, buf.as_ptr(), buf.len()); }
+    if n < 0 { return Result::Err(IoError::from_os(-n as i32)); }
+    return Result::Ok(n);
+}
+
+/// Writes all of `buf`.
+pub fn write_all(f: &Fd, buf: View<u8, 1>) -> Result<Unit, IoError> {
+    let mut done = 0;
+    while done < buf.len() {
+        done = done + try write(f, buf[done..buf.len()]);
+    }
+    return Result::Ok(Unit { });
+}
+
+/// Moves the position in the file: where it is then, from the start.
+pub fn seek(f: &Fd, offset: i64, whence: Whence) -> Result<i64, IoError> {
+    let mut w: i32 = 0;
+    match whence {
+        Whence::Start => { w = 0; }
+        Whence::Current => { w = 1; }
+        Whence::End => { w = 2; }
+    }
+    let mut r = 0i64;
+    unsafe { r = sverd_io_seek(f.fd, offset, w); }
+    if r < 0i64 { return Result::Err(IoError::from_os(-r as i32)); }
+    return Result::Ok(r);
+}
+
+/// Has the system write to the disk what it holds of the file.
+pub fn sync(f: &Fd) -> Result<Unit, IoError> {
+    let mut r: i32 = 0;
+    unsafe { r = sverd_io_sync(f.fd); }
+    if r < 0 { return Result::Err(IoError::from_os(-r)); }
+    return Result::Ok(Unit { });
+}
+
+/// Closes the file and says whether that failed. The value is consumed.
+pub fn close(f: Fd) -> Result<Unit, IoError> {
+    let mut g = f;
+    let mut r: i32 = 0;
+    if g.owned {
+        unsafe { r = sverd_io_close(g.fd); }
+    }
+    g.owned = false;
+    if r < 0 { return Result::Err(IoError::from_os(-r)); }
+    return Result::Ok(Unit { });
+}

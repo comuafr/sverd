@@ -89,12 +89,23 @@ target_link_libraries(sverdc PRIVATE sverd)
 
 # The runtime linked into compiled programs. sverdc looks for it next to
 # itself.
-add_library(sverd_rt STATIC runtime/sverd_rt.c)
+add_library(sverd_rt STATIC runtime/sverd_rt.c runtime/sverd_io.c)
 set_target_properties(sverd_rt PROPERTIES
   C_STANDARD 11
   POSITION_INDEPENDENT_CODE ON
   ARCHIVE_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:sverdc>)
 add_dependencies(sverdc sverd_rt)
+
+# The modules of the library, written in Sverd (`import io;`). sverdc looks
+# for them in `std` next to itself.
+file(GLOB_RECURSE SVERD_STD_SOURCES CONFIGURE_DEPENDS
+  ${CMAKE_CURRENT_SOURCE_DIR}/std/*.sverd)
+add_custom_target(sverd_std ALL
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          ${CMAKE_CURRENT_SOURCE_DIR}/std $<TARGET_FILE_DIR:sverdc>/std
+  DEPENDS ${SVERD_STD_SOURCES}
+  COMMENT "Copying the modules of the library")
+add_dependencies(sverdc sverd_std)
 
 # Tests: lit + FileCheck from the same LLVM.
 find_program(SVERD_LIT NAMES lit-${SVERD_LLVM_VERSION} llvm-lit lit

@@ -1,4 +1,4 @@
-// Nested module paths are not supported yet.
+// `import a::b;` is the module `b` of the file `a/b.sverd` (D87): there is none.
 import a::b;
 fn main() -> i32 { return 0; }
-// error: nested module path is not supported yet
+// error: cannot find the module 'b': no file 'a/b.sverd' next to this one

@@ -882,6 +882,9 @@ struct ModuleInfo {
     const ModuleInfo *Module = nullptr;
     /// `import c "header.h";`: Name is the header (plan §3.15).
     bool IsC = false;
+    /// `import io::raw;` (D87): the module is `raw`, and `io` the directory
+    /// its file is in, `io/raw.sverd`. Empty for `import raw;`.
+    llvm::StringRef Dir = {};
   };
   std::vector<Import> Imports;
   /// Read from its interface, the declarations another compilation wrote

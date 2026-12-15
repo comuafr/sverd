@@ -1,0 +1,95 @@
+// `io::raw` (plan §9, M5b): a file copied with the operations of C, and
+// no `unsafe` in the program; errors are values.
+// RUN: rm -rf %t.d && mkdir %t.d && cp %s %t.d/in.txt
+// RUN: %sverdc -O0 %s -o %t && cd %t.d && %t | %FileCheck %s && cmp in.txt out.txt
+// RUN: %sverdc -O2 %s -o %t.opt && cd %t.d && rm out.txt && %t.opt | %FileCheck %s && cmp in.txt out.txt
+// RUN: rm -rf %t.b && %sverdc -O2 --build-dir %t.b %s -o %t.sep && cd %t.d && rm out.txt && %t.sep | %FileCheck %s && cmp in.txt out.txt
+// CHECK: copied {{[0-9]+}} bytes
+// CHECK-NEXT: error: No such file or directory (os error 2) true
+// CHECK-NEXT: error: invalid path true
+// CHECK-NEXT: error: Is a directory (os error 21)
+// CHECK-NEXT: error: invalid argument
+// CHECK-NEXT: error: File exists (os error 17) true
+// CHECK-NEXT: buffered, then raw
+// CHECK-NEXT: tail true 10
+// CHECK-NEXT: appended 3
+
+import io::raw;
+
+fn copy(from: str, to: str) -> Result<isize, IoError> {
+  let src = try raw::open(from, raw::READ);
+  let dst = try raw::open(to, raw::WRITE | raw::CREATE | raw::TRUNCATE);
+  let mut buf = Array::<u8, 1>::new(4096);
+  let mut total = 0;
+  while true {
+    let n = try raw::read(&src, buf.view_mut());
+    if n == 0 { break; }
+    try raw::write_all(&dst, buf[0..n]);
+    total = total + n;
+  }
+  try raw::sync(&dst);
+  try raw::close(dst);
+  return Result::Ok(total);
+}
+
+fn tail() -> Result<Unit, IoError> {
+  let f = try open("out.txt", READ);
+  let at = try seek(&f, -10i64, Whence::End);
+  let mut last = Array::<u8, 1>::new(64);
+  let n = try read(&f, last.view_mut());
+  println($"tail {at > 0i64} {n}");
+  return Result::Ok(Unit { });
+}
+
+fn append() -> Result<Unit, IoError> {
+  let f = try open("log.txt", WRITE | CREATE | TRUNCATE);
+  try write_all(&f, "ab".bytes());
+  try close(f);
+  let g = try open("log.txt", WRITE | APPEND);
+  try write_all(&g, "c".bytes());
+  try close(g);
+  let h = try open("log.txt", READ);
+  let size = try seek(&h, 0i64, Whence::End);
+  println($"appended {size}");
+  return Result::Ok(Unit { });
+}
+
+fn show(r: Result<Unit, IoError>) {
+  match r {
+    Result::Ok(u) => { }
+    Result::Err(e) => { println($"error: {e}"); }
+  }
+}
+
+fn main() -> i32 {
+  match copy("in.txt", "out.txt") {
+    Result::Ok(n) => { println($"copied {n} bytes"); }
+    Result::Err(e) => { println($"error: {e}"); return 1; }
+  }
+  match copy("missing.txt", "x.txt") {
+    Result::Ok(n) => { println("unexpected"); }
+    Result::Err(e) => { println($"error: {e} {e.kind == IoErrorKind::NotFound}"); }
+  }
+  match open("a\0b", READ) {
+    Result::Ok(f) => { println("unexpected"); }
+    Result::Err(e) => { println($"error: {e} {e.kind == IoErrorKind::InvalidPath}"); }
+  }
+  match open("/", WRITE) {
+    Result::Ok(f) => { println("unexpected"); }
+    Result::Err(e) => { println($"error: {e}"); }
+  }
+  match open("in.txt", CREATE) {
+    Result::Ok(f) => { println("unexpected"); }
+    Result::Err(e) => { println($"error: {e}"); }
+  }
+  match open("in.txt", WRITE | CREATE | EXCLUSIVE) {
+    Result::Ok(f) => { println("unexpected"); }
+    Result::Err(e) => { println($"error: {e} {e.kind == IoErrorKind::AlreadyExists}"); }
+  }
+  let out = raw::stdout();
+  print("buffered, ");
+  show(raw::write_all(&out, "then raw\n".bytes()));
+  show(tail());
+  show(append());
+  return 0;
+}

@@ -1,0 +1,15 @@
+// What `io::raw` keeps to itself: a descriptor is no integer for the
+// program, and a buffer is a contiguous view of bytes.
+// RUN: %sverdc --verify %s
+
+import io::raw;
+fn main() -> i32 {
+  let f = raw::stdout();
+  let n = f.fd; // expected-error {{the field 'fd' of struct 'Fd' is private to module 'raw'}}
+  let g = Fd { fd: 1i32, owned: true }; // expected-error {{the field 'fd' of struct 'Fd' is private to module 'raw'}} expected-error {{the field 'owned' of struct 'Fd' is private to module 'raw'}}
+  let mut m = Array::<u8, 2>::new(4, 4);
+  let r = read(&f, m[1, 0..4]); // expected-error {{expected 'View<mut u8, 1>', found 'View<mut u8, 1, Strided>'}}
+  let mut w = Array::<f64, 1>::new(4);
+  let s = read(&f, w.view_mut()); // expected-error {{expected 'View<mut u8, 1>', found 'View<mut f64, 1>'}}
+  return 0;
+}

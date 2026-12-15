@@ -1,0 +1,17 @@
+// io::raw: bytes written to the standard output keep their order with print; errors are values.
+import io::raw;
+fn main() -> i32 {
+  let out = raw::stdout();
+  print("one, ");
+  match raw::write_all(&out, "two, ".bytes()) { Result::Ok(u) => { } Result::Err(e) => { return 1; } }
+  println("three");
+  match raw::open("/nonexistent-dir/file", raw::READ) {
+    Result::Ok(f) => { return 2; }
+    Result::Err(e) => { println($"{e.kind == IoErrorKind::NotFound} {e.code}"); }
+  }
+  match raw::open("a\0b", raw::READ) {
+    Result::Ok(f) => { return 3; }
+    Result::Err(e) => { println($"{e} {e.code}"); }
+  }
+  return 0;
+}

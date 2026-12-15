@@ -901,7 +901,7 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
         Todo.push_back(F);
     };
     for (hir::Function *F : Concrete)
-      if (F->PreludeFn ? false : !F->PreludeWitness || F->Used)
+      if (!F->PreludeFn && !F->PreludeWitness)
         Keep(F);
     // A destructor is called by no one: it is kept for the types of the
     // values that the kept functions have.
@@ -944,16 +944,14 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
       for (const hir::Local *L : F->Locals)
         Holds(Holds, L->Ty);
       for (hir::Function *C : F->PreludeCalls)
-        if (C->PreludeFn)
-          Keep(C);
+        Keep(C);
     }
     for (auto It = M.Destructors.begin(); It != M.Destructors.end();)
       It = It->second->PreludeFn && !Kept.count(It->second)
                ? M.Destructors.erase(It)
                : std::next(It);
     llvm::erase_if(Concrete, [&](const hir::Function *F) {
-      return (F->PreludeWitness && !F->Used) ||
-             (F->PreludeFn && !Kept.count(F));
+      return (F->PreludeWitness || F->PreludeFn) && !Kept.count(F);
     });
   }
   M.Functions = std::move(Concrete);
