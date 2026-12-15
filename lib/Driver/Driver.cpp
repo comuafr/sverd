@@ -1181,6 +1181,24 @@ int compile(Options O, const char *Argv0) {
     std::string Error;
     std::unique_ptr<llvm::Module> Thunks =
         compileCThunks(T.Source, T.Dirs, Context, Error);
+    // A thunk is code of this module like any other: it gets the CPU and
+    // the features of the functions around it, not those Clang chose for
+    // its own default. Clang has already written the passing of each
+    // struct into the IR, which is all that the ABI needs of it. Without
+    // this, the inliner of AArch64 leaves the thunk as a call: a callee
+    // that names features its caller does not is not inlined there.
+    if (Thunks)
+      for (llvm::Function &F : *Thunks) {
+        if (F.isDeclaration())
+          continue;
+        F.removeFnAttr("target-cpu");
+        F.removeFnAttr("tune-cpu");
+        F.removeFnAttr("target-features");
+        if (!O.CG.CPU.empty())
+          F.addFnAttr("target-cpu", O.CG.CPU);
+        if (!O.CG.Features.empty())
+          F.addFnAttr("target-features", O.CG.Features);
+      }
     if (!Thunks || llvm::Linker::linkModules(*M, std::move(Thunks))) {
       llvm::errs() << "sverdc: error: "
                    << (Error.empty() ? "cannot link the C thunks" : Error)

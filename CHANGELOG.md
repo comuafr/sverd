@@ -2373,3 +2373,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Plan : état de M5b, les quatre critères passent. README : ligne M5b.
 
 **Écarts** : le code produit par `sverdc` n'est pas instrumenté par les sanitizers, seuls le runtime et la libc le sont ; valgrind n'est pas installé ici. NumPy vient d'un environnement virtuel du scratchpad sur cette machine ; la CI l'installe par apt, étape jamais exécutée encore. `.npy` : pas de gros-boutiste, pas de `bool`, rang 3 au plus. `read_matrix` ne rend que des `f64`. Un fichier `.npy` aux extents énormes est un panic d'allocation, pas un `Err`.
+
+### Tour 143 : les thunks C ne sont pas inlinés sur AArch64
+
+**Demandé** : pousser les neuf commits de M5 et M5b sur `main` (fait : `cf01104..2d88ddc`).
+
+**Fait** :
+- CI du push : job `test` vert (suite complète, étape `Sanitizers`, NumPy installé par apt, toutes trois exécutées pour la première fois). Job `aarch64`, exécuté pour la première fois : trois tests sur quatre passent ; `test/exec/import-c-thunks.sverd` s'exécute correctement à `-O0` et `-O3` (les structs par valeur sont bien passés sur ARM) mais sa vérification d'IR échoue, le thunk restant un appel à `-O3`.
+- Cause, reproduite ici avec `clang --target=aarch64` et `opt` : Clang marque le thunk `target-cpu` et `target-features` de son propre défaut, les fonctions de Sverd n'en portent pas sans `-march`, et l'inliner d'AArch64 refuse un appelé qui nomme des features que l'appelant n'a pas.
+- Correctif (`lib/Driver/Driver.cpp`) : avant de lier les thunks au module, le pilote leur retire `target-cpu`, `tune-cpu` et `target-features` et leur donne ceux des fonctions du module (`CodeGenOptions::CPU`, `Features`).
+
+**Écarts** : le correctif n'est vérifié sur ARM que par la reproduction avec `opt`, pas par `sverdc` lui-même, qui n'a pas d'option de cible croisée ; c'est le job `aarch64` qui le dira. Pas de test nouveau : sur x86 l'inliner tolère l'écart, et la garde reste le `IR-NOT` du test existant sur le job `aarch64`. M5 reste « en cours » dans le README tant que ce job n'est pas vert.
