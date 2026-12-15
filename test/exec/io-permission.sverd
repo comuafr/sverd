@@ -1,0 +1,20 @@
+// A file that may not be read is an `Err` that says so.
+// REQUIRES: non-root
+// RUN: rm -rf %t.d && mkdir %t.d && echo secret > %t.d/secret.txt && chmod 000 %t.d/secret.txt
+// RUN: %sverdc %s -o %t && cd %t.d && %t | %FileCheck %s
+// RUN: chmod 600 %t.d/secret.txt
+// CHECK: Permission denied (os error 13) true
+// CHECK-NEXT: Permission denied (os error 13) true
+
+import io;
+fn main() -> i32 {
+  match File::read_all_text("secret.txt") {
+    Result::Ok(s) => { println("unexpected"); }
+    Result::Err(e) => { println($"{e} {e.kind == IoErrorKind::PermissionDenied}"); }
+  }
+  match File::append_all_text("secret.txt", "more") {
+    Result::Ok(u) => { println("unexpected"); }
+    Result::Err(e) => { println($"{e} {e.kind == IoErrorKind::PermissionDenied}"); }
+  }
+  return 0;
+}

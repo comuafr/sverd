@@ -368,3 +368,118 @@ int64_t sverd_io_readdir(void *dir, char *buf, int64_t cap) {
 
 void sverd_io_closedir(void *dir) { closedir(dir); }
 #endif
+
+/* Whether paths are those of Windows, where `\` separates too. */
+int32_t sverd_io_is_windows(void) {
+#ifdef _WIN32
+  return 1;
+#else
+  return 0;
+#endif
+}
+
+/* The arguments of the program. The C library gives them to the functions
+ * it runs before `main` (glibc), or keeps them where they can be asked
+ * for (macOS, Windows); elsewhere Linux has them in /proc. */
+static int sv_argc;
+static char **sv_argv;
+#if defined(__APPLE__)
+#include <crt_externs.h>
+static void sv_args_init(void) {
+  sv_argc = *_NSGetArgc();
+  sv_argv = *_NSGetArgv();
+}
+#elif defined(_WIN32)
+static void sv_args_init(void) {
+  sv_argc = __argc;
+  sv_argv = __argv;
+}
+#else
+#if defined(__GLIBC__)
+__attribute__((constructor)) static void sv_args_keep(int argc, char **argv) {
+  sv_argc = argc;
+  sv_argv = argv;
+}
+#endif
+static void sv_args_init(void) {
+  if (sv_argv)
+    return;
+  /* /proc/self/cmdline: the arguments, each ended by a zero. */
+  FILE *f = fopen("/proc/self/cmdline", "rb");
+  if (!f)
+    return;
+  size_t cap = 4096, len = 0;
+  char *text = malloc(cap);
+  while (text) {
+    len += fread(text + len, 1, cap - len, f);
+    if (len < cap)
+      break;
+    char *more = realloc(text, cap *= 2);
+    if (!more)
+      free(text);
+    text = more;
+  }
+  fclose(f);
+  if (!text)
+    return;
+  int count = 0;
+  for (size_t i = 0; i < len; ++i)
+    count += text[i] == 0;
+  char **argv = malloc(((size_t)count + 1) * sizeof *argv);
+  if (!argv) {
+    free(text);
+    return;
+  }
+  int n = 0;
+  for (size_t i = 0, start = 0; i < len; ++i)
+    if (text[i] == 0) {
+      argv[n++] = text + start;
+      start = i + 1;
+    }
+  argv[n] = 0;
+  sv_argc = n;
+  sv_argv = argv;
+}
+#endif
+
+int64_t sverd_args_count(void) {
+  sv_args_init();
+  return sv_argc;
+}
+
+/* The bytes of the argument `i`, without its zero, and their number in
+ * `*len`; null when there is none. */
+const char *sverd_args_get(int64_t i, int64_t *len) {
+  sv_args_init();
+  *len = 0;
+  if (i < 0 || i >= sv_argc || !sv_argv || !sv_argv[i])
+    return 0;
+  *len = (int64_t)strlen(sv_argv[i]);
+  return sv_argv[i];
+}
+
+/* The float that the `n` bytes at `p` write, all of them and nothing
+ * around: 1 and the value in `*out`, else 0. */
+int32_t sverd_parse_f64(const char *p, int64_t n, double *out) {
+  char small[64], *text = small, *end;
+  if (n <= 0 || memchr(p, 0, (size_t)n))
+    return 0;
+  /* strtod passes spaces and reads hexadecimal: neither is a number
+   * here. */
+  char c = p[0] == '+' || p[0] == '-' ? (n > 1 ? p[1] : 0) : p[0];
+  if (!((c >= '0' && c <= '9') || c == '.' || c == 'i' || c == 'I' ||
+        c == 'n' || c == 'N'))
+    return 0;
+  for (int64_t i = 0; i < n; ++i)
+    if (p[i] == 'x' || p[i] == 'X' || p[i] == '(')
+      return 0;
+  if (n >= (int64_t)sizeof small && !(text = malloc((size_t)n + 1)))
+    return 0;
+  memcpy(text, p, (size_t)n);
+  text[n] = 0;
+  *out = strtod(text, &end);
+  int ok = end == text + n;
+  if (text != small)
+    free(text);
+  return ok;
+}

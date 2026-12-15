@@ -62,3 +62,7 @@ if cblas:
     config.available_features.add("cblas")
     config.substitutions.append(("%cblas_inc", cblas[0]))
     config.substitutions.append(("%cblas_lib", cblas[1]))
+
+# A test of a file that may not be read says nothing when run as root.
+if hasattr(os, "geteuid") and os.geteuid() != 0:
+    config.available_features.add("non-root")

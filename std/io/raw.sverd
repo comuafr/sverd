@@ -109,3 +109,17 @@ pub fn close(f: Fd) -> Result<Unit, IoError> {
     if r < 0 { return Result::Err(IoError::from_os(-r)); }
     return Result::Ok(Unit { });
 }
+
+/// Closes a file that is part of another value, which goes on existing:
+/// what is asked of it afterwards fails, and its destruction closes
+/// nothing.
+pub fn close_now(f: &mut Fd) -> Result<Unit, IoError> {
+    let mut r: i32 = 0;
+    if f.owned {
+        unsafe { r = sverd_io_close(f.fd); }
+    }
+    f.owned = false;
+    f.fd = -1;
+    if r < 0 { return Result::Err(IoError::from_os(-r)); }
+    return Result::Ok(Unit { });
+}

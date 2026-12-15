@@ -1,0 +1,15 @@
+// What the module `io` keeps to itself, and what its functions take.
+// RUN: %sverdc --verify %s
+
+import io;
+fn main() -> i32 {
+  let r = stdin_reader();
+  let p = r.pos; // expected-error {{the field 'pos' of struct 'Reader' is private to module 'io'}}
+  let w = stdout_writer();
+  let n = w.buf.len(); // expected-error 2 {{the field 'buf' of struct 'Writer' is private to module 'io'}}
+  let t = File::read_all_text(3); // expected-error {{no overload of 'File::read_all_text' accepts arguments (isize)}}
+  let e = IoError::new(IoErrorKind::NotFound);
+  let k: i32 = e.kind; // expected-error {{expected 'i32', found 'IoErrorKind'}}
+  let x: i32 = f64::parse("1"); // expected-error {{expected 'i32', found 'Option<f64>'}}
+  return 0;
+}

@@ -1,0 +1,23 @@
+// Parse: numbers read from their text.
+fn show<T>(o: Option<T>) where T: Format {
+  match o { Option::Some(v) => { println($"some {v}"); } Option::None => { println("none"); } }
+}
+fn sum(text: str) -> Result<f64, str> {
+  let mut s = 0.0;
+  for w in split_whitespace(text) { s = s + try ok_or(f64::parse(w), "not a number"); }
+  return Result::Ok(s);
+}
+fn main() -> i32 {
+  show(i32::parse("42")); show(i32::parse("-2147483648")); show(i32::parse("2147483648")); show(i32::parse("+7"));
+  show(i8::parse("-128")); show(i8::parse("128")); show(u8::parse("255")); show(u8::parse("256")); show(u8::parse("-1"));
+  show(i64::parse("-9223372036854775808")); show(i64::parse("9223372036854775808")); show(u64::parse("18446744073709551615")); show(u64::parse("18446744073709551616"));
+  show(isize::parse("")); show(isize::parse("-")); show(isize::parse("12a")); show(isize::parse(" 12"));
+  show(f64::parse("1.5")); show(f64::parse("-2.5e3")); show(f64::parse(".5")); show(f64::parse("1.5x")); show(f64::parse(" 1.5")); show(f64::parse("0x10")); show(f64::parse("inf")); show(f64::parse("1e400")); show(f64::parse(""));
+  show(f32::parse("0.1")); show(bool::parse("true")); show(bool::parse("True"));
+  match sum("1.5 2.5  4") { Result::Ok(v) => { println($"sum {v}"); } Result::Err(e) => { println(e); } }
+  match sum("1.5 two") { Result::Ok(v) => { println($"sum {v}"); } Result::Err(e) => { println(e); } }
+  let mut raw = Array::<u8, 1>::new(4);
+  raw[0] = 65u8; raw[1] = 0xFFu8; raw[2] = 0xC3u8; raw[3] = 0xA9u8;
+  println(String::from_utf8_lossy(raw.view()));
+  return 0;
+}

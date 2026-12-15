@@ -2348,3 +2348,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Tests : `test/exec/io-raw-copy.sverd` (premier critère d'acceptation : copie sans `unsafe`), `test/sema/io-raw.sverd`, `io-raw-closed.sverd`, torture `execute/io-raw-stdout` ; deux tests `reject/` adaptés au chemin de module.
 
 **Écarts** : D87 est une décision prise en route (§13, point 63), comme la place d'`IoError` dans le prélude. La branche Windows du runtime n'a jamais été compilée. Un programme n'a pas encore ses arguments de ligne de commande (morceau 7). `SIGPIPE` reste celui du système. Les tests de torture ne font pas de fichiers : ils tournent sans répertoire à eux.
+
+### Tour 141 : M5b, morceau 7 : module `io` (flux, `File`, `Path`, `Directory`), `Parse`, arguments
+
+**Demandé** : suite du jalon IO, en autonomie.
+
+**Fait** :
+- `std/io.sverd` : `Reader` (`read`, `read_exact`, `read_to_end`, `read_line`, `lines`), `Writer` (`write`, `write_str`, `write_line`, `flush`, `close`, vidé à sa destruction), `stdin_reader`, `stdout_writer`, `stderr_writer` ; `File` (`open`, `create`, `append`, `read_all_bytes`, `read_all_text`, `read_all_lines`, `read_lines`, `write_all_bytes`, `write_all_text`, `append_all_text`, `exists`, `size`, `remove`) ; `Path` (`join`, `is_absolute`, `file_name`, `parent`, `extension`, `stem`, `change_extension`) ; `Directory` (`create`, `remove`, `exists`, `list` triée) ; `args()`.
+- Prélude : concept `Parse` et ses `impl` pour les entiers, les flottants et `bool` (`f64::parse(s) -> Option<f64>`, tout le texte ou rien), `ok_or`, `String::from_bytes` (sans copie), `String::from_utf8_lossy`.
+- Runtime : arguments du programme, `sverd_parse_f64`, `sverd_io_is_windows` ; `raw::close_now` pour un descripteur tenu par une autre valeur.
+- Tests : `test/exec/io-file.sverd` (deuxième et quatrième critères : lignes, `f64`, sortie formatée ; fichier absent, UTF-8 invalide, fin prématurée), `io-permission.sverd` (droit refusé, `REQUIRES: non-root`), `io-args.sverd`, `io-stdin.sverd`, `parse.sverd`, `test/sema/io-file.sverd`, torture `execute/parse`.
+
+**Écarts** : question ouverte pour l'auteur (§13, point 64) : un temporaire ne s'emprunte pas, donc `File::read_all_text(Path::join(d, n).as_str())` est refusé ; contourné par des surcharges qui prennent la `String` par valeur. `read_line` rend une `String` neuve par ligne. `Directory::create` ne fait qu'un niveau. Un nom de fichier ou un argument qui n'est pas UTF-8 est rendu avec U+FFFD, donc ne se rouvre pas. `"1e400"` se lit `inf`. Les fonctions de `Path` ne connaissent que `/` (et `\` sous Windows), pas les lettres de lecteur.

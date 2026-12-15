@@ -1,0 +1,463 @@
+// Files, paths and directories (plan §9, M5b, D85): streams with a buffer
+// over the descriptors of `io::raw`, and what is done in one call,
+// `File::read_all_text(path)`.
+module io;
+import io::raw;
+
+extern "C" {
+    fn sverd_io_remove(path: *u8, len: isize) -> i32;
+    fn sverd_io_mkdir(path: *u8, len: isize) -> i32;
+    fn sverd_io_rmdir(path: *u8, len: isize) -> i32;
+    fn sverd_io_stat(path: *u8, len: isize, size: *mut i64) -> i32;
+    fn sverd_io_opendir(path: *u8, len: isize, error: *mut i32) -> *mut void;
+    fn sverd_io_readdir(dir: *mut void, buf: *mut u8, cap: isize) -> isize;
+    fn sverd_io_closedir(dir: *mut void);
+    fn sverd_io_is_windows() -> i32;
+    fn sverd_args_count() -> isize;
+    fn sverd_args_get(i: isize, len: *mut isize) -> *u8;
+}
+
+const BUFFER: isize = 8192;
+
+fn done() -> Result<Unit, IoError> { return Result::Ok(Unit { }); }
+fn failed(code: i32) -> Result<Unit, IoError> { return Result::Err(IoError::from_os(code)); }
+
+//===--------------------------------------------------------------------===//
+// Reader
+//===--------------------------------------------------------------------===//
+
+/// A file read through a buffer.
+pub struct Reader { f: Fd, buf: Array<u8, 1>, pos: isize, end: isize }
+
+pub fn reader(f: Fd) -> Reader {
+    return Reader { f: f, buf: Array::<u8, 1>::new(BUFFER), pos: 0, end: 0 };
+}
+/// The standard input, read through a buffer.
+pub fn stdin_reader() -> Reader { return reader(raw::stdin()); }
+
+/// Whether the buffer has bytes, after reading some when it had none:
+/// false at the end of the file.
+fn fill(r: &mut Reader) -> Result<bool, IoError> {
+    if r.pos < r.end { return Result::Ok(true); }
+    let n = try raw::read(&r.f, r.buf.view_mut());
+    r.pos = 0;
+    r.end = n;
+    return Result::Ok(n > 0);
+}
+
+/// Reads at most `buf.len()` bytes: how many, 0 at the end of the file.
+pub fn read(r: &mut Reader, buf: View<mut u8, 1>) -> Result<isize, IoError> {
+    if buf.len() == 0 { return Result::Ok(0); }
+    if r.pos == r.end && buf.len() >= BUFFER { return raw::read(&r.f, buf); }
+    let any = try fill(r);
+    if !any { return Result::Ok(0); }
+    let n = buf.len() < r.end - r.pos ? buf.len() : r.end - r.pos;
+    for i in 0..n { buf[i] = r.buf[r.pos + i]; }
+    r.pos = r.pos + n;
+    return Result::Ok(n);
+}
+
+/// Fills `buf`; the end of the file before that is an error.
+pub fn read_exact(r: &mut Reader, buf: View<mut u8, 1>) -> Result<Unit, IoError> {
+    let mut have = 0;
+    while have < buf.len() {
+        let n = try read(r, buf[have..buf.len()]);
+        if n == 0 { return Result::Err(IoError::new(IoErrorKind::UnexpectedEof)); }
+        have = have + n;
+    }
+    return done();
+}
+
+/// What is left of the file, added to `out`: how many bytes.
+pub fn read_to_end(r: &mut Reader, [[replaces]] out: &mut List<u8>) -> Result<isize, IoError> {
+    let mut total = 0;
+    while true {
+        let any = try fill(r);
+        if !any { break; }
+        for i in r.pos..r.end { out.push(r.buf[i]); }
+        total = total + r.end - r.pos;
+        r.pos = r.end;
+    }
+    return Result::Ok(total);
+}
+
+/// The next line, without its end (`\n` or `\r\n`); `None` at the end of
+/// the file. A line that is not UTF-8 is an error, `InvalidData`.
+pub fn read_line(r: &mut Reader) -> Result<Option<String>, IoError> {
+    let mut bytes = List::<u8>::new();
+    let mut any = false;
+    while true {
+        let more = try fill(r);
+        if !more { break; }
+        any = true;
+        let mut i = r.pos;
+        while i < r.end && r.buf[i] != 10u8 {
+            bytes.push(r.buf[i]);
+            i = i + 1;
+        }
+        if i < r.end {
+            r.pos = i + 1;
+            break;
+        }
+        r.pos = r.end;
+    }
+    if !any { return Result::Ok(Option::None); }
+    if bytes.len() > 0 && *bytes.get(bytes.len() - 1) == 13u8 { bytes.truncate(bytes.len() - 1); }
+    match String::from_bytes(bytes) {
+        Result::Ok(s) => { return Result::Ok(Option::Some(s)); }
+        Result::Err(e) => { return Result::Err(IoError::new(IoErrorKind::InvalidData)); }
+    }
+}
+
+/// The lines of a file one after another: `for line in lines(r)`. Each is
+/// a `Result`, since reading may fail; after an error there is no more.
+pub struct ReadLines { r: Reader, stopped: bool }
+pub fn lines(r: Reader) -> ReadLines { return ReadLines { r: r, stopped: false }; }
+pub fn next(it: &mut ReadLines) -> Option<Result<String, IoError>> {
+    if it.stopped { return Option::None; }
+    match read_line(&mut it.r) {
+        Result::Ok(line) => {
+            match line {
+                Option::Some(s) => { return Option::Some(Result::Ok(s)); }
+                Option::None => { it.stopped = true; return Option::None; }
+            }
+        }
+        Result::Err(e) => {
+            it.stopped = true;
+            return Option::Some(Result::Err(e));
+        }
+    }
+}
+
+//===--------------------------------------------------------------------===//
+// Writer
+//===--------------------------------------------------------------------===//
+
+/// A file written through a buffer. What the buffer holds is written when
+/// it is full, by `flush`, by `close`, and when the value is destroyed;
+/// only `flush` and `close` say whether that failed.
+pub struct Writer { f: Fd, buf: List<u8> }
+
+fn drop(w: &mut Writer) {
+    match raw::write_all(&w.f, w.buf.view()) {
+        Result::Ok(u) => { }
+        Result::Err(e) => { }
+    }
+}
+
+pub fn writer(f: Fd) -> Writer { return Writer { f: f, buf: List::<u8>::with_capacity(BUFFER) }; }
+/// The standard output and the standard error, written through a buffer.
+pub fn stdout_writer() -> Writer { return writer(raw::stdout()); }
+pub fn stderr_writer() -> Writer { return writer(raw::stderr()); }
+
+pub fn flush([[replaces]] w: &mut Writer) -> Result<Unit, IoError> {
+    let r = raw::write_all(&w.f, w.buf.view());
+    // Written or lost: the bytes are not given to the system twice.
+    w.buf.clear();
+    return r;
+}
+
+/// Writes all of `bytes`.
+pub fn write([[replaces]] w: &mut Writer, bytes: View<u8, 1>) -> Result<Unit, IoError> {
+    if w.buf.len() + bytes.len() > BUFFER { try flush(w); }
+    if bytes.len() >= BUFFER { return raw::write_all(&w.f, bytes); }
+    w.buf.extend(bytes);
+    return done();
+}
+pub fn write_str([[replaces]] w: &mut Writer, s: str) -> Result<Unit, IoError> { return write(w, s.bytes()); }
+pub fn write_str([[replaces]] w: &mut Writer, s: &String) -> Result<Unit, IoError> { return write(w, s.bytes()); }
+pub fn write_str([[replaces]] w: &mut Writer, s: String) -> Result<Unit, IoError> { return write(w, s.bytes()); }
+/// `s`, then the end of the line.
+pub fn write_line([[replaces]] w: &mut Writer, s: str) -> Result<Unit, IoError> {
+    try write(w, s.bytes());
+    return write(w, "\n".bytes());
+}
+pub fn write_line([[replaces]] w: &mut Writer, s: &String) -> Result<Unit, IoError> { return write_line(w, s.as_str()); }
+pub fn write_line([[replaces]] w: &mut Writer, s: String) -> Result<Unit, IoError> { return write_line(w, s.as_str()); }
+
+/// Writes what the buffer holds, closes the file, and says whether either
+/// failed.
+pub fn close(w: Writer) -> Result<Unit, IoError> {
+    let mut x = w;
+    let written = flush(&mut x);
+    let closed = raw::close_now(&mut x.f);
+    try written;
+    return closed;
+}
+
+//===--------------------------------------------------------------------===//
+// File
+//===--------------------------------------------------------------------===//
+
+fn stat(path: str, size: &mut i64) -> i32 {
+    let b = path.bytes();
+    let mut kind: i32 = 0;
+    let mut n = 0i64;
+    unsafe { kind = sverd_io_stat(b.as_ptr(), b.len(), &mut n as *mut i64); }
+    *size = n;
+    return kind;
+}
+
+/// What is done with a file in one call.
+pub struct File { }
+
+impl File {
+    /// The file opened to be read.
+    pub fn open(path: str) -> Result<Reader, IoError> {
+        return Result::Ok(reader(try raw::open(path, raw::READ)));
+    }
+    /// The file made, or emptied when it exists, to be written.
+    pub fn create(path: str) -> Result<Writer, IoError> {
+        return Result::Ok(writer(try raw::open(path, raw::WRITE | raw::CREATE | raw::TRUNCATE)));
+    }
+    /// The file made when it does not exist, to be written at its end.
+    pub fn append(path: str) -> Result<Writer, IoError> {
+        return Result::Ok(writer(try raw::open(path, raw::WRITE | raw::CREATE | raw::APPEND)));
+    }
+
+    pub fn read_all_bytes(path: str) -> Result<List<u8>, IoError> {
+        let mut r = try File::open(path);
+        let mut out = List::<u8>::new();
+        try read_to_end(&mut r, &mut out);
+        return Result::Ok(out);
+    }
+    /// The text of the file; one that is not UTF-8 is an error,
+    /// `InvalidData`.
+    pub fn read_all_text(path: str) -> Result<String, IoError> {
+        let bytes = try File::read_all_bytes(path);
+        match String::from_bytes(bytes) {
+            Result::Ok(s) => { return Result::Ok(s); }
+            Result::Err(e) => { return Result::Err(IoError::new(IoErrorKind::InvalidData)); }
+        }
+    }
+    pub fn read_all_lines(path: str) -> Result<List<String>, IoError> {
+        let mut r = try File::open(path);
+        let mut out = List::<String>::new();
+        while true {
+            match try read_line(&mut r) {
+                Option::Some(s) => { out.push(s); }
+                Option::None => { break; }
+            }
+        }
+        return Result::Ok(out);
+    }
+    /// The lines of the file, read as the loop asks for them:
+    /// `for line in try File::read_lines(path) { let s = try line; ... }`.
+    pub fn read_lines(path: str) -> Result<ReadLines, IoError> {
+        return Result::Ok(lines(try File::open(path)));
+    }
+
+    pub fn write_all_bytes(path: str, bytes: View<u8, 1>) -> Result<Unit, IoError> {
+        let f = try raw::open(path, raw::WRITE | raw::CREATE | raw::TRUNCATE);
+        try raw::write_all(&f, bytes);
+        return raw::close(f);
+    }
+    pub fn write_all_text(path: str, text: str) -> Result<Unit, IoError> {
+        return File::write_all_bytes(path, text.bytes());
+    }
+    pub fn append_all_text(path: str, text: str) -> Result<Unit, IoError> {
+        let f = try raw::open(path, raw::WRITE | raw::CREATE | raw::APPEND);
+        try raw::write_all(&f, text.bytes());
+        return raw::close(f);
+    }
+
+    // The same with a path that is a `String`, which they consume: the
+    // result of `Path::join` or of an interpolated string is given as it
+    // is, a temporary having no `as_str` (plan §3.8, D62).
+    pub fn open(path: String) -> Result<Reader, IoError> { return File::open(path.as_str()); }
+    pub fn create(path: String) -> Result<Writer, IoError> { return File::create(path.as_str()); }
+    pub fn append(path: String) -> Result<Writer, IoError> { return File::append(path.as_str()); }
+    pub fn read_all_bytes(path: String) -> Result<List<u8>, IoError> { return File::read_all_bytes(path.as_str()); }
+    pub fn read_all_text(path: String) -> Result<String, IoError> { return File::read_all_text(path.as_str()); }
+    pub fn read_all_lines(path: String) -> Result<List<String>, IoError> { return File::read_all_lines(path.as_str()); }
+    pub fn read_lines(path: String) -> Result<ReadLines, IoError> { return File::read_lines(path.as_str()); }
+    pub fn write_all_bytes(path: String, bytes: View<u8, 1>) -> Result<Unit, IoError> { return File::write_all_bytes(path.as_str(), bytes); }
+    pub fn write_all_text(path: String, text: str) -> Result<Unit, IoError> { return File::write_all_text(path.as_str(), text); }
+    pub fn write_all_text(path: str, text: String) -> Result<Unit, IoError> { return File::write_all_text(path, text.as_str()); }
+    pub fn write_all_text(path: String, text: String) -> Result<Unit, IoError> { return File::write_all_text(path.as_str(), text.as_str()); }
+    pub fn append_all_text(path: String, text: str) -> Result<Unit, IoError> { return File::append_all_text(path.as_str(), text); }
+    pub fn append_all_text(path: str, text: String) -> Result<Unit, IoError> { return File::append_all_text(path, text.as_str()); }
+    pub fn append_all_text(path: String, text: String) -> Result<Unit, IoError> { return File::append_all_text(path.as_str(), text.as_str()); }
+    pub fn exists(path: String) -> bool { return File::exists(path.as_str()); }
+    pub fn size(path: String) -> Result<i64, IoError> { return File::size(path.as_str()); }
+    pub fn remove(path: String) -> Result<Unit, IoError> { return File::remove(path.as_str()); }
+
+    /// Whether the path names a file.
+    pub fn exists(path: str) -> bool {
+        let mut size = 0i64;
+        return stat(path, &mut size) == 1;
+    }
+    pub fn size(path: str) -> Result<i64, IoError> {
+        let mut size = 0i64;
+        let kind = stat(path, &mut size);
+        if kind < 0 { return Result::Err(IoError::from_os(-kind)); }
+        if kind == 0 { return Result::Err(IoError::new(IoErrorKind::NotFound)); }
+        if kind == 2 { return Result::Err(IoError::new(IoErrorKind::IsDirectory)); }
+        return Result::Ok(size);
+    }
+    pub fn remove(path: str) -> Result<Unit, IoError> {
+        let b = path.bytes();
+        let mut r: i32 = 0;
+        unsafe { r = sverd_io_remove(b.as_ptr(), b.len()); }
+        if r < 0 { return failed(-r); }
+        return done();
+    }
+}
+
+//===--------------------------------------------------------------------===//
+// Path
+//===--------------------------------------------------------------------===//
+
+fn is_separator(c: u8) -> bool {
+    if c == 47u8 { return true; }
+    let mut windows: i32 = 0;
+    unsafe { windows = sverd_io_is_windows(); }
+    return windows != 0 && c == 92u8;
+}
+/// Where the name of the file starts in `p`: after its last separator.
+fn name_start(p: str) -> isize {
+    let b = p.bytes();
+    let mut i = b.len();
+    while i > 0 && !is_separator(b[i - 1]) { i = i - 1; }
+    return i;
+}
+/// Where the extension starts in `p`, at its dot, or the length of `p`
+/// when the name has none. A name that starts with its only dot has none.
+fn extension_start(p: str) -> isize {
+    let b = p.bytes();
+    let from = name_start(p);
+    let mut i = b.len();
+    while i > from + 1 {
+        i = i - 1;
+        if b[i] == 46u8 { return i; }
+    }
+    return b.len();
+}
+
+/// The parts of a path, which is a text: nothing here asks the system.
+pub struct Path { }
+
+impl Path {
+    /// `a` then `b`, with a separator between them when `a` has none at
+    /// its end; `b` alone when it starts at the root.
+    pub fn join(a: str, b: str) -> String {
+        if a.is_empty() || Path::is_absolute(b) { return String::from(b); }
+        let mut r = String::from(a);
+        if !is_separator(a.bytes()[a.len() - 1]) { r.push_str("/"); }
+        r.push_str(b);
+        return r;
+    }
+    pub fn is_absolute(p: str) -> bool {
+        return p.len() > 0 && is_separator(p.bytes()[0]);
+    }
+    /// What follows the last separator.
+    pub fn file_name(p: str) -> str { return slice(p, name_start(p), p.len()); }
+    /// What precedes the last separator, without it; the root for a file
+    /// of the root, nothing for a name alone.
+    pub fn parent(p: str) -> str {
+        let i = name_start(p);
+        if i == 0 { return slice(p, 0, 0); }
+        if i == 1 { return slice(p, 0, 1); }
+        return slice(p, 0, i - 1);
+    }
+    /// The extension of the name, without its dot; empty when it has none.
+    pub fn extension(p: str) -> str {
+        let i = extension_start(p);
+        if i == p.len() { return slice(p, i, i); }
+        return slice(p, i + 1, p.len());
+    }
+    /// The name without its extension.
+    pub fn stem(p: str) -> str { return slice(p, name_start(p), extension_start(p)); }
+    /// The path with `ext` for extension, given without dot; with none
+    /// when `ext` is empty.
+    pub fn change_extension(p: str, ext: str) -> String {
+        let mut r = String::from(slice(p, 0, extension_start(p)));
+        if !ext.is_empty() {
+            r.push_str(".");
+            r.push_str(ext);
+        }
+        return r;
+    }
+}
+
+//===--------------------------------------------------------------------===//
+// Directory
+//===--------------------------------------------------------------------===//
+
+pub struct Directory { }
+
+impl Directory {
+    pub fn create(path: str) -> Result<Unit, IoError> {
+        let b = path.bytes();
+        let mut r: i32 = 0;
+        unsafe { r = sverd_io_mkdir(b.as_ptr(), b.len()); }
+        if r < 0 { return failed(-r); }
+        return done();
+    }
+    /// Removes a directory that is empty.
+    pub fn remove(path: str) -> Result<Unit, IoError> {
+        let b = path.bytes();
+        let mut r: i32 = 0;
+        unsafe { r = sverd_io_rmdir(b.as_ptr(), b.len()); }
+        if r < 0 { return failed(-r); }
+        return done();
+    }
+    /// Whether the path names a directory.
+    pub fn exists(path: str) -> bool {
+        let mut size = 0i64;
+        return stat(path, &mut size) == 2;
+    }
+    pub fn create(path: String) -> Result<Unit, IoError> { return Directory::create(path.as_str()); }
+    pub fn remove(path: String) -> Result<Unit, IoError> { return Directory::remove(path.as_str()); }
+    pub fn exists(path: String) -> bool { return Directory::exists(path.as_str()); }
+    pub fn list(path: String) -> Result<List<String>, IoError> { return Directory::list(path.as_str()); }
+    /// The names of what the directory holds, in the order of their bytes.
+    /// A name that is not UTF-8 has U+FFFD for what is not.
+    pub fn list(path: str) -> Result<List<String>, IoError> {
+        let b = path.bytes();
+        let mut names = List::<String>::new();
+        let mut name = Array::<u8, 1>::new(4096);
+        let mut error: i32 = 0;
+        unsafe {
+            let dir = sverd_io_opendir(b.as_ptr(), b.len(), &mut error as *mut i32);
+            if error == 0 {
+                while true {
+                    let n = sverd_io_readdir(dir, name.as_mut_ptr(), name.len());
+                    if n <= 0 {
+                        error = -n as i32;
+                        break;
+                    }
+                    names.push(String::from_utf8_lossy(name[0..n]));
+                }
+                sverd_io_closedir(dir);
+            }
+        }
+        if error != 0 { return Result::Err(IoError::from_os(error)); }
+        // Sorted by insertion: a directory is read in no order.
+        for i in 1..names.len() {
+            let s = names.remove(i);
+            let mut j = i;
+            while j > 0 && s.as_str() < names.get(j - 1).as_str() { j = j - 1; }
+            names.insert(j, s);
+        }
+        return Result::Ok(names);
+    }
+}
+
+//===--------------------------------------------------------------------===//
+// The program
+//===--------------------------------------------------------------------===//
+
+/// The arguments the program was started with, its name first. One that
+/// is not UTF-8 has U+FFFD for what is not.
+pub fn args() -> List<String> {
+    let mut out = List::<String>::new();
+    unsafe {
+        for i in 0..sverd_args_count() {
+            let mut n = 0;
+            let p = sverd_args_get(i, &mut n as *mut isize);
+            out.push(String::from_utf8_lossy(View::<u8, 1>::from_raw(p, n)));
+        }
+    }
+    return out;
+}

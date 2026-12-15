@@ -1,0 +1,119 @@
+// The module `io` (plan §9, M5b): a text file read line by line, numbers
+// taken from it, a formatted result written; each failure is an `Err` that
+// says what it is; paths and directories.
+// RUN: rm -rf %t.d && mkdir %t.d
+// RUN: %sverdc -O0 %s -o %t && cd %t.d && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && cd %t.d && %t.opt | %FileCheck %s
+// RUN: rm -rf %t.b && %sverdc -O2 --build-dir %t.b %s -o %t.sep && cd %t.d && %t.sep | %FileCheck %s
+// CHECK: write: ok
+// CHECK-NEXT: 4 lines
+// CHECK-NEXT:   1: n = 2, sum =      4.000, mean = 2.00E+00
+// CHECK-NEXT:   2: n = 3, sum =     12.000, mean = 4.00E+00
+// CHECK-NEXT:   3: n = 2, sum =   -999.750, mean = -5.00E+02
+// CHECK-NEXT:   4: n = 1, sum =     10.000, mean = 1.00E+01
+// CHECK-NEXT: missing: No such file or directory (os error 2)
+// CHECK-NEXT: bad number: invalid data
+// CHECK-NEXT: write bytes: ok
+// CHECK-NEXT: invalid utf8: invalid data
+// CHECK-NEXT: invalid utf8 lines: invalid data
+// CHECK-NEXT: directory as file: Is a directory (os error 21)
+// CHECK-NEXT: append: ok
+// CHECK-NEXT: 6 lines, last '7'
+// CHECK-NEXT: size 30
+// CHECK-NEXT: size of missing: no such file or directory
+// CHECK-NEXT: true false false true
+// CHECK-NEXT: short: unexpected end of file true
+// CHECK-NEXT: mkdir: ok
+// CHECK-NEXT: mkdir again: File exists (os error 17)
+// CHECK-NEXT: file in sub: ok
+// CHECK-NEXT: file in sub: ok
+// CHECK-NEXT: rmdir not empty: Directory not empty (os error 39)
+// CHECK-NEXT:   a.txt
+// CHECK-NEXT:   b.txt
+// CHECK-NEXT: list missing: No such file or directory (os error 2)
+// CHECK-NEXT: remove: ok
+// CHECK-NEXT: remove: ok
+// CHECK-NEXT: remove again: No such file or directory (os error 2)
+// CHECK-NEXT: rmdir: ok
+// CHECK-NEXT: data.tar.gz | /home/u | gz | data.tar | /home/u/data.tar.bz2 | /home/u/data.tar
+// CHECK-NEXT: a/b a/b /b b [] [/] [] []
+
+import io;
+
+fn stats(input: str, output: str) -> Result<isize, IoError> {
+  let mut out = try File::create(output);
+  let mut count = 0;
+  for line in try File::read_lines(input) {
+    let text = try line;
+    let mut sum = 0.0;
+    let mut n = 0;
+    for w in split_whitespace(text.as_str()) {
+      sum = sum + try ok_or(f64::parse(w), IoError::new(IoErrorKind::InvalidData));
+      n = n + 1;
+    }
+    if n == 0 { continue; }
+    count = count + 1;
+    try out.write_line($"{count,3}: n = {n}, sum = {sum,10:F3}, mean = {sum / n as f64:E2}");
+  }
+  try close(out);
+  return Result::Ok(count);
+}
+
+fn report<T>(what: str, r: Result<T, IoError>) {
+  match r {
+    Result::Ok(v) => { println($"{what}: ok"); }
+    Result::Err(e) => { println($"{what}: {e}"); }
+  }
+}
+
+fn main() -> i32 {
+  report("write", File::write_all_text("data.txt", "1.5 2.5\n\n3 4 5\r\n-1e3 0.25\n10"));
+  match stats("data.txt", "out.txt") {
+    Result::Ok(n) => { println($"{n} lines"); }
+    Result::Err(e) => { println($"error: {e}"); return 1; }
+  }
+  match File::read_all_text("out.txt") {
+    Result::Ok(s) => { print(s); }
+    Result::Err(e) => { println($"error: {e}"); }
+  }
+  report("missing", File::read_all_text("nope.txt"));
+  report("bad number", stats("out.txt", "out2.txt"));
+  let mut bad = Array::<u8, 1>::new(3);
+  bad[0] = 0x61u8; bad[1] = 0xFFu8; bad[2] = 0x0Au8;
+  report("write bytes", File::write_all_bytes("bad.txt", bad.view()));
+  report("invalid utf8", File::read_all_text("bad.txt"));
+  report("invalid utf8 lines", File::read_all_lines("bad.txt"));
+  report("directory as file", File::read_all_text("."));
+  report("append", File::append_all_text("data.txt", "\n7"));
+  match File::read_all_lines("data.txt") {
+    Result::Ok(l) => { println($"{l.len()} lines, last '{l.get(l.len() - 1)}'"); }
+    Result::Err(e) => { println($"error: {e}"); }
+  }
+  match File::size("data.txt") { Result::Ok(n) => { println($"size {n}"); } Result::Err(e) => { println($"error: {e}"); } }
+  report("size of missing", File::size("nope.txt"));
+  println($"{File::exists("data.txt")} {File::exists("nope.txt")} {File::exists(".")} {Directory::exists(".")}");
+  match eof() { Result::Ok(u) => { println("unexpected"); } Result::Err(e) => { println($"short: {e} {e.kind == IoErrorKind::UnexpectedEof}"); } }
+  report("mkdir", Directory::create("sub"));
+  report("mkdir again", Directory::create("sub"));
+  report("file in sub", File::write_all_text(Path::join("sub", "b.txt"), $"b{1}"));
+  report("file in sub", File::write_all_text("sub/a.txt", "a"));
+  report("rmdir not empty", Directory::remove("sub"));
+  match Directory::list("sub") {
+    Result::Ok(names) => { for n in names.iter() { println($"  {n}"); } }
+    Result::Err(e) => { println($"error: {e}"); }
+  }
+  report("list missing", Directory::list("nope"));
+  report("remove", File::remove("sub/a.txt"));
+  report("remove", File::remove("sub/b.txt"));
+  report("remove again", File::remove("sub/b.txt"));
+  report("rmdir", Directory::remove("sub"));
+  let p = "/home/u/data.tar.gz";
+  println($"{Path::file_name(p)} | {Path::parent(p)} | {Path::extension(p)} | {Path::stem(p)} | {Path::change_extension(p, "bz2")} | {Path::change_extension(p, "")}");
+  println($"{Path::join("a", "b")} {Path::join("a/", "b")} {Path::join("a", "/b")} {Path::join("", "b")} [{Path::parent("x")}] [{Path::parent("/x")}] [{Path::extension(".bashrc")}] [{Path::extension("a/b.c/d")}]");
+  return 0;
+}
+fn eof() -> Result<Unit, IoError> {
+  let mut r = try File::open("bad.txt");
+  let mut buf = Array::<u8, 1>::new(10);
+  return read_exact(&mut r, buf.view_mut());
+}

@@ -736,4 +736,123 @@ impl Format<IoError> for IoError {
         push_str(out, $" (os error {e.code})");
     }
 }
+
+extern "C" {
+    fn sverd_parse_f64(p: *u8, n: isize, out: *mut f64) -> i32;
+}
+
+/// `Some(v)` as `Ok(v)`, `None` as the error `e`: what lets `try` go on
+/// with an `Option` in a function that returns a `Result`.
+fn ok_or<T, E>(o: Option<T>, e: E) -> Result<T, E> {
+    match o {
+        Option::Some(v) => { return Result::Ok(v); }
+        Option::None => { return Result::Err(e); }
+    }
+}
+
+/// A value read from its text: `f64::parse("1.5")`. The whole text is the
+/// value, with nothing around it; `None` otherwise.
+pub concept Parse<T> {
+    fn parse(s: str) -> Option<T>;
+}
+
+/// The digits of `s` in base ten, as a number of at most `limit`.
+fn parse_digits(v: View<u8, 1>, limit: u64) -> Option<u64> {
+    let n = v.len();
+    if n == 0 { return Option::None; }
+    let mut r = 0u64;
+    for i in 0..n {
+        let c = v[i];
+        if c < 48u8 || c > 57u8 { return Option::None; }
+        let d = (c - 48u8) as u64;
+        if r > (limit - d) / 10u64 { return Option::None; }
+        r = r * 10u64 + d;
+    }
+    return Option::Some(r);
+}
+/// An integer of at most `bits` bits with its sign: the value, as the
+/// bits of an `i64`.
+fn parse_signed(s: str, bits: u64) -> Option<i64> {
+    let n = s.v.len();
+    if n == 0 { return Option::None; }
+    let negative = s.v[0] == 45u8;
+    let from = negative || s.v[0] == 43u8 ? 1 : 0;
+    let most = (1u64 << (bits - 1u64)) - (negative ? 0u64 : 1u64);
+    match parse_digits(s.v[from..n], most) {
+        Option::Some(m) => {
+            if !negative { return Option::Some(m as i64); }
+            if m == 0x8000000000000000u64 { return Option::Some(-0x7fffffffffffffffi64 - 1i64); }
+            return Option::Some(-(m as i64));
+        }
+        Option::None => { return Option::None; }
+    }
+}
+fn parse_unsigned(s: str, most: u64) -> Option<u64> {
+    let n = s.v.len();
+    if n == 0 { return Option::None; }
+    let from = s.v[0] == 43u8 ? 1 : 0;
+    return parse_digits(s.v[from..n], most);
+}
+
+impl Parse<i8> for i8 { fn parse(s: str) -> Option<i8> { match parse_signed(s, 8u64) { Option::Some(v) => { return Option::Some(v as i8); } Option::None => { return Option::None; } } } }
+impl Parse<i16> for i16 { fn parse(s: str) -> Option<i16> { match parse_signed(s, 16u64) { Option::Some(v) => { return Option::Some(v as i16); } Option::None => { return Option::None; } } } }
+impl Parse<i32> for i32 { fn parse(s: str) -> Option<i32> { match parse_signed(s, 32u64) { Option::Some(v) => { return Option::Some(v as i32); } Option::None => { return Option::None; } } } }
+impl Parse<i64> for i64 { fn parse(s: str) -> Option<i64> { return parse_signed(s, 64u64); } }
+impl Parse<isize> for isize { fn parse(s: str) -> Option<isize> { match parse_signed(s, 64u64) { Option::Some(v) => { return Option::Some(v as isize); } Option::None => { return Option::None; } } } }
+impl Parse<u8> for u8 { fn parse(s: str) -> Option<u8> { match parse_unsigned(s, 0xFFu64) { Option::Some(v) => { return Option::Some(v as u8); } Option::None => { return Option::None; } } } }
+impl Parse<u16> for u16 { fn parse(s: str) -> Option<u16> { match parse_unsigned(s, 0xFFFFu64) { Option::Some(v) => { return Option::Some(v as u16); } Option::None => { return Option::None; } } } }
+impl Parse<u32> for u32 { fn parse(s: str) -> Option<u32> { match parse_unsigned(s, 0xFFFFFFFFu64) { Option::Some(v) => { return Option::Some(v as u32); } Option::None => { return Option::None; } } } }
+impl Parse<u64> for u64 { fn parse(s: str) -> Option<u64> { return parse_unsigned(s, 0xFFFFFFFFFFFFFFFFu64); } }
+impl Parse<usize> for usize { fn parse(s: str) -> Option<usize> { match parse_unsigned(s, 0xFFFFFFFFFFFFFFFFu64) { Option::Some(v) => { return Option::Some(v as usize); } Option::None => { return Option::None; } } } }
+impl Parse<f64> for f64 {
+    fn parse(s: str) -> Option<f64> {
+        let mut v = 0.0;
+        let mut ok: i32 = 0;
+        unsafe { ok = sverd_parse_f64(s.v.as_ptr(), s.v.len(), &mut v as *mut f64); }
+        if ok == 0 { return Option::None; }
+        return Option::Some(v);
+    }
+}
+impl Parse<f32> for f32 {
+    fn parse(s: str) -> Option<f32> {
+        match f64::parse(s) {
+            Option::Some(v) => { return Option::Some(v as f32); }
+            Option::None => { return Option::None; }
+        }
+    }
+}
+impl Parse<bool> for bool {
+    fn parse(s: str) -> Option<bool> {
+        if s == "true" { return Option::Some(true); }
+        if s == "false" { return Option::Some(false); }
+        return Option::None;
+    }
+}
+
+impl String {
+    /// The string that owns these bytes, when they are UTF-8: nothing is
+    /// copied.
+    fn from_bytes(bytes: List<u8>) -> Result<String, Utf8Error> {
+        let at = utf8_error_at(view(&bytes));
+        if at >= 0 { return Result::Err(Utf8Error { at: at }); }
+        return Result::Ok(String { b: bytes });
+    }
+    /// A string of the bytes of `v`, each byte that is not of a character
+    /// replaced by U+FFFD.
+    fn from_utf8_lossy(v: View<u8, 1>) -> String {
+        let mut r = String::new();
+        let mut rest = v;
+        while rest.len() > 0 {
+            let at = utf8_error_at(rest);
+            if at < 0 {
+                extend(&mut r.b, rest);
+                break;
+            }
+            extend(&mut r.b, rest[0..at]);
+            push_char(&mut r, 0xFFFDu32);
+            rest => rest[at + 1..rest.len()];
+        }
+        return r;
+    }
+}
 )sverd"

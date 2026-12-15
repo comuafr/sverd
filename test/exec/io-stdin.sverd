@@ -1,0 +1,35 @@
+// The standard input read line by line through a `Reader`, the standard
+// output written through a `Writer`, which is flushed when it is closed
+// and when it is destroyed.
+// RUN: %sverdc %s -o %t && printf 'one\r\ntwo\n\nlast' | %t | %FileCheck %s
+// CHECK: 1: one (3)
+// CHECK-NEXT: 2: two (3)
+// CHECK-NEXT: 3:  (0)
+// CHECK-NEXT: 4: last (4)
+// CHECK-NEXT: destroyed, not closed
+// RUN: %t < /dev/null | %FileCheck %s --check-prefix=EMPTY
+// EMPTY-NOT: 1:
+// EMPTY: destroyed, not closed
+
+import io;
+
+fn echo() -> Result<Unit, IoError> {
+  let mut out = stdout_writer();
+  let mut n = 0;
+  for line in lines(stdin_reader()) {
+    let s = try line;
+    n = n + 1;
+    try out.write_line($"{n}: {s} ({s.len()})");
+  }
+  return close(out);
+}
+
+fn main() -> i32 {
+  match echo() {
+    Result::Ok(u) => { }
+    Result::Err(e) => { eprintln($"error: {e}"); return 1; }
+  }
+  let mut w = stdout_writer();
+  match w.write_str("destroyed, not closed\n") { Result::Ok(u) => { } Result::Err(e) => { return 1; } }
+  return 0;
+}

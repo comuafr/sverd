@@ -1,0 +1,22 @@
+// `args()` of the module `io`: the arguments of the program, its name
+// first.
+// RUN: %sverdc %s -o %t && %t un "dé ux" "" -x=3 | %FileCheck %s
+// CHECK: 4 arguments
+// CHECK-NEXT: [un] 2
+// CHECK-NEXT: [dé ux] 6
+// CHECK-NEXT: [] 0
+// CHECK-NEXT: [-x=3] 4
+// RUN: %t | %FileCheck %s --check-prefix=NONE
+// NONE: 0 arguments
+
+import io;
+fn main() -> i32 {
+  let a = args();
+  println($"{a.len() - 1} arguments");
+  let mut first = true;
+  for s in a.iter() {
+    if first { first = false; continue; }
+    println($"[{s}] {s.len()}");
+  }
+  return 0;
+}
