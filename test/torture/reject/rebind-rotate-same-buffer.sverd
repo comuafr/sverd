@@ -1,0 +1,24 @@
+// A rotation that leaves two names on the same buffer is still refused.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn advance(prev: View<f64, 1>, cur: View<f64, 1>, next: View<mut f64, 1>) {
+  for i in 1..cur.len() - 1 { next[i] = cur[i - 1] + cur[i + 1] - prev[i]; }
+}
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(8);
+  let mut b = Array::<f64, 1>::new(8);
+  let mut c = Array::<f64, 1>::new(8);
+  b[3] = 1.0;
+  let mut prev = a.view_mut();
+  let mut cur = b.view_mut();
+  let mut next = c.view_mut();
+  for s in 0..5 {
+    advance(prev, cur, next);
+    let t = cur;
+    prev => cur;
+    cur => next;
+    next => t;
+  }
+  unsafe { printf("%g %g %g %g %g %g\n", cur[1], cur[2], cur[3], cur[4], cur[5], cur[6]); }
+  return 0;
+}
+// error: arguments 1 and 3 may overlap

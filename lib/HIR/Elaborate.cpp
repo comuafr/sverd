@@ -1513,9 +1513,12 @@ class Elaborator {
       if (X.K == Root::Storage)
         S.forget(X.L);
     if (auto *LE = dyn_cast<LocalExpr>(A->Place)) {
+      std::vector<Local *> From = apartFrom(A->Value, LE->L);
       S.forget(LE->L);
       S.Roots[LE->L] = New;
       spreadRoots(LE->L, New);
+      for (Local *X : From)
+        S.Apart.insert(State::pairOf(LE->L, X));
       return;
     }
     bool Escapes = false;
@@ -1589,12 +1592,40 @@ class Elaborator {
     return R;
   }
 
+  /// When \p Value is what another variable holds (`let t = p;`,
+  /// `p => q;`), the variables that one is apart from: \p To, which
+  /// receives the value, is then apart from them too. This is what keeps
+  /// apart the buffers that a chain of such assignments rotates.
+  std::vector<Local *> apartFrom(Expr *Value, Local *To) {
+    std::vector<Local *> From;
+    while (true) {
+      if (auto *C = dyn_cast<CopyExpr>(Value))
+        Value = C->Place;
+      else if (auto *C = dyn_cast<CoerceExpr>(Value))
+        Value = C->Sub;
+      else
+        break;
+    }
+    auto *LE = dyn_cast<LocalExpr>(Value);
+    if (!LE || LE->L == To || !S.Roots.count(LE->L))
+      return From;
+    for (const auto &[X, Unused] : S.Roots)
+      if (X != To && X != LE->L && S.apart(LE->L, X))
+        From.push_back(X);
+    return From;
+  }
+
   /// \p Init is null for a parameter.
   void declare(Local *L, Expr *Init) {
     Declared.back().push_back(L);
+    std::vector<Local *> From;
+    if (Init && L->Ty->hasBorrow() && !S.Dead)
+      From = apartFrom(Init, L);
     S.forget(L);
     if (L->Ty->hasBorrow() && !S.Dead)
       S.Roots[L] = Init ? keptRoots(Init) : RootSet{{L, Root::Pointee}};
+    for (Local *X : From)
+      S.Apart.insert(State::pairOf(L, X));
     if (!L->Ty->isMoveOnly())
       return;
     Scopes.back().push_back(L);
