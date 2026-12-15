@@ -368,21 +368,22 @@ enum class BuiltinFn {
   ArrayMinval,  // minval(a)
   ArrayMaxval,  // maxval(abs(a))
   // The operations of `Array` and `View` (plan §3.6).
-  ArrayNew,        // Array::<T, R>::new(n0, ...)
-  ArrayLike,       // Array::<T, R>::like(v)
-  ViewFromRaw,     // View::<T, R>::from_raw(p, n0, ...)
-  ViewFromRawLike, // View::<T, R>::from_raw_like(p, v)
-  Len,             // x.len()
-  Extent,          // x.extent(d)
-  View,            // x.view()
-  ViewMut,         // x.view_mut()
-  SplitAt,         // x.split_at(k)
-  Stride,          // x.stride(d)
-  AsPtr,           // x.as_ptr()
-  AsMutPtr,        // x.as_mut_ptr()
-  PtrOffset,       // p.offset(n), on a raw pointer
-  PtrRead,         // p.read(): the value, moved out without a trace
-  PtrWrite,        // p.write(v): stored, what was there is not destroyed
+  ArrayNew,           // Array::<T, R>::new(n0, ...)
+  ArrayLike,          // Array::<T, R>::like(v)
+  ViewFromRaw,        // View::<T, R>::from_raw(p, n0, ...)
+  ViewFromRawLike,    // View::<T, R>::from_raw_like(p, v)
+  ViewFromRawStrides, // View::<T, R>::from_raw_strides(p, n0, ..., s1, ...)
+  Len,                // x.len()
+  Extent,             // x.extent(d)
+  View,               // x.view()
+  ViewMut,            // x.view_mut()
+  SplitAt,            // x.split_at(k)
+  Stride,             // x.stride(d)
+  AsPtr,              // x.as_ptr()
+  AsMutPtr,           // x.as_mut_ptr()
+  PtrOffset,          // p.offset(n), on a raw pointer
+  PtrRead,            // p.read(): the value, moved out without a trace
+  PtrWrite,           // p.write(v): stored, what was there is not destroyed
 };
 
 /// The functions of `math` (plan §11), known to the compiler: they map to

@@ -1,0 +1,13 @@
+// The stride of a view made from a raw pointer is at least what the
+// elements before it take: a matrix of 3 rows has an `lda` of 3 or more.
+// panic: a stride of a view made from a raw pointer is smaller than the elements before it take
+fn main() -> i32 {
+  let mut a = Array::<f64, 2>::new(6, 5);
+  let mut lda = 2;
+  if a.len() > 100 { lda = 6; }
+  unsafe {
+    let b = View::<f64, 2>::from_raw_strides(a.as_ptr(), 3, 2, lda);
+    println($"{b[0, 0]}");
+  }
+  return 0;
+}

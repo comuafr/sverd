@@ -1,0 +1,22 @@
+// `from_raw_strides`: what is refused.
+// RUN: %sverdc --verify %s
+
+fn f<R: isize>(p: *f64, v: View<f64, R>) {
+  unsafe {
+    let a = View::<f64, R>::from_raw_strides(p, 2, 2, 4); // expected-error {{'from_raw_strides' of 'View<f64, R>', whose rank is a generic parameter, cannot list its extents: 'from_raw_like(p, v)' takes those of an array or a view of that rank}}
+  }
+}
+fn main() -> i32 {
+  let mut x = Array::<f64, 2>::new(4, 4);
+  let p = x.as_ptr();
+  let a = View::<f64, 2>::from_raw_strides(p, 2, 2, 4); // expected-error {{making a view from a raw pointer requires an 'unsafe' block}}
+  unsafe {
+    let b = View::<f64, 2>::from_raw_strides(p, 2, 2); // expected-error {{'from_raw_strides' of 'View<f64, 2>' expects a pointer and 2 extents, then 1 stride, 3 arguments given}}
+    let c = View::<f64, 2, Strided>::from_raw_strides(p, 2, 2, 4); // expected-error {{'from_raw_strides' of 'View<f64, 2, Strided>' expects a pointer and 2 extents, then 2 strides, 4 arguments given}}
+    let d = View::<f64, 2>::from_raw_strides(p, 2, 2, -4); // expected-error {{stride -4 is negative}}
+    let e = View::<mut f64, 2>::from_raw_strides(p, 2, 2, 4); // expected-error {{expected '*mut f64', found '*f64'}}
+    let g = View::<f64, 2>::from_raw_strides(p, 2, 2, 4.0); // expected-error {{expected 'isize', found 'f64'}}
+    let h = View::<f64, 2>::from_raw_stride(p, 2, 2, 4); // expected-error {{expected 'isize', found '*f64'}} expected-error {{no function 'from_raw_stride' in 'View<f64, 2>'; a view is made from an array, or from a raw pointer by 'from_raw', 'from_raw_strides' or 'from_raw_like'}}
+  }
+  return 0;
+}

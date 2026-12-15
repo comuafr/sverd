@@ -1085,7 +1085,7 @@ class CodeGenFunction {
   void emitViewFromRaw(const hir::ViewFromRawExpr *E, Address Dest) {
     llvm::Value *Data = emitScalar(E->Ptr);
     llvm::SmallVector<llvm::Value *, 4> Extents, Strides;
-    llvm::Value *Stride = B.getInt64(1);
+    llvm::Value *Stride = B.getInt64(1), *Count = B.getInt64(1);
     for (const hir::Expr *X : E->Extents) {
       Extents.push_back(emitScalar(X));
       Strides.push_back(Stride);
@@ -1094,11 +1094,31 @@ class CodeGenFunction {
                   "an extent of a view made from a raw pointer is negative",
                   X->Loc);
       Stride = B.CreateNSWMul(Stride, Extents.back());
+      Count = B.CreateNSWMul(Count, Extents.back());
     }
-    // After the loop, the stride is the number of elements.
+    // `from_raw_strides`: the strides given, each at least what the
+    // elements before it take (the `lda` of a matrix is at least its
+    // number of rows), so that no two elements are the same.
+    if (!E->Strides.empty()) {
+      bool All = cast<ViewType>(E->Ty)->isStrided();
+      llvm::Value *Least = B.getInt64(1);
+      for (size_t I = 0; I != Extents.size(); ++I) {
+        if (All || I != 0) {
+          const hir::Expr *X = E->Strides[All ? I : I - 1];
+          Strides[I] = emitScalar(X);
+          if (E->Checked)
+            emitCheck(B.CreateICmpSGE(Strides[I], Least),
+                      "a stride of a view made from a raw pointer is "
+                      "smaller than the elements before it take",
+                      X->Loc);
+        }
+        Least = B.CreateNSWMul(Strides[I], Extents[I]);
+      }
+    }
+    // The number of elements.
     if (E->Checked)
       emitCheck(B.CreateOr(B.CreateIsNotNull(Data),
-                           B.CreateICmpEQ(Stride, B.getInt64(0))),
+                           B.CreateICmpEQ(Count, B.getInt64(0))),
                 "a view with elements is made from a null pointer",
                 E->Ptr->Loc);
     storeView(Dest, cast<ViewType>(E->Ty), Data, Extents, Strides);

@@ -469,8 +469,11 @@ class Cloner {
         return Ctx.make<hir::ViewFromRawExpr>(Ptr, std::move(Extents),
                                               Raw->Checked, Ty, Loc);
       }
-      return Ctx.make<hir::ViewFromRawExpr>(expr(Raw->Ptr), exprs(Raw->Extents),
-                                            Raw->Checked, Ty, Loc);
+      hir::Expr *Ptr = expr(Raw->Ptr);
+      auto *New = Ctx.make<hir::ViewFromRawExpr>(Ptr, exprs(Raw->Extents),
+                                                 Raw->Checked, Ty, Loc);
+      New->Strides = exprs(Raw->Strides);
+      return New;
     }
     case hir::Expr::EK_Subview: {
       const auto *S = cast<hir::SubviewExpr>(E);

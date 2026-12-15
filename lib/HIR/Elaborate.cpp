@@ -1407,6 +1407,7 @@ class Elaborator {
     case Expr::EK_ViewFromRaw:
       value(cast<ViewFromRawExpr>(E)->Ptr);
       values(cast<ViewFromRawExpr>(E)->Extents);
+      values(cast<ViewFromRawExpr>(E)->Strides);
       return;
     case Expr::EK_Subview:
       container(cast<SubviewExpr>(E)->Base);

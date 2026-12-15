@@ -379,12 +379,17 @@ class Lowering {
                                               Opts.Checks, C->Ty, Loc);
       return Ctx.make<hir::ArrayNewExpr>(std::move(Extents), C->Ty, Loc);
     }
-    if (C->Builtin == BuiltinFn::ViewFromRaw) {
-      std::vector<hir::Expr *> Extents;
-      for (const Expr *A : llvm::ArrayRef(C->Args).drop_front())
-        Extents.push_back(lowerValue(A));
-      return Ctx.make<hir::ViewFromRawExpr>(
-          lowerValue(C->Args[0]), std::move(Extents), Opts.Checks, C->Ty, Loc);
+    if (C->Builtin == BuiltinFn::ViewFromRaw ||
+        C->Builtin == BuiltinFn::ViewFromRawStrides) {
+      unsigned Rank = cast<ViewType>(C->Ty)->getRank();
+      hir::Expr *Ptr = lowerValue(C->Args[0]);
+      std::vector<hir::Expr *> Extents, Strides;
+      for (size_t I = 1; I != C->Args.size(); ++I)
+        (I <= Rank ? Extents : Strides).push_back(lowerValue(C->Args[I]));
+      auto *Raw = Ctx.make<hir::ViewFromRawExpr>(Ptr, std::move(Extents),
+                                                 Opts.Checks, C->Ty, Loc);
+      Raw->Strides = std::move(Strides);
+      return Raw;
     }
     const Expr *Recv = cast<FieldExpr>(C->Callee)->Base;
     // `p.read()`: the value at a raw pointer, moved out of it.

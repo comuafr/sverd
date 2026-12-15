@@ -227,7 +227,8 @@ class Analysis {
     case Expr::EK_ViewFromRaw:
       I->Fx.Panics |= cast<ViewFromRawExpr>(E)->Checked;
       value(cast<ViewFromRawExpr>(E)->Ptr);
-      return values(cast<ViewFromRawExpr>(E)->Extents);
+      values(cast<ViewFromRawExpr>(E)->Extents);
+      return values(cast<ViewFromRawExpr>(E)->Strides);
     case Expr::EK_Subview: {
       const auto *S = cast<SubviewExpr>(E);
       I->Fx.Panics |= S->Checked;

@@ -84,6 +84,10 @@ public:
         OS << ", ";
         expr(X);
       }
+      for (const hir::Expr *X : cast<ViewFromRawExpr>(E)->Strides) {
+        OS << ", stride ";
+        expr(X);
+      }
       OS << ')';
       break;
     case hir::Expr::EK_Subview: {

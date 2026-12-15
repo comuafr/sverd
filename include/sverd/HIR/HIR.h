@@ -512,6 +512,11 @@ public:
   /// Debug check: no extent is negative, and the pointer is not null
   /// unless the view has no element.
   bool Checked;
+  /// `from_raw_strides`: the strides the layout of the view keeps, in
+  /// elements (one for each dimension but the first; all of them for a
+  /// `Strided` view), the `lda` of a matrix of Fortran. Empty for an
+  /// array of its own: each stride is the product of the extents before.
+  std::vector<Expr *> Strides;
   ViewFromRawExpr(Expr *Ptr, std::vector<Expr *> Extents, bool Checked,
                   Type *ViewTy, SourceLoc Loc)
       : Expr(EK_ViewFromRaw, ViewTy, Loc), Ptr(Ptr),

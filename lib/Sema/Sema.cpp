@@ -9310,7 +9310,10 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
   auto *V = dyn_cast<ViewType>(T);
   // `View::<T, R>::from_raw(p, n0, ...)`: the view of memory that the
   // program vouches for, as that of a C caller (plan §3.6).
-  bool FromRaw = V && Path->Name == "from_raw";
+  // `from_raw_strides(p, n0, ..., s1, ...)` also gives the strides the
+  // layout keeps: the `lda` of a block of a matrix of Fortran.
+  bool WithStrides = V && Path->Name == "from_raw_strides";
+  bool FromRaw = V && (Path->Name == "from_raw" || WithStrides);
   // `Array::<T, R>::like(v)`: a new array with the extents of `v`, the
   // `allocate(a, mold=v)` of Fortran (D70). The only way to make one
   // when the rank is a parameter.
@@ -9414,11 +9417,11 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
     requireUnsafe(E->Loc, "making a view from a raw pointer");
     if (inConst()) {
       Diags.error(E->Loc,
-                  Twine("'from_raw' is not supported in ") + constContext());
+                  "'" + Path->Name + "' is not supported in " + constContext());
       return Ctx.getError();
     }
     if (V->getRankParam()) {
-      Diags.error(E->Loc, "'from_raw' of " + quote(T) +
+      Diags.error(E->Loc, "'" + Path->Name + "' of " + quote(T) +
                               ", whose rank is a generic parameter, cannot "
                               "list its extents: 'from_raw_like(p, v)' takes "
                               "those of an array or a view of that rank");
@@ -9426,13 +9429,21 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
         check(A, nullptr);
       return Ctx.getError();
     }
-    if (E->Args.size() != 1 + V->getRank()) {
-      Diags.error(E->Loc, "'from_raw' of " + quote(T) +
-                              " expects a pointer and " + Twine(V->getRank()) +
-                              (V->getRank() == 1 ? " extent, " : " extents, ") +
-                              Twine(E->Args.size()) +
-                              (E->Args.size() == 1 ? " argument given"
-                                                   : " arguments given"));
+    unsigned NumStrides = !WithStrides     ? 0
+                          : V->isStrided() ? V->getRank()
+                                           : V->getRank() - 1;
+    if (E->Args.size() != 1 + V->getRank() + NumStrides) {
+      Diags.error(
+          E->Loc,
+          "'" + Path->Name + "' of " + quote(T) + " expects a pointer and " +
+              Twine(V->getRank()) +
+              (V->getRank() == 1 ? " extent" : " extents") +
+              (!WithStrides ? ", "
+               : NumStrides == 1
+                   ? ", then 1 stride, "
+                   : ", then " + Twine(NumStrides) + " strides, ") +
+              Twine(E->Args.size()) +
+              (E->Args.size() == 1 ? " argument given" : " arguments given"));
       return Ctx.getError();
     }
     if (PtrTy->isError())
@@ -9446,10 +9457,13 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
                       ", found " + quote(PtrTy));
       return Ctx.getError();
     }
-    for (Expr *Arg : llvm::ArrayRef(E->Args).drop_front())
-      if (auto C = evalConstInt(Arg); C && *C < 0)
-        Diags.error(Arg->Loc, "extent " + Twine(*C) + " is negative");
-    E->Builtin = BuiltinFn::ViewFromRaw;
+    for (size_t I = 1; I != E->Args.size(); ++I)
+      if (auto C = evalConstInt(E->Args[I]); C && *C < 0)
+        Diags.error(E->Args[I]->Loc,
+                    Twine(I <= V->getRank() ? "extent " : "stride ") +
+                        Twine(*C) + " is negative");
+    E->Builtin =
+        WithStrides ? BuiltinFn::ViewFromRawStrides : BuiltinFn::ViewFromRaw;
     return T;
   }
   auto *A = dyn_cast<HeapArrayType>(T);
@@ -9458,7 +9472,8 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
                 "no function '" + Path->Name + "' in " + quote(T) +
                     (A   ? "; an array is created by 'new' or by 'like'"
                      : V ? "; a view is made from an array, or from a raw "
-                           "pointer by 'from_raw' or 'from_raw_like'"
+                           "pointer by 'from_raw', 'from_raw_strides' or "
+                           "'from_raw_like'"
                          : "; a view is made from an array"));
     return Ctx.getError();
   }

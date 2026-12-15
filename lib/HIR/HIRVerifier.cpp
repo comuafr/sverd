@@ -137,6 +137,15 @@ class Verifier {
         if (!isISize(X->Ty))
           fail(E->Loc, "extent is not an isize");
       }
+      if (VT && !V->Strides.empty() &&
+          V->Strides.size() !=
+              (VT->isStrided() ? VT->getRank() : VT->getRank() - 1))
+        fail(E->Loc, "strides are not those the layout of the view keeps");
+      for (const hir::Expr *X : V->Strides) {
+        value(X);
+        if (!isISize(X->Ty))
+          fail(E->Loc, "stride is not an isize");
+      }
       break;
     }
     case hir::Expr::EK_Subview: {
