@@ -270,6 +270,7 @@ class Sema {
   /// `nameAt` gives for a name written in the prelude.
   llvm::StringSet<> MaskedPrelude;
   llvm::StringRef maskedName(llvm::StringRef Name);
+  bool isSealed(const ConceptDecl *C) const;
   void prunePrelude(std::vector<FunctionDecl *> &Candidates,
                     llvm::ArrayRef<Expr *> Args, Type *Recv,
                     bool Always = false);

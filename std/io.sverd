@@ -461,3 +461,238 @@ pub fn args() -> List<String> {
     }
     return out;
 }
+
+//===--------------------------------------------------------------------===//
+// Arrays
+//===--------------------------------------------------------------------===//
+
+/// The bytes of the elements of `a`, in the order of memory. A `View`
+/// that is not strided is contiguous by its type, and a `Plain` element
+/// has no byte that is not of its value.
+fn bytes_of<T, R: isize>(a: View<T, R>) -> View<u8, 1> where T: Plain {
+    unsafe { return View::<u8, 1>::from_raw(a.as_ptr() as *u8, a.len() * sizeof(T)); }
+}
+/// The same to write to: any bytes are a value of a `Plain` type.
+fn bytes_of_mut<T, R: isize>(a: View<mut T, R>) -> View<mut u8, 1> where T: Plain {
+    unsafe { return View::<mut u8, 1>::from_raw(a.as_mut_ptr() as *mut u8, a.len() * sizeof(T)); }
+}
+
+/// The elements of `a` as they are in memory: the bytes of the machine,
+/// the first index fastest.
+pub fn write_array<T, R: isize>([[replaces]] w: &mut Writer, a: View<T, R>) -> Result<Unit, IoError> where T: Plain {
+    return write(w, bytes_of(a));
+}
+/// Fills `a` with elements written by `write_array`; the end of the file
+/// before that is an error.
+pub fn read_array<T, R: isize>(r: &mut Reader, a: View<mut T, R>) -> Result<Unit, IoError> where T: Plain {
+    return read_exact(r, bytes_of_mut(a));
+}
+
+/// The name NumPy gives the type `T`.
+fn descr_of<T>() -> str where T: Plain {
+    // A value of the type to ask it: zero is one, as any bits are.
+    let mut zero = 0u64;
+    unsafe {
+        let x = (&mut zero as *mut u64 as *mut T).read();
+        return npy_descr(x);
+    }
+}
+
+fn invalid() -> IoError { return IoError::new(IoErrorKind::InvalidData); }
+
+/// The file `path` in the format of NumPy (`.npy`, version 1.0), which
+/// `numpy.load` reads: the elements as they are in memory, declared in the
+/// order of Fortran, which is that of the language. Ranks 1 to 3.
+pub fn write_npy<T, R: isize>(path: str, a: View<T, R>) -> Result<Unit, IoError> where T: Plain {
+    let mut shape = String::new();
+    match R {
+        1 => { shape = $"({a.extent(0)},)"; }
+        2 => { shape = $"({a.extent(0)}, {a.extent(1)})"; }
+        3 => { shape = $"({a.extent(0)}, {a.extent(1)}, {a.extent(2)})"; }
+        _ => { return Result::Err(IoError::new(IoErrorKind::InvalidInput)); }
+    }
+    let mut dict = $"{{'descr': '{descr_of::<T>()}', 'fortran_order': True, 'shape': {shape}, }}";
+    // The data starts at a multiple of 64 bytes, after ten bytes of
+    // magic and the dictionary with its end of line.
+    while (10 + dict.len() + 1) % 64 != 0 { dict.push_str(" "); }
+    dict.push_str("\n");
+    let mut head = Array::<u8, 1>::new(10);
+    head[0] = 0x93u8; head[1] = 78u8; head[2] = 85u8; head[3] = 77u8; head[4] = 80u8; head[5] = 89u8;
+    head[6] = 1u8; head[7] = 0u8;
+    head[8] = (dict.len() % 256) as u8;
+    head[9] = (dict.len() / 256) as u8;
+    let mut w = try File::create(path);
+    try write(&mut w, head.view());
+    try write_str(&mut w, &dict);
+    try write_array(&mut w, a);
+    return close(w);
+}
+pub fn write_npy<T, R: isize>(path: String, a: View<T, R>) -> Result<Unit, IoError> where T: Plain {
+    return write_npy(path.as_str(), a);
+}
+
+/// What the header of a `.npy` file says.
+struct NpyHeader { descr: String, fortran: bool, shape: List<isize> }
+
+/// What follows `key` in the dictionary `h`.
+fn npy_field(h: str, key: str) -> Result<str, IoError> {
+    let at = try ok_or(find(h, key), invalid());
+    return Result::Ok(trim_start(slice(h, at + key.len(), h.len())));
+}
+
+fn npy_header(r: &mut Reader) -> Result<NpyHeader, IoError> {
+    let mut head = Array::<u8, 1>::new(10);
+    try read_exact(r, head.view_mut());
+    if head[0] != 0x93u8 || head[1] != 78u8 || head[2] != 85u8 || head[3] != 77u8 || head[4] != 80u8 || head[5] != 89u8 {
+        return Result::Err(invalid());
+    }
+    let mut n = head[8] as isize + 256 * head[9] as isize;
+    if head[6] == 2u8 || head[6] == 3u8 {
+        // Four bytes of length from version 2.0 on.
+        let mut more = Array::<u8, 1>::new(2);
+        try read_exact(r, more.view_mut());
+        n = n + 65536 * (more[0] as isize + 256 * more[1] as isize);
+    } else if head[6] != 1u8 {
+        return Result::Err(invalid());
+    }
+    if n > 0x1000000 { return Result::Err(invalid()); }
+    let mut text = Array::<u8, 1>::new(n);
+    try read_exact(r, text.view_mut());
+    match str::from_utf8(text.view()) {
+        Result::Err(e) => { return Result::Err(invalid()); }
+        Result::Ok(h) => {
+            let d = try npy_field(h, "'descr':");
+            if !d.starts_with("'") { return Result::Err(invalid()); }
+            let rest = slice(d, 1, d.len());
+            let quote = try ok_or(find(rest, "'"), invalid());
+            let f = try npy_field(h, "'fortran_order':");
+            if !f.starts_with("True") && !f.starts_with("False") { return Result::Err(invalid()); }
+            let s = try npy_field(h, "'shape':");
+            if !s.starts_with("(") { return Result::Err(invalid()); }
+            let close = try ok_or(find(s, ")"), invalid());
+            let mut shape = List::<isize>::new();
+            for piece in split(slice(s, 1, close), ",") {
+                let t = trim(piece);
+                if t.is_empty() { continue; }
+                let extent = try ok_or(isize::parse(t), invalid());
+                if extent < 0 { return Result::Err(invalid()); }
+                shape.push(extent);
+            }
+            return Result::Ok(NpyHeader { descr: String::from(slice(rest, 0, quote)), fortran: f.starts_with("True"), shape: shape });
+        }
+    }
+}
+
+/// The number of elements of an array of these extents, when it is one
+/// that memory could hold.
+fn npy_count(shape: &List<isize>) -> Result<isize, IoError> {
+    let mut n = 1;
+    for e in shape.iter() {
+        if *e != 0 && n > 0x0fffffffffffffff / *e { return Result::Err(invalid()); }
+        n = n * *e;
+    }
+    return Result::Ok(n);
+}
+
+/// The array of a `.npy` file, as `numpy.save` writes it: of the type and
+/// of the rank asked for, `read_npy::<f64, 2>(path)`, or `InvalidData`.
+/// The elements are in the order of the language whichever order the
+/// file is in. Ranks 1 to 3; the bytes are those of this machine (`<`).
+pub fn read_npy<T, R: isize>(path: str) -> Result<Array<T, R>, IoError> where T: Plain {
+    let mut r = try File::open(path);
+    let h = try npy_header(&mut r);
+    let want = descr_of::<T>();
+    let got = h.descr.as_str();
+    // `<f8`, and `=f8` or `|f8` for the bytes of the machine.
+    if got.len() != want.len() || got.len() < 2 || slice(got, 1, got.len()) != slice(want, 1, want.len()) || got.starts_with(">") {
+        return Result::Err(invalid());
+    }
+    if h.shape.len() != R { return Result::Err(invalid()); }
+    let count = try npy_count(&h.shape);
+    match R {
+        1 => {
+            let mut a = Array::<T, 1>::new(*h.shape.get(0));
+            try read_array(&mut r, a.view_mut());
+            return Result::Ok(a);
+        }
+        2 => {
+            let n0 = *h.shape.get(0);
+            let n1 = *h.shape.get(1);
+            let mut a = Array::<T, 2>::new(n0, n1);
+            if h.fortran {
+                try read_array(&mut r, a.view_mut());
+            } else {
+                // The order of C: the last index fastest.
+                let mut t = Array::<T, 1>::new(count);
+                try read_array(&mut r, t.view_mut());
+                for i in 0..n0 { for j in 0..n1 { a[i, j] = t[i * n1 + j]; } }
+            }
+            return Result::Ok(a);
+        }
+        3 => {
+            let n0 = *h.shape.get(0);
+            let n1 = *h.shape.get(1);
+            let n2 = *h.shape.get(2);
+            let mut a = Array::<T, 3>::new(n0, n1, n2);
+            if h.fortran {
+                try read_array(&mut r, a.view_mut());
+            } else {
+                let mut t = Array::<T, 1>::new(count);
+                try read_array(&mut r, t.view_mut());
+                for i in 0..n0 { for j in 0..n1 { for k in 0..n2 { a[i, j, k] = t[(i * n1 + j) * n2 + k]; } } }
+            }
+            return Result::Ok(a);
+        }
+        _ => { return Result::Err(IoError::new(IoErrorKind::InvalidInput)); }
+    }
+}
+pub fn read_npy<T, R: isize>(path: String) -> Result<Array<T, R>, IoError> where T: Plain {
+    return read_npy::<T, R>(path.as_str());
+}
+
+/// A matrix written as text, one row per line, its numbers separated by
+/// spaces, commas or semicolons; an empty line and one that starts with
+/// `#` are passed over. Rows of different lengths are `InvalidData`.
+pub fn read_matrix(path: str) -> Result<Array<f64, 2>, IoError> {
+    let mut values = List::<f64>::new();
+    let mut rows = 0;
+    let mut cols = 0;
+    for line in try File::read_lines(path) {
+        let text = try line;
+        let s = trim(text.as_str());
+        if s.is_empty() || s.starts_with("#") { continue; }
+        let mut n = 0;
+        for word in split_whitespace(s) {
+            for by_comma in split(word, ",") {
+                for piece in split(by_comma, ";") {
+                    if piece.is_empty() { continue; }
+                    values.push(try ok_or(f64::parse(piece), invalid()));
+                    n = n + 1;
+                }
+            }
+        }
+        if rows == 0 { cols = n; }
+        if n != cols { return Result::Err(invalid()); }
+        rows = rows + 1;
+    }
+    let mut a = Array::<f64, 2>::new(rows, cols);
+    for i in 0..rows { for j in 0..cols { a[i, j] = *values.get(i * cols + j); } }
+    return Result::Ok(a);
+}
+pub fn read_matrix(path: String) -> Result<Array<f64, 2>, IoError> { return read_matrix(path.as_str()); }
+
+/// The matrix as `read_matrix` reads it back to the same values: one row
+/// per line, numbers separated by a space.
+pub fn write_matrix(path: str, a: View<f64, 2>) -> Result<Unit, IoError> {
+    let mut w = try File::create(path);
+    for i in 0..a.extent(0) {
+        let mut row = String::new();
+        for j in 0..a.extent(1) {
+            if j > 0 { row.push_str(" "); }
+            row.push_str($"{a[i, j]}");
+        }
+        try write_line(&mut w, row);
+    }
+    return close(w);
+}
+pub fn write_matrix(path: String, a: View<f64, 2>) -> Result<Unit, IoError> { return write_matrix(path.as_str(), a); }

@@ -1,0 +1,24 @@
+// `Plain` (D85): the numbers, whose every pattern of bits is a value. A
+// program cannot add a type to it, so nothing else is read from bytes.
+// RUN: %sverdc --verify %s
+
+import io;
+struct P { b: bool }
+impl Plain<P> for P { fn npy_descr(x: P) -> str { return "x"; } } // expected-error {{'Plain' is given by the language to its numbers: a program has no impl of it}}
+struct Q { x: f64 }
+fn npy_descr(x: Q) -> str { return "q"; }
+enum Color { Red, Green }
+fn main() -> i32 {
+  let mut r = stdin_reader();
+  let mut flags = Array::<bool, 1>::new(4);
+  let a = read_array(&mut r, flags.view_mut()); // expected-error {{'bool' does not satisfy 'T: Plain', which 'read_array' requires}}
+  let mut qs = Array::<Q, 1>::new(4);
+  let b = read_array(&mut r, qs.view_mut()); // expected-error {{'Q' does not satisfy 'T: Plain', which 'read_array' requires}}
+  let mut cs = Array::<Color, 1>::new(4);
+  let c = read_array(&mut r, cs.view_mut()); // expected-error {{'Color' does not satisfy 'T: Plain', which 'read_array' requires}}
+  let d = read_npy::<bool, 1>("x.npy"); // expected-error {{no overload of 'read_npy' accepts arguments (str)}}
+  let mut ok = Array::<f32, 2>::new(2, 2);
+  let e = read_array(&mut r, ok.view_mut());
+  let s = read_array(&mut r, ok[1, 0..2]); // expected-error {{expected 'View<mut f32, 1>', found 'View<mut f32, 1, Strided>'}}
+  return 0;
+}

@@ -1,0 +1,119 @@
+// `.npy` files (plan §9, M5b): what `write_npy` writes is read by NumPy,
+// and what `numpy.save` writes is read by `read_npy`, in the order of C or
+// of Fortran; raw arrays and matrices as text.
+// REQUIRES: numpy
+// RUN: rm -rf %t.d && mkdir %t.d && %sverdc -O2 %s -o %t
+// RUN: cd %t.d && %t | %FileCheck %s
+// RUN: cd %t.d && %python %S/Inputs/npy_check.py | %FileCheck %s --check-prefix=NUMPY
+// RUN: cd %t.d && %t read | %FileCheck %s --check-prefix=BACK
+// CHECK: m: 2x3 0.5 12.5 2.5
+// CHECK-NEXT: v: 4 -3 6
+// CHECK-NEXT: c: 101 10
+// CHECK-NEXT: e: 0
+// CHECK-NEXT: t: 2x3 10.5 12.5
+// CHECK-NEXT: k: 2x3 2.5 6
+// CHECK-NEXT: raw: 11.5 1 64
+// CHECK-NEXT: past the end: unexpected end of file
+// CHECK-NEXT: wrong type: invalid data
+// CHECK-NEXT: wrong rank: invalid data
+// CHECK-NEXT: not npy: invalid data
+// CHECK-NEXT: missing: No such file or directory (os error 2)
+// CHECK-NEXT: ragged: invalid data
+// CHECK-NEXT: not a number: invalid data
+// NUMPY: numpy read them
+// BACK: c order: 3x4 0 0.25 1 2.75
+// BACK-NEXT: f order: 3x4 0 0.25 1 2.75
+// BACK-NEXT: ints: 7 -8 9
+// BACK-NEXT: cube: 2x3x4 0 1 4 12 23
+// BACK-NEXT: big endian: invalid data
+// BACK-NEXT: bool: invalid data
+
+import io;
+
+fn run() -> Result<Unit, IoError> {
+  let mut m = Array::<f64, 2>::new(2, 3);
+  for i in 0..2 { for j in 0..3 { m[i, j] = (10 * i + j) as f64 + 0.5; } }
+  try write_npy("m.npy", m.view());
+  let mut v = Array::<i32, 1>::new(4);
+  for i in 0..4 { v[i] = (i * i - 3) as i32; }
+  try write_npy("v.npy", v.view());
+  let mut c = Array::<f32, 3>::new(2, 2, 2);
+  for i in 0..2 { for j in 0..2 { for k in 0..2 { c[i, j, k] = (100 * i + 10 * j + k) as f32; } } }
+  try write_npy("c.npy", c.view());
+  let e = Array::<u8, 1>::new(0);
+  try write_npy("e.npy", e.view());
+
+  let back = try read_npy::<f64, 2>("m.npy");
+  println($"m: {back.extent(0)}x{back.extent(1)} {back[0, 0]} {back[1, 2]} {back[0, 2]}");
+  let vb = try read_npy::<i32, 1>("v.npy");
+  println($"v: {vb.len()} {vb[0]} {vb[3]}");
+  let cb = try read_npy::<f32, 3>("c.npy");
+  println($"c: {cb[1, 0, 1]} {cb[0, 1, 0]}");
+  let eb = try read_npy::<u8, 1>("e.npy");
+  println($"e: {eb.len()}");
+
+  try write_matrix("m.txt", m.view());
+  let t = try read_matrix("m.txt");
+  println($"t: {t.extent(0)}x{t.extent(1)} {t[1, 0]} {t[1, 2]}");
+  try File::write_all_text("csv.txt", "# a comment\n1, 2.5;3\n\n4,5,6\n");
+  let k = try read_matrix("csv.txt");
+  println($"k: {k.extent(0)}x{k.extent(1)} {k[0, 1]} {k[1, 2]}");
+
+  let mut w = try File::create("raw.bin");
+  try write_array(&mut w, m.view());
+  try write_array(&mut w, v.view());
+  try close(w);
+  let mut r = try File::open("raw.bin");
+  let mut m2 = Array::<f64, 2>::new(2, 3);
+  let mut v2 = Array::<i32, 1>::new(4);
+  try read_array(&mut r, m2.view_mut());
+  try read_array(&mut r, v2.view_mut());
+  println($"raw: {m2[1, 1]} {v2[2]} {try File::size("raw.bin")}");
+  let mut more = Array::<i32, 1>::new(1);
+  match read_array(&mut r, more.view_mut()) {
+    Result::Ok(u) => { println("unexpected"); }
+    Result::Err(x) => { println($"past the end: {x}"); }
+  }
+  return Result::Ok(Unit { });
+}
+
+fn refused<T>(what: str, r: Result<T, IoError>) {
+  match r {
+    Result::Ok(v) => { println($"{what}: unexpected"); }
+    Result::Err(e) => { println($"{what}: {e}"); }
+  }
+}
+
+fn ragged() -> Result<Array<f64, 2>, IoError> { try File::write_all_text("r.txt", "1 2\n3\n"); return read_matrix("r.txt"); }
+fn words() -> Result<Array<f64, 2>, IoError> { try File::write_all_text("w.txt", "1 two\n"); return read_matrix("w.txt"); }
+
+// What NumPy wrote.
+fn back() -> Result<Unit, IoError> {
+  let a = try read_npy::<f64, 2>("c_order.npy");
+  println($"c order: {a.extent(0)}x{a.extent(1)} {a[0, 0]} {a[0, 1]} {a[1, 0]} {a[2, 3]}");
+  let f = try read_npy::<f64, 2>("f_order.npy");
+  println($"f order: {f.extent(0)}x{f.extent(1)} {f[0, 0]} {f[0, 1]} {f[1, 0]} {f[2, 3]}");
+  let n = try read_npy::<i64, 1>("ints.npy");
+  println($"ints: {n[0]} {n[1]} {n[2]}");
+  let q = try read_npy::<f32, 3>("cube.npy");
+  println($"cube: {q.extent(0)}x{q.extent(1)}x{q.extent(2)} {q[0, 0, 0]} {q[0, 0, 1]} {q[0, 1, 0]} {q[1, 0, 0]} {q[1, 2, 3]}");
+  return Result::Ok(Unit { });
+}
+
+fn main() -> i32 {
+  let given = args();
+  if given.len() > 1 {
+    match back() { Result::Ok(u) => { } Result::Err(e) => { println($"error: {e}"); return 1; } }
+    refused("big endian", read_npy::<f64, 1>("big_endian.npy"));
+    refused("bool", read_npy::<u8, 1>("flags.npy"));
+    return 0;
+  }
+  match run() { Result::Ok(u) => { } Result::Err(e) => { println($"error: {e}"); return 1; } }
+  refused("wrong type", read_npy::<f32, 2>("m.npy"));
+  refused("wrong rank", read_npy::<f64, 1>("m.npy"));
+  refused("not npy", read_npy::<f64, 2>("m.txt"));
+  refused("missing", read_npy::<f64, 2>("nope.npy"));
+  refused("ragged", ragged());
+  refused("not a number", words());
+  return 0;
+}

@@ -2360,3 +2360,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Tests : `test/exec/io-file.sverd` (deuxième et quatrième critères : lignes, `f64`, sortie formatée ; fichier absent, UTF-8 invalide, fin prématurée), `io-permission.sverd` (droit refusé, `REQUIRES: non-root`), `io-args.sverd`, `io-stdin.sverd`, `parse.sverd`, `test/sema/io-file.sverd`, torture `execute/parse`.
 
 **Écarts** : question ouverte pour l'auteur (§13, point 64) : un temporaire ne s'emprunte pas, donc `File::read_all_text(Path::join(d, n).as_str())` est refusé ; contourné par des surcharges qui prennent la `String` par valeur. `read_line` rend une `String` neuve par ligne. `Directory::create` ne fait qu'un niveau. Un nom de fichier ou un argument qui n'est pas UTF-8 est rendu avec U+FFFD, donc ne se rouvre pas. `"1e400"` se lit `inf`. Les fonctions de `Path` ne connaissent que `/` (et `\` sous Windows), pas les lettres de lecteur.
+
+### Tour 142 : M5b, morceaux 8 et 9 : tableaux bruts, `.npy`, matrices ; sanitizers ; critères du jalon
+
+**Demandé** : suite et fin du jalon IO, en autonomie.
+
+**Fait** :
+- Concept `Plain` dans le prélude (entiers et flottants), scellé : un programme ne peut ni l'implémenter ni le satisfaire par une fonction.
+- Module `io` : `write_array` et `read_array` (octets de la machine, tout rang), `write_npy` et `read_npy::<T, R>` (rangs 1 à 3, ordre C ou Fortran à la lecture, type et rang vérifiés), `read_matrix` et `write_matrix` en texte (espaces, virgules, points-virgules, lignes `#`).
+- `test/sanitize.py` : les programmes de `test/torture/execute` avec le runtime sous ASan et UBSan ; 943 programmes sans rapport ici. Étape `Sanitizers` dans la CI, et `python3-numpy` installé.
+- Tests : `test/exec/io-npy.sverd` (échange avec NumPy dans les deux sens, `REQUIRES: numpy`), `test/sema/plain.sverd`.
+- Plan : état de M5b, les quatre critères passent. README : ligne M5b.
+
+**Écarts** : le code produit par `sverdc` n'est pas instrumenté par les sanitizers, seuls le runtime et la libc le sont ; valgrind n'est pas installé ici. NumPy vient d'un environnement virtuel du scratchpad sur cette machine ; la CI l'installe par apt, étape jamais exécutée encore. `.npy` : pas de gros-boutiste, pas de `bool`, rang 3 au plus. `read_matrix` ne rend que des `f64`. Un fichier `.npy` aux extents énormes est un panic d'allocation, pas un `Err`.

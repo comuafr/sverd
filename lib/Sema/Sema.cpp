@@ -1746,6 +1746,13 @@ const ModuleInfo *Sema::homeOf(const Type *T) {
   return nullptr;
 }
 
+/// `Plain` of the prelude (D85): the types whose every pattern of bits is
+/// a value, which the library reads from bytes. Only the prelude says
+/// which they are; a program that could would read a `bool` from a file.
+bool Sema::isSealed(const ConceptDecl *C) const {
+  return C->Loc.isPrelude() && C->Name == "Plain";
+}
+
 bool Sema::mayWitness(const ModuleInfo *M, const Type *X,
                       const ConceptDecl *C) const {
   return !MultiModule || !M || M == homeOf(X) || M == C->Module;
@@ -6335,6 +6342,12 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
                                    "satisfies no concept");
       continue;
     }
+    if (isSealed(C) && !I->Loc.isPrelude()) {
+      Diags.error(I->Loc, "'" + C->Name +
+                              "' is given by the language to its numbers: a "
+                              "program has no impl of it");
+      continue;
+    }
     if (!mayWitness(I->Module, I->ForTy, C)) {
       Diags.error(I->Loc, "an impl of '" + C->Name + "' for " +
                               quote(I->ForTy) +
@@ -7465,6 +7478,8 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
     };
     for (const FunctionDecl *F : Candidates)
       if (!F->Unsupported && !F->IsExternC && !F->IsDestructor && Meets(F)) {
+        if (isSealed(C) && !F->Loc.isPrelude())
+          continue;
         if (!mayWitness(F->Module, X, C))
           Elsewhere = F;
         else if (!Fn)

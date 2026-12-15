@@ -66,3 +66,13 @@ if cblas:
 # A test of a file that may not be read says nothing when run as root.
 if hasattr(os, "geteuid") and os.geteuid() != 0:
     config.available_features.add("non-root")
+
+# NumPy, for the test that exchanges `.npy` files with it: that of the
+# Python given by SVERD_PYTHON, or of the one that runs lit.
+import subprocess
+import sys
+
+python = os.environ.get("SVERD_PYTHON", sys.executable)
+config.substitutions.append(("%python", python))
+if subprocess.run([python, "-c", "import numpy"], capture_output=True).returncode == 0:
+    config.available_features.add("numpy")

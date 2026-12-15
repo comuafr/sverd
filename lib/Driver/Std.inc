@@ -855,4 +855,24 @@ impl String {
         return r;
     }
 }
+
+/// A type whose every pattern of bits is a value: the integers and the
+/// floats. It is what the library asks to read values from the bytes of a
+/// file. `bool`, enums and structs are not: a program has no impl of this
+/// concept. `npy_descr` is the name NumPy gives the type.
+pub concept Plain<T> requires Copy<T> {
+    fn npy_descr(x: T) -> str;
+}
+impl Plain<i8> for i8 { fn npy_descr(x: i8) -> str { return "|i1"; } }
+impl Plain<i16> for i16 { fn npy_descr(x: i16) -> str { return "<i2"; } }
+impl Plain<i32> for i32 { fn npy_descr(x: i32) -> str { return "<i4"; } }
+impl Plain<i64> for i64 { fn npy_descr(x: i64) -> str { return "<i8"; } }
+impl Plain<isize> for isize { fn npy_descr(x: isize) -> str { return "<i8"; } }
+impl Plain<u8> for u8 { fn npy_descr(x: u8) -> str { return "|u1"; } }
+impl Plain<u16> for u16 { fn npy_descr(x: u16) -> str { return "<u2"; } }
+impl Plain<u32> for u32 { fn npy_descr(x: u32) -> str { return "<u4"; } }
+impl Plain<u64> for u64 { fn npy_descr(x: u64) -> str { return "<u8"; } }
+impl Plain<usize> for usize { fn npy_descr(x: usize) -> str { return "<u8"; } }
+impl Plain<f32> for f32 { fn npy_descr(x: f32) -> str { return "<f4"; } }
+impl Plain<f64> for f64 { fn npy_descr(x: f64) -> str { return "<f8"; } }
 )sverd"
