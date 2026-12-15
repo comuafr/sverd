@@ -2251,3 +2251,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Fait** : `README.md` : M3 passe de « en cours » à « fait » (six critères d'acceptation, liste « pas encore là » du §3.9 faite aux tours 123 à 132), avec ce qui reste refusé. `CLAUDE.md` : clés des `impl` génériques (types de fonction, type précis, taille calculée), exigence `[[elemental]]`, appel d'une exigence d'un concept à plusieurs paramètres.
 
 **Écarts** : restent refusés avec « not supported yet » : `sizeof(T)` d'un paramètre de type (et un appel de `const fn`) dans le type d'un champ ou d'un paramètre, un motif d'`impl` dont la taille a deux paramètres (`[N + M]T`). Les paramètres de valeur sont limités aux entiers et à `bool`. L'indexation par un tableau d'indices reste écartée par l'auteur (§13, point 53).
+
+### Tour 134 : fermer M5 (`cblas_ddot`, AArch64)
+
+**Demandé** : « ferme M5 ».
+
+**Fait** :
+- Critère `cblas_ddot` : `test/exec/import-c-cblas.sverd` importe `cblas.h` d'OpenBLAS sans aucune déclaration et appelle `cblas_ddot`, `cblas_dnrm2`, `cblas_dscal` (`-O0`, `-O2`, `--build-dir`). `test/lit.cfg.py` cherche CBLAS dans le système ou sous `SVERD_CBLAS` (fonctionnalité `cblas`). La CI installe `libopenblas-dev`.
+- **Bogue corrigé** : une fonction C déclarée par le programme (`extern "C" { fn printf... }`) et aussi par un header importé rendait tout appel introuvable (« no overload of 'printf' accepts... ») ; ce sont maintenant une seule fonction quand les types sont les mêmes (un type différent était déjà une erreur). Test `test/exec/import-c-redeclared.sverd`.
+- AArch64 : job `aarch64` dans `.github/workflows/ci.yml` (`ubuntu-24.04-arm`) : compile `sverdc` sur ARM et passe les quatre tests d'`import c`, thunks compris.
+- Plan (§9, M5), `README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- Pas de `sudo` sur la machine de développement : OpenBLAS n'y est pas installé, je l'ai extrait de ses paquets dans le scratchpad pour l'essai. Sans `SVERD_CBLAS`, le test est sauté ici ; il tourne en CI.
+- Le job `aarch64` n'a encore jamais tourné : le critère AArch64 n'est constaté qu'après le premier passage de la CI. M5 reste donc noté « en cours » dans le README jusque-là.
+- Le job ARM ne passe que les tests d'`import c`, pas toute la suite (une quarantaine de tests citent x86).

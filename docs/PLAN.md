@@ -1233,9 +1233,11 @@ Prévoir dès maintenant dans la structure : `TypeParam`, `ConstraintEnv`, `Link
   1. Modules à plusieurs fichiers, compilés ensemble : `import`, visibilité `pub`, noms qualifiés (**fait**).
   2. Compilation séparée : un objet et une interface par module, recompilation incrémentale, cohérence des concepts entre modules (**fait**, `--build-dir`).
   3. `import c "header.h"` par les bibliothèques Clang (**fait**).
-  4. Thunks pour les agrégats par valeur (D25) (**fait** ; vérifié sur x86-64 seulement, AArch64 non essayé).
+  4. Thunks pour les agrégats par valeur (D25) (**fait** ; x86-64 dans la suite, AArch64 par un job de l'intégration continue sur une machine ARM, `aarch64` dans `.github/workflows/ci.yml`, qui compile `sverdc` et passe les tests d'`import c`).
 
 **Acceptation** : un programme appelle `cblas_ddot` en important `cblas.h` sans déclaration manuelle ; une fonction C qui prend et rend un struct par valeur est appelée correctement sur x86-64 et AArch64 ; recompilation incrémentale d'un module sans retraiter les dépendances inchangées ; un générique se comporte de la même façon quel que soit le module qui l'instancie.
+
+**État (2026-12-15)** : `cblas_ddot` passe (`test/exec/import-c-cblas.sverd`, `REQUIRES: cblas` : `cblas.h` et OpenBLAS du système, ou sous le préfixe que nomme `SVERD_CBLAS`). Une fonction C que le programme déclare et qu'un header importé déclare aussi (`printf`, que `cblas.h` d'OpenBLAS amène) est une seule fonction. AArch64 : le job `aarch64` de l'intégration continue compile `sverdc` sur une machine ARM et passe les tests d'`import c`, thunks compris ; `sverdc` ne compile que pour la machine où il tourne (pas d'option de cible).
 
 ### M6 — Fortran et algèbre linéaire (4–6 semaines)
 

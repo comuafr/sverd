@@ -32,3 +32,33 @@ gfortran = shutil.which("gfortran")
 if gfortran:
     config.available_features.add("gfortran")
     config.substitutions.append(("%gfortran", gfortran))
+
+# The test that calls CBLAS (plan §9, M5) needs `cblas.h` and OpenBLAS:
+# those of the system (`libopenblas-dev`), or under the prefix that
+# `SVERD_CBLAS` names (the `usr` of an extracted package).
+import glob
+
+
+def find_cblas():
+    prefixes = [os.environ.get("SVERD_CBLAS"), "/usr"]
+    for prefix in [p for p in prefixes if p]:
+        headers = [
+            h
+            for pattern in ("include/cblas.h", "include/*/cblas.h", "include/*/*/cblas.h")
+            for h in glob.glob(os.path.join(prefix, pattern))
+        ]
+        libs = [
+            l
+            for pattern in ("lib/libopenblas.so", "lib64/libopenblas.so", "lib/*/libopenblas.so", "lib/*/*/libopenblas.so")
+            for l in glob.glob(os.path.join(prefix, pattern))
+        ]
+        if headers and libs:
+            return os.path.dirname(headers[0]), os.path.dirname(libs[0])
+    return None
+
+
+cblas = find_cblas()
+if cblas:
+    config.available_features.add("cblas")
+    config.substitutions.append(("%cblas_inc", cblas[0]))
+    config.substitutions.append(("%cblas_lib", cblas[1]))

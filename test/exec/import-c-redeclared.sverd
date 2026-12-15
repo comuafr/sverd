@@ -1,0 +1,20 @@
+// A C function that the program declares and that an imported header
+// declares too is one function: the call is not ambiguous.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: rm -rf %t.d && %sverdc -O2 --build-dir %t.d %s -o %t.sep && %t.sep | %FileCheck %s
+// CHECK: 7
+// CHECK-NEXT: ok
+
+import c "Inputs/credecl.h";
+extern "C" {
+    fn printf(fmt: *u8, ...) -> i32;
+    fn puts(s: *u8) -> i32;
+}
+
+fn main() -> i32 {
+    unsafe {
+        printf("%d\n", 7i32);
+        puts("ok");
+    }
+    return 0;
+}

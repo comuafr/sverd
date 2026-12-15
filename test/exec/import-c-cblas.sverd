@@ -1,0 +1,21 @@
+// The first acceptance criterion of M5 (plan §9): a program calls
+// `cblas_ddot` by importing `cblas.h`, without any declaration of its own.
+// REQUIRES: cblas
+// RUN: %sverdc -O0 -I %cblas_inc %s -L%cblas_lib -lopenblas -o %t && env LD_LIBRARY_PATH=%cblas_lib %t | %FileCheck %s
+// RUN: %sverdc -O2 -I %cblas_inc %s -L%cblas_lib -lopenblas -o %t.opt && env LD_LIBRARY_PATH=%cblas_lib %t.opt | %FileCheck %s
+// RUN: rm -rf %t.d && %sverdc -O2 --build-dir %t.d -I %cblas_inc %s -L%cblas_lib -lopenblas -o %t.sep && env LD_LIBRARY_PATH=%cblas_lib %t.sep | %FileCheck %s
+// CHECK: 20 2.82843 1
+
+import c "cblas.h";
+fn main() -> i32 {
+  let mut x = Array::<f64, 1>::new(4);
+  let mut y = Array::<f64, 1>::new(4);
+  for i in 0..4 { x[i] = (i + 1) as f64; y[i] = 2.0; }
+  unsafe {
+    let d = cblas_ddot(4, x.as_ptr(), 1, y.as_ptr(), 1);
+    let n = cblas_dnrm2(2, y.as_ptr(), 2);
+    cblas_dscal(4, 0.5, y.as_mut_ptr(), 1);
+    printf("%g %g %g\n", d, n, y[3]);
+  }
+  return 0;
+}

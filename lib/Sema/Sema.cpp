@@ -1814,8 +1814,18 @@ void Sema::mergeImportedFunctions(TranslationUnit &TU) {
     auto Add = [&](const ModuleInfo *From) {
       for (const auto &[Name, Fns] : ModuleNames[From].Functions)
         for (FunctionDecl *F : Fns)
-          if (F->Module == From && (!From || F->IsPub))
-            NS.Functions[Name].push_back(F);
+          if (F->Module == From && (!From || F->IsPub)) {
+            // A C function that the module declares itself and that a
+            // header declares too (`printf`) is one function: one symbol.
+            auto &Known = NS.Functions[Name];
+            if (F->IsExternC && !F->IsFortran && !F->Body &&
+                llvm::any_of(Known, [&](const FunctionDecl *K) {
+                  return K->IsExternC && !K->IsFortran && !K->Body &&
+                         K->Ty == F->Ty;
+                }))
+              continue;
+            Known.push_back(F);
+          }
     };
     Add(nullptr);
     for (const ModuleInfo::Import &I : M->Imports)

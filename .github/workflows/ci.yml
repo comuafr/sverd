@@ -35,7 +35,7 @@ jobs:
           codename=$(lsb_release -cs)
           echo "deb https://apt.llvm.org/$codename/ llvm-toolchain-$codename-$LLVM main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update -q
-          sudo apt-get install -y -q clang-$LLVM llvm-$LLVM-dev llvm-$LLVM-tools clang-format-$LLVM libclang-$LLVM-dev libclang-cpp$LLVM-dev libclang-common-$LLVM-dev libomp-$LLVM-dev gfortran ninja-build cmake
+          sudo apt-get install -y -q clang-$LLVM llvm-$LLVM-dev llvm-$LLVM-tools clang-format-$LLVM libclang-$LLVM-dev libclang-cpp$LLVM-dev libclang-common-$LLVM-dev libomp-$LLVM-dev gfortran libopenblas-dev ninja-build cmake
 
       - name: Build
         run: |
@@ -77,3 +77,35 @@ jobs:
           git add .
           git commit -q -m "Test report of $GITHUB_SHA"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-report
+
+  # The second acceptance criterion of M5 (plan §9): a C function that
+  # takes and returns a struct by value, called correctly on AArch64 too.
+  # The compiler is built on an ARM machine and runs the tests of `import c`.
+  aarch64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        run: |
+          git clone -q --depth=1 "https://github.com/${{ github.repository }}.git" .
+          git fetch -q --depth=1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - name: Install LLVM ${{ env.LLVM }}
+        run: |
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+          codename=$(lsb_release -cs)
+          echo "deb https://apt.llvm.org/$codename/ llvm-toolchain-$codename-$LLVM main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-$LLVM llvm-$LLVM-dev llvm-$LLVM-tools libclang-$LLVM-dev libclang-cpp$LLVM-dev libclang-common-$LLVM-dev libomp-$LLVM-dev gfortran libopenblas-dev ninja-build cmake
+
+      - name: Build
+        run: |
+          uname -m
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++-$LLVM
+          cmake --build build
+
+      - name: Test import c
+        run: |
+          lit-$LLVM -v test/exec/import-c.sverd test/exec/import-c-thunks.sverd test/exec/import-c-cblas.sverd test/exec/import-c-redeclared.sverd
