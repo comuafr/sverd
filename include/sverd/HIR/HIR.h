@@ -243,6 +243,9 @@ class CopyExpr : public Expr {
 public:
   Expr *Place;
   bool IsMove;
+  /// `p.read()` (D80): the value is moved out of a raw pointer, and the
+  /// program answers for what the memory holds afterwards.
+  bool Raw = false;
   CopyExpr(Expr *Place, SourceLoc Loc)
       : Expr(EK_Copy, Place->Ty, Loc), Place(Place),
         IsMove(Place->Ty->isMoveOnly()) {}
@@ -653,6 +656,9 @@ public:
   /// elaboration for move-only types.
   enum DropOldKind { DO_No, DO_Yes, DO_IfLive };
   DropOldKind DropOld = DO_No;
+  /// `p.write(v)` (D80): the memory is taken to hold no value, nothing is
+  /// destroyed.
+  bool Raw = false;
   /// The update of a variable of a `reduce`: its operation, the one of
   /// `op=` or the one that gives the value, may be reassociated with those
   /// of the other iterations (plan §3.11). Tells nothing when the operation

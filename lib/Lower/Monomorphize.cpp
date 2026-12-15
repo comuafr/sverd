@@ -285,7 +285,12 @@ class Cloner {
                                           ty(E->Ty, Loc), Loc);
     case hir::Expr::EK_Copy:
       // Whether it moves follows from the type it now has.
-      return Ctx.make<hir::CopyExpr>(expr(cast<hir::CopyExpr>(E)->Place), Loc);
+      {
+        auto *N =
+            Ctx.make<hir::CopyExpr>(expr(cast<hir::CopyExpr>(E)->Place), Loc);
+        N->Raw = cast<hir::CopyExpr>(E)->Raw;
+        return N;
+      }
     case hir::Expr::EK_AddrOf: {
       const auto *A = cast<hir::AddrOfExpr>(E);
       return Ctx.make<hir::AddrOfExpr>(expr(A->Place), A->Mut, ty(E->Ty, Loc),
@@ -584,6 +589,7 @@ class Cloner {
                                           A->HasOp, A->Op, Loc);
       N->Checked = A->Checked;
       N->DropOld = A->DropOld;
+      N->Raw = A->Raw;
       N->Reduce = A->Reduce;
       return N;
     }

@@ -387,6 +387,13 @@ class Lowering {
           lowerValue(C->Args[0]), std::move(Extents), Opts.Checks, C->Ty, Loc);
     }
     const Expr *Recv = cast<FieldExpr>(C->Callee)->Base;
+    // `p.read()`: the value at a raw pointer, moved out of it.
+    if (C->Builtin == BuiltinFn::PtrRead) {
+      auto *V = Ctx.make<hir::CopyExpr>(
+          Ctx.make<hir::DerefExpr>(lowerValue(Recv), C->Ty, Loc), Loc);
+      V->Raw = true;
+      return V;
+    }
     // `p.offset(n)`: an addition the back end reads in elements.
     if (C->Builtin == BuiltinFn::PtrOffset)
       return Ctx.make<hir::BinaryExpr>(BinaryOp::Add, lowerValue(Recv),
@@ -1825,6 +1832,18 @@ class Lowering {
       const Expr *E = cast<ExprStmt>(S)->E;
       while (const auto *P = dyn_cast<ParenExpr>(E))
         E = P->Sub;
+      // `p.write(v);`: an assignment that destroys nothing. The value is
+      // made first, as for any assignment (D39).
+      if (const auto *C = dyn_cast<CallExpr>(E);
+          C && C->Builtin == BuiltinFn::PtrWrite) {
+        hir::Expr *V = lowerValue(C->Args[0]);
+        hir::Expr *P = lowerValue(cast<FieldExpr>(C->Callee)->Base);
+        auto *A = Ctx.make<hir::AssignStmt>(
+            Ctx.make<hir::DerefExpr>(P, C->Args[0]->Ty, Loc), V, false,
+            BinaryOp::Add, Loc);
+        A->Raw = true;
+        return A;
+      }
       if (const auto *A = dyn_cast<AssignExpr>(E)) {
         if (A->Array != AssignExpr::AK_None)
           return lowerArrayAssign(A, Loc);

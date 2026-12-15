@@ -377,6 +377,8 @@ enum class BuiltinFn {
   AsPtr,           // x.as_ptr()
   AsMutPtr,        // x.as_mut_ptr()
   PtrOffset,       // p.offset(n), on a raw pointer
+  PtrRead,         // p.read(): the value, moved out without a trace
+  PtrWrite,        // p.write(v): stored, what was there is not destroyed
 };
 
 /// The functions of `math` (plan §11), known to the compiler: they map to

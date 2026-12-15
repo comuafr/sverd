@@ -1,0 +1,18 @@
+// `p.read()` is a move out of the pointer that the elaboration lets
+// through, `p.write(v)` an assignment that destroys nothing (D80).
+// RUN: %sverdc --emit-hir -fno-checks %s | %FileCheck %s
+
+struct Tok { id: i32 }
+fn drop(t: &mut Tok) { }
+fn swap_out(p: *mut Tok, t: Tok) -> Tok {
+  unsafe {
+    let old = p.read();
+    p.write(t);
+    return old;
+  }
+}
+// CHECK: swap_out
+// CHECK: let old: Tok = raw move (*copy p);
+// CHECK-NEXT: raw (*copy p) = move t;
+// CHECK-NEXT: return move old;
+fn main() -> i32 { return 0; }

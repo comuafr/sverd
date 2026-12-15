@@ -1202,6 +1202,11 @@ class Elaborator {
 
   void move(CopyExpr *E) {
     auto *LE = dyn_cast<LocalExpr>(E->Place);
+    // `p.read()`: out of a raw pointer, in `unsafe`.
+    if (!LE && E->Raw) {
+      place(E->Place);
+      return;
+    }
     if (!LE) {
       place(E->Place);
       const char *From = isa<DerefExpr>(E->Place)         ? "a reference"
@@ -1650,6 +1655,11 @@ class Elaborator {
       if (auto *LE = dyn_cast<LocalExpr>(A->Place))
         if (!S.Dead && S.Vars.count(LE->L) && S.Vars[LE->L].I != Init::Moved)
           checkDrop(S, LE->L, A->Loc);
+      // `p.write(v)`: the memory holds nothing to destroy.
+      if (A->Raw) {
+        place(A->Place);
+        break;
+      }
       assignRoots(A);
       if (!A->Place->Ty->isMoveOnly()) {
         // Giving a new value to a reference or a view is not a use of the

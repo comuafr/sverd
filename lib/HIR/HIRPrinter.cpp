@@ -178,7 +178,8 @@ public:
       OS << '"';
       break;
     case hir::Expr::EK_Copy:
-      OS << (cast<CopyExpr>(E)->IsMove ? "move " : "copy ");
+      OS << (cast<CopyExpr>(E)->Raw ? "raw " : "")
+         << (cast<CopyExpr>(E)->IsMove ? "move " : "copy ");
       expr(cast<CopyExpr>(E)->Place);
       break;
     case hir::Expr::EK_AddrOf:
@@ -351,6 +352,8 @@ public:
         OS << "checked ";
       if (A->Reduce)
         OS << "reduce ";
+      if (A->Raw)
+        OS << "raw ";
       if (A->DropOld != AssignStmt::DO_No)
         OS << (A->DropOld == AssignStmt::DO_Yes ? "drop " : "drop-if-live ");
       expr(A->Place);

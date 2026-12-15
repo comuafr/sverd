@@ -3158,7 +3158,9 @@ void Sema::checkStmt(Stmt *S) {
     TryScope Tries(*this);
     auto *RA = dyn_cast<AssignExpr>(ignoreParens(cast<ExprStmt>(S)->E));
     bool Reduces = RA && !ReduceVars.empty() && checkReduceUpdate(RA);
+    StmtExpr = ignoreParens(cast<ExprStmt>(S)->E);
     check(cast<ExprStmt>(S)->E, nullptr);
+    StmtExpr = nullptr;
     if (Reduces)
       checkReduceCall(RA);
     Tries.finish(cast<ExprStmt>(S)->E);
@@ -9350,6 +9352,51 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       }
       E->Builtin = BuiltinFn::PtrOffset;
       return BaseTy;
+    }
+    // `p.read()` and `p.write(v)` (D80): the value at a raw pointer moved
+    // out, or stored where there is none. What a container is made of: the
+    // program answers for which memory holds a value.
+    if (auto *P = dyn_cast<PointerType>(BaseTy);
+        P && !E->IsMethodCall && (Name == "read" || Name == "write")) {
+      bool Write = Name == "write";
+      requireUnsafe(E->Loc, Write ? "writing through a raw pointer"
+                                  : "reading through a raw pointer");
+      if (E->Args.size() != (Write ? 1u : 0u)) {
+        Diags.error(E->Loc,
+                    "'" + Name + "' expects " +
+                        Twine(Write ? "1 argument, " : "no argument, ") +
+                        Twine(E->Args.size()) + " given");
+        return CheckArgsOnly();
+      }
+      Type *Pointee = P->getPointee();
+      if (Pointee->isVoid() || isa<FunctionType>(Pointee)) {
+        Diags.error(E->Loc, "a " + quote(BaseTy) + " has no value: '" + Name +
+                                "' does not apply");
+        return CheckArgsOnly();
+      }
+      if (!Write) {
+        E->Builtin = BuiltinFn::PtrRead;
+        return Pointee;
+      }
+      if (!P->isMut()) {
+        Diags.error(E->Loc, "cannot write through a " + quote(BaseTy) +
+                                ": it is not a '*mut'");
+        return CheckArgsOnly();
+      }
+      Type *V = check(E->Args[0], Pointee);
+      if (V->isError())
+        return Ctx.getError();
+      if (V != Pointee) {
+        mismatch(E->Args[0], Pointee, V);
+        return Ctx.getError();
+      }
+      if (StmtExpr != E) {
+        Diags.error(E->Loc, "'write' through a raw pointer is a statement: "
+                            "it has no value");
+        return Ctx.getError();
+      }
+      E->Builtin = BuiltinFn::PtrWrite;
+      return Ctx.getVoid();
     }
     Candidates = visibleFunctions(Name);
     // Or what a concept requires of the type of the receiver, which

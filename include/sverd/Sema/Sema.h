@@ -252,6 +252,9 @@ class Sema {
   /// The assignment of a `where` being checked, with its mask (D75).
   /// The names of the `[[elemental]]` functions of `impl` blocks.
   llvm::StringSet<> ElementalInImpls;
+  /// The expression that is the statement being checked: `p.write(v)` is
+  /// only that.
+  const Expr *StmtExpr = nullptr;
   const AssignExpr *WhereAssign = nullptr;
   const Expr *WhereMask = nullptr;
   bool WhereNot = false;

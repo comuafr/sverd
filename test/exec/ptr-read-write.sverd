@@ -1,0 +1,55 @@
+// `p.read()` and `p.write(v)` (plan §3.3, D80): a growable list of
+// move-only values written in the language; each value is destroyed once.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// CHECK: n=5 id3=3
+// CHECK-NEXT: 4
+// CHECK-NEXT: drop 5
+// CHECK-NEXT: drop 0
+// CHECK-NEXT: drop 1
+// CHECK-NEXT: drop 2
+// CHECK-NEXT: drop 3
+// CHECK-NEXT: drop 4
+// CHECK-NOT: drop
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn malloc(n: usize) -> *mut u8; fn free(p: *mut u8); fn realloc(p: *mut u8, n: usize) -> *mut u8; }
+struct Tok { id: i32 }
+fn drop(t: &mut Tok) { unsafe { printf("drop %d\n", t.id); } }
+struct List<T> { p: *mut T, n: isize, cap: isize }
+fn drop<T>(l: &mut List<T>) {
+  unsafe {
+    for i in 0..l.n { let gone = l.p.offset(i).read(); }
+    free(l.p as *mut u8);
+  }
+}
+impl<T> List<T> {
+  fn new() -> List<T> { unsafe { return List { p: malloc(0) as *mut T, n: 0, cap: 0 }; } }
+  fn push([[replaces]] l: &mut List<T>, v: T) {
+    unsafe {
+      if l.n == l.cap {
+        l.cap = l.cap == 0 ? 4 : l.cap * 2;
+        l.p = realloc(l.p as *mut u8, (l.cap * sizeof(T)) as usize) as *mut T;
+      }
+      l.p.offset(l.n).write(v);
+    }
+    l.n = l.n + 1;
+  }
+  fn pop([[replaces]] l: &mut List<T>) -> Option<T> {
+    if l.n == 0 { return Option::None; }
+    l.n = l.n - 1;
+    unsafe { return Option::Some(l.p.offset(l.n).read()); }
+  }
+  fn get(l: &List<T>, i: isize) -> &T { assert(i >= 0 && i < l.n); unsafe { return &*l.p.offset(i); } }
+  fn view(l: &List<T>) -> View<T, 1> { unsafe { return View::<T, 1>::from_raw(l.p, l.n); } }
+}
+fn main() -> i32 {
+  let mut l = List::<Tok>::new();
+  for i in 0..6 { l.push(Tok { id: i as i32 }); }
+  let t = l.pop();
+  unsafe { printf("n=%ld id3=%d\n", l.n, l.get(3).id); }
+  let mut k = List::<f64>::new();
+  k.push(1.5); k.push(2.5);
+  let v = k.view();
+  unsafe { printf("%g\n", sum(v)); }
+  return 0;
+}

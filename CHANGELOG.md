@@ -2266,3 +2266,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Pas de `sudo` sur la machine de développement : OpenBLAS n'y est pas installé, je l'ai extrait de ses paquets dans le scratchpad pour l'essai. Sans `SVERD_CBLAS`, le test est sauté ici ; il tourne en CI.
 - Le job `aarch64` n'a encore jamais tourné : le critère AArch64 n'est constaté qu'après le premier passage de la CI. M5 reste donc noté « en cours » dans le README jusque-là.
 - Le job ARM ne passe que les tests d'`import c`, pas toute la suite (une quarantaine de tests citent x86).
+
+### Tour 135 : jalon M5b (bibliothèque IO), morceau 1 : `p.read()` et `p.write(v)` (D80)
+
+**Demandé** : les six réponses de l'auteur sur le jalon IO (chaînes UTF-8, chaînes interpolées, `println` qui panique, `Iterator` dans ce jalon, API portable, nom M5b), puis « continue et finis en autonomie ».
+
+**Fait** :
+- Plan : jalon M5b au §9 (étages, garanties, découpage en neuf morceaux, critères d'acceptation), décisions D80 à D85, §13 point 12 tranché et point 61, §11.
+- `p.read()` et `p.write(v)` sur un pointeur brut, dans `unsafe` : sortir une valeur move-only d'un pointeur et en ranger une sans détruire l'ancienne (`BuiltinFn::PtrRead`, `PtrWrite` ; `hir::CopyExpr::Raw`, `hir::AssignStmt::Raw`, que l'élaboration laisse passer). Sans elles, `*p = v` détruit une mémoire vide et `*p` ne sort pas d'un pointeur : aucun conteneur ne s'écrivait.
+- Tests : `test/exec|sema|hir/ptr-read-write.sverd`, torture `execute/ptr-read-write` (une `List<T>` générique d'éléments à destructeur, chaque valeur détruite une fois).
+
+**Écarts** : D80 n'a pas été demandée à l'auteur : c'est un prérequis trouvé en sondant, noté « à confirmer » au point 61.

@@ -1,0 +1,20 @@
+// `p.read()` and `p.write(v)` (D80): in `unsafe`, on a pointer to a value.
+// RUN: %sverdc --verify %s
+
+struct Tok { id: i32 }
+fn f(p: *mut Tok, q: *Tok, v: *mut void, k: *mut i32) {
+  let a = p.read(); // expected-error {{reading through a raw pointer requires an 'unsafe' block}}
+  p.write(Tok { id: 1 }); // expected-error {{writing through a raw pointer requires an 'unsafe' block}}
+  unsafe {
+    let b = q.read();
+    q.write(Tok { id: 2 }); // expected-error {{cannot write through a '*Tok': it is not a '*mut'}}
+    let c = v.read(); // expected-error {{a '*mut void' has no value: 'read' does not apply}}
+    p.write(3); // expected-error {{expected 'Tok', found 'isize'}}
+    p.write(); // expected-error {{'write' expects 1 argument, 0 given}}
+    let d = p.read(1); // expected-error {{'read' expects no argument, 1 given}}
+    k.write(4);
+    let e = k.read() + 1;
+    let g = k.write(5); // expected-error {{'write' through a raw pointer is a statement: it has no value}}
+  }
+}
+fn main() -> i32 { return 0; }
