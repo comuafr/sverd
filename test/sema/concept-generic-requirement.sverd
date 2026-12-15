@@ -8,7 +8,7 @@ struct D { v: f64 }
 concept Fold<T> { fn fold<R>(x: &T, init: R, f: fn(R, f64) -> R) -> R; } // expected-note {{required: 'fold<R>(&A, R, fn(R, f64) -> R) -> R'}} expected-note {{required: 'fold<R>(&B, R, fn(R, f64) -> R) -> R'}} expected-note {{there is no 'fold<R>(&A, R, fn(R, f64) -> R) -> R'}} expected-note {{there is no 'fold<R>(&B, R, fn(R, f64) -> R) -> R'}} expected-note {{the requirement is here}} expected-note {{there is no 'fold<R>(&i32, R, fn(R, f64) -> R) -> R'}} expected-note {{there is no 'fold<R>(&i64, R, fn(R, f64) -> R) -> R'}}
 concept Bad<T> { fn f<T>(x: &T) -> i32; } // expected-error {{'T' is already the parameter of the concept}}
 concept Wh<T> { fn g<R>(x: &T, r: R) -> R where R: Copy; }
-concept Op<T> { fn operator+<R>(a: T, b: R) -> T; } // expected-error {{a generic operator is not supported yet}}
+concept Op<T> { fn operator+<R>(a: T, b: R) -> T; }
 // Not generic, one parameter too many, a constraint the requirement has not.
 impl Fold<A> for A { fn fold(x: &A, init: f64, f: fn(f64, f64) -> f64) -> f64 { return init; } } // expected-error {{'fold' does not have the signature 'Fold' requires}} expected-error {{with this impl, 'A' still does not satisfy 'Fold'}}
 impl Fold<B> for B { fn fold<R, S>(x: &B, init: R, f: fn(R, f64) -> R) -> R { return init; } } // expected-error {{'fold' does not have the signature 'Fold' requires}} expected-error {{with this impl, 'B' still does not satisfy 'Fold'}}

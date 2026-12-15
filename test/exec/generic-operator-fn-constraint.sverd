@@ -1,0 +1,24 @@
+// A generic operator whose `where` clause has a `fn(...)` constraint
+// (plan §3.9, D64): the signature of the callable says its parameters.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// CHECK: 3 4 8 7 20 2
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct W<F> { f: F }
+fn operator+<F>(a: W<F>, b: f64) -> f64 where F: fn(f64) -> f64, F: Copy { return (a.f)(b); }
+fn operator*<F, T>(a: &W<F>, b: T) -> T where F: fn(T) -> T { return (a.f)((a.f)(b)); }
+fn operator+=<F>(a: &mut f64, b: W<F>) where F: fn(f64) -> f64, F: Copy { *a = (b.f)(*a); }
+fn twice(x: f64) -> f64 { return 2.0 * x; }
+fn inc(x: i32) -> i32 { return x + 1; }
+fn gen<F>(w: W<F>) -> f64 where F: fn(f64) -> f64, F: Copy { return w + 10.0; }
+fn main() -> i32 {
+  let w = W { f: twice };
+  let k = 3.0;
+  let l = W { f: [k](x: f64) -> f64 { return x + k; } };
+  let i = W { f: inc };
+  let mut acc = 1.0;
+  acc += w;
+  unsafe { printf("%g %g %g %d %g %g\n", w + 1.5, l + 1.0, &w * 2.0, &i * 5, gen(w), acc); }
+  return 0;
+}

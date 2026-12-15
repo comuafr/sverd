@@ -2159,3 +2159,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Seuls les entiers et `bool` : un flottant, un enum ou un struct comme paramètre de valeur est refusé (« a value parameter is of an integer type or a 'bool' »). Le plan ne dit pas quels types sont attendus : à trancher si d'autres le sont.
 - Une expression sur un paramètre qui n'est pas un `isize` (`k::<K + 1>()`) n'est pas admise parmi des arguments : erreur de type (`isize` attendu).
 - Une constante `isize` passe pour un paramètre d'un autre type entier si sa valeur y tient, comme un littéral.
+
+### Tour 126 : opérateur générique à contrainte `fn(...)`, et comme exigence d'un concept
+
+**Demandé** : finir M3 (suite).
+
+**Fait** :
+- `fn operator+<F>(a: W<F>, b: f64) -> f64 where F: fn(f64) -> f64` : la contrainte est vérifiée au choix de l'opérateur, et la signature du callable donne les paramètres qu'elle nomme (`F: fn(T) -> T` avec un littéral pour `T`). Vaut pour `op=`.
+- `concept Scale<T> { fn operator*<U>(a: T, b: U) -> T; }` : un opérateur générique comme exigence, satisfait par un opérateur générique du programme ou de l'`impl`, appelé dans un générique contraint.
+- §3.9. Tests : `test/exec/generic-operator-fn-constraint.sverd`, `test/exec/concept-generic-operator.sverd`, `test/sema/generic-operator-constraints.sverd`, torture `execute/` des deux ; `test/sema/concept-generic-requirement.sverd` et `generic-where-conditions.sverd` adaptés (deux refus devenus des cas admis).
+
+**Écarts** : un paramètre d'opérateur doit toujours figurer dans le type d'un opérande (règle existante) : il ne peut pas n'être que dans la signature du callable.

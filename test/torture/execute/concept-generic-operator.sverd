@@ -1,0 +1,16 @@
+// A generic operator as a requirement of a concept.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Scale<T> { fn operator*<U>(a: T, b: U) -> T where U: Numeric; fn show(a: &T) -> f64; }
+struct P { x: f64 }
+fn operator*<U>(a: P, b: U) -> P where U: Numeric { return P { x: a.x * 2.0 }; }
+fn show(a: &P) -> f64 { return a.x; }
+struct Q { x: f64 }
+impl Scale<Q> for Q {
+  fn operator*<U>(a: Q, b: U) -> Q where U: Numeric { return Q { x: a.x * 3.0 }; }
+  fn show(a: &Q) -> f64 { return a.x; }
+}
+fn twice<T>(a: T) -> f64 where T: Scale { let b = a * 2.0; let c = b * 3; return show(&c); }
+fn main() -> i32 {
+  unsafe { printf("%g %g\n", twice(P { x: 1.0 }), twice(Q { x: 1.0 })); }
+  return 0;
+}

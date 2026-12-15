@@ -1101,22 +1101,12 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       const char *What = F->IsExternC ? "an extern \"C\" function"
                          : F->Name == "main" && !F->ImplOf ? "'main'"
                                                            : nullptr;
-      // The operands of an operator say what its parameters are: it has
-      // no callable to deduce.
-      bool Beyond = llvm::any_of(F->Where, [](const WherePredicate &W) {
-        return W.Bound && W.Bound->K == TypeRepr::Function;
-      });
-      const char *Later = F->IsOperator && !F->ConceptImpl && Beyond
-                              ? "a generic operator with a 'fn(...)' constraint"
-                              : nullptr;
       if (What)
         Diags.error(F->Loc, Twine(What) + " cannot be generic");
-      else if (Later)
-        Diags.error(F->Loc, Twine(Later) + " is not supported yet");
       if (!F->ExportName.empty())
         Diags.error(F->Loc, "a generic function has no symbol to name: "
                             "'export_name' does not apply");
-      F->Unsupported |= What || Later;
+      F->Unsupported |= What != nullptr;
     }
     if (!F->isGeneric() && !F->Where.empty())
       Diags.error(F->Where[0].Loc, "a 'where' clause needs generic parameters");
@@ -4525,6 +4515,28 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
         P = R->getPointee();
       Viable = unify(P, Args[I]->Ty, D);
     }
+    // What a callable takes and returns says the parameters its
+    // constraint mentions, as at a call; then a literal has its default.
+    for (size_t I = 0; Viable && I != D.Params.size(); ++I) {
+      FunctionType *Wanted = Env.callable(D.Params[I]);
+      Type *B = D.Bound[I];
+      if (!Wanted || !B)
+        continue;
+      FunctionType *Sig = dyn_cast<FunctionType>(B);
+      if (auto *S = dyn_cast<StructType>(B))
+        if (const LambdaExpr *L = S->getDecl()->ClosureOf)
+          Sig = L->Fn->Ty;
+      if (auto *TP = dyn_cast<TypeParamType>(B))
+        Sig = Env.callable(TP);
+      if (Sig)
+        unify(Wanted, Sig, D);
+    }
+    for (size_t I = 0; Viable && I != Args.size(); ++I)
+      if (auto *TP = dyn_cast<TypeParamType>(F->Params[I]->Ty);
+          TP && Classes[I] != LitClass::None &&
+          llvm::is_contained(D.Params, TP) && !D.Bound[TP->getIndex()])
+        D.Bound[TP->getIndex()] =
+            Classes[I] == LitClass::Int ? Ctx.getISize() : Ctx.getF64();
     if (!Viable || llvm::is_contained(D.Bound, nullptr))
       continue;
     TypeMap Map = D.map();
@@ -4539,9 +4551,12 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
         Viable = isCoercible(Args[I]->Ty, P) ||
                  canViewArg(Args[I], P, NeedsMut) || canAutoRef(Args[I], P);
     }
-    // Its `where` clause: `Copy` and concepts.
+    // Its `where` clause: `Copy`, how a value is called, and concepts.
     for (size_t I = 0; Viable && I != D.Params.size(); ++I) {
       Viable = !(D.Params[I]->isCopy() && D.Bound[I]->isMoveOnly());
+      if (FunctionType *Wanted = Env.callable(D.Params[I]); Viable && Wanted)
+        Viable = isCallableAs(D.Bound[I],
+                              cast<FunctionType>(Ctx.substitute(Wanted, Map)));
       for (const ConstraintEnv::Bound &B : Env.concepts(D.Params[I])) {
         std::string Why;
         SourceLoc WhyLoc;
@@ -5650,11 +5665,6 @@ void Sema::declareConcepts(TranslationUnit &TU) {
       FunctionDecl *F = C->Requirements[I];
       // `fn map<U>(x: &T, f: fn(f64) -> U) -> U;`: parameters of its own,
       // without constraints, or with those of its `where` clause.
-      if (F->isGeneric() && F->IsOperator) {
-        Diags.error(F->Loc, "a generic operator is not supported yet");
-        C->Unsupported = true;
-        continue;
-      }
       if (F->isGeneric()) {
         bool Refused = false;
         declareGenerics(F->Generics, Refused);

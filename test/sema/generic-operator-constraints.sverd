@@ -1,0 +1,22 @@
+// A generic operator with a `fn(...)` constraint, and one that a concept
+// requires: what does not fit.
+// RUN: %sverdc --verify %s
+
+struct W<F> { f: F }
+fn operator+<F>(a: W<F>, b: f64) -> f64 where F: fn(f64) -> f64, F: Copy { return (a.f)(b); } // expected-note 2 {{candidate: fn(W<F>, f64) -> f64}}
+fn inc(x: i32) -> i32 { return x + 1; }
+concept Scale<T> { fn operator*<U>(a: T, b: U) -> T; } // expected-note {{there is no 'operator*<U>(P, U) -> P'}} expected-note {{there is no 'operator*<U>(R, U) -> R'}}
+struct P { x: f64 }
+fn operator*(a: P, b: f64) -> P { return a; }
+struct R { x: f64 }
+fn use<T>(a: T) where T: Scale { } // expected-note 2 {{the constraint is here}}
+fn bad<T>(a: T, b: T) -> T where T: Scale { return a + b; } // expected-error {{operator '+' does not apply to 'T': none of its concepts requires it}}
+fn main() -> i32 {
+  let i = W { f: inc };
+  let n = W { f: 3 };
+  let a = i + 1.0; // expected-error {{no overload of 'operator+' accepts arguments (W<fn(i32) -> i32>, f64)}}
+  let b = n + 1.0; // expected-error {{no overload of 'operator+' accepts arguments (W<isize>, f64)}}
+  use(P { x: 1.0 }); // expected-error {{'P' does not satisfy 'T: Scale', which 'use' requires}}
+  use(R { x: 1.0 }); // expected-error {{'R' does not satisfy 'T: Scale', which 'use' requires}}
+  return 0;
+}
