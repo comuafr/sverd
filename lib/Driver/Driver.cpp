@@ -916,16 +916,34 @@ std::vector<Token> lexMainFile(const SourceManager &SM) {
 /// concept, whichever module asks: so are those which could be such
 /// witnesses. Names are compared, not declarations: too many functions
 /// may be marked, never too few.
-void markExported(TranslationUnit &TU, const ModuleInfo *Root,
-                  const std::vector<Token> &Tokens) {
+void markExported(const SourceManager &SM, TranslationUnit &TU,
+                  const ModuleInfo *Root, const std::vector<Token> &Tokens) {
   auto Identifiers = [&](SourceLoc Begin, SourceLoc End,
                          llvm::function_ref<void(StringRef)> Each) {
     auto It = std::lower_bound(
         Tokens.begin(), Tokens.end(), Begin.Offset,
         [](const Token &T, uint32_t Offset) { return T.Loc.Offset < Offset; });
-    for (; It != Tokens.end() && It->Loc.Offset < End.Offset; ++It)
+    // The names in the holes of an interpolated string are names of the
+    // body too.
+    DiagnosticEngine Quiet(SM, llvm::nulls());
+    Quiet.setQuiet(true);
+    auto InHoles = [&](auto &&Self, StringRef Text) -> void {
+      Lexer::scanInterp(Text, nullptr, [&](size_t, StringRef Hole) {
+        Lexer Lex(Quiet, Hole, 0);
+        for (Token T = Lex.next(); !T.is(TokenKind::Eof); T = Lex.next()) {
+          if (T.is(TokenKind::Identifier))
+            Each(T.Text);
+          else if (T.is(TokenKind::InterpString))
+            Self(Self, T.Text);
+        }
+      });
+    };
+    for (; It != Tokens.end() && It->Loc.Offset < End.Offset; ++It) {
       if (It->is(TokenKind::Identifier))
         Each(It->Text);
+      else if (It->is(TokenKind::InterpString))
+        InHoles(InHoles, It->Text);
+    }
   };
   std::set<StringRef> Types, Named;
   for (const StructDecl *S : TU.Structs)
@@ -1077,7 +1095,7 @@ int compile(Options O, const char *Argv0) {
       if (F->Module == Root && F->Name == "main" && !F->ImplOf && !F->IsExternC)
         Diags.error(F->Loc, "an imported module cannot define 'main'");
     Tokens = lexMainFile(SM);
-    markExported(TU, Root, Tokens);
+    markExported(SM, TU, Root, Tokens);
   }
 
   // Sema needs a syntactically valid tree.

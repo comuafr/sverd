@@ -654,7 +654,8 @@ void sverd::printAST(const TranslationUnit &TU, raw_ostream &OS) {
     OS << ")\n";
   }
   for (const StructDecl *S : TU.Structs)
-    P.structDecl(S);
+    if (!S->Loc.isPrelude())
+      P.structDecl(S);
   for (const ConceptDecl *C : TU.Concepts)
     if (!C->Loc.isPrelude())
       P.conceptDecl(C);

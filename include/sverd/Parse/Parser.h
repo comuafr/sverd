@@ -116,6 +116,8 @@ class Parser {
   Expr *parseIntLiteral(const Token &T);
   Expr *parseFloatLiteral(const Token &T);
   Expr *parseStringLiteral(const Token &T);
+  Expr *parseInterpString(const Token &T);
+  std::string decodeString(llvm::StringRef Body, uint32_t Offset);
   std::vector<Expr *> parseExprList(TokenKind Close);
 
 public:

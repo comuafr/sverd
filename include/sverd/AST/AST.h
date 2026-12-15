@@ -440,6 +440,10 @@ public:
   bool PerElement = false;
   /// Set by Sema for `x.f(y)`: the receiver has become the first argument.
   bool IsMethodCall = false;
+  /// Set by the parser: the call that writes a hole of an interpolated
+  /// string, `__fmt_arg(acc, value, width, format)` (D83). Sema passes the
+  /// value by reference when it is a place, else calls `__fmt_val`.
+  bool FmtHole = false;
   /// Set by Sema: the callee is a value of a function type (plan §3.8).
   bool IsIndirect = false;
   /// Set by Sema: the callee is a closure, made by this lambda; the call

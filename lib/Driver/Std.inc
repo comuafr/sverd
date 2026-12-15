@@ -312,6 +312,8 @@ fn to_string(s: str) -> String { return String::from(s); }
 fn clone(s: &String) -> String { return String::from(as_str(s)); }
 
 fn push_str([[replaces]] s: &mut String, t: str) { extend(&mut s.b, t.v); }
+fn push_str([[replaces]] s: &mut String, t: &String) { extend(&mut s.b, view(&t.b)); }
+fn push_str([[replaces]] s: &mut String, t: String) { extend(&mut s.b, view(&t.b)); }
 
 /// The character of code point `c` added; a panic when `c` is none.
 fn push_char([[replaces]] s: &mut String, c: u32) {
@@ -345,4 +347,206 @@ fn ends_with(s: &String, p: str) -> bool { return ends_with(as_str(s), p); }
 fn contains(s: &String, p: str) -> bool { return contains(as_str(s), p); }
 fn find(s: &String, p: str) -> Option<isize> { return find(as_str(s), p); }
 fn trim(s: &String) -> str { return trim(as_str(s)); }
+
+extern "C" {
+    fn sverd_fmt_f64(buf: *mut u8, cap: isize, v: f64, kind: i32, prec: i32, single: i32) -> isize;
+    fn sverd_io_print(p: *u8, n: isize, to_stderr: i32, newline: i32) -> i32;
+}
+
+/// What a type gives to be written in a string (D83): `fmt` adds the text
+/// of `x` to `out`. `spec` is what follows the colon of a hole,
+/// `{x:F3}`, empty when there is none.
+pub concept Format<T> {
+    fn fmt(x: &T, [[replaces]] out: &mut String, spec: str);
+}
+
+/// The letter of a format and the number after it, -1 when there is none.
+struct FormatSpec { kind: u8, prec: i32 }
+fn format_spec(spec: str) -> FormatSpec {
+    let n = spec.v.len();
+    if n == 0 { return FormatSpec { kind: 0u8, prec: -1 }; }
+    let mut prec: i32 = -1;
+    for i in 1..n {
+        let c = spec.v[i];
+        if c < 48u8 || c > 57u8 || prec > 99 {
+            panic("unknown format in the hole of an interpolated string");
+        }
+        prec = (prec < 0 ? 0 : prec * 10) + (c - 48u8) as i32;
+    }
+    return FormatSpec { kind: spec.v[0], prec: prec };
+}
+
+/// An integer: `D` (the default) in base ten, `X` and `x` in base sixteen,
+/// `B` in base two, each with a least number of digits (`{n:D5}`). In base
+/// sixteen and two a negative number is written as its bits, `raw`.
+fn fmt_integer([[replaces]] out: &mut String, negative: bool, magnitude: u64, raw: u64, spec: str) {
+    let s = format_spec(spec);
+    let mut base = 10u64;
+    let mut letters = 55u64;
+    let mut v = magnitude;
+    if s.kind == 88u8 || s.kind == 120u8 {
+        base = 16u64;
+        v = raw;
+        if s.kind == 120u8 { letters = 87u64; }
+    } else if s.kind == 66u8 || s.kind == 98u8 {
+        base = 2u64;
+        v = raw;
+    } else if s.kind != 0u8 && s.kind != 68u8 && s.kind != 100u8 {
+        panic("unknown format for an integer in the hole of an interpolated string");
+    }
+    if negative && base == 10u64 { push(&mut out.b, 45u8); }
+    // The digits from the last one, then turned round.
+    let start = out.b.n;
+    let mut digits: i32 = 0;
+    while v != 0u64 || digits == 0 || digits < s.prec {
+        let d = v % base;
+        push(&mut out.b, (d < 10u64 ? 48u64 + d : letters + d) as u8);
+        v = v / base;
+        digits = digits + 1;
+    }
+    let mut i = start;
+    let mut j = out.b.n - 1;
+    while i < j {
+        unsafe {
+            let t = out.b.p.offset(i).read();
+            out.b.p.offset(i).write(out.b.p.offset(j).read());
+            out.b.p.offset(j).write(t);
+        }
+        i = i + 1;
+        j = j - 1;
+    }
+}
+fn fmt_signed([[replaces]] out: &mut String, v: i64, raw: u64, spec: str) {
+    if v < 0i64 {
+        fmt_integer(out, true, ~(v as u64) + 1u64, raw, spec);
+    } else {
+        fmt_integer(out, false, v as u64, raw, spec);
+    }
+}
+
+/// A float: the shortest text that reads back as the same value by
+/// default, `F3` with three decimals, `E3` and `e3` with an exponent,
+/// `G3` and `g3` with three digits in all.
+fn fmt_float([[replaces]] out: &mut String, v: f64, single: i32, spec: str) {
+    let s = format_spec(spec);
+    let k = s.kind;
+    if k != 0u8 && k != 70u8 && k != 102u8 && k != 69u8 && k != 101u8 && k != 71u8 && k != 103u8 {
+        panic("unknown format for a float in the hole of an interpolated string");
+    }
+    reserve(&mut out.b, 512);
+    unsafe {
+        let n = sverd_fmt_f64(out.b.p.offset(out.b.n), 512, v, k as i32, s.prec, single);
+        if n < 0 { panic("a float is too long to be written"); }
+        out.b.n = out.b.n + n;
+    }
+}
+
+impl Format<i8> for i8 { fn fmt(x: &i8, [[replaces]] out: &mut String, spec: str) { fmt_signed(out, *x as i64, (*x as u8) as u64, spec); } }
+impl Format<i16> for i16 { fn fmt(x: &i16, [[replaces]] out: &mut String, spec: str) { fmt_signed(out, *x as i64, (*x as u16) as u64, spec); } }
+impl Format<i32> for i32 { fn fmt(x: &i32, [[replaces]] out: &mut String, spec: str) { fmt_signed(out, *x as i64, (*x as u32) as u64, spec); } }
+impl Format<i64> for i64 { fn fmt(x: &i64, [[replaces]] out: &mut String, spec: str) { fmt_signed(out, *x, *x as u64, spec); } }
+impl Format<isize> for isize { fn fmt(x: &isize, [[replaces]] out: &mut String, spec: str) { fmt_signed(out, *x as i64, (*x as usize) as u64, spec); } }
+impl Format<u8> for u8 { fn fmt(x: &u8, [[replaces]] out: &mut String, spec: str) { fmt_integer(out, false, *x as u64, *x as u64, spec); } }
+impl Format<u16> for u16 { fn fmt(x: &u16, [[replaces]] out: &mut String, spec: str) { fmt_integer(out, false, *x as u64, *x as u64, spec); } }
+impl Format<u32> for u32 { fn fmt(x: &u32, [[replaces]] out: &mut String, spec: str) { fmt_integer(out, false, *x as u64, *x as u64, spec); } }
+impl Format<u64> for u64 { fn fmt(x: &u64, [[replaces]] out: &mut String, spec: str) { fmt_integer(out, false, *x, *x, spec); } }
+impl Format<usize> for usize { fn fmt(x: &usize, [[replaces]] out: &mut String, spec: str) { fmt_integer(out, false, *x as u64, *x as u64, spec); } }
+impl Format<f64> for f64 { fn fmt(x: &f64, [[replaces]] out: &mut String, spec: str) { fmt_float(out, *x, 0i32, spec); } }
+impl Format<f32> for f32 { fn fmt(x: &f32, [[replaces]] out: &mut String, spec: str) { fmt_float(out, *x as f64, 1i32, spec); } }
+impl Format<bool> for bool {
+    fn fmt(x: &bool, [[replaces]] out: &mut String, spec: str) {
+        if spec.v.len() != 0 { panic("unknown format for a bool in the hole of an interpolated string"); }
+        push_str(out, *x ? "true" : "false");
+    }
+}
+impl Format<String> for String {
+    fn fmt(x: &String, [[replaces]] out: &mut String, spec: str) {
+        if spec.v.len() != 0 { panic("unknown format for a string in the hole of an interpolated string"); }
+        push_str(out, as_str(x));
+    }
+}
+
+/// The text of `v`, as a hole without format writes it.
+fn to_string<T>(v: &T) -> String where T: Format {
+    let mut s = String::new();
+    fmt(v, &mut s, "");
+    return s;
+}
+
+/// What was written from the byte `start` on, set in `width` characters:
+/// to the right, or to the left when `width` is negative.
+fn fmt_pad([[replaces]] a: &mut String, start: isize, width: i32) {
+    let mut chars = 0;
+    for i in start..a.b.n {
+        if (*get(&a.b, i) as u32 & 0xC0u32) != 0x80u32 { chars = chars + 1; }
+    }
+    let pad = (width < 0 ? -width : width) as isize - chars;
+    if pad <= 0 { return; }
+    for i in 0..pad { push(&mut a.b, 32u8); }
+    if width < 0 { return; }
+    let mut i = a.b.n - 1;
+    while i >= start + pad {
+        unsafe { a.b.p.offset(i).write(a.b.p.offset(i - pad).read()); }
+        i = i - 1;
+    }
+    for k in start..start + pad {
+        unsafe { a.b.p.offset(k).write(32u8); }
+    }
+}
+
+// What an interpolated string is made of (D83): the compiler writes
+// `$"a{x,8:F3}"` as `__fmt_arg(__fmt_lit(__fmt_new(), "a"), &x, 8, "F3")`,
+// and `__fmt_val` for a hole that is not a place.
+fn __fmt_new() -> String { return String::new(); }
+fn __fmt_lit(acc: String, s: str) -> String {
+    let mut a = acc;
+    push_str(&mut a, s);
+    return a;
+}
+fn __fmt_arg<T>(acc: String, v: &T, width: i32, spec: str) -> String where T: Format {
+    let mut a = acc;
+    let start = a.b.n;
+    fmt(v, &mut a, spec);
+    if width != 0 { fmt_pad(&mut a, start, width); }
+    return a;
+}
+fn __fmt_val<T>(acc: String, v: T, width: i32, spec: str) -> String where T: Format {
+    return __fmt_arg(acc, &v, width, spec);
+}
+fn __fmt_val(acc: String, v: str, width: i32, spec: str) -> String {
+    if spec.v.len() != 0 { panic("unknown format for a string in the hole of an interpolated string"); }
+    let mut a = acc;
+    let start = a.b.n;
+    push_str(&mut a, v);
+    if width != 0 { fmt_pad(&mut a, start, width); }
+    return a;
+}
+fn __fmt_arg(acc: String, v: &str, width: i32, spec: str) -> String {
+    return __fmt_val(acc, *v, width, spec);
+}
+
+fn print_bytes(s: str, to_stderr: i32, newline: i32) {
+    unsafe {
+        if sverd_io_print(s.v.as_ptr(), s.v.len(), to_stderr, newline) != 0 {
+            panic("cannot write to the standard output");
+        }
+    }
+}
+/// `s` on the standard output, `println` with the end of the line after
+/// it; a panic when it cannot be written (D85).
+fn print(s: str) { print_bytes(s, 0i32, 0i32); }
+fn print(s: &String) { print_bytes(as_str(s), 0i32, 0i32); }
+fn print(s: String) { print_bytes(as_str(&s), 0i32, 0i32); }
+fn println() { print_bytes("", 0i32, 1i32); }
+fn println(s: str) { print_bytes(s, 0i32, 1i32); }
+fn println(s: &String) { print_bytes(as_str(s), 0i32, 1i32); }
+fn println(s: String) { print_bytes(as_str(&s), 0i32, 1i32); }
+/// The same on the standard error.
+fn eprint(s: str) { print_bytes(s, 1i32, 0i32); }
+fn eprint(s: &String) { print_bytes(as_str(s), 1i32, 0i32); }
+fn eprint(s: String) { print_bytes(as_str(&s), 1i32, 0i32); }
+fn eprintln() { print_bytes("", 1i32, 1i32); }
+fn eprintln(s: str) { print_bytes(s, 1i32, 1i32); }
+fn eprintln(s: &String) { print_bytes(as_str(s), 1i32, 1i32); }
+fn eprintln(s: String) { print_bytes(as_str(&s), 1i32, 1i32); }
 )sverd"

@@ -262,6 +262,9 @@ class Sema {
   /// `str` of the prelude (D81), the type of a string literal; and whether
   /// what is being checked is the prelude itself, which sees its fields.
   StructDecl *StrDecl = nullptr;
+  /// `Format` of the prelude, which the holes of an interpolated string
+  /// ask of their type (D83).
+  ConceptDecl *FormatConcept = nullptr;
   /// The structs of the prelude that the program masks with one of its
   /// own name: the prelude finds its own under `maskedName`, which
   /// `nameAt` gives for a name written in the prelude.

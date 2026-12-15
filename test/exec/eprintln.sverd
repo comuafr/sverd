@@ -1,0 +1,14 @@
+// `eprint` and `eprintln` write to the standard error.
+// RUN: %sverdc %s -o %t && %t 2>&1 >/dev/null | %FileCheck %s
+// CHECK: to stderr 42 and more
+// CHECK-NEXT: last
+
+fn main() -> i32 {
+  let n = 42;
+  println("to stdout");
+  eprint($"to stderr {n}");
+  eprintln(" and more");
+  let s = String::from("last");
+  eprintln(&s);
+  return 0;
+}

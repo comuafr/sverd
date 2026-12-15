@@ -5782,8 +5782,11 @@ void Sema::declareConcepts(TranslationUnit &TU) {
       Diags.error(C->Loc, "'" + C->Name + "' is already the name of a type");
       continue;
     }
-    if (C->Loc.isPrelude())
+    if (C->Loc.isPrelude()) {
       PreludeConcepts[C->Name] = C;
+      if (C->Name == "Format")
+        FormatConcept = C;
+    }
     auto [It, Inserted] = Concepts.emplace(C->Name, C);
     // A concept of the program takes the name of one of the prelude.
     if (!Inserted && It->second->Loc.isPrelude() && !C->Loc.isPrelude()) {
@@ -9461,6 +9464,74 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       check(A, nullptr);
     return Ctx.getError();
   };
+
+  // The hole of an interpolated string (D83): a place is written through
+  // a reference, so that a `String` named there is not moved; another
+  // value is given to the function that takes it.
+  if (E->FmtHole && E->Args.size() == 4) {
+    E->FmtHole = false;
+    Expr *V = E->Args[1];
+    Type *T = check(V, nullptr);
+    if (T->isError() || T->isVoid()) {
+      if (T->isVoid())
+        Diags.error(V->Loc, "the hole of an interpolated string needs a "
+                            "value: this expression has none");
+      check(E->Args[0], nullptr);
+      return Ctx.getError();
+    }
+    if (Type *U = stripReferences(T); FormatConcept && U != StrTy) {
+      std::string Why;
+      SourceLoc WhyLoc;
+      if (!satisfies(U, FormatConcept, Why, WhyLoc)) {
+        Diags.error(V->Loc, "a value of type " + quote(U) +
+                                " cannot be written in a string: the type "
+                                "has no 'impl Format<" +
+                                U->str() + "> for " + U->str() + "'");
+        check(E->Args[0], nullptr);
+        return Ctx.getError();
+      }
+    }
+    // The format of a type of the language is known here: a letter and a
+    // number of digits. That of another type is its `fmt`'s to read.
+    if (auto *Spec = dyn_cast<StringLitExpr>(E->Args[3])) {
+      Type *U = stripReferences(T);
+      llvm::StringRef Letters;
+      bool Known = true;
+      if (U->isInteger())
+        Letters = "DdXxBb";
+      else if (U->isFloat())
+        Letters = "FfEeGg";
+      else if (U != StrTy && !U->isBool() &&
+               !(isa<StructType>(U) &&
+                 cast<StructType>(U)->getDecl()->Name == "String" &&
+                 cast<StructType>(U)->getDecl()->Loc.isPrelude()))
+        Known = false;
+      llvm::StringRef F = Spec->Value;
+      if (Known && !F.empty() &&
+          (!Letters.contains(F[0]) || F.size() > 3 ||
+           !llvm::all_of(F.drop_front(),
+                         [](char C) { return C >= '0' && C <= '9'; }))) {
+        Diags.error(
+            V->Loc,
+            "unknown format '" + F + "' for a value of type " + quote(U) +
+                (U->isInteger()
+                     ? ": an integer takes 'D', 'X', 'x' or 'B', and "
+                       "a least number of digits, as in '{n:X8}'"
+                 : U->isFloat() ? ": a float takes 'F', 'E', 'e', 'G' or "
+                                  "'g', and a number of digits, as in "
+                                  "'{x:F3}'"
+                                : ": this type takes none"));
+        check(E->Args[0], nullptr);
+        return Ctx.getError();
+      }
+    }
+    if (!isa<ReferenceType>(T)) {
+      if (classifyPlace(V) != PlaceKind::NotPlace)
+        E->Args[1] = Ctx.make<AddrOfExpr>(V->Loc, /*Mut=*/false, V);
+      else if (auto *N = dyn_cast<NameExpr>(Callee))
+        N->Name = "__fmt_val";
+    }
+  }
 
   std::vector<FunctionDecl *> Candidates;
   llvm::StringRef Name;

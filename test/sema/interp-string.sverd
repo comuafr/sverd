@@ -1,0 +1,26 @@
+// What the holes of an interpolated string ask of their value (D83).
+// RUN: %sverdc --verify %s
+
+struct Q { a: i32 }
+fn nothing() { }
+fn main() -> i32 {
+  let q = Q { a: 1 };
+  let v = Array::<f64, 1>::new(2);
+  let n = 3;
+  let x = 1.5;
+  let name = String::from("n");
+  let a = $"{q}"; // expected-error {{a value of type 'Q' cannot be written in a string: the type has no 'impl Format<Q> for Q'}}
+  let b = $"{v}"; // expected-error {{a value of type 'Array<f64, 1>' cannot be written in a string}}
+  let c = $"{&q}"; // expected-error {{a value of type 'Q' cannot be written in a string}}
+  let d = $"{nothing()}"; // expected-error {{the hole of an interpolated string needs a value: this expression has none}}
+  let e = $"{undefined}"; // expected-error {{use of undeclared identifier 'undefined'}}
+  let f = $"{n:Q}"; // expected-error {{unknown format 'Q' for a value of type 'isize': an integer takes 'D', 'X', 'x' or 'B'}}
+  let g = $"{x:X}"; // expected-error {{unknown format 'X' for a value of type 'f64': a float takes 'F', 'E', 'e', 'G' or 'g'}}
+  let h = $"{name:F2}"; // expected-error {{unknown format 'F2' for a value of type 'String': this type takes none}}
+  let i = $"{true:D}"; // expected-error {{unknown format 'D' for a value of type 'bool': this type takes none}}
+  let j = $"{n:D1234}"; // expected-error {{unknown format 'D1234' for a value of type 'isize'}}
+  let s: str = $"x"; // expected-error {{expected 'str', found 'String'}}
+  let ok = $"{n:D3} {x:F2} {name} {q.a:X} {n > 2}";
+  let t = name.len();
+  return 0;
+}

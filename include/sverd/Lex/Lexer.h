@@ -4,6 +4,7 @@
 
 #include "sverd/Basic/Diagnostics.h"
 #include "sverd/Lex/Token.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 
 namespace sverd {
 
@@ -22,6 +23,7 @@ class Lexer {
   Token make(TokenKind Kind, uint32_t Begin) const;
   Token lexNumber(uint32_t Begin);
   Token lexString(uint32_t Begin);
+  Token lexInterp(uint32_t Begin);
 
 public:
   Lexer(const SourceManager &SM, DiagnosticEngine &Diags)
@@ -35,7 +37,24 @@ public:
   Lexer(const SourceManager &SM, DiagnosticEngine &Diags, uint32_t Base)
       : Diags(Diags), Buffer(SM.getFileText(Base)), Base(Base) {}
 
+  /// Over the text of a hole of an interpolated string, which starts at
+  /// \p Base.
+  Lexer(DiagnosticEngine &Diags, llvm::StringRef Text, uint32_t Base)
+      : Diags(Diags), Buffer(Text), Base(Base) {}
+
   Token next();
+
+  /// What an interpolated string is made of, \p Text being its token
+  /// (`$"..."`): \p Piece for each run of characters between holes, with
+  /// `{{` and `}}` still in it, and \p Hole for what is between the braces
+  /// of each hole; both with the offset in \p Text. Returns the offset of
+  /// the closing quote, or of the end of the line when there is none; \p Stray
+  /// is set when a `}` stands alone in a piece.
+  static size_t
+  scanInterp(llvm::StringRef Text,
+             llvm::function_ref<void(size_t, llvm::StringRef)> Piece,
+             llvm::function_ref<void(size_t, llvm::StringRef)> Hole,
+             bool *Stray = nullptr);
 };
 
 } // namespace sverd

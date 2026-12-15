@@ -182,3 +182,56 @@ void sverd_mem_move(void *dst, const void *src, int64_t count, int64_t size) {
   if (count > 0 && size > 0)
     memmove(dst, src, (size_t)count * (size_t)size);
 }
+
+/* A float written for `Format` (plan §9, M5b): `kind` is 0 for the
+ * shortest text that reads back as the same value, else the letter of the
+ * format (`F`, `E`, `G`, and `e`, `g` for a small exponent letter), with
+ * `prec` digits, or the default of C when it is negative. Returns the
+ * number of bytes written to `buf`, or -1 when they do not fit. */
+int64_t sverd_fmt_f64(char *buf, int64_t cap, double v, int32_t kind,
+                      int32_t prec, int32_t single) {
+  int n;
+  if (v != v) {
+    n = snprintf(buf, (size_t)cap, "NaN");
+  } else if (v - v != 0) {
+    n = snprintf(buf, (size_t)cap, v < 0 ? "-inf" : "inf");
+  } else if (kind == 0) {
+    /* The fewest digits that read back as `v`, then without exponent
+     * when the number is neither tiny nor huge: 100, not 1e+02. */
+    int most = single ? 9 : 17, p = 1;
+    char digits[40];
+    for (;; ++p) {
+      snprintf(digits, sizeof digits, "%.*e", p - 1, v);
+      if (p == most || (single ? (float)strtod(digits, 0) == (float)v
+                               : strtod(digits, 0) == v))
+        break;
+    }
+    int exp10 = atoi(strchr(digits, 'e') + 1);
+    if (exp10 >= -5 && exp10 < 15)
+      n = snprintf(buf, (size_t)cap, "%.*f", p - 1 > exp10 ? p - 1 - exp10 : 0,
+                   v);
+    else
+      n = snprintf(buf, (size_t)cap, "%s", digits);
+  } else {
+    char spec[8] = "%.*f";
+    spec[3] = kind == 'F' ? 'f' : (char)kind;
+    if (prec < 0)
+      prec = 6;
+    n = snprintf(buf, (size_t)cap, spec, (int)prec, v);
+  }
+  return n < 0 || n >= cap ? -1 : n;
+}
+
+/* `n` bytes to the standard output, or to the standard error, through the
+ * streams of C, so that they keep their order with what C code prints.
+ * Returns 0, or 1 when they were not all written. */
+int32_t sverd_io_print(const char *p, int64_t n, int32_t to_stderr,
+                       int32_t newline) {
+  FILE *f = to_stderr ? stderr : stdout;
+  if (n > 0 && fwrite(p, 1, (size_t)n, f) != (size_t)n)
+    return 1;
+  if (newline && fputc('\n', f) == EOF)
+    return 1;
+  return 0;
+}
+

@@ -1815,6 +1815,9 @@ Expr *Parser::parsePrimary() {
   case TK::StringLiteral:
     consume();
     return parseStringLiteral(T);
+  case TK::InterpString:
+    consume();
+    return parseInterpString(T);
   case TK::KwTrue:
   case TK::KwFalse:
     consume();
@@ -2043,10 +2046,8 @@ Expr *Parser::parseFloatLiteral(const Token &T) {
   return F;
 }
 
-Expr *Parser::parseStringLiteral(const Token &T) {
-  llvm::StringRef Body = T.Text.drop_front(1);
-  if (Body.ends_with("\""))
-    Body = Body.drop_back(1);
+/// The bytes that \p Body writes, which is at \p Offset in the source.
+std::string Parser::decodeString(llvm::StringRef Body, uint32_t Offset) {
   std::string Value;
   for (size_t I = 0; I < Body.size(); ++I) {
     char C = Body[I];
@@ -2083,10 +2084,126 @@ Expr *Parser::parseStringLiteral(const Token &T) {
       }
       [[fallthrough]];
     default:
-      Diags.error(SourceLoc(T.Loc.Offset + 1 + I - 1),
+      Diags.error(SourceLoc(Offset + I - 1),
                   "unknown escape sequence in string literal");
       break;
     }
   }
+  return Value;
+}
+
+Expr *Parser::parseStringLiteral(const Token &T) {
+  llvm::StringRef Body = T.Text.drop_front(1);
+  if (Body.ends_with("\""))
+    Body = Body.drop_back(1);
+  std::string Value = decodeString(Body, T.Loc.Offset + 1);
   return Ctx.make<StringLitExpr>(T.Loc, Ctx.intern(Value));
+}
+
+/// `$"x = {x,8:F3}"` (plan §3.3, D83): a `String`, written piece by piece.
+/// The value is a chain of calls of the prelude, each taking the string
+/// made so far and returning it: `__fmt_lit(acc, "x = ")` for the
+/// characters, `__fmt_arg(acc, x, 8, "F3")` for a hole.
+Expr *Parser::parseInterpString(const Token &T) {
+  auto Call = [&](SourceLoc Loc, llvm::StringRef Fn, std::vector<Expr *> Args) {
+    return Ctx.make<CallExpr>(Loc, Ctx.make<NameExpr>(Loc, Fn),
+                              std::move(Args));
+  };
+  Expr *Acc = Call(T.Loc, "__fmt_new", {});
+  auto At = [&](size_t Offset) { return SourceLoc(T.Loc.Offset + Offset); };
+  auto Piece = [&](size_t Offset, llvm::StringRef Text) {
+    // `{{` and `}}` are one brace each.
+    std::string Raw;
+    for (size_t I = 0; I != Text.size(); ++I) {
+      Raw += Text[I];
+      if (Text[I] == '\\' && I + 1 != Text.size())
+        Raw += Text[++I];
+      else if ((Text[I] == '{' || Text[I] == '}') && I + 1 != Text.size() &&
+               Text[I + 1] == Text[I])
+        ++I;
+    }
+    std::string Value = decodeString(Raw, T.Loc.Offset + Offset);
+    Acc = Call(At(Offset), "__fmt_lit",
+               {Acc, Ctx.make<StringLitExpr>(At(Offset), Ctx.intern(Value))});
+  };
+  auto Hole = [&](size_t Offset, llvm::StringRef Text) {
+    // The tokens of the hole: the expression, then `,width` and `:format`
+    // from the first comma or colon outside brackets.
+    Lexer Lex(Diags, Text, T.Loc.Offset + Offset);
+    std::vector<Token> Inner;
+    size_t FormatAt = Text.size();
+    // The `:` of a `?:` is not that of a format.
+    unsigned Choices = 0;
+    for (unsigned Depth = 0;;) {
+      Token Tok = Lex.next();
+      if (Depth == 0 && Tok.is(TK::Question))
+        ++Choices;
+      if (Depth == 0 && Tok.is(TK::Colon) && Choices) {
+        --Choices;
+        Inner.push_back(Tok);
+        continue;
+      }
+      if (Tok.is(TK::Eof)) {
+        Inner.push_back(Tok);
+        break;
+      }
+      if (Tok.is(TK::LParen) || Tok.is(TK::LBracket) || Tok.is(TK::LBrace))
+        ++Depth;
+      else if (Tok.is(TK::RParen) || Tok.is(TK::RBracket) || Tok.is(TK::RBrace))
+        Depth -= Depth != 0;
+      else if (Depth == 0 && (Tok.is(TK::Comma) || Tok.is(TK::Colon))) {
+        FormatAt = Tok.Loc.Offset - (T.Loc.Offset + Offset);
+        Tok.Kind = TK::Eof;
+        Inner.push_back(Tok);
+        break;
+      }
+      Inner.push_back(Tok);
+    }
+    if (Inner.size() == 1) {
+      Diags.error(At(Offset), "a hole of an interpolated string needs an "
+                              "expression; write '{{' for a brace");
+      return;
+    }
+    std::swap(Tokens, Inner);
+    size_t Saved = Pos;
+    Pos = 0;
+    Expr *Value = parseExpr();
+    if (!at(TK::Eof) && !TooDeep)
+      Diags.error(tok().Loc, "unexpected token in a hole of an interpolated "
+                             "string; an expression with ',' outside "
+                             "brackets goes in parentheses");
+    std::swap(Tokens, Inner);
+    Pos = Saved;
+    // `,-8` then `:F3`, either or none.
+    llvm::StringRef Format = Text.substr(FormatAt);
+    int64_t Width = 0;
+    if (Format.consume_front(",")) {
+      size_t Colon = Format.find(':');
+      llvm::StringRef Digits = Format.substr(0, Colon).trim();
+      if (Digits.getAsInteger(10, Width) || Width > 4096 || Width < -4096) {
+        Diags.error(At(Offset + FormatAt + 1),
+                    "the width of a hole is an integer, as in '{x,8}'");
+        Width = 0;
+      }
+      Format = Colon == llvm::StringRef::npos ? "" : Format.substr(Colon);
+    }
+    Format.consume_front(":");
+    SourceLoc Loc = Value ? Value->Loc : At(Offset);
+    Expr *W = Ctx.make<IntLitExpr>(
+        Loc, static_cast<uint64_t>(Width < 0 ? -Width : Width), "i32");
+    if (Width < 0)
+      W = Ctx.make<UnaryExpr>(Loc, UnaryOp::Neg, W);
+    auto *C =
+        Call(Loc, "__fmt_arg",
+             {Acc, Value, W, Ctx.make<StringLitExpr>(Loc, Ctx.intern(Format))});
+    C->FmtHole = true;
+    Acc = C;
+  };
+  bool Stray = false;
+  size_t End = Lexer::scanInterp(T.Text, Piece, Hole, &Stray);
+  if (Stray)
+    Diags.error(T.Loc, "a '}' alone in an interpolated string: write '}}'");
+  else if (End < T.Text.size() && T.Text[End] != '"')
+    Diags.error(At(End), "a hole of an interpolated string is not closed");
+  return Acc;
 }

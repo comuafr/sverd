@@ -1,5 +1,6 @@
 #include "sverd/Lex/Lexer.h"
 #include "llvm/ADT/StringSwitch.h"
+#include <algorithm>
 #include <cctype>
 
 using namespace sverd;
@@ -18,6 +19,8 @@ const char *sverd::getTokenSpelling(TokenKind Kind) {
     return "floating-point literal";
   case TokenKind::StringLiteral:
     return "string literal";
+  case TokenKind::InterpString:
+    return "interpolated string";
 #define X(Name, Spelling)                                                      \
   case TokenKind::Kw##Name:                                                    \
     return Spelling;
@@ -140,6 +143,84 @@ Token Lexer::lexString(uint32_t Begin) {
   }
 }
 
+/// The end of the string that starts at \p I in \p Text, a quote or a `$`
+/// before one: the offset past its closing quote, or where its line ends.
+static size_t skipString(llvm::StringRef Text, size_t I) {
+  if (Text[I] == '$')
+    return I + Lexer::scanInterp(Text.substr(I), nullptr, nullptr) + 1;
+  for (++I; I < Text.size() && Text[I] != '\n'; ++I) {
+    if (Text[I] == '\\' && I + 1 < Text.size())
+      ++I;
+    else if (Text[I] == '"')
+      return I + 1;
+  }
+  return I;
+}
+
+size_t
+Lexer::scanInterp(llvm::StringRef Text,
+                  llvm::function_ref<void(size_t, llvm::StringRef)> Piece,
+                  llvm::function_ref<void(size_t, llvm::StringRef)> Hole,
+                  bool *Stray) {
+  size_t I = 2, Begin = 2; // past `$"`
+  auto Flush = [&] {
+    if (Piece && I > Begin)
+      Piece(Begin, Text.slice(Begin, I));
+  };
+  while (I < Text.size() && Text[I] != '\n' && Text[I] != '"') {
+    char C = Text[I];
+    if (C == '\\' && I + 1 < Text.size()) {
+      I += 2;
+    } else if ((C == '{' || C == '}') && I + 1 < Text.size() &&
+               Text[I + 1] == C) {
+      I += 2;
+    } else if (C == '}') {
+      if (Stray)
+        *Stray = true;
+      ++I;
+    } else if (C == '{') {
+      Flush();
+      size_t Open = ++I;
+      // To the brace that closes the hole: those of the expression, and
+      // the strings in it, are passed over.
+      for (unsigned Depth = 1; I < Text.size() && Text[I] != '\n';) {
+        char H = Text[I];
+        if (H == '"' ||
+            (H == '$' && I + 1 < Text.size() && Text[I + 1] == '"')) {
+          I = std::min(skipString(Text, I), Text.size());
+          continue;
+        }
+        if (H == '{')
+          ++Depth;
+        if (H == '}' && --Depth == 0)
+          break;
+        ++I;
+      }
+      if (I >= Text.size() || Text[I] != '}') {
+        Begin = I;
+        break; // the hole is not closed
+      }
+      if (Hole)
+        Hole(Open, Text.slice(Open, I));
+      Begin = ++I;
+    } else {
+      ++I;
+    }
+  }
+  Flush();
+  return std::min(I, Text.size());
+}
+
+Token Lexer::lexInterp(uint32_t Begin) {
+  size_t End = scanInterp(Buffer.substr(Begin), nullptr, nullptr);
+  Pos = Begin + End;
+  if (peek() == '"')
+    ++Pos;
+  else
+    Diags.error(loc(Begin), "unterminated string literal");
+  return make(TokenKind::InterpString, Begin);
+}
+
 Token Lexer::next() {
   skipTrivia();
   uint32_t Begin = Pos;
@@ -162,6 +243,8 @@ Token Lexer::next() {
     return lexNumber(Begin);
   if (C == '"')
     return lexString(Begin);
+  if (C == '$' && peek(1) == '"')
+    return lexInterp(Begin);
 
   llvm::StringRef Rest = Buffer.substr(Pos);
 #define X(Name, Spelling)                                                      \

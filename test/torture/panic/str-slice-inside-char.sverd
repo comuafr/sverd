@@ -1,0 +1,3 @@
+// panic: the slice of a string is not on characters of it
+// A function of the library that is not generic panics at the call of the program.
+fn main() -> i32 { let s = slice("h\xc3\xa9llo", 0, 2); return 0; }

@@ -65,6 +65,8 @@ enum class TokenKind {
   IntLiteral,
   FloatLiteral,
   StringLiteral,
+  /// `$"x = {x:F3}"`, whole: the parser reads its holes.
+  InterpString,
 #define X(Name, Spelling) Kw##Name,
   SVERD_KEYWORDS(X)
 #undef X

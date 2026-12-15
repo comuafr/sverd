@@ -1,0 +1,11 @@
+// An interpolated string in the body of a generic that another module instantiates: the functions its holes name are exported.
+import fmt;
+fn main() -> i32 {
+  let v = 2.5;
+  let p = Pt { x: 1.0, y: -2.0 };
+  println(show(&v));
+  println(show(&p));
+  let k = 7;
+  println($"{p} {show(&k),8}");
+  return 0;
+}

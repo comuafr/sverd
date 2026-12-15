@@ -331,6 +331,12 @@ class Cloner {
       if (Resolve && !TypeArgs.empty()) {
         Callee = Resolve(Callee, TypeArgs, Loc);
         TypeArgs.clear();
+      } else if (Resolve && Callee->PanicsAtCaller && Callee->PreludeFn &&
+                 Callee->Body && Callee->TypeParams.empty() &&
+                 !Loc.isPrelude()) {
+        // A function of the library that panics, generic or not, has a
+        // copy per call of the program, whose panic is at the call.
+        Callee = Resolve(Callee, {}, Loc);
       }
       calls(Callee);
       auto *N =
@@ -817,7 +823,7 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
       F->Link = hir::Linkage::Internal;
       F->Symbol += "L" + std::to_string(ByCall.size());
     }
-    F->Name = Ctx.intern(Name + ">");
+    F->Name = Args.empty() ? G->Name : Ctx.intern(Name + ">");
     F->Ty = cast<FunctionType>(Ctx.substitute(G->Ty, Map));
     // An argument that has no value was reported where it was made: the
     // instance would only say it again.

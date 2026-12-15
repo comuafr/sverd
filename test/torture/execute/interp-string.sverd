@@ -1,0 +1,36 @@
+// Interpolated strings, Format, print and println.
+struct P { x: f64, y: f64 }
+impl Format<P> for P {
+  fn fmt(p: &P, [[replaces]] out: &mut String, spec: str) {
+    out.push_str("(");
+    fmt(&p.x, out, spec);
+    out.push_str(", ");
+    fmt(&p.y, out, spec);
+    out.push_str(")");
+  }
+}
+fn mk() -> String { return String::from("made"); }
+fn show<T>(v: &T) where T: Format { println($"generic {v} [{v,6}]"); }
+fn main() -> i32 {
+  let name = String::from("Zoé");
+  let x = 3.14159;
+  let n = 42;
+  let p = P { x: 1.0, y: 2.5 };
+  println($"hello {name}, x = {x:F2}, n = {n}");
+  println($"[{n,6}] [{n,-6}] [{name,6}] [{name,-6}] [{"é",3}]");
+  println($"{n:D5} {n:X} {255:x4} {-1i8:X} {5u8:B8} {-42:D4} {0}");
+  println($"{x} {0.1} {1e20} {1.0e-7} {100.0} {x:E3} {x:e} {x:G3} {1.0f32/3.0f32} {0.1f32}");
+  println($"{true} {n > 50} {p} {p:F1} {mk()} {{braces}} {{{n}}}");
+  println($"{9223372036854775807i64} {-9223372036854775807i64 - 1i64} {18446744073709551615u64} {n as u8}");
+  println($"{(n > 1 ? 10 : 20)} {n > 1 ? 10 : 20}");
+  print("no newline");
+  println();
+  let s = to_string(&x);
+  println(&s);
+  println(s);
+  show(&n);
+  show(&name);
+  println($"{0.0/1.0} {1.0/3.0}");
+  println(name.as_str());
+  return 0;
+}

@@ -2304,3 +2304,20 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Tests : `test/exec/list-string.sverd`, `list-drop.sverd`, `prelude-masked.sverd`, `test/sema/list-string.sverd`, `list-string-roots.sverd`, torture `execute/` (trois) et `panic/list-get-out-of-range`.
 
 **Écarts** : D86 est une décision prise en route, notée à confirmer (§13, point 62). `len`, `is_empty` et `capacity` d'une `List` ne sont pas `[[pure]]` : une fonction pure ne prend pas de struct qui tient un `*mut`. `clone` d'une `List<Own>` sans `clone` donne « no overload of 'clone' », pas la contrainte manquante. Pas de `l[i]` : l'indexation passe par `get` et `set`. Les fonctions de `sverd_mem_*` n'ont pas encore tourné sous ASan (morceau 9).
+
+### Tour 138 : M5b, morceau 4 : `Format`, chaînes interpolées, `print` (D83)
+
+**Demandé** : suite du jalon IO, en autonomie.
+
+**Fait** :
+- `$"x = {x,8:F3}"` : un jeton du lexer, que le parseur traduit en chaîne d'appels du prélude ; `{{` et `}}` pour les accolades, un `?:` et une chaîne interpolée admis dans un trou. `Sema` vérifie chaque trou (type qui satisfait `Format` ou `str`, format connu pour un type du langage) et passe une place par référence.
+- Concept `Format` (`fn fmt(x: &T, [[replaces]] out: &mut String, spec: str)`), ses `impl` pour les entiers, les flottants, `bool` et `String`, `to_string`, largeur à droite ou à gauche comptée en caractères.
+- `print`, `println`, `eprint`, `eprintln` pour un `str`, une `&String` ou une `String` ; un panic si l'écriture échoue.
+- Runtime : `sverd_fmt_f64` (plus court texte qui se relit, `F`, `E`, `G`), `sverd_io_print` (flux de C).
+- `push_str` prend aussi une `String` ou une `&String`.
+- Une fonction non générique du prélude qui panique situe son panic à l'appel du programme, comme les génériques.
+- `--emit-ast` n'imprime plus les structs du prélude.
+- `markExported` lit les noms dans les trous.
+- Tests : `test/exec/interp-string.sverd`, `eprintln.sverd`, `test/parse/interp-string.sverd`, `interp-string-errors.sverd`, `test/sema/interp-string.sverd`, torture `execute/interp-string`, `panic/str-slice-inside-char`, `modules/interp-exported`.
+
+**Écarts** : le format d'un type du programme, ou d'un `T` générique, n'est connu qu'à l'exécution : un format inconnu y est un panic, situé dans le prélude. `println(name)` avec une `String` la déplace ; `println(&name)` la garde. Un temporaire ne s'emprunte pas : `show(&7)` est refusé, d'où `push_str` par valeur. Le point décimal suit la locale de C si une bibliothèque C appelle `setlocale`. Pas de séparateur de milliers (`N`) ni de format de date.

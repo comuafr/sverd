@@ -1,0 +1,12 @@
+// What an interpolated string refuses when it is read.
+// RUN: %sverdc --verify %s
+
+fn main() -> i32 {
+  let x = 1;
+  let a = $"{}"; // expected-error {{a hole of an interpolated string needs an expression; write '{{' for a brace}}
+  let b = $"x } y"; // expected-error {{a '}' alone in an interpolated string: write '}}'}}
+  let c = $"{x,wide}"; // expected-error {{the width of a hole is an integer, as in '{x,8}'}}
+  let d = $"{x x}"; // expected-error {{unexpected token in a hole of an interpolated string}}
+  let e = $"\q{x}"; // expected-error {{unknown escape sequence in string literal}}
+  return 0;
+}

@@ -1,0 +1,31 @@
+// `$"..."` is a chain of calls of the prelude (D83): one for each run of
+// characters and one for each hole, with its width and its format.
+// RUN: %sverdc --emit-ast %s | %FileCheck %s
+
+// CHECK-NOT: struct str
+// CHECK: (let s
+// CHECK-NEXT: (call
+// CHECK-NEXT: (name __fmt_arg)
+// CHECK-NEXT: (call
+// CHECK-NEXT: (name __fmt_lit)
+// CHECK-NEXT: (call
+// CHECK-NEXT: (name __fmt_arg)
+// CHECK-NEXT: (call
+// CHECK-NEXT: (name __fmt_lit)
+// CHECK-NEXT: (call
+// CHECK-NEXT: (name __fmt_new))
+// CHECK-NEXT: (string "a"))
+// CHECK-NEXT: (name x)
+// CHECK-NEXT: (unary -
+// CHECK-NEXT: (int 8i32))
+// CHECK-NEXT: (string "F3"))
+// CHECK-NEXT: (string "b{}\n"))
+// CHECK-NEXT: (ternary
+// CHECK: (int 0i32)
+// CHECK-NEXT: (string "")))
+
+fn main() -> i32 {
+  let x = 1.5;
+  let s = $"a{x,-8:F3}b{{}}\n{x > 1.0 ? 1 : 2}";
+  return 0;
+}

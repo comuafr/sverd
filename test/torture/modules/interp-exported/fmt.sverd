@@ -1,0 +1,8 @@
+fn helper(x: i32) -> i32 { return x + 1; }
+pub struct Pt { pub x: f64, pub y: f64 }
+impl Format<Pt> for Pt {
+  fn fmt(p: &Pt, [[replaces]] out: &mut String, spec: str) {
+    out.push_str($"({p.x}; {p.y})");
+  }
+}
+pub fn show<T>(v: &T) -> String where T: Format { return $"<{v}> {helper(1)}"; }
