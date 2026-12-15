@@ -2519,8 +2519,10 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - CI : le job `aarch64` a échoué sur `test/exec/linalg-blas.sverd` après le push (la matrice « singulière » du test ne l'était qu'aux arrondis près, et pas sur ARM) ; ses lignes sont maintenant des multiples par 1, 2 et 4, l'élimination est exacte partout.
 - Plan : jalon M9, outils d'édition (serveur de langage `sverd-lsp`, coloration Tree-sitter, TextMate et Vim, intégrations), avec son critère d'acceptation ; §13, point 68 ; ligne dans le `README.md`.
 
+- M7, étude : `docs/MLIR.md`, trois voies (transformer dans le HIR, MLIR, Polly), un essai de tuilage par `mlir-opt` sur un `dgemm` (code scalaire à la sortie), une proposition ; §13, point 14 renvoie à l'étude.
+
 **Écarts** :
-- L'étude MLIR, le gros de M7, n'est pas commencée.
+- L'étude ne tranche rien et ne mesure aucun temps ; le choix entre les voies est à l'auteur (§13, point 14). Aucune transformation de nid n'est écrite.
 - Une borne qui dépend de l'itération (`for i in 0..j`) ou un `while` dans le corps : le seuil reste 2 itérations.
 - Une réduction par `min` ou `max` sur un type du programme n'existe pas (seuls les nombres) ; rien n'a changé là.
 - Le plan dit que l'opérateur d'un `reduce` doit être associatif et `zero()` son neutre : le compilateur ne le vérifie pas.
