@@ -339,6 +339,12 @@ class Analysis {
       value(Fo->Lo);
       value(Fo->Hi);
       value(Fo->Step);
+      // What the threads call to start and to join their parts.
+      for (const ForStmt::Reduction &R : Fo->Reductions)
+        if (R.Neutral) {
+          value(R.Neutral);
+          value(R.Combine);
+        }
       return stmt(Fo->Body);
     }
     case Stmt::SK_Break:

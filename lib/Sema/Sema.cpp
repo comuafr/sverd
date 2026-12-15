@@ -3907,6 +3907,38 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
                                  "loop around this one");
         else
           ReduceVars[V] = R.Op;
+        // By an operator of the program: each thread can have a part of
+        // its own when the type has a neutral value, its `zero()` for `+`
+        // and its `one()` for `*`, as `sum` and `product` start from.
+        bool Arith = R.Op == ReduceOp::Add || R.Op == ReduceOp::Mul;
+        if (Fits && F->IsParallel && Arith && !T->isNumeric() &&
+            !T->isMoveOnly() && !isa<DescriptorType>(T)) {
+          llvm::StringRef Name = R.Op == ReduceOp::Add ? "zero" : "one";
+          auto *AT = dyn_cast<AssocType>(T);
+          std::vector<FunctionDecl *> Neutrals =
+              isa<TypeParamType>(T) || AT
+                  ? slotsNamed(Name,
+                               AT ? AT->getRoot() : cast<TypeParamType>(T),
+                               true, T)
+                  : associatedFor(T, Name, R.Loc);
+          llvm::erase_if(Neutrals, [&](const FunctionDecl *Z) {
+            return !Z->Params.empty() || Z->Ty->getResult() != T;
+          });
+          auto *Whole = Ctx.make<NameExpr>(R.Loc, "whole");
+          auto *Part = Ctx.make<NameExpr>(R.Loc, "part");
+          Whole->Ty = Part->Ty = T;
+          FunctionDecl *Op = nullptr;
+          std::vector<Type *> OpArgs;
+          if (Neutrals.size() == 1 &&
+              checkOperator(R.Loc, R.Op == ReduceOp::Add ? "+" : "*",
+                            {Whole, Part}, Op, OpArgs,
+                            /*Diagnose=*/false) == T &&
+              Op) {
+            R.Neutral = Neutrals[0];
+            R.Combine = Op;
+            R.CombineTypeArgs = std::move(OpArgs);
+          }
+        }
       }
     }
     ++LoopDepth;

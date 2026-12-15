@@ -765,6 +765,13 @@ public:
     /// Set by Sema.
     VarDecl *Var = nullptr;
     ReduceOp Op = ReduceOp::Add;
+    /// Set by Sema for a variable that is no number of the language, in a
+    /// `parallel for`: the `zero()` or `one()` of its type and its
+    /// operator, when it has both. With them each thread reduces a part
+    /// of its own (plan §3.13); without, the loop runs on one.
+    FunctionDecl *Neutral = nullptr;
+    FunctionDecl *Combine = nullptr;
+    std::vector<Type *> CombineTypeArgs;
   };
   bool HasReduce = false;
   std::vector<Reduction> Reductions;

@@ -570,7 +570,7 @@ class Cloner {
       // The variables of a `reduce` are those of the outermost loop.
       if (NestDim + 1 == Rank)
         for (const hir::ForStmt::Reduction &R : F->Reductions)
-          N->Reductions.push_back({Locals.at(R.Var), R.Op, R.Checked});
+          N->Reductions.push_back(reduction(R));
       Loop = N;
       std::vector<hir::Stmt *> Around{Loop};
       if (F->NestStop)
@@ -644,7 +644,7 @@ class Cloner {
       N->NestRank = NestRank;
       N->NestStop = F->NestStop ? Locals.at(F->NestStop) : nullptr;
       for (const hir::ForStmt::Reduction &R : F->Reductions)
-        N->Reductions.push_back({Locals.at(R.Var), R.Op, R.Checked});
+        N->Reductions.push_back(reduction(R));
       return N;
     }
     case hir::Stmt::SK_Break:
@@ -695,6 +695,16 @@ public:
 
   /// Gives \p To the locals and the body of \p From, which may be \p To
   /// itself.
+  hir::ForStmt::Reduction reduction(const hir::ForStmt::Reduction &R) {
+    hir::ForStmt::Reduction N{Locals.at(R.Var), R.Op, R.Checked};
+    if (R.Neutral) {
+      N.Neutral = expr(R.Neutral);
+      N.Part = Locals.at(R.Part);
+      N.Combine = expr(R.Combine);
+    }
+    return N;
+  }
+
   /// The function being written, and what it calls of the prelude.
   hir::Function *Into = nullptr;
   void calls(hir::Function *Callee) {

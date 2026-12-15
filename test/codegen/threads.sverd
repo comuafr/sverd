@@ -30,10 +30,16 @@ pub extern "C" fn axpy(n: isize, a: f64, x: *f64, y: *mut f64) {
 // CHECK: <{{[0-9]+}} x double>
 // CHECK: call void @__kmpc_for_static_fini(
 
-// A loop with a loop inside whose length the source does not give is
-// shared out from two iterations; only the first loop of the nest is.
+// A loop inside whose length is known only when the program runs, and
+// before the region: its count is part of the cost, computed ahead, and
+// the fewest iterations worth threads follow from it. Only the first
+// loop of the nest is shared out.
 // CHECK-LABEL: define void @grid(
-// CHECK: icmp sgt i64 %n, 1{{$}}
+// CHECK: [[M:%.*]] = {{.*}}call i64 @llvm.smax.i64(i64 %m, i64 0)
+// CHECK: uitofp {{.*}}i64 [[M]] to double
+// CHECK: [[NEED:%.*]] = {{.*}}call i64 @llvm.fptoui.sat.i64.f64(
+// CHECK: %threads.min = {{.*}}call i64 @llvm.umax.i64(i64 [[NEED]], i64 2)
+// CHECK: icmp uge i64 %for.count, %threads.min
 // CHECK: @__kmpc_fork_call_if(ptr {{.*}}, i32 1, ptr nonnull @grid..omp_par,
 pub extern "C" fn grid(m: isize, n: isize, p: *mut f64) {
     unsafe {
@@ -44,6 +50,45 @@ pub extern "C" fn grid(m: isize, n: isize, p: *mut f64) {
 
 // CHECK-LABEL: define internal void @grid..omp_par(
 // CHECK-NOT: __kmpc_fork_call
+
+// A loop inside as long as the iteration says, or a `while`: nothing
+// gives its length before the region, which is shared out from two
+// iterations.
+// CHECK-LABEL: define void @triangle(
+// CHECK-NOT: threads.min
+// CHECK: icmp sgt i64 %n, 1{{$}}
+// CHECK: @__kmpc_fork_call_if(
+pub extern "C" fn triangle(n: isize, p: *mut f64) {
+    unsafe {
+        let g = View::<mut f64, 2>::from_raw(p, n, n);
+        parallel for j in 0..n { for i in 0..j { g[i, j] = 0.0; } }
+    }
+}
+
+// A reduction by an operator of the program: the threads start from the
+// `zero()` of the type and their parts are joined by the operator.
+// CHECK-LABEL: define void @pairs(
+// CHECK: @__kmpc_fork_call_if(
+struct P2 { x: i64, y: i64 }
+fn operator+(a: P2, b: P2) -> P2 { return P2 { x: a.x + b.x, y: a.y + b.y }; }
+impl Zero<P2> for P2 { fn zero() -> P2 { return P2 { x: 0, y: 0 }; } }
+pub extern "C" fn pairs(n: isize, out: *mut i64) {
+    let mut s = P2 { x: 1, y: 2 };
+    parallel reduce(+: s) for i in 0..n { s += P2 { x: i as i64, y: 1 }; }
+    unsafe { out.write(s.x + s.y); }
+}
+
+// Without a `zero()`, on one thread.
+// CHECK-LABEL: define void @lone(
+// CHECK-NOT: __kmpc_fork_call
+// CHECK: ret void
+struct L1 { x: i64 }
+fn operator+(a: L1, b: L1) -> L1 { return L1 { x: a.x + b.x }; }
+pub extern "C" fn lone(n: isize, out: *mut i64) {
+    let mut s = L1 { x: 1 };
+    parallel reduce(+: s) for i in 0..n { s += L1 { x: i as i64 }; }
+    unsafe { out.write(s.x); }
+}
 
 // `reduce`: each thread has its own sum, vectorized as the loop of one
 // thread is, left in its slot; the slots are added in the order of the

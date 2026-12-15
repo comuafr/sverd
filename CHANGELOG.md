@@ -2506,3 +2506,22 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Trouvé en écrivant les tests de `linalg` et corrigé : `h = complex(0.0, 1.0)` remplit un tableau comme `x = 1.0` (un appel dont aucune déclaration ne rend un tableau ni un paramètre de type n'est plus pris pour un déplacement, D33). `test/torture/execute/fix-array-fill-by-call.sverd`.
 
 **Écarts** : `complex<f64>::zero()` n'était pas une lacune : la forme du langage est `complex::<f64>::zero()`, qui marchait déjà ; rien de changé, le test des complexes la couvre maintenant. Restent refusés sur un tableau temporaire : `view_mut`, `as_ptr`, `as_mut_ptr`, `split_at`, et un temporaire dans une branche de `?:` (« is not supported yet »). Décisions prises seul dans ce tour : D90 (`from_raw_strides`) et D91 (API de `linalg`), confirmées par l'auteur avant la fin du tour. Trouvé en écrivant les tests, pas corrigé : `panic` ne prend qu'un littéral, donc les contrôles de `linalg` situent le panic dans `linalg.sverd`, pas chez l'appelant. `linalg` n'a pas de vecteurs à pas ni toutes les routines ; les sanitizers ne couvrent pas ses tests (ils demandent une bibliothèque à lier).
+
+### Tour 155 : D90 et D91 confirmées, début de M7, M9 au plan
+
+**Demandé** : « ok pour D90 et D91, ensuite attaque M7 », puis, pendant le travail : ajouter au plan qu'il faut de l'autocomplétion, donc probablement un serveur de langage pour les grands éditeurs (Vim, Emacs, VS Code au moins), et de la coloration syntaxique.
+
+**Fait** :
+- D90 et D91 marquées confirmées dans le plan (table §2 et §13, points 66 et 67).
+- Poussé sur `origin/main` les sept commits en attente, après la suite complète (2700 tests), les exemples et les sanitizers (951 et 6 programmes) verts sur `2883f40`.
+- M7, threads : une réduction par un opérateur du programme est partagée entre les threads quand le type a un neutre (`zero()` pour `+`, `one()` pour `*`) ; chaque thread part du neutre et les parts sont jointes par l'opérateur dans l'ordre des threads. Sans neutre, la boucle reste sur un thread. Tests : `test/exec/threads-reduce-operator.sverd` (complexes, struct, produit de matrices non commutatif, générique, zéro itération), `test/codegen/threads.sverd`.
+- M7, threads : le seuil d'itérations tient compte d'une boucle du corps dont la longueur n'est connue qu'à l'exécution, quand elle l'est avant la région (`0..a.extent(0)`, `1..n - 1`) : son compte et le seuil sont calculés avant la région. Test : `test/codegen/threads.sverd` (`grid`, `triangle`).
+- CI : le job `aarch64` a échoué sur `test/exec/linalg-blas.sverd` après le push (la matrice « singulière » du test ne l'était qu'aux arrondis près, et pas sur ARM) ; ses lignes sont maintenant des multiples par 1, 2 et 4, l'élimination est exacte partout.
+- Plan : jalon M9, outils d'édition (serveur de langage `sverd-lsp`, coloration Tree-sitter, TextMate et Vim, intégrations), avec son critère d'acceptation ; §13, point 68 ; ligne dans le `README.md`.
+
+**Écarts** :
+- L'étude MLIR, le gros de M7, n'est pas commencée.
+- Une borne qui dépend de l'itération (`for i in 0..j`) ou un `while` dans le corps : le seuil reste 2 itérations.
+- Une réduction par `min` ou `max` sur un type du programme n'existe pas (seuls les nombres) ; rien n'a changé là.
+- Le plan dit que l'opérateur d'un `reduce` doit être associatif et `zero()` son neutre : le compilateur ne le vérifie pas.
+- M9 : le contenu du jalon est une proposition, trois choix sont à trancher par l'auteur (§13, point 68).

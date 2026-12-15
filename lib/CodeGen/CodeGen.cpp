@@ -549,10 +549,23 @@ class CodeGenFunction {
   llvm::BasicBlock *RegionAllocaBB = nullptr;
   /// In the region of a `parallel for` on threads: how many times each
   /// block of a loop of the body runs for one iteration of the region,
-  /// as far as the compiler can tell. A block that is not here runs once.
-  llvm::DenseMap<llvm::BasicBlock *, double> BlockRuns;
-  /// A loop of the body has a count the source does not give: the cost of
-  /// an iteration of the region is not known.
+  /// as far as the compiler can tell: a number, times the counts of the
+  /// loops whose length is known only when the program runs, and before
+  /// the region. A block that is not here runs once.
+  struct Runs {
+    double Times = 1;
+    std::vector<const hir::ForStmt *> Loops;
+  };
+  llvm::DenseMap<llvm::BasicBlock *, Runs> BlockRuns;
+  /// The cost of one iteration of the region: a sum of terms, each a
+  /// number of instructions times the counts of some loops.
+  std::map<std::vector<const hir::ForStmt *>, double> BodyCost;
+  /// The variables that had a place before the region: the body writes
+  /// none of them, so what they hold can be read ahead of it.
+  llvm::SmallPtrSet<const hir::Local *, 16> RegionOuter;
+  /// A loop of the body has a count that nothing gives before the region
+  /// (a `while`, a range that depends on the iteration): the cost of an
+  /// iteration of the region is not known.
   bool UnknownTrip = false;
   /// What a call is counted for, in instructions.
   static constexpr double CallCost = 10;
@@ -561,20 +574,86 @@ class CodeGenFunction {
   static constexpr double UnitCost = 24;
 
   /// A loop of the body of a region was emitted: its blocks, those made
-  /// since the \p First of the function but \p Exit, run \p Trip times.
-  void scaleLoop(size_t First, llvm::BasicBlock *Exit, double Trip) {
+  /// since the \p First of the function but \p Exit, run \p Trip times, or
+  /// as many times as \p S counts when its source does not say.
+  void scaleLoop(size_t First, llvm::BasicBlock *Exit, double Trip,
+                 const hir::ForStmt *S = nullptr) {
     if (!RegionAllocaBB)
       return;
-    if (Trip < 0) {
+    bool Ahead = Trip < 0 && S && countedAhead(S);
+    if (Trip < 0 && !Ahead) {
       UnknownTrip = true;
       return;
     }
     size_t N = 0;
     for (llvm::BasicBlock &BB : *Fn)
       if (N++ >= First && &BB != Exit) {
-        double &Runs = BlockRuns.try_emplace(&BB, 1).first->second;
-        Runs = std::min(Runs * Trip, 1e12);
+        Runs &R = BlockRuns[&BB];
+        if (Ahead)
+          R.Loops.push_back(S);
+        else
+          R.Times = std::min(R.Times * Trip, 1e12);
       }
+  }
+
+  /// A place of a variable of before the region.
+  bool outerPlace(const hir::Expr *E) const {
+    if (const auto *L = dyn_cast<hir::LocalExpr>(E))
+      return RegionOuter.count(L->L);
+    if (const auto *F = dyn_cast<hir::FieldExpr>(E))
+      return outerPlace(F->Base);
+    if (const auto *D = dyn_cast<hir::DerefExpr>(E))
+      if (const auto *C = dyn_cast<hir::CopyExpr>(D->Ref))
+        return isa<ReferenceType>(C->Ty) && outerPlace(C->Place);
+    return false;
+  }
+
+  /// The value of \p E as it is before the region, when the body cannot
+  /// change it and computing it does nothing else: a number, a variable
+  /// or an extent of before the region, their sums, differences and
+  /// products. Null otherwise. Without \p Emit, says only whether there is
+  /// one. Used for a cost only: an overflow wraps.
+  llvm::Value *ahead(const hir::Expr *E, bool Emit) {
+    llvm::Value *Yes = B.getTrue();
+    if (!E->Ty->isInteger())
+      return nullptr;
+    if (isa<hir::IntLitExpr>(E))
+      return Emit ? emitScalar(E) : Yes;
+    if (const auto *C = dyn_cast<hir::CopyExpr>(E)) {
+      const auto *L = dyn_cast<hir::LocalExpr>(C->Place);
+      if (!L || !RegionOuter.count(L->L))
+        return nullptr;
+      return Emit ? loadScalar(Locals.at(L->L), L->L->Ty) : Yes;
+    }
+    if (const auto *X = dyn_cast<hir::ExtentExpr>(E)) {
+      if (X->What != hir::ExtentExpr::Extent || !outerPlace(X->Base) ||
+          (X->Dim && !isa<hir::IntLitExpr>(X->Dim)))
+        return nullptr;
+      return Emit ? emitExtent(X) : Yes;
+    }
+    const auto *Bin = dyn_cast<hir::BinaryExpr>(E);
+    if (!Bin || (Bin->Op != BinaryOp::Add && Bin->Op != BinaryOp::Sub &&
+                 Bin->Op != BinaryOp::Mul))
+      return nullptr;
+    llvm::Value *L = ahead(Bin->LHS, Emit), *R = L ? ahead(Bin->RHS, Emit) : L;
+    if (!L || !R)
+      return nullptr;
+    if (!Emit)
+      return Yes;
+    if (L->getType() != R->getType())
+      R = B.CreateSExtOrTrunc(R, L->getType());
+    return Bin->Op == BinaryOp::Add   ? B.CreateAdd(L, R)
+           : Bin->Op == BinaryOp::Sub ? B.CreateSub(L, R)
+                                      : B.CreateMul(L, R);
+  }
+
+  /// Whether the count of \p S, a loop of the body of a region, can be
+  /// computed before the region. A step the source does not give could be
+  /// zero, which the loop itself checks.
+  bool countedAhead(const hir::ForStmt *S) {
+    const auto *Step = dyn_cast<hir::IntLitExpr>(S->Step);
+    return Step && Step->Value != 0 && ahead(S->Lo, false) &&
+           ahead(S->Hi, false);
   }
 
   /// How many iterations \p S makes, when its source says so; -1 if not.
@@ -592,9 +671,9 @@ class CodeGenFunction {
     return std::max(N, 0.0);
   }
 
-  /// The instructions one run of \p BB executes, weighted by how many
-  /// times it runs.
-  double costOf(llvm::BasicBlock &BB) {
+  /// Adds to the cost of the body the instructions one run of \p BB
+  /// executes, weighted by how many times it runs.
+  void addCost(llvm::BasicBlock &BB) {
     double Cost = 0;
     for (llvm::Instruction &In : BB) {
       if (isa<llvm::PHINode>(In) || isa<llvm::AllocaInst>(In) ||
@@ -604,7 +683,13 @@ class CodeGenFunction {
       Cost += Call && !isa<llvm::IntrinsicInst>(In) ? CallCost : 1;
     }
     auto It = BlockRuns.find(&BB);
-    return It == BlockRuns.end() ? Cost : Cost * It->second;
+    if (It == BlockRuns.end()) {
+      BodyCost[{}] += Cost;
+      return;
+    }
+    std::vector<const hir::ForStmt *> Loops = It->second.Loops;
+    llvm::sort(Loops);
+    BodyCost[Loops] += Cost * It->second.Times;
   }
   bool UsesThreads = false;
   llvm::Value *SRetPtr = nullptr;
@@ -2047,42 +2132,15 @@ class CodeGenFunction {
   /// Canonical counted loop (plan §3.13, §7). The trip count is computed
   /// once in the preheader and the loop runs a counter k from 0 to that
   /// count, with i = lo + k * step: nothing can overflow inside the loop.
-  void emitFor(const hir::ForStmt *S) {
+  /// How many iterations \p S makes from \p Lo to \p Hi by \p Step.
+  llvm::Value *loopCount(const hir::ForStmt *S, llvm::Value *Lo,
+                         llvm::Value *Hi, llvm::Value *Step) {
     llvm::Type *I64 = B.getInt64Ty();
-    llvm::Value *Lo = emitScalar(S->Lo);
-    llvm::Value *Hi = emitScalar(S->Hi);
-    llvm::Value *Step = emitScalar(S->Step);
     llvm::Value *Zero = llvm::ConstantInt::get(I64, 0);
     llvm::Value *One = llvm::ConstantInt::get(I64, 1);
-    if (S->CheckStep)
-      emitCheck(B.CreateICmpNE(Step, Zero), "loop step is zero", S->Step->Loc);
-
     // Dist is the distance to cover in the direction of the step, and Mag
     // the magnitude of the step.
     llvm::Value *Dist, *Mag;
-    // The distance between two `isize` may not fit in one: a panic with
-    // the debug checks, as any overflow (plan §7).
-    if (S->CheckRange) {
-      llvm::Value *Up = B.CreateICmpSGT(Step, Zero);
-      llvm::Value *From = B.CreateSelect(Up, Hi, Lo);
-      llvm::Value *To = B.CreateSelect(Up, Lo, Hi);
-      llvm::Value *Sub = B.CreateBinaryIntrinsic(
-          llvm::Intrinsic::ssub_with_overflow, From, To);
-      llvm::Value *Fits = B.CreateNot(B.CreateExtractValue(Sub, 1));
-      // `a..=b` counts one more: all of `isize`, one by one, is too many.
-      if (S->Inclusive) {
-        llvm::Value *Max =
-            llvm::ConstantInt::get(I64, llvm::APInt::getSignedMaxValue(64));
-        llvm::Value *Unit = B.CreateOr(
-            B.CreateICmpEQ(Step, One),
-            B.CreateICmpEQ(Step, llvm::ConstantInt::getSigned(I64, -1)));
-        Fits = B.CreateAnd(
-            Fits,
-            B.CreateNot(B.CreateAnd(
-                Unit, B.CreateICmpEQ(B.CreateExtractValue(Sub, 0), Max))));
-      }
-      emitCheck(Fits, "the range of the loop is too long for 'isize'", S->Loc);
-    }
     if (auto *CS = dyn_cast<llvm::ConstantInt>(Step)) {
       bool Up = !CS->isNegative();
       Dist = Up ? B.CreateNSWSub(Hi, Lo) : B.CreateNSWSub(Lo, Hi);
@@ -2110,6 +2168,43 @@ class CodeGenFunction {
           B.CreateAdd(B.CreateUDiv(B.CreateSub(Dist, One), Mag), One);
       Count = B.CreateSelect(B.CreateICmpSGT(Dist, Zero), Q, Zero, "for.count");
     }
+    return Count;
+  }
+
+  void emitFor(const hir::ForStmt *S) {
+    llvm::Type *I64 = B.getInt64Ty();
+    llvm::Value *Lo = emitScalar(S->Lo);
+    llvm::Value *Hi = emitScalar(S->Hi);
+    llvm::Value *Step = emitScalar(S->Step);
+    llvm::Value *Zero = llvm::ConstantInt::get(I64, 0);
+    llvm::Value *One = llvm::ConstantInt::get(I64, 1);
+    if (S->CheckStep)
+      emitCheck(B.CreateICmpNE(Step, Zero), "loop step is zero", S->Step->Loc);
+
+    // The distance between two `isize` may not fit in one: a panic with
+    // the debug checks, as any overflow (plan §7).
+    if (S->CheckRange) {
+      llvm::Value *Up = B.CreateICmpSGT(Step, Zero);
+      llvm::Value *From = B.CreateSelect(Up, Hi, Lo);
+      llvm::Value *To = B.CreateSelect(Up, Lo, Hi);
+      llvm::Value *Sub = B.CreateBinaryIntrinsic(
+          llvm::Intrinsic::ssub_with_overflow, From, To);
+      llvm::Value *Fits = B.CreateNot(B.CreateExtractValue(Sub, 1));
+      // `a..=b` counts one more: all of `isize`, one by one, is too many.
+      if (S->Inclusive) {
+        llvm::Value *Max =
+            llvm::ConstantInt::get(I64, llvm::APInt::getSignedMaxValue(64));
+        llvm::Value *Unit = B.CreateOr(
+            B.CreateICmpEQ(Step, One),
+            B.CreateICmpEQ(Step, llvm::ConstantInt::getSigned(I64, -1)));
+        Fits = B.CreateAnd(
+            Fits,
+            B.CreateNot(B.CreateAnd(
+                Unit, B.CreateICmpEQ(B.CreateExtractValue(Sub, 0), Max))));
+      }
+      emitCheck(Fits, "the range of the loop is too long for 'isize'", S->Loc);
+    }
+    llvm::Value *Count = loopCount(S, Lo, Hi, Step);
 
     if (S->Parallel && CGM.OMP && !RegionAllocaBB && sharesOut(S)) {
       emitThreadedFor(S, Lo, Step, Count);
@@ -2139,7 +2234,7 @@ class CodeGenFunction {
     emitBlock(S->Body);
     Loops.pop_back();
     B.CreateBr(LatchBB);
-    scaleLoop(FirstBlock, ExitBB, tripOf(S));
+    scaleLoop(FirstBlock, ExitBB, tripOf(S), S);
 
     // `parallel for` (plan §3.13): what the body does to memory is in an
     // access group, of which the loop says that no iteration depends on
@@ -2375,13 +2470,14 @@ class CodeGenFunction {
   }
 
   /// Whether the threads can each have their own of every reduction
-  /// variable of \p S: a number or a `bool`, which has a neutral value. An
-  /// operator of the program has none that the compiler knows.
+  /// variable of \p S: a number or a `bool`, which has a neutral value, or
+  /// a type of the program that has its `zero()` or `one()`.
   bool sharesOut(const hir::ForStmt *S) {
     if (S->HasReduce && S->Reductions.empty())
       return false;
     return llvm::all_of(S->Reductions, [&](const hir::ForStmt::Reduction &R) {
-      return (R.Var->Ty->isNumeric() || R.Var->Ty->isBool()) &&
+      // Or its `zero()` or `one()`, for an operator of the program.
+      return (R.Var->Ty->isNumeric() || R.Var->Ty->isBool() || R.Neutral) &&
              Locals.count(R.Var);
     });
   }
@@ -2514,9 +2610,25 @@ class CodeGenFunction {
     struct Slot {
       const hir::ForStmt::Reduction *R;
       llvm::Type *Ty;
+      /// Null for an operator of the program, whose neutral value is
+      /// computed once, at `Start`.
       llvm::Constant *Neutral;
       llvm::Value *Array;
       Address Shared;
+      Address Start;
+    };
+    auto ByOperator = [](const hir::ForStmt::Reduction &R) {
+      return R.Neutral && !R.Var->Ty->isNumeric() && !R.Var->Ty->isBool();
+    };
+    auto CopyValue = [&](Address Dest, Address Src, const Type *T) {
+      if (T->isAggregate())
+        copyAggregate(Dest, Src, T);
+      else
+        storeScalar(loadScalar(Src, T), Dest, T);
+    };
+    auto SlotAt = [&](const Slot &Sl, llvm::Value *K) {
+      return Address{B.CreateInBoundsGEP(Sl.Ty, Sl.Array, K),
+                     CGM.alignOf(Sl.R->Var->Ty)};
     };
     std::vector<Slot> Slots;
     llvm::Value *Stack = nullptr, *MaxThreads = nullptr;
@@ -2526,29 +2638,48 @@ class CodeGenFunction {
       MaxThreads = B.CreateCall(
           CGM.Mod->getOrInsertFunction("omp_get_max_threads", I32), {});
       for (const hir::ForStmt::Reduction &R : S->Reductions) {
-        llvm::Constant *Zero = neutral(R.Op, R.Var->Ty);
-        llvm::Type *Ty = Zero->getType();
-        Slots.push_back({&R, Ty, Zero,
-                         B.CreateAlloca(Ty, MaxThreads, R.Var->Name + ".slots"),
-                         Locals.at(R.Var)});
+        llvm::Constant *Zero =
+            ByOperator(R) ? nullptr : neutral(R.Op, R.Var->Ty);
+        llvm::Type *Ty = CGM.convertTypeForMem(R.Var->Ty);
+        Address Start{nullptr, CGM.alignOf(R.Var->Ty)};
+        if (!Zero) {
+          Start = createAlloca(R.Var->Ty, R.Var->Name + ".neutral");
+          emitInit(R.Neutral, Start);
+        }
+        llvm::AllocaInst *Array =
+            B.CreateAlloca(Ty, MaxThreads, R.Var->Name + ".slots");
+        Array->setAlignment(CGM.alignOf(R.Var->Ty));
+        Slots.push_back({&R, Ty, Zero, Array, Locals.at(R.Var), Start});
       }
       emitCountedLoop(MaxThreads, [&](llvm::Value *K) {
-        for (const Slot &Sl : Slots)
-          B.CreateStore(Sl.Neutral, B.CreateInBoundsGEP(Sl.Ty, Sl.Array, K));
+        for (const Slot &Sl : Slots) {
+          if (Sl.Neutral)
+            B.CreateStore(Sl.Neutral, SlotAt(Sl, K).Ptr);
+          else
+            CopyValue(SlotAt(Sl, K), Sl.Start, Sl.R->Var->Ty);
+        }
       });
     }
 
-    double BodyCost = UnitCost;
+    BodyCost.clear();
     auto Region = [&](IP AllocaIP, IP CodeGenIP,
                       llvm::ArrayRef<llvm::BasicBlock *>) -> llvm::Error {
       RegionAllocaBB = AllocaIP.getBlock();
       BlockRuns.clear();
       UnknownTrip = false;
+      RegionOuter.clear();
+      for (const auto &[L, A] : Locals)
+        RegionOuter.insert(L);
+      for (const hir::ForStmt::Reduction &R : S->Reductions)
+        RegionOuter.erase(R.Var);
       llvm::BasicBlock *Rest = Open(CodeGenIP);
       std::vector<Address> Own;
       for (const Slot &Sl : Slots) {
         Address A = createAlloca(Sl.R->Var->Ty, Sl.R->Var->Name);
-        B.CreateStore(Sl.Neutral, A.Ptr);
+        if (Sl.Neutral)
+          B.CreateStore(Sl.Neutral, A.Ptr);
+        else
+          CopyValue(A, Sl.Start, Sl.R->Var->Ty);
         Own.push_back(A);
         Locals.insert_or_assign(Sl.R->Var, A);
       }
@@ -2581,12 +2712,12 @@ class CodeGenFunction {
             }
         }
         markAccesses(*BodyBB, Group);
-        BodyCost = costOf(*BodyBB);
+        addCost(*BodyBB);
         size_t N = 0;
         for (llvm::BasicBlock &BB : *Fn)
           if (N++ >= Before) {
             markAccesses(BB, Group);
-            BodyCost += costOf(BB);
+            addCost(BB);
           }
         BlockRuns.clear();
         return llvm::Error::success();
@@ -2607,8 +2738,7 @@ class CodeGenFunction {
             CGM.Mod->getOrInsertFunction("omp_get_thread_num", I32), {});
         for (size_t K = 0; K != Slots.size(); ++K) {
           const Slot &Sl = Slots[K];
-          B.CreateStore(B.CreateLoad(Sl.Ty, Own[K].Ptr),
-                        B.CreateInBoundsGEP(Sl.Ty, Sl.Array, Me));
+          CopyValue(SlotAt(Sl, Me), Own[K], Sl.R->Var->Ty);
           Locals.insert_or_assign(Sl.R->Var, Sl.Shared);
         }
       }
@@ -2647,15 +2777,62 @@ class CodeGenFunction {
     // threads: a body that costs more needs fewer of them, never under two.
     // With a loop inside of which nothing says how long it is, two.
     double Work = double(CGM.Opts.ThreadsMin) * UnitCost;
-    double Min =
-        UnknownTrip ? 2 : std::ceil(Work / std::max(BodyCost, UnitCost));
-    Enough->setOperand(1, llvm::ConstantInt::get(B.getInt64Ty(),
-                                                 uint64_t(std::max(Min, 2.0))));
+    llvm::Type *I64 = B.getInt64Ty();
+    if (UnknownTrip) {
+      Enough->setOperand(1, llvm::ConstantInt::get(I64, 2));
+    } else if (BodyCost.size() == 1 && BodyCost.begin()->first.empty()) {
+      double Min =
+          std::ceil(Work / std::max(BodyCost.begin()->second, UnitCost));
+      Enough->setOperand(
+          1, llvm::ConstantInt::get(I64, uint64_t(std::max(Min, 2.0))));
+    } else {
+      // A loop of the body is as long as the program says when it runs:
+      // its count is computed here, before the region, and the cost with
+      // it.
+      B.SetInsertPoint(Enough);
+      llvm::Type *F64 = B.getDoubleTy();
+      std::map<const hir::ForStmt *, llvm::Value *> Counts;
+      llvm::Value *Cost = llvm::ConstantFP::get(F64, 0.0);
+      for (const auto &[Loops, Insts] : BodyCost) {
+        llvm::Value *Term = llvm::ConstantFP::get(F64, Insts);
+        for (const hir::ForStmt *L : Loops) {
+          llvm::Value *&N = Counts[L];
+          if (!N)
+            N = B.CreateUIToFP(
+                loopCount(L, B.CreateSExtOrTrunc(ahead(L->Lo, true), I64),
+                          B.CreateSExtOrTrunc(ahead(L->Hi, true), I64),
+                          emitScalar(L->Step)),
+                F64);
+          Term = B.CreateFMul(Term, N);
+        }
+        Cost = B.CreateFAdd(Cost, Term);
+      }
+      Cost = B.CreateBinaryIntrinsic(llvm::Intrinsic::maxnum, Cost,
+                                     llvm::ConstantFP::get(F64, UnitCost));
+      llvm::Value *Min = B.CreateUnaryIntrinsic(
+          llvm::Intrinsic::ceil,
+          B.CreateFDiv(llvm::ConstantFP::get(F64, Work), Cost));
+      Min = B.CreateIntrinsic(llvm::Intrinsic::fptoui_sat, {I64, F64}, {Min});
+      Enough->setOperand(1,
+                         B.CreateBinaryIntrinsic(llvm::Intrinsic::umax, Min,
+                                                 llvm::ConstantInt::get(I64, 2),
+                                                 {}, "threads.min"));
+    }
     B.restoreIP(*After);
     if (Slots.empty())
       return;
     emitCountedLoop(MaxThreads, [&](llvm::Value *K) {
       for (const Slot &Sl : Slots) {
+        // By the operator of the program: `Var op Part`, the part being
+        // the slot itself.
+        if (!Sl.Neutral) {
+          const Type *T = Sl.R->Var->Ty;
+          Locals.insert_or_assign(Sl.R->Part, SlotAt(Sl, K));
+          Address Joined = createAlloca(T, Sl.R->Var->Name + ".joined");
+          emitInit(Sl.R->Combine, Joined);
+          CopyValue(Sl.Shared, Joined, T);
+          continue;
+        }
         llvm::Value *Part =
             B.CreateLoad(Sl.Ty, B.CreateInBoundsGEP(Sl.Ty, Sl.Array, K));
         llvm::Value *All = B.CreateLoad(Sl.Ty, Sl.Shared.Ptr);

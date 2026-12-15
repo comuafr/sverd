@@ -731,6 +731,14 @@ public:
     ReduceOp Op;
     /// The combination has the debug check of the operation.
     bool Checked = false;
+    /// For a variable reduced by an operator of the program: the value a
+    /// part starts from, and `Var op Part`, what the part of a thread
+    /// makes of the whole. `Part` is declared by no statement: CodeGen
+    /// gives it the part of each thread in turn. Null when the type has
+    /// no neutral value the compiler knows of.
+    Expr *Neutral = nullptr;
+    Local *Part = nullptr;
+    Expr *Combine = nullptr;
   };
   std::vector<Reduction> Reductions;
   /// In a generic over the rank (`View<T, R>`, D68): this loop stands for

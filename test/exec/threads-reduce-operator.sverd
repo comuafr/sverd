@@ -1,0 +1,74 @@
+// `-fthreads` and a `reduce` by an operator of the program (plan §3.13,
+// D49): each thread starts from the `zero()` of the type for `+`, its
+// `one()` for `*`, and the parts are joined by the operator in the order
+// of the threads, that of the iterations. The operator need not commute.
+// The sums here are exact, so every number of threads gives one result.
+//
+// RUN: %sverdc -fthreads %s -o %t && env OMP_NUM_THREADS=4 %t | %FileCheck %s
+// RUN: %sverdc -O0 -fthreads -fthreads-min=2 %s -o %t.0 && env OMP_NUM_THREADS=5 %t.0 | %FileCheck %s
+// RUN: %sverdc -O3 -g -fthreads %s -o %t.3 && env OMP_NUM_THREADS=3 %t.3 | %FileCheck %s
+// RUN: %sverdc -fthreads %s -o %t.1 && env OMP_NUM_THREADS=1 %t.1 | %FileCheck %s
+// RUN: %sverdc %s -o %t.n && %t.n | %FileCheck %s
+
+struct V2 { x: i64, y: i64 }
+fn operator+(a: &V2, b: &V2) -> V2 { return V2 { x: a.x + b.x, y: a.y + b.y }; }
+impl Zero<V2> for V2 { fn zero() -> V2 { return V2 { x: 0, y: 0 }; } }
+
+// A product of matrices: the order of the factors counts.
+struct M { a: i64, b: i64, c: i64, d: i64 }
+fn operator*(p: M, q: M) -> M {
+  return M { a: (p.a * q.a + p.b * q.c) % 1000003, b: (p.a * q.b + p.b * q.d) % 1000003,
+             c: (p.c * q.a + p.d * q.c) % 1000003, d: (p.c * q.b + p.d * q.d) % 1000003 };
+}
+impl One<M> for M { fn one() -> M { return M { a: 1, b: 0, c: 0, d: 1 }; } }
+
+// No `zero()`: the loop runs on one thread.
+struct W { n: i64 }
+fn operator+(a: W, b: W) -> W { return W { n: a.n * 3 + b.n }; }
+
+fn total<T>(n: isize, each: T) -> T where T: Numeric {
+  let mut s = T::zero();
+  parallel reduce(+: s) for i in 0..n { s += each; }
+  return s;
+}
+
+fn main() -> i32 {
+  let n = 100000;
+  let mut z = complex(0.5, 0.0);
+  let mut v = V2 { x: 5, y: 7 };
+  parallel reduce(+: z, v) for i in 0..n {
+    z += complex(i as f64, 1.0);
+    v += V2 { x: i as i64, y: 2 };
+  }
+  println($"{z} {v.x} {v.y}");
+  // CHECK: 4999950000.5+100000i 4999950005 200007
+
+  let mut m = M { a: 1, b: 2, c: 0, d: 1 };
+  parallel reduce(*: m) for i in 0..n {
+    m *= M { a: 1, b: (i % 7) as i64, c: (i % 3) as i64, d: 1 };
+  }
+  println($"{m.a} {m.b} {m.c} {m.d}");
+  // CHECK: [[#%d,MA:]] [[#%d,MB:]] [[#%d,MC:]] [[#%d,MD:]]
+  let mut q = M { a: 1, b: 2, c: 0, d: 1 };
+  for i in 0..n { q = q * M { a: 1, b: (i % 7) as i64, c: (i % 3) as i64, d: 1 }; }
+  println($"{q.a} {q.b} {q.c} {q.d}");
+  // CHECK: [[#MA]] [[#MB]] [[#MC]] [[#MD]]
+
+  let mut w = W { n: 1 };
+  parallel reduce(+: w) for i in 0..12 { w += W { n: i as i64 }; }
+  println($"{w.n}");
+  // CHECK: 664295
+
+  // In a generic, by the `zero()` and the operator of each instance.
+  let t = total(n, complex(1.0, 2.0));
+  println($"{t} {total(1000, 3)} {total(n, 0.5)}");
+  // CHECK: 100000+200000i 3000 50000
+
+  // No iteration, and fewer than threads: the variable keeps its value.
+  let mut few = V2 { x: 1, y: 1 };
+  parallel reduce(+: few) for i in 0..0 { few += V2 { x: 9, y: 9 }; }
+  parallel reduce(+: few) for i in 0..2 { few += V2 { x: 1, y: 2 }; }
+  println($"{few.x} {few.y}");
+  // CHECK: 3 5
+  return 0;
+}

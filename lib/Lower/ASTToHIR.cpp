@@ -749,6 +749,44 @@ class Lowering {
     return Call;
   }
 
+  /// One variable of a `reduce`; reduced by an operator of the program,
+  /// with what the threads need to each have a part of it.
+  hir::ForStmt::Reduction lowerReduction(const ForStmt::Reduction &R,
+                                         SourceLoc Loc) {
+    BinaryOp Op = R.Op == ReduceOp::Mul ? BinaryOp::Mul : BinaryOp::Add;
+    bool Arith = R.Op == ReduceOp::Add || R.Op == ReduceOp::Mul;
+    hir::ForStmt::Reduction Out{Locals.at(R.Var), R.Op,
+                                Opts.Checks && Arith &&
+                                    isCheckedOp(Op, R.Var->Ty)};
+    if (!R.Neutral || !R.Combine)
+      return Out;
+    Type *T = R.Var->Ty;
+    auto *Zero = Ctx.make<hir::CallExpr>(function(R.Neutral),
+                                         std::vector<hir::Expr *>(), T, Loc);
+    Zero->InUnsafe = UnsafeDepth != 0;
+    Out.Neutral = Zero;
+    Out.Part = makeTemp("part", T);
+    TypeMap Map =
+        ASTContext::makeTypeMap(R.Combine->Generics, R.CombineTypeArgs);
+    std::vector<hir::Expr *> Args;
+    hir::Local *Operands[2] = {Out.Var, Out.Part};
+    for (size_t I = 0; I != 2; ++I) {
+      Type *P = Ctx.substitute(R.Combine->Params[I]->Ty, Map);
+      hir::Expr *Place = Ctx.make<hir::LocalExpr>(Operands[I], Loc);
+      if (auto *Ref = dyn_cast<ReferenceType>(P))
+        Args.push_back(
+            Ctx.make<hir::AddrOfExpr>(Place, /*Mut=*/false, Ref, Loc));
+      else
+        Args.push_back(coerce(Ctx.make<hir::CopyExpr>(Place, Loc), P));
+    }
+    auto *Call =
+        Ctx.make<hir::CallExpr>(function(R.Combine), std::move(Args), T, Loc);
+    Call->InUnsafe = UnsafeDepth != 0;
+    Call->TypeArgs = R.CombineTypeArgs;
+    Out.Combine = Call;
+    return Out;
+  }
+
   hir::Expr *lowerPlace(const Expr *E) {
     // A borrowed temporary (D88): the variable made for it ahead of the
     // statement is the place.
@@ -1898,13 +1936,8 @@ class Lowering {
       For->HasReduce = F->HasReduce;
       // The variables of a `reduce` are those of the outermost loop.
       if (I + 1 == Loops)
-        for (const ForStmt::Reduction &R : F->Reductions) {
-          BinaryOp Op = R.Op == ReduceOp::Mul ? BinaryOp::Mul : BinaryOp::Add;
-          bool Arith = R.Op == ReduceOp::Add || R.Op == ReduceOp::Mul;
-          For->Reductions.push_back(
-              {Locals.at(R.Var), R.Op,
-               Opts.Checks && Arith && isCheckedOp(Op, R.Var->Ty)});
-        }
+        for (const ForStmt::Reduction &R : F->Reductions)
+          For->Reductions.push_back(lowerReduction(R, Loc));
       Loop = For;
       For->NestStop = RankParam ? Stop : nullptr;
       std::vector<hir::Stmt *> Around{Loop};
@@ -1950,13 +1983,8 @@ class Lowering {
     For->Parallel = F->IsParallel;
     For->HasReduce = F->HasReduce;
     if (Index == 0)
-      for (const ForStmt::Reduction &R : F->Reductions) {
-        BinaryOp Op = R.Op == ReduceOp::Mul ? BinaryOp::Mul : BinaryOp::Add;
-        bool Arith = R.Op == ReduceOp::Add || R.Op == ReduceOp::Mul;
-        For->Reductions.push_back(
-            {Locals.at(R.Var), R.Op,
-             Opts.Checks && Arith && isCheckedOp(Op, R.Var->Ty)});
-      }
+      for (const ForStmt::Reduction &R : F->Reductions)
+        For->Reductions.push_back(lowerReduction(R, F->Loc));
     return For;
   }
 

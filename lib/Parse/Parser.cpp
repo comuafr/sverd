@@ -1520,7 +1520,7 @@ bool Parser::parseReduceClause(std::vector<ForStmt::Reduction> &Reds) {
     Token Name = tok();
     if (!expect(TK::Identifier, "as reduction variable"))
       return Fail();
-    Reds.push_back({Name.Loc, Name.Text, nullptr, Op});
+    Reds.push_back({Name.Loc, Name.Text, nullptr, Op, nullptr, nullptr, {}});
   } while (tryConsume(TK::Comma));
   return expect(TK::RParen, "after the reduction variables");
 }
