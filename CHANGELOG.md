@@ -2430,3 +2430,11 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - `examples/common/cplx.sverd` : module `cplx`, un `Complex` avec ses opérateurs et son `impl Zero`.
 
 **Écarts** : `complex<f64>` du plan n'existe pas dans le compilateur, d'où le struct du programme. Le compilateur a tout accepté du premier coup : aucune lacune trouvée à cette étape.
+
+### Tour 148 : exemples, étape 2 : Schrödinger 2D
+
+**Demandé** : suite du plan des exemples.
+
+**Fait** : `examples/schrodinger2d` : paquet d'onde contre un mur à deux fentes, stencil à cinq points sur un tableau de `Complex`, saute-mouton en temps avec deux tableaux échangés par `swap` ; références C (`double complex`), C++ (`std::complex`), Fortran (`complex(real64)`, pointeurs). Écart maximal 9e-16.
+
+**Écarts** : trouvé en route, à dire à l'auteur : (1) la rotation de trois vues (ancien, courant, nouveau), par `=>` ou par deux `swap`, est refusée par les garde-fous (« arguments 1 and 3 may overlap ») ; l'exemple contourne par le schéma à deux tableaux en place, sans `unsafe`. (2) `step` est un mot réservé : `fn step(...)` donne « expected 'identifier' as function name », message correct mais qui ne dit pas que c'est un mot-clé. Aucun des deux n'est corrigé ici.
