@@ -210,7 +210,8 @@ class Sema {
   Type *resolveInstance(const TypeRepr *T, EnumDecl *QualEnum = nullptr,
                         StructDecl *QualStruct = nullptr);
   Type *resolveGenericArg(const TypeRepr *A);
-  bool checkArgKind(SourceLoc Loc, const GenericParam &P, Type *Arg,
+  Type *valueArgType(const Expr *E);
+  bool checkArgKind(SourceLoc Loc, const GenericParam &P, Type *&Arg,
                     bool Diagnose);
   bool mentionsValueParam(const Expr *E) const;
   Type *symbolicValue(const Expr *E);

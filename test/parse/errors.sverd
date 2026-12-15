@@ -20,7 +20,7 @@ fn h() {
 }
 
 fn k(x: Matrix<f64, 2.5>) { }
-// CHECK: errors.sverd:[[@LINE-1]]:21: error: a generic argument is a type or an integer
+// CHECK: errors.sverd:[[@LINE-1]]:21: error: a generic argument is a type, an integer or a 'bool'
 
 struct V { x: f64 }
 fn operator&&(a: V, b: V) -> bool { return true; }

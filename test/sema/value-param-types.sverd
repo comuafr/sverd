@@ -1,0 +1,24 @@
+// A value parameter of an integer type or a `bool`: what its argument is.
+// RUN: %sverdc --verify %s
+
+struct Flag<B: bool> { x: i32 }
+fn k<K: i32>() -> i32 { return K; }
+fn small<U: u8>() -> u8 { return U; }
+fn fl<X: f64>() {} // expected-error {{a value parameter is of an integer type or a 'bool'}}
+fn st<X: Flag<true>>() {} // expected-error {{a value parameter is of an integer type or a 'bool'}}
+fn arr<K: i32>(a: &[K]f64) {} // expected-error {{expected 'isize', found 'i32'}}
+fn pass<N: isize>() -> i32 { return k::<N>(); } // expected-error {{'K' is a value of type 'i32': 'N' is of type 'isize'}}
+fn same<J: i32>() -> i32 { return k::<J>(); }
+fn pos<K: i32>() -> i32 where K > 0 { return K; } // expected-note {{the condition that does not hold is here}}
+const C: i32 = 40;
+fn main() -> i32 {
+  let a = Flag::<1> { x: 1 }; // expected-error {{'B' is a value of type 'bool': '1' is of type 'isize'}}
+  let b = k::<true>(); // expected-error {{'K' is a value of type 'i32': 'true' is of type 'bool'}}
+  let c = small::<300>(); // expected-error {{'U' is a value of type 'u8': 300 does not fit}}
+  let d = small::<C>(); // expected-error {{'U' is a value of type 'u8': '40' is of type 'i32'}}
+  let e = k::<3000000000>(); // expected-error {{'K' is a value of type 'i32': 3000000000 does not fit}}
+  let f = small::<-1>(); // expected-error {{'U' is a value of type 'u8': -1 does not fit}}
+  let g = pos::<-3>(); // expected-error {{this call of 'pos' does not satisfy its 'where' clause, with K = -3}}
+  let h = k::<C>() + small::<255>() as i32;
+  return 0;
+}

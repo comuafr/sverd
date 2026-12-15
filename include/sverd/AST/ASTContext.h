@@ -44,6 +44,7 @@ class ASTContext {
   std::map<std::pair<Type *, bool>, ReferenceType *> References;
   std::map<std::pair<Type *, Type *>, ArrayType *> Arrays;
   std::map<int64_t, ConstIntType *> ConstInts;
+  std::map<std::pair<int64_t, Type *>, ConstIntType *> TypedConstInts;
   std::map<std::tuple<Type *, const ConceptDecl *, unsigned>, AssocType *>
       Assocs;
   std::map<std::tuple<int, Type *, Type *>, ConstExprType *> ConstExprs;
@@ -123,6 +124,8 @@ public:
                       llvm::StringRef Name);
   /// The value \p V, an `isize`.
   ConstIntType *getConstInt(int64_t V);
+  /// A value of the type \p Ty, an integer type or `bool`.
+  ConstIntType *getConstInt(int64_t V, Type *Ty);
   /// The value of \p Op on the values \p LHS and \p RHS (null for `Neg`):
   /// a number when both are and the operation has a result in `isize`,
   /// else the expression itself.

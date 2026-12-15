@@ -2144,3 +2144,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Reste refusé, avec un message propre : `sizeof(T)` ou `is_copy<T>` d'un paramètre de type dans le type d'un champ ou d'un paramètre (`struct Raw<T> { raw: [sizeof(T)]u8 }`). Le plan ne listait que le cas d'un struct.
 - Reste refusé aussi : l'appel d'une `const fn` dans un tel type (`[twice(2)]f64`), que le plan ne liste pas.
 - Un struct dont un champ est d'un type associé (`T::Real`) n'a pas sa taille dans une déclaration.
+
+### Tour 125 : paramètres de valeur d'un type entier quelconque ou `bool`
+
+**Demandé** : finir M3 (suite).
+
+**Fait** :
+- `fn k<K: i32>()`, `fn small<U: u8>()`, `struct Flag<B: bool>` : un paramètre de valeur est d'un type entier ou `bool`, et vaut une valeur de ce type dans le corps. Arguments : littéraux (`Flag<true>`, `k::<3>()`), constantes et `const fn` du type, `!YES` ; un entier sans suffixe prend le type du paramètre s'il y tient. Passage à un autre générique, `where K > 0`, `match K`, `impl<B: bool> Flag<B>`.
+- Une valeur parmi les arguments porte son type (`ConstIntType::getValueTy`, nul pour `isize`), vérifié contre celui du paramètre (`checkArgKind`).
+- Parseur : `true`, `false` et `!` commencent une valeur parmi des arguments génériques.
+- §3.9. Tests : `test/exec|sema/value-param-types.sverd`, torture `execute/value-param-types` ; adaptés : `test/sema/generics.sverd` (deux refus devenus des cas admis), `test/parse/errors.sverd` (texte du message), torture `reject/ice-gvalbool` et `ice-gvalparam` (toujours refusés, par un autre message).
+
+**Écarts** :
+- Seuls les entiers et `bool` : un flottant, un enum ou un struct comme paramètre de valeur est refusé (« a value parameter is of an integer type or a 'bool' »). Le plan ne dit pas quels types sont attendus : à trancher si d'autres le sont.
+- Une expression sur un paramètre qui n'est pas un `isize` (`k::<K + 1>()`) n'est pas admise parmi des arguments : erreur de type (`isize` attendu).
+- Une constante `isize` passe pour un paramètre d'un autre type entier si sa valeur y tient, comme un littéral.

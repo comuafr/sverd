@@ -255,8 +255,11 @@ class Cloner {
       // for a parameter given as another's, still itself.
       auto *P = cast<hir::ParamValueExpr>(E)->Param;
       Type *V = Ctx.substitute(P, Map);
-      if (auto *C = dyn_cast<ConstIntType>(V))
+      if (auto *C = dyn_cast<ConstIntType>(V)) {
+        if (E->Ty->isBool())
+          return Ctx.make<hir::BoolLitExpr>(C->getValue() != 0, E->Ty, Loc);
         return Ctx.make<hir::IntLitExpr>(C->getValue(), E->Ty, Loc);
+      }
       assert(isa<TypeParamType>(V) && "a value parameter without a value");
       return Ctx.make<hir::ParamValueExpr>(cast<TypeParamType>(V), E->Ty, Loc);
     }

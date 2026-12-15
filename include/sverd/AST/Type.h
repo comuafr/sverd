@@ -297,6 +297,7 @@ class TypeParamType : public Type {
   bool Value;
   bool Copy = false;
   bool Concept = false;
+  Type *ValueTy = nullptr;
 
 public:
   TypeParamType(llvm::StringRef Name, unsigned Index, bool Value = false)
@@ -304,6 +305,10 @@ public:
   llvm::StringRef getName() const { return Name; }
   /// `N: isize`: stands for a value, not for a type.
   bool isValueParam() const { return Value; }
+  /// The type of a value parameter that is not an `isize` (`K: i32`,
+  /// `B: bool`); null for an `isize` and for a type parameter.
+  Type *getValueTy() const { return ValueTy; }
+  void setValueTy(Type *T) { ValueTy = T; }
   /// `where T: Copy`: only stands for types whose values are copied, so a
   /// value of the type is (plan §3.5).
   bool isCopy() const { return Copy; }
@@ -349,10 +354,15 @@ public:
 /// of an array.
 class ConstIntType : public Type {
   int64_t Value;
+  Type *Ty;
 
 public:
-  explicit ConstIntType(int64_t Value) : Type(TK_ConstInt), Value(Value) {}
+  explicit ConstIntType(int64_t Value, Type *Ty = nullptr)
+      : Type(TK_ConstInt), Value(Value), Ty(Ty) {}
   int64_t getValue() const { return Value; }
+  /// The type of the value when it is not an `isize`: another integer
+  /// type or `bool`, for a value parameter of that type. Null otherwise.
+  Type *getValueTy() const { return Ty; }
   static bool classof(const Type *T) { return T->getKind() == TK_ConstInt; }
 };
 

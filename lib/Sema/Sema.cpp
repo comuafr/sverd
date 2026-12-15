@@ -853,7 +853,11 @@ static std::string requirementName(const FunctionDecl *R) {
   std::string S = R->Name.str();
   for (size_t I = 0; I != R->Generics.size(); ++I)
     S += (I ? ", " : "<") + R->Generics[I].Name.str() +
-         (R->Generics[I].isValue() ? ": isize" : "");
+         (R->Generics[I].isValue()
+              ? ": " + (R->Generics[I].ValueTy->K == TypeRepr::Named
+                            ? R->Generics[I].ValueTy->Name.str()
+                            : std::string("isize"))
+              : "");
   return R->Generics.empty() ? S : S + ">";
 }
 
@@ -2452,6 +2456,9 @@ ConceptDecl *Sema::conceptNamed(const TypeRepr *R, size_t First, bool Quiet) {
     const GenericParam &P = Named->Generics[I + 1];
     Type *A = resolveGenericArg(R->Args[First + I]);
     if (A->isError())
+      return nullptr;
+    if (A->isValue() && P.isValue() &&
+        !checkArgKind(R->Args[First + I]->Loc, P, A, !Quiet))
       return nullptr;
     if (A->isValue() != P.isValue()) {
       Error(R->Args[First + I]->Loc,
@@ -4702,7 +4709,8 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
         return Ctx.getError();
       }
       N->ValueParam = It->second;
-      return Ctx.getISize();
+      return It->second->getValueTy() ? It->second->getValueTy()
+                                      : Ctx.getISize();
     }
     if (auto It = Consts.find(N->Name); It != Consts.end()) {
       if (!constValue(It->second, E->Loc))
@@ -7035,13 +7043,22 @@ void Sema::declareGenerics(std::vector<GenericParam> &Params,
       Diags.error(P.Loc, "duplicate generic parameter '" + P.Name + "'");
     else if (Ctx.lookupBuiltin(P.Name))
       Diags.error(P.Loc, "'" + P.Name + "' is a builtin type");
-    if (P.ValueTy &&
-        (P.ValueTy->K != TypeRepr::Named || P.ValueTy->Name != "isize")) {
-      Diags.error(P.ValueTy->Loc, "a value parameter that is not an 'isize' "
-                                  "is not supported yet");
-      Unsupported = true;
+    // A value parameter is of an integer type or a `bool`.
+    Type *ValueTy = nullptr;
+    if (P.ValueTy) {
+      ValueTy = P.ValueTy->K == TypeRepr::Named
+                    ? Ctx.lookupBuiltin(P.ValueTy->Name)
+                    : nullptr;
+      if (!ValueTy || !(ValueTy->isInteger() || ValueTy->isBool())) {
+        Diags.error(P.ValueTy->Loc, "a value parameter is of an integer type "
+                                    "or a 'bool'");
+        Unsupported = true;
+        ValueTy = nullptr;
+      }
     }
     P.Ty = Ctx.make<TypeParamType>(P.Name, Index++, P.isValue());
+    if (ValueTy && ValueTy != Ctx.getISize())
+      P.Ty->setValueTy(ValueTy);
   }
 }
 
@@ -7143,14 +7160,23 @@ Type *Sema::resolveInstance(const TypeRepr *T, EnumDecl *QualEnum,
 /// the other.
 Type *Sema::resolveGenericArg(const TypeRepr *A) {
   Type *V = nullptr;
+  // A value that is not an `isize`: of another integer type or a `bool`,
+  // for a value parameter of that type.
+  auto Value = [&](Expr *E) -> Type * {
+    Type *T = mentionsValueParam(E) ? nullptr : valueArgType(E);
+    if (!T || T == Ctx.getISize() || !(T->isInteger() || T->isBool()))
+      return sizeValue(E);
+    auto C = evalConst(E, T);
+    return C ? Ctx.getConstInt(C->Int, T) : nullptr;
+  };
   if (A->K == TypeRepr::Value) {
-    V = sizeValue(A->Size);
+    V = Value(A->Size);
   } else if (A->K == TypeRepr::Named) {
     if (auto It = TypeScope.find(A->Name); It != TypeScope.end())
       return refined(It->second);
     if (lookupNamedType(A->Name) || !Consts.count(A->Name))
       return resolveType(A);
-    V = sizeValue(Ctx.make<NameExpr>(A->Loc, A->Name));
+    V = Value(Ctx.make<NameExpr>(A->Loc, A->Name));
   } else {
     return resolveType(A);
   }
@@ -7165,8 +7191,43 @@ Type *Sema::resolveGenericArg(const TypeRepr *A) {
 
 /// Whether \p Arg is of the kind the parameter \p P takes, a type or a
 /// value.
-bool Sema::checkArgKind(SourceLoc Loc, const GenericParam &P, Type *Arg,
+bool Sema::checkArgKind(SourceLoc Loc, const GenericParam &P, Type *&Arg,
                         bool Diagnose) {
+  if (Arg->isValue() && P.isValue() && P.Ty) {
+    // The value is of the type of the parameter; an `isize` that is known
+    // becomes a value of another integer type when it fits.
+    Type *Want = P.Ty->getValueTy() ? P.Ty->getValueTy() : Ctx.getISize();
+    Type *Has = Ctx.getISize();
+    if (auto *C = dyn_cast<ConstIntType>(Arg)) {
+      if (C->getValueTy())
+        Has = C->getValueTy();
+      if (Has != Want && !C->getValueTy() && Want->isInteger()) {
+        unsigned Bits = cast<BuiltinType>(Want)->getBitWidth();
+        int64_t V = C->getValue();
+        bool Fits = Want->isSignedInteger()
+                        ? llvm::isIntN(Bits, V)
+                        : V >= 0 && (Bits >= 63 || llvm::isUIntN(Bits, V));
+        if (!Fits) {
+          if (Diagnose)
+            Diags.error(Loc, "'" + P.Name + "' is a value of type " +
+                                 quote(Want) + ": " + std::to_string(V) +
+                                 " does not fit");
+          return false;
+        }
+        Arg = Ctx.getConstInt(V, Want);
+        return true;
+      }
+    } else if (auto *TP = dyn_cast<TypeParamType>(Arg)) {
+      if (TP->getValueTy())
+        Has = TP->getValueTy();
+    }
+    if (Has == Want)
+      return true;
+    if (Diagnose)
+      Diags.error(Loc, "'" + P.Name + "' is a value of type " + quote(Want) +
+                           ": '" + Arg->str() + "' is of type " + quote(Has));
+    return false;
+  }
   if (Arg->isValue() == P.isValue())
     return true;
   if (Diagnose)
@@ -7175,6 +7236,66 @@ bool Sema::checkArgKind(SourceLoc Loc, const GenericParam &P, Type *Arg,
                                  : "'" + P.Name + "' is a type parameter: " +
                                        quote(Arg) + " is a value");
   return false;
+}
+
+/// The type of the value \p E given for a value parameter, told from how
+/// it is written: null when nothing says it is not an `isize`.
+Type *Sema::valueArgType(const Expr *E) {
+  switch (E->getKind()) {
+  case Expr::EK_BoolLit:
+    return Ctx.getBool();
+  case Expr::EK_IntLit: {
+    llvm::StringRef Suffix = cast<IntLitExpr>(E)->Suffix;
+    return Suffix.empty() ? nullptr : Ctx.lookupBuiltin(Suffix);
+  }
+  case Expr::EK_Name: {
+    auto It = Consts.find(cast<NameExpr>(E)->Name);
+    if (It == Consts.end() || lookupVar(cast<NameExpr>(E)->Name) ||
+        !constValue(It->second, E->Loc))
+      return nullptr;
+    return It->second->Ty;
+  }
+  case Expr::EK_Paren:
+    return valueArgType(cast<ParenExpr>(E)->Sub);
+  case Expr::EK_Unary:
+    return cast<UnaryExpr>(E)->Op == UnaryOp::Not &&
+                   !valueArgType(cast<UnaryExpr>(E)->Sub)
+               ? nullptr
+               : valueArgType(cast<UnaryExpr>(E)->Sub);
+  case Expr::EK_Binary: {
+    const auto *B = cast<BinaryExpr>(E);
+    switch (B->Op) {
+    case BinaryOp::Lt:
+    case BinaryOp::Le:
+    case BinaryOp::Gt:
+    case BinaryOp::Ge:
+    case BinaryOp::Eq:
+    case BinaryOp::Ne:
+    case BinaryOp::LogAnd:
+    case BinaryOp::LogOr:
+      return Ctx.getBool();
+    default:
+      break;
+    }
+    Type *L = valueArgType(B->LHS);
+    return L ? L : valueArgType(B->RHS);
+  }
+  case Expr::EK_Ternary:
+    return valueArgType(cast<TernaryExpr>(E)->Then);
+  case Expr::EK_Call: {
+    // The result of the one function of that name.
+    const auto *N = dyn_cast<NameExpr>(ignoreParens(cast<CallExpr>(E)->Callee));
+    if (!N)
+      return nullptr;
+    auto It = Functions.find(N->Name);
+    if (It == Functions.end() || It->second.size() != 1 ||
+        It->second[0]->isGeneric() || !It->second[0]->Ty)
+      return nullptr;
+    return It->second[0]->Ty->getResult();
+  }
+  default:
+    return nullptr;
+  }
 }
 
 /// Whether the constant expression \p E mentions a value parameter of the
@@ -7459,10 +7580,11 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
       return Fail();
     }
     for (size_t I = 0; I != Explicit.size(); ++I) {
-      if (!checkArgKind(E->Loc, F->Generics[F->NumImplGenerics + I],
-                        Explicit[I], Diagnose))
+      Type *Arg = Explicit[I];
+      if (!checkArgKind(E->Loc, F->Generics[F->NumImplGenerics + I], Arg,
+                        Diagnose))
         return Fail();
-      D.Bound[F->NumImplGenerics + I] = Explicit[I];
+      D.Bound[F->NumImplGenerics + I] = Arg;
     }
   }
   if (QualTy && F->NumImplGenerics && !unify(F->ImplTy, QualTy, D)) {

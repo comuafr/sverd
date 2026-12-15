@@ -224,6 +224,9 @@ std::string Type::str() const {
     return S;
   }
   case TK_ConstInt:
+    if (const Type *VT = cast<ConstIntType>(this)->getValueTy();
+        VT && VT->isBool())
+      return cast<ConstIntType>(this)->getValue() ? "true" : "false";
     return std::to_string(cast<ConstIntType>(this)->getValue());
   case TK_ConstExpr: {
     const auto *X = cast<ConstExprType>(this);

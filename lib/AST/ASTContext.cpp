@@ -69,6 +69,15 @@ ConstIntType *ASTContext::getConstInt(int64_t V) {
   return T;
 }
 
+ConstIntType *ASTContext::getConstInt(int64_t V, Type *Ty) {
+  if (!Ty || Ty == getISize())
+    return getConstInt(V);
+  ConstIntType *&T = TypedConstInts[{V, Ty}];
+  if (!T)
+    T = make<ConstIntType>(V, Ty);
+  return T;
+}
+
 /// The result of \p Op in `isize`, as the interpreter computes it (plan
 /// §3.10); false when it has none.
 static bool foldConst(ConstExprType::Op Op, int64_t L, int64_t R,

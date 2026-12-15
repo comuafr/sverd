@@ -1,0 +1,30 @@
+// A value parameter of an integer type other than `isize`, or a `bool`
+// (plan §3.9).
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// CHECK: 5 -5 7 4 41 -1 200
+// CHECK-NEXT: 1 2 6 -1 1 2
+// CHECK-NEXT: 7 21 10 20 9
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Flag<B: bool> { x: i32 }
+impl<B: bool> Flag<B> { fn get(f: &Flag<B>) -> i32 { return B ? f.x : 0 - f.x; } }
+fn k<K: i32>() -> i32 { return K + 1; }
+fn small<U: u8>() -> u8 { return U; }
+fn pick<B: bool>(a: i32, b: i32) -> i32 { return B ? a : b; }
+fn both<K: i32, B: bool>() -> i32 { return pick::<B>(k::<K>(), 0 - 1); }
+fn of<B: bool>(f: &Flag<B>) -> i32 { return B ? 1 : 2; }
+fn pos<K: i32>() -> i32 where K > 0 { return K; }
+const C: i32 = 40;
+const YES: bool = true;
+const fn half(n: i32) -> i32 { return n / 2; }
+fn sel<K: i32>() -> i32 { match K { 1 => { return 10; } 2 => { return 20; } _ => { return K; } } }
+fn main() -> i32 {
+  let t = Flag::<true> { x: 5 };
+  let f = Flag::<false> { x: 5 };
+  let y: Flag<YES> = Flag::<YES> { x: 7 };
+  unsafe { printf("%d %d %d %d %d %d %d\n", t.get(), f.get(), y.get(), k::<3>(), k::<C>(), k::<-2>(), small::<200>() as i32); }
+  unsafe { printf("%d %d %d %d %d %d\n", pick::<true>(1, 2), pick::<!YES>(1, 2), both::<5, true>(), both::<5, false>(), of(&t), of(&f)); }
+  unsafe { printf("%d %d %d %d %d\n", pos::<7>(), k::<half(C)>(), sel::<1>(), sel::<2>(), sel::<9>()); }
+  return 0;
+}

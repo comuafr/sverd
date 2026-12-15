@@ -1031,6 +1031,9 @@ std::vector<TypeRepr *> Parser::parseTypeArgs() {
     case TK::IntLiteral:
     case TK::Minus:
     case TK::LParen:
+    case TK::KwTrue:
+    case TK::KwFalse:
+    case TK::Bang:
       IsValue = true;
       break;
     case TK::Identifier: {
@@ -1041,9 +1044,8 @@ std::vector<TypeRepr *> Parser::parseTypeArgs() {
       break;
     }
     case TK::FloatLiteral:
-    case TK::KwTrue:
-    case TK::KwFalse:
-      Diags.error(tok().Loc, "a generic argument is a type or an integer");
+      Diags.error(tok().Loc,
+                  "a generic argument is a type, an integer or a 'bool'");
       parseUnary();
       if (!tryConsume(TK::Comma))
         goto Done;
