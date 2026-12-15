@@ -2698,7 +2698,7 @@ static bool hasTry(const Expr *E) {
   case Expr::EK_Binary:
     return hasTry(cast<BinaryExpr>(E)->LHS) || hasTry(cast<BinaryExpr>(E)->RHS);
   case Expr::EK_Assign:
-    return hasTry(cast<AssignExpr>(E)->RHS);
+    return hasTry(cast<AssignExpr>(E)->RHS) || hasTry(cast<AssignExpr>(E)->LHS);
   case Expr::EK_Call:
     return llvm::any_of(cast<CallExpr>(E)->Args, hasTry);
   case Expr::EK_StructLit:
@@ -2841,7 +2841,7 @@ bool Sema::tryOrder(Expr *E) {
   case Expr::EK_Assign: {
     auto *A = cast<AssignExpr>(E);
     // Naming a variable or its field evaluates nothing. The indices of
-    // `a[i] = e` are evaluated after `e`; those of `a[i] += e` before it.
+    // `a[i] = e` and of `a[i] += e` are evaluated after `e` (D39).
     Expr *L = ignoreParens(A->LHS);
     std::vector<Expr *> Indices;
     for (;;) {
@@ -2857,14 +2857,14 @@ bool Sema::tryOrder(Expr *E) {
     }
     if (!isa<NameExpr>(L) || A->OpTarget)
       return false;
-    if (A->HasOp)
-      for (size_t J = 0; J != Indices.size(); ++J) {
-        std::vector<Expr *> After(Indices.begin() + J + 1, Indices.end());
-        After.push_back(A->RHS);
-        if (!tryOrder(Indices[J]) && !spillBefore(Indices[J], After))
-          return false;
-      }
-    tryOrder(A->RHS);
+    if (!tryOrder(A->RHS) && !spillBefore(A->RHS, Indices) &&
+        llvm::any_of(Indices, hasTry))
+      return false;
+    for (size_t J = 0; J != Indices.size(); ++J)
+      if (!tryOrder(Indices[J]) &&
+          !spillBefore(Indices[J],
+                       llvm::ArrayRef<Expr *>(Indices).drop_front(J + 1)))
+        return false;
     return false;
   }
   case Expr::EK_Call: {

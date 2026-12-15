@@ -464,17 +464,58 @@ class Lowering {
     return lowerCallTo(I->OpTarget, Args, I->Loc, I->OpTypeArgs);
   }
 
-  /// `a op= b` on a user type.
+  /// `a op= b` on a user type. As for `=`, `b` is evaluated before `a` is
+  /// located (D39): ahead in a variable, unless naming `a` evaluates nothing.
   hir::Stmt *lowerOperatorAssign(const AssignExpr *A, SourceLoc Loc) {
-    if (A->OpIsCompound)
-      return Ctx.make<hir::ExprStmt>(
-          lowerCallTo(A->OpTarget, {A->LHS, A->RHS}, Loc, A->OpTypeArgs), Loc);
-    // `a = a op b`, the place `a` being evaluated once: through a reference
-    // unless it is a plain variable.
     const Expr *LHS = A->LHS;
     while (const auto *P = dyn_cast<ParenExpr>(LHS))
       LHS = P->Sub;
+    const Expr *Root = LHS;
+    for (;;) {
+      if (const auto *P = dyn_cast<ParenExpr>(Root))
+        Root = P->Sub;
+      else if (const auto *F = dyn_cast<FieldExpr>(Root))
+        Root = F->Base;
+      else
+        break;
+    }
+    const FunctionDecl *Op = A->OpTarget;
+    TypeMap Map = ASTContext::makeTypeMap(Op->Generics, A->OpTypeArgs);
+    Type *P0 = Ctx.substitute(Op->Params[0]->Ty, Map);
+    Type *P1 = Ctx.substitute(Op->Params[1]->Ty, Map);
     std::vector<hir::Stmt *> Stmts;
+    hir::Expr *Second = lowerArg(A->RHS, P1);
+    // A literal or a variable that cannot change is the same value later.
+    const Expr *R = A->RHS;
+    while (const auto *P = dyn_cast<ParenExpr>(R))
+      R = P->Sub;
+    const auto *RN = dyn_cast<NameExpr>(R);
+    bool Fixed = isa<IntLitExpr>(R) || isa<FloatLitExpr>(R) ||
+                 isa<BoolLitExpr>(R) || (RN && RN->Var && !RN->Var->Mutable);
+    if (!isa<NameExpr>(Root) && !Fixed) {
+      hir::Local *Rhs = makeTemp("rhs", Second->Ty);
+      Stmts.push_back(Ctx.make<hir::LetStmt>(Rhs, Second, A->RHS->Loc));
+      Second = Ctx.make<hir::CopyExpr>(
+          Ctx.make<hir::LocalExpr>(Rhs, A->RHS->Loc), A->RHS->Loc);
+    }
+    auto Finish = [&](hir::Stmt *Last) -> hir::Stmt * {
+      Stmts.push_back(Last);
+      if (Stmts.size() == 1)
+        return Stmts[0];
+      return Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc);
+    };
+    auto MakeCall = [&](hir::Expr *First) {
+      auto *Call = Ctx.make<hir::CallExpr>(
+          function(Op), std::vector<hir::Expr *>{First, Second},
+          Ctx.substitute(Op->Ty->getResult(), Map), Loc);
+      Call->InUnsafe = UnsafeDepth != 0;
+      Call->TypeArgs = A->OpTypeArgs;
+      return Call;
+    };
+    if (A->OpIsCompound)
+      return Finish(Ctx.make<hir::ExprStmt>(MakeCall(lowerArg(LHS, P0)), Loc));
+    // `a = a op b`, the place `a` being evaluated once: through a reference
+    // unless it is a plain variable.
     std::function<hir::Expr *()> MakePlace;
     if (isa<NameExpr>(LHS)) {
       MakePlace = [this, LHS] { return lowerPlace(LHS); };
@@ -491,28 +532,15 @@ class Lowering {
         return Ctx.make<hir::DerefExpr>(Ref, LHS->Ty, LHS->Loc);
       };
     }
-    const FunctionDecl *Op = A->OpTarget;
-    TypeMap Map = ASTContext::makeTypeMap(Op->Generics, A->OpTypeArgs);
-    Type *P0 = Ctx.substitute(Op->Params[0]->Ty, Map);
     hir::Expr *First =
         isAutoRef(LHS->Ty, P0)
             ? static_cast<hir::Expr *>(Ctx.make<hir::AddrOfExpr>(
                   MakePlace(), cast<ReferenceType>(P0)->isMut(), P0, LHS->Loc))
             : coerce(Ctx.make<hir::CopyExpr>(MakePlace(), LHS->Loc), P0);
-    auto *Call = Ctx.make<hir::CallExpr>(
-        function(Op),
-        std::vector<hir::Expr *>{
-            First, lowerArg(A->RHS, Ctx.substitute(Op->Params[1]->Ty, Map))},
-        Ctx.substitute(Op->Ty->getResult(), Map), Loc);
-    Call->InUnsafe = UnsafeDepth != 0;
-    Call->TypeArgs = A->OpTypeArgs;
-    auto *AS =
-        Ctx.make<hir::AssignStmt>(MakePlace(), Call, false, BinaryOp::Add, Loc);
+    auto *AS = Ctx.make<hir::AssignStmt>(MakePlace(), MakeCall(First), false,
+                                         BinaryOp::Add, Loc);
     AS->Reduce = A->Reduce;
-    Stmts.push_back(AS);
-    if (Stmts.size() == 1)
-      return Stmts[0];
-    return Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc);
+    return Finish(AS);
   }
 
   hir::Expr *coerce(hir::Expr *E, Type *To) {
@@ -1003,11 +1031,8 @@ class Lowering {
             ? A->LHS->Ty
             : Ctx.getViewOf(Elem, /*Mut=*/true, RankTy, ViewLayout::ColMajor);
     hir::Local *Dst = makeTemp("dst", DstTy);
-    if (!Made)
-      Stmts.push_back(
-          Ctx.make<hir::LetStmt>(Dst, lowerView(A->LHS, DstTy), Loc));
-
-    // The operands, in the order of the source.
+    // The operands, in the order of the source: the right-hand side is
+    // evaluated before the left-hand side is located (D39).
     std::map<const Expr *, hir::Local *> Operands;
     std::vector<hir::Local *> Arrays;
     std::function<void(const Expr *)> Collect = [&](const Expr *E) {
@@ -1067,6 +1092,9 @@ class Lowering {
           Ctx.make<hir::LetStmt>(Mask, lowerView(A->Mask, Ty), A->Mask->Loc));
       Arrays.push_back(Mask);
     }
+    if (!Made)
+      Stmts.push_back(
+          Ctx.make<hir::LetStmt>(Dst, lowerView(A->LHS, DstTy), Loc));
     // What a node of the right-hand side gives for an element.
     auto TypeOf = [&](const Expr *E) -> Type * {
       return Made && !Reduce && E == A->RHS ? Elem : E->Ty;
@@ -1802,8 +1830,11 @@ class Lowering {
           return lowerArrayAssign(A, Loc);
         if (A->OpTarget)
           return lowerOperatorAssign(A, Loc);
+        // The value first (D39): what it puts ahead of the statement
+        // comes before what the place puts there.
+        hir::Expr *Value = lowerValue(A->RHS);
         hir::Expr *Place = lowerPlace(A->LHS);
-        hir::Expr *Value = coerce(lowerValue(A->RHS), Place->Ty);
+        Value = coerce(Value, Place->Ty);
         auto *AS =
             Ctx.make<hir::AssignStmt>(Place, Value, A->HasOp, A->Op, Loc);
         AS->Checked = Opts.Checks && A->HasOp && isCheckedOp(A->Op, Place->Ty);

@@ -234,6 +234,8 @@ const char *const Usage =
     "                      that its reference parameters do not overlap\n"
     "  -fno-assert         remove the calls to assert\n"
     "  -g                  emit debug information (source lines)\n"
+    "  -fcore-dump         a panic leaves a core dump, where the system\n"
+    "                      writes them (default: a panic leaves none)\n"
     "  -fno-noalias        do not tell LLVM that reference parameters do\n"
     "                      not alias\n"
     "  --verify            check diagnostics against 'expected-error'\n"
@@ -303,6 +305,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
     } else if (A.consume_front("-fthreads-min=")) {
       if (A.getAsInteger(10, O.CG.ThreadsMin) || O.CG.ThreadsMin == 0)
         return Fail("-fthreads-min= takes a positive number");
+    } else if (A == "-fcore-dump" || A == "-fno-core-dump") {
+      O.CG.CoreDump = A == "-fcore-dump";
     } else if (A == "-fno-noalias") {
       O.CG.NoAlias = false;
     } else if (A == "-fchecks" || A == "-fno-checks") {
@@ -1428,7 +1432,7 @@ public:
        << O.Prelude << O.WarnTemporary << O.WarnArrayCopy << O.Lower.Checks
        << O.Lower.CheckAlias << O.Lower.Asserts << O.CG.FPContract
        << O.CG.DebugInfo << O.CG.NoAlias << O.CG.Threads << O.CG.UnrollAndJam
-       << ' ' << O.CG.ThreadsMin << '\n';
+       << O.CG.CoreDump << ' ' << O.CG.ThreadsMin << '\n';
   }
 
   int run() {

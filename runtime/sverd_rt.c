@@ -8,13 +8,17 @@
 #include <sys/prctl.h>
 #endif
 
+/* `-fcore-dump`: the module of `main` defines this variable as 1. */
+__attribute__((weak)) int sverd_core_dump = 0;
+
 /* A panic has said what is wrong and where: the process stops by `abort`,
- * without a core dump, which on a machine that hands them to a crash
- * reporter takes seconds per panic. */
+ * without a core dump unless `-fcore-dump` asks for one: on a machine that
+ * hands them to a crash reporter, a dump takes seconds per panic. */
 static _Noreturn void die(void) {
   fflush(stderr);
 #ifdef __linux__
-  prctl(PR_SET_DUMPABLE, 0);
+  if (!sverd_core_dump)
+    prctl(PR_SET_DUMPABLE, 0);
 #endif
   abort();
 }

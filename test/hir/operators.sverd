@@ -36,8 +36,16 @@ pub fn f(a: V, buf: &mut Buf, i: isize) -> f64 {
     buf[i + 1] += a;
 // The same on a place that is not a variable evaluates the place once.
 // CHECK-NEXT: {
-// CHECK-NEXT:   let lhs: &mut V = &mut (*_Sv9operatorsOixM3Bufz(copy buf, (copy i + 1isize)));
-// CHECK-NEXT:   (*copy lhs) = _Sv9operatorsOpl1V1V(copy (*copy lhs), copy a);
+// CHECK-NEXT:   let [[L:lhs#[0-9]+]]: &mut V = &mut (*_Sv9operatorsOixM3Bufz(copy buf, (copy i + 1isize)));
+// CHECK-NEXT:   (*copy [[L]]) = _Sv9operatorsOpl1V1V(copy (*copy [[L]]), copy a);
+// CHECK-NEXT: }
+    buf[i + 1] += s;
+// The value is evaluated before the place (D39): a variable that can
+// change is read ahead.
+// CHECK-NEXT: {
+// CHECK-NEXT:   let rhs: V = copy s;
+// CHECK-NEXT:   let [[L:lhs#[0-9]+]]: &mut V = &mut (*_Sv9operatorsOixM3Bufz(copy buf, (copy i + 1isize)));
+// CHECK-NEXT:   (*copy [[L]]) = _Sv9operatorsOpl1V1V(copy (*copy [[L]]), copy rhs);
 // CHECK-NEXT: }
     buf[0].x = 1.0;
 // CHECK-NEXT: (*_Sv9operatorsOixM3Bufz(copy buf, 0isize)).x = 1f64;

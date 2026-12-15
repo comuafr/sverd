@@ -2016,9 +2016,10 @@ class CodeGenFunction {
       storeScalar(V, emitPlace(S->Place), T);
       return;
     }
-    // `place op= value`: the place is evaluated once.
-    Address Place = emitPlace(S->Place);
+    // `place op= value`: the value first, as for `=` (D39), then the
+    // place, evaluated once.
     llvm::Value *R = emitScalar(S->Value);
+    Address Place = emitPlace(S->Place);
     llvm::Value *L = loadScalar(Place, T);
     storeScalar(Reduced(S->Op, L, R, S->Checked, S->Loc), Place, T);
   }
@@ -2854,6 +2855,16 @@ std::unique_ptr<llvm::Module> sverd::generateLLVM(const hir::Module &M,
   for (const hir::Function *F : M.Functions)
     if (F->Body)
       CodeGenFunction(CGM, *F).run();
+  // `-fcore-dump`: the module of `main` tells the runtime, whose own
+  // definition of this variable is weak.
+  if (Options.CoreDump)
+    if (llvm::Function *Main = CGM.Mod->getFunction("main");
+        Main && !Main->isDeclaration())
+      new llvm::GlobalVariable(
+          *CGM.Mod, llvm::Type::getInt32Ty(Context),
+          /*isConstant=*/false, llvm::GlobalValue::ExternalLinkage,
+          llvm::ConstantInt::get(llvm::Type::getInt32Ty(Context), 1),
+          "sverd_core_dump");
   if (CGM.DIB)
     CGM.DIB->finalize();
   return std::move(CGM.Mod);

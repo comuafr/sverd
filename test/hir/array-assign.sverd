@@ -22,9 +22,9 @@ pub fn through(x: View<mut f64, 1>, n: isize) {
 }
 
 // CHECK-LABEL: 5fused
-// CHECK: let dst: View<mut f64, 1> = copy c;
-// CHECK-NEXT: let [[A:src#[0-9]+]]: View<f64, 1> = copy a;
+// CHECK: let [[A:src#[0-9]+]]: View<f64, 1> = copy a;
 // CHECK-NEXT: let [[B:src#[0-9]+]]: View<f64, 1> = copy b;
+// CHECK-NEXT: let dst: View<mut f64, 1> = copy c;
 // CHECK-NEXT: for i in 0isize..extent(copy dst, 0isize) step 1isize {
 // CHECK-NEXT: (copy dst)[copy i] = (copy (copy [[A]])[copy i] + (2f64 * copy (copy [[B]])[copy i]));
 // CHECK-NEXT: }

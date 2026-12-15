@@ -10,11 +10,12 @@ fn f(a: View<mut f64, 1>, k: i32) -> Option<i32> {
   a[say(1) as isize] = try opt(k) as f64;
   a[say(1) as isize] += (say(2) + try opt(k)) as f64;
   let n = max(say(1), try opt(k));
+  a[try opt(k) as isize] = say(1) as f64;
+  a[try opt(k) as isize] += say(1) as f64;
   while try opt(k) > 0 { break; }
   for i in 0..try opt(k) as isize step try opt(1) as isize {}
   a = a * (say(2) as f64) + (try opt(k) as f64); // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
   a = a > 0.0 ? (try opt(k) as f64) : a; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
-  a[try opt(k) as isize] = say(1) as f64; // expected-error {{a 'try' after an expression that is evaluated before it is not supported yet: bind its value with 'let' ahead of this statement}}
   for j in 0..3, i in 0..try opt(k) as isize {} // expected-error {{'try' in the range of an inner index of a 'for' is not supported yet: the range is evaluated at each turn of the loops around it}}
   return Option::Some(0);
 }

@@ -15,7 +15,7 @@
 // CHECK: drop1 drop100 -> ok 101
 // CHECK: drop50 drop100 -> ok 150
 // CHECK: drop100 -> err 7
-// CHECK: 1 g1 g1 2 0 4 g1 6 g1 g1 -> ok 58
+// CHECK: 1 g1 g1 2 4 g1 0 6 g1 g1 -> ok 58
 // CHECK: 1 g-3 -> err 3
 // CHECK: g3 g2 g1 g0 g3 g1 -> ok 7
 // CHECK: g-5 -> err 5

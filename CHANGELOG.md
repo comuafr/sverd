@@ -2092,3 +2092,20 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Restent refusés : `try` après un opérande d'une expression de tableaux ou dans un choix par élément ; `a[try i()] = f()` (le membre droit d'une affectation simple est évalué avant l'indice, le `try` passerait devant) ; les bornes d'un indice interne d'un `for` ; un `let v = c ? a[(try f())..] : b` dont la valeur est une vue (pris pour une expression de tableaux).
 - Constaté au passage, non changé : `a[i()] = f()` évalue `f()` avant `i()`, alors que `a[i()] += f()` évalue `i()` d'abord.
+
+### Tour 121 : un seul ordre d'évaluation pour l'affectation ; `-fcore-dump`
+
+**Demandé** : il faut un seul ordre d'évaluation entre `a[i()] = f()` et `a[i()] += f()` ; il faut une option pour générer le core dump ; expliquer la question du bras `_` de `match R` (pas comprise) et pourquoi une réduction `min` à côté d'une autre n'est pas vectorisée (point 36).
+
+**Fait** :
+- Ordre unique, celui de D39 : la valeur d'une affectation est évaluée avant que son membre gauche soit situé. Changés pour s'y conformer : `a[i] op= v` (CodeGen), `op=` par un opérateur du programme (la valeur dans une variable devant, sauf littéral ou variable non modifiable), affectation de tableaux (les opérandes du membre droit avant les bornes du membre gauche). L'interpréteur des constantes faisait déjà ainsi : il différait donc du code généré pour `op=`.
+- `try` dans un indice du membre gauche (`a[try i()] = f()`, `a[try i()] += f()`) n'est plus refusé.
+- `-fcore-dump` (et `-fno-core-dump`) : un panic laisse un core dump ; sans l'option, rien ne change. Dans l'aide, et dans la clé de `--build-dir`.
+- Plan : D39 complété, §3.12, §6, §13 point 60 ; CLAUDE.md.
+- Tests : `test/exec/assign-order.sverd`, `test/exec/try-assign-index.sverd`, `test/driver/cli-core-dump.sverd`, torture `execute/assign-order`, `execute/try-assign-index` ; adaptés à l'ordre : `test/exec/try-lazy.sverd`, `test/hir/array-assign.sverd`, `test/hir/operators.sverd`, `test/sema/try-order.sverd`.
+
+**Écarts** :
+- L'auteur a demandé un seul ordre sans dire lequel : j'ai pris celui que D39 écrivait déjà (la valeur d'abord, comme C++17), plutôt que de gauche à droite. D39 reste PROPOSITION.
+- Le sens d'un programme existant change si l'indice et la valeur d'un `op=`, ou les bornes et les opérandes d'une affectation de tableaux, ont des effets l'un sur l'autre.
+- `-fcore-dump` n'a pas de test qui constate le fichier (il dépend du réglage du système) : le test vérifie le symbole émis et le panic ; le core dump lui-même a été constaté à la main (« Aborted (core dumped) »).
+- Aucun code pour le bras `_` ni pour le point 36 : expliqués seulement.

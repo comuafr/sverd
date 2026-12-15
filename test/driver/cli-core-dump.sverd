@@ -1,0 +1,14 @@
+// `-fcore-dump`: the module of `main` tells the runtime to let a panic
+// leave a core dump; without it nothing is said.
+// RUN: %sverdc --emit-llvm -fcore-dump %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm %s | %FileCheck %s --check-prefix=NONE
+// RUN: %sverdc --emit-llvm -fcore-dump -fno-core-dump %s | %FileCheck %s --check-prefix=NONE
+// RUN: %sverdc -fcore-dump %s -o %t && %not --crash %t 2>&1 | %FileCheck %s --check-prefix=PANIC
+// RUN: %sverdc --help | %FileCheck %s --check-prefix=HELP
+
+// CHECK: @sverd_core_dump = {{.*}}global i32 1
+// NONE-NOT: sverd_core_dump
+// PANIC: cli-core-dump.sverd:[[#]]:[[#]]: panic: boom
+// HELP: -fcore-dump
+
+fn main() -> i32 { panic("boom"); return 0; }

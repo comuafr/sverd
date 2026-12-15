@@ -22,6 +22,9 @@ struct CodeGenOptions {
   /// `-g`: line tables, so that a debugger or a profiler finds the source
   /// (plan §6.5). Types and variables come in M2.
   bool DebugInfo = false;
+  /// `-fcore-dump`: a panic leaves a core dump, where the system writes
+  /// them. Without it the runtime asks for none.
+  bool CoreDump = false;
   /// `-fthreads` (plan §3.13, D49): the iterations of a `parallel for` are
   /// shared out between threads by the OpenMP runtime.
   bool Threads = false;
