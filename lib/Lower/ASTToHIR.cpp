@@ -783,9 +783,23 @@ class Lowering {
       return Ctx.make<hir::IntLitExpr>(ASTContext::layoutOf(Q->Of).Size, E->Ty,
                                        Loc);
     }
-    case Expr::EK_StringLit:
-      return Ctx.make<hir::StringLitExpr>(cast<StringLitExpr>(E)->Value, E->Ty,
+    case Expr::EK_StringLit: {
+      llvm::StringRef Text = cast<StringLitExpr>(E)->Value;
+      Type *CStr = Ctx.getPointer(Ctx.getU8(), /*Mut=*/false);
+      hir::Expr *Chars = Ctx.make<hir::StringLitExpr>(Text, CStr, Loc);
+      if (E->Ty == CStr)
+        return Chars;
+      // A `str` (D82): the view of its bytes, without the zero that ends
+      // them, in the struct of the prelude.
+      auto *S = cast<StructType>(E->Ty);
+      Type *Bytes = S->getDecl()->Fields[0]->Ty;
+      hir::Expr *Len =
+          Ctx.make<hir::IntLitExpr>(Text.size(), Ctx.getISize(), Loc);
+      hir::Expr *View = Ctx.make<hir::ViewFromRawExpr>(
+          Chars, std::vector<hir::Expr *>{Len}, /*Checked=*/false, Bytes, Loc);
+      return Ctx.make<hir::StructLitExpr>(std::vector<hir::Expr *>{View}, E->Ty,
                                           Loc);
+    }
     case Expr::EK_Paren:
       return lowerValue(cast<ParenExpr>(E)->Sub);
     case Expr::EK_Try:
@@ -2193,6 +2207,8 @@ public:
       bool IsMain = FD->Name == "main" && !FD->IsExternC && !FD->ImplOf;
       F->PreludeWitness =
           FD->Loc.isPrelude() && FD->ConceptImpl && !FD->isGeneric();
+      F->PreludeFn = FD->Loc.isPrelude() && FD->Body && !FD->ConceptImpl &&
+                     !FD->isGeneric() && !FD->IsDestructor;
       if (!FD->ExportName.empty())
         F->Symbol = FD->ExportName.str();
       else if (FD->IsFortran)
@@ -2211,6 +2227,9 @@ public:
         F->Link = hir::Linkage::Available;
       // Written again by every compilation that imports the header.
       if (FD->IsCWrapper)
+        F->Link = hir::Linkage::LinkOnce;
+      // A function of the prelude is in every object that uses it.
+      if (FD->Loc.isPrelude() && FD->Body && !IsMain)
         F->Link = hir::Linkage::LinkOnce;
       // What the compilation of its module found it to do.
       if (FD->IsImported && FD->FxText.size() == 5) {

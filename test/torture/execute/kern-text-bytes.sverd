@@ -27,7 +27,7 @@ fn pal(a: View<u8, 1>) -> bool {
   return true;
 }
 fn main() -> i32 {
-  let t = "the  quick brown fox   jumps";
+  let t: *u8 = "the  quick brown fox   jumps";
   let n: isize = 28;
   let mut a = Array::<u8, 1>::new(n);
   load(a, t, n);
@@ -36,7 +36,7 @@ fn main() -> i32 {
   b = a;
   upper(b);
   if b[0] != 84 || b[3] != 32 || b[n - 1] != 83 { return 2; }
-  let r = "aaabccddddddddde";
+  let r: *u8 = "aaabccddddddddde";
   let mut x = Array::<u8, 1>::new(16);
   load(x, r, 16);
   let mut enc = Array::<u8, 1>::new(32);
@@ -45,7 +45,7 @@ fn main() -> i32 {
   let mut dec = Array::<u8, 1>::new(16);
   if unrle(enc[0..m], dec) != 16 { return 4; }
   for i in 0..16 { if dec[i] != x[i] { return 5; } }
-  let p = "abcdcba";
+  let p: *u8 = "abcdcba";
   let mut q = Array::<u8, 1>::new(7);
   load(q, p, 7);
   if !pal(q) || pal(q[0..6]) || !pal(q[1..6]) || !pal(q[3..4]) || !pal(q[3..3]) { return 6; }

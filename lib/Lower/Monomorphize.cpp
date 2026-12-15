@@ -115,6 +115,7 @@ class Cloner {
         Callee = Resolve(Callee, TypeArgs, C->Loc);
         TypeArgs.clear();
       }
+      calls(Callee);
       auto *N = Ctx.make<hir::CallExpr>(Callee, std::move(Args), Ty, C->Loc);
       N->InUnsafe = C->InUnsafe;
       N->TypeArgs = std::move(TypeArgs);
@@ -331,6 +332,7 @@ class Cloner {
         Callee = Resolve(Callee, TypeArgs, Loc);
         TypeArgs.clear();
       }
+      calls(Callee);
       auto *N =
           Ctx.make<hir::CallExpr>(Callee, exprs(C->Args), ty(E->Ty, Loc), Loc);
       N->InUnsafe = C->InUnsafe;
@@ -356,6 +358,7 @@ class Cloner {
         Fn = Resolve(Fn, TypeArgs, Loc);
         TypeArgs.clear();
       }
+      calls(Fn);
       auto *N = Ctx.make<hir::FnAddrExpr>(Fn, ty(E->Ty, Loc), Loc);
       N->TypeArgs = std::move(TypeArgs);
       return N;
@@ -683,7 +686,16 @@ public:
 
   /// Gives \p To the locals and the body of \p From, which may be \p To
   /// itself.
+  /// The function being written, and what it calls of the prelude.
+  hir::Function *Into = nullptr;
+  void calls(hir::Function *Callee) {
+    if (Into && Callee && (Callee->PreludeFn || Callee->PreludeWitness))
+      Into->PreludeCalls.push_back(Callee);
+  }
+
   void run(const hir::Function &From, hir::Function &To) {
+    Into = &To;
+    To.PreludeCalls.clear();
     std::vector<hir::Local *> NewLocals, NewParams;
     for (const hir::Local *L : From.Locals) {
       auto *N = Ctx.make<hir::Local>(*L);
@@ -874,9 +886,26 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
     }
   }
   // What the prelude gives the builtin types and no instance called.
-  llvm::erase_if(Concrete, [](const hir::Function *F) {
-    return F->PreludeWitness && !F->Used;
-  });
+  // And the functions of the prelude that nothing kept calls.
+  {
+    std::vector<hir::Function *> Todo;
+    std::set<const hir::Function *> Kept;
+    for (hir::Function *F : Concrete)
+      if (F->PreludeFn ? false : !F->PreludeWitness || F->Used)
+        if (Kept.insert(F).second)
+          Todo.push_back(F);
+    while (!Todo.empty()) {
+      hir::Function *F = Todo.back();
+      Todo.pop_back();
+      for (hir::Function *C : F->PreludeCalls)
+        if (C->PreludeFn && Kept.insert(C).second)
+          Todo.push_back(C);
+    }
+    llvm::erase_if(Concrete, [&](const hir::Function *F) {
+      return (F->PreludeWitness && !F->Used) ||
+             (F->PreludeFn && !Kept.count(F));
+    });
+  }
   M.Functions = std::move(Concrete);
   return Diags.getNumErrors() == Before;
 }

@@ -850,6 +850,11 @@ public:
   /// when an instance calls it as a witness (`Used`, set by the
   /// monomorphisation).
   bool PreludeWitness = false;
+  /// A function of the prelude that is not generic (`len` of a `str`):
+  /// kept only when something that is kept calls it. `PreludeCalls` are
+  /// those this function calls, noted by the monomorphisation.
+  bool PreludeFn = false;
+  std::vector<Function *> PreludeCalls;
   /// A generic function of the prelude that panics (`unwrap`): each call
   /// has its own instance, whose panic is located at the call.
   bool PanicsAtCaller = false;

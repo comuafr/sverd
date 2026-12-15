@@ -1,0 +1,27 @@
+// `str` (D81, D82): its bytes are its own, and it is not the `char *` of C.
+// RUN: %sverdc --verify %s
+
+extern "C" {
+    fn puts(s: *u8) -> i32;
+    fn printf(fmt: *u8, ...) -> i32;
+    fn memcmp(a: *void, b: *void, n: usize) -> i32;
+}
+struct Shape { w: f64 }
+fn take(s: str) -> isize { return s.len(); }
+fn main() -> i32 {
+  let s = "abc";
+  let p: *u8 = "abc";
+  let n = s.v.len(); // expected-error {{the field 'v' of struct 'str' is private to the standard library}}
+  let f = str { v: s.bytes() }; // expected-error {{the field 'v' of struct 'str' is private to the standard library}}
+  let a = Shape { w: 1.0 };
+  let e = a == a; // expected-error {{operator '==' is not defined for 'Shape' and 'Shape'}}
+  let k = take(p); // expected-error {{expected 'str', found '*u8'}}
+  let b = s == "abc" && "x" != s;
+  unsafe {
+    puts(s); // expected-error {{expected '*u8', found 'str'}}
+    printf("%s", s); // expected-error {{cannot pass 'str' to a variadic function; cast it to a 32-bit or 64-bit type}}
+    printf("%s %s", "lit", n > 0 ? "yes" : "no");
+    let c = memcmp("ab" as *void, "ab" as *void, 2);
+  }
+  return 0;
+}

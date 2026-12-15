@@ -2277,3 +2277,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Tests : `test/exec|sema|hir/ptr-read-write.sverd`, torture `execute/ptr-read-write` (une `List<T>` générique d'éléments à destructeur, chaque valeur détruite une fois).
 
 **Écarts** : D80 n'a pas été demandée à l'auteur : c'est un prérequis trouvé en sondant, noté « à confirmer » au point 61.
+
+### Tour 136 : M5b, morceau 2 : `str` et le littéral chaîne (D81, D82)
+
+**Demandé** : suite du jalon IO, en autonomie.
+
+**Fait** :
+- `str`, struct du prélude à champ privé (une vue d'octets), avec `len`, `is_empty`, `bytes`, `==` et `!=`. Un champ sans `pub` d'un struct du prélude est invisible du programme (`Sema::fieldHidden`), en lecture comme dans un littéral de struct.
+- Le littéral chaîne est une classe de littéral de plus (`LitClass::Str`) : un `str` par défaut, un `*u8` terminé par un zéro devant un paramètre `*u8`, en argument variadique de C (aussi `c ? "a" : "b"`) et sous un cast vers un pointeur.
+- La partie nouvelle du prélude est dans `lib/Driver/Std.inc`. Une fonction du prélude qui n'est pas générique n'est gardée que si quelque chose de gardé l'appelle (`hir::Function::PreludeFn`, `PreludeCalls`), et a le linkage `LinkOnce`.
+- Quand seuls des opérateurs du prélude portent le nom, un opérateur qui ne convient pas reste « is not defined for ».
+- Tests : `test/exec|sema/str-literal.sverd`, torture `execute/str-literal`. Adaptés : `test/sema/extern-fortran.sverd`, torture `execute/kern-text-bytes` (`let s: *u8 = "..."` là où la variable va à C), `reject/ice-fbodytype` (message).
+
+**Écarts** : changement visible pour du code existant : `let s = "abc";` est maintenant un `str`, plus un `*u8` ; trois tests ont dû l'écrire. `from_utf8` et les autres fonctions de `str` viennent avec `String`.

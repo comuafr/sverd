@@ -184,7 +184,9 @@ impl ConstZero<u16> for u16 { [[pure]] const fn zero() -> u16 { return 0; } }
 impl ConstZero<u32> for u32 { [[pure]] const fn zero() -> u32 { return 0; } }
 impl ConstZero<u64> for u64 { [[pure]] const fn zero() -> u64 { return 0; } }
 impl ConstZero<usize> for usize { [[pure]] const fn zero() -> usize { return 0; } }
-)sverd";
+)sverd"
+#include "Std.inc"
+    ;
 
 const char *const Usage =
     "usage: sverdc [options] <file.sverd>\n"

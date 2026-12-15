@@ -1,0 +1,21 @@
+// A string literal is a `str` (plan §3.3, D81, D82): its bytes, compared
+// with `==`; and a `*u8` that ends with a zero where C expects one.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// RUN: rm -rf %t.d && %sverdc -O2 --build-dir %t.d %s -o %t.sep && %t.sep | %FileCheck %s
+// CHECK: 6 2 3 lit 1 1
+// CHECK-NEXT: raw
+// CHECK-NEXT: direct
+// CHECK-NEXT: 195
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn puts(s: *u8) -> i32; }
+fn show(s: str) -> isize { return s.len(); }
+fn id<T>(x: T) -> T { return x; }
+fn main() -> i32 {
+  let s = "héllo";
+  let p: *u8 = "raw";
+  let t = id("abc");
+  unsafe { printf("%ld %ld %ld %s %d %d\n", s.len(), show("xy"), t.len(), "lit", (s == "héllo") as i32, (t != "abd") as i32); puts(p); puts("direct"); }
+  unsafe { printf("%d\n", s.bytes()[1] as i32); }
+  return 0;
+}

@@ -1,0 +1,12 @@
+// A string literal is a `str`, and a `*u8` for C.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; fn puts(s: *u8) -> i32; }
+fn show(s: str) -> isize { return s.len(); }
+fn id<T>(x: T) -> T { return x; }
+fn main() -> i32 {
+  let s = "héllo";
+  let p: *u8 = "raw";
+  let t = id("abc");
+  unsafe { printf("%ld %ld %ld %s %d %d\n", s.len(), show("xy"), t.len(), "lit", (s == "héllo") as i32, (t != "abd") as i32); puts(p); puts("direct"); }
+  unsafe { printf("%d\n", s.bytes()[1] as i32); }
+  return 0;
+}

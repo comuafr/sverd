@@ -62,6 +62,10 @@ public:
   }
 };
 
+/// What an unsuffixed literal is, its type being free to follow the
+/// context: a number, or a string (`str`, or `*u8` for C, D82).
+enum class LitClass { None, Int, Float, Str };
+
 class Sema {
   ASTContext &Ctx;
   DiagnosticEngine &Diags;
@@ -105,7 +109,7 @@ class Sema {
   /// `pub`.
   /// Whether the field \p F of \p S is one the current module cannot
   /// name: declared without `pub` in another module (plan §3.14).
-  bool fieldHidden(const StructDecl *S, const FieldDecl *F) const;
+  bool fieldHidden(const StructDecl *S, const FieldDecl *F, SourceLoc At) const;
   /// After an unknown name: says when a C header declares it in a way the
   /// language cannot express.
   void noteCSkipped(SourceLoc Loc, llvm::StringRef Name);
@@ -255,6 +259,14 @@ class Sema {
   /// The expression that is the statement being checked: `p.write(v)` is
   /// only that.
   const Expr *StmtExpr = nullptr;
+  /// `str` of the prelude (D81), the type of a string literal; and whether
+  /// what is being checked is the prelude itself, which sees its fields.
+  StructDecl *StrDecl = nullptr;
+  Type *StrTy = nullptr;
+  /// The type an unsuffixed literal has when nothing says another, and
+  /// whether it can be of the type \p T.
+  Type *literalDefault(LitClass C);
+  bool literalFits(LitClass C, Type *T);
   const AssignExpr *WhereAssign = nullptr;
   const Expr *WhereMask = nullptr;
   bool WhereNot = false;

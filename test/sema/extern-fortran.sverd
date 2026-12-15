@@ -17,7 +17,7 @@ extern "fortran" {
 fn main() -> i32 {
     let n = 2i32;
     let x = [1.0, 2.0];
-    let s = "No";
+    let s: *u8 = "No";
     let a = ddot(&n, &x[0] as *f64, &n, &x[0] as *f64, &n); // expected-error {{calling the extern function 'ddot' requires an 'unsafe' block}}
     unsafe {
         let b = lsame("N", "No");

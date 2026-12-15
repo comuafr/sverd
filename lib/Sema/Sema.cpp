@@ -87,9 +87,7 @@ std::optional<int64_t> Sema::evalConstInt(const Expr *E) {
   return std::nullopt;
 }
 
-namespace {
-enum class LitClass { None, Int, Float };
-}
+namespace {}
 
 /// Whether \p E is built only from unsuffixed literals, so that its type is
 /// free to follow the context.
@@ -99,12 +97,20 @@ static LitClass literalClass(const Expr *E) {
     return I->Suffix.empty() ? LitClass::Int : LitClass::None;
   if (const auto *F = dyn_cast<FloatLitExpr>(E))
     return F->Suffix.empty() ? LitClass::Float : LitClass::None;
+  // A string literal is a `str`, or a `*u8` for C (D82).
+  if (isa<StringLitExpr>(E))
+    return LitClass::Str;
+  // An operation on literals is a number: a string is alone.
+  auto Number = [](LitClass C) {
+    return C == LitClass::Str ? LitClass::None : C;
+  };
   if (const auto *U = dyn_cast<UnaryExpr>(E))
-    return U->Op == UnaryOp::Not ? LitClass::None : literalClass(U->Sub);
+    return U->Op == UnaryOp::Not ? LitClass::None
+                                 : Number(literalClass(U->Sub));
   if (const auto *B = dyn_cast<BinaryExpr>(E)) {
     if (isComparison(B->Op) || isLogical(B->Op))
       return LitClass::None;
-    LitClass L = literalClass(B->LHS);
+    LitClass L = Number(literalClass(B->LHS));
     return L == literalClass(B->RHS) ? L : LitClass::None;
   }
   return LitClass::None;
@@ -700,6 +706,8 @@ void Sema::declareEnums(TranslationUnit &TU) {
 void Sema::declareStructs(TranslationUnit &TU) {
   for (StructDecl *S : TU.Structs) {
     ModuleScope InModule(*this, S->Module);
+    if (S->Loc.isPrelude() && S->Name == "str" && !S->isGeneric())
+      StrDecl = S;
     if (Ctx.lookupBuiltin(S->Name) || S->Name == "Array" || S->Name == "View") {
       Diags.error(S->Loc, "'" + S->Name + "' is a builtin type");
       continue;
@@ -722,6 +730,8 @@ void Sema::declareStructs(TranslationUnit &TU) {
       continue;
     }
     S->Ty = Ctx.make<StructType>(S);
+    if (S == StrDecl)
+      StrTy = S->Ty;
     if (!S->isGeneric()) {
       if (!S->Where.empty())
         Diags.error(S->Where[0].Loc,
@@ -1740,8 +1750,34 @@ void Sema::noteCSkipped(SourceLoc Loc, llvm::StringRef Name) {
                         It->second + ", which is not supported yet");
 }
 
-bool Sema::fieldHidden(const StructDecl *S, const FieldDecl *F) const {
+/// Where the fields of \p S without `pub` are visible, for a diagnostic.
+static std::string privateTo(const StructDecl *S) {
+  const ModuleInfo *M = S->origin()->Module;
+  return M ? "module '" + M->Name.str() + "'" : "the standard library";
+}
+
+Type *Sema::literalDefault(LitClass C) {
+  return C == LitClass::Int     ? Ctx.getISize()
+         : C == LitClass::Float ? Ctx.getF64()
+         : StrTy                ? StrTy
+                                : Ctx.getPointer(Ctx.getU8(), false);
+}
+
+bool Sema::literalFits(LitClass C, Type *T) {
+  if (C == LitClass::Int)
+    return T->isInteger();
+  if (C == LitClass::Float)
+    return T->isFloat();
+  return T == StrTy || T == Ctx.getPointer(Ctx.getU8(), false);
+}
+
+bool Sema::fieldHidden(const StructDecl *S, const FieldDecl *F,
+                       SourceLoc At) const {
   const ModuleInfo *Home = S->origin()->Module;
+  // What a struct of the prelude keeps to itself (`str`, `String`): the
+  // program reads it through its functions only.
+  if (S->origin()->Loc.isPrelude())
+    return !F->IsPub && !At.isPrelude();
   return MultiModule && CurModule && Home && Home != CurModule && !F->IsPub;
 }
 
@@ -4498,7 +4534,7 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
                                    : ": none of its concepts requires it"));
         return Ctx.getError();
       }
-  if (Candidates.empty()) {
+  auto NotDefined = [&]() -> Type * {
     if (!Diagnose)
       return nullptr;
     std::string Types;
@@ -4507,7 +4543,14 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
                quote(Args[I]->Ty ? Args[I]->Ty : check(Args[I], nullptr));
     Diags.error(Loc, "operator '" + Op + "' is not defined for " + Types);
     return Ctx.getError();
-  }
+  };
+  if (Candidates.empty())
+    return NotDefined();
+  // The operators of the prelude (`==` of two `str`) are not those of the
+  // program: when none fits, the operator is not defined, as without them.
+  bool OnlyPrelude = llvm::all_of(Candidates, [](const FunctionDecl *F) {
+    return F->Loc.isPrelude() && !F->SlotConcept;
+  });
   // A function that is not generic first, as for a call (plan §3.7).
   std::vector<FunctionDecl *> Plain, Generic;
   for (FunctionDecl *F : Candidates)
@@ -4515,11 +4558,13 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
   if (!Plain.empty() || Generic.empty()) {
     unsigned Before = Diags.getNumErrors();
     Target = resolveOverload(Loc, Name, Plain, Args, /*AutoRef=*/true,
-                             Diagnose && Generic.empty());
+                             Diagnose && Generic.empty() && !OnlyPrelude);
     if (Target) {
       requireConstCallee(Loc, Target);
       return Target->Ty->getResult();
     }
+    if (Generic.empty() && OnlyPrelude && Diags.getNumErrors() == Before)
+      return NotDefined();
     if (Generic.empty() || Diags.getNumErrors() != Before)
       return Diagnose ? Ctx.getError() : nullptr;
   }
@@ -4576,18 +4621,15 @@ Type *Sema::checkOperator(SourceLoc Loc, llvm::StringRef Op,
       if (auto *TP = dyn_cast<TypeParamType>(F->Params[I]->Ty);
           TP && Classes[I] != LitClass::None &&
           llvm::is_contained(D.Params, TP) && !D.Bound[TP->getIndex()])
-        D.Bound[TP->getIndex()] =
-            Classes[I] == LitClass::Int ? Ctx.getISize() : Ctx.getF64();
+        D.Bound[TP->getIndex()] = literalDefault(Classes[I]);
     if (!Viable || llvm::is_contained(D.Bound, nullptr))
       continue;
     TypeMap Map = D.map();
     for (size_t I = 0; Viable && I != Args.size(); ++I) {
       Type *P = Ctx.substitute(F->Params[I]->Ty, Map);
       bool NeedsMut;
-      if (Classes[I] == LitClass::Int)
-        Viable = P->isInteger();
-      else if (Classes[I] == LitClass::Float)
-        Viable = P->isFloat();
+      if (Classes[I] != LitClass::None)
+        Viable = literalFits(Classes[I], P);
       else
         Viable = isCoercible(Args[I]->Ty, P) ||
                  canViewArg(Args[I], P, NeedsMut) || canAutoRef(Args[I], P);
@@ -4717,7 +4759,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
   case Expr::EK_BoolLit:
     return Ctx.getBool();
   case Expr::EK_StringLit:
-    return Ctx.getPointer(Ctx.getU8(), /*Mut=*/false);
+    // A `str`; a `*u8` that ends with a zero where C expects one (D82).
+    if (!StrTy || (Hint && Hint == Ctx.getPointer(Ctx.getU8(), false)))
+      return Ctx.getPointer(Ctx.getU8(), /*Mut=*/false);
+    return StrTy;
   case Expr::EK_Name: {
     auto *N = cast<NameExpr>(E);
     if (!N->TypeArgs.empty() && (lookupVar(N->Name) || Consts.count(N->Name))) {
@@ -4971,10 +5016,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
                               S->getDecl()->Name + "'");
       return Ctx.getError();
     }
-    if (fieldHidden(S->getDecl(), F->Field))
+    if (fieldHidden(S->getDecl(), F->Field, E->Loc))
       Diags.error(E->Loc, "the field '" + F->Name + "' of struct '" +
-                              S->getDecl()->Name + "' is private to module '" +
-                              S->getDecl()->origin()->Module->Name + "'");
+                              S->getDecl()->Name + "' is private to " +
+                              privateTo(S->getDecl()));
     return F->Field->Ty;
   }
   case Expr::EK_Cast: {
@@ -5550,7 +5595,11 @@ bool Sema::requireUnsafe(SourceLoc Loc, const Twine &What) {
 
 Type *Sema::checkCast(CastExpr *E) {
   Type *To = resolveType(E->To);
-  Type *From = check(E->Sub, nullptr);
+  // A string literal cast to a pointer is the `char *` of C (D82).
+  Type *From =
+      check(E->Sub, To->isPointer() && isa<StringLitExpr>(ignoreParens(E->Sub))
+                        ? Ctx.getPointer(Ctx.getU8(), false)
+                        : nullptr);
   if (To->isError() || From->isError())
     return To;
   if (From == To)
@@ -7967,11 +8016,9 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
         TP->getIndex() >= D.Params.size() || D.Params[TP->getIndex()] != TP ||
         D.Bound[TP->getIndex()])
       continue;
-    bool IsInt = Classes[I] == LitClass::Int;
     Type *H = FromHint.Bound[TP->getIndex()];
-    D.Bound[TP->getIndex()] = H && (IsInt ? H->isInteger() : H->isFloat()) ? H
-                              : IsInt ? Ctx.getISize()
-                                      : Ctx.getF64();
+    D.Bound[TP->getIndex()] =
+        H && literalFits(Classes[I], H) ? H : literalDefault(Classes[I]);
   }
   // What a callable takes and returns says the parameters its constraint
   // mentions: `where F: fn(&[N]f64) -> f64` and a lambda on `&[9]f64`.
@@ -8078,7 +8125,7 @@ bool Sema::deduce(CallExpr *E, llvm::StringRef Name, FunctionDecl *F,
       if (Diagnose)
         Ok &= expectArg(A, P);
       else
-        Ok &= Classes[I] == LitClass::Int ? P->isInteger() : P->isFloat();
+        Ok &= literalFits(Classes[I], P);
       continue;
     }
     bool NeedsMut = false;
@@ -8393,8 +8440,7 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
         auto *TP = dyn_cast_or_null<TypeParamType>(FD ? FD->Ty : nullptr);
         LitClass C = literalClass(F.Value);
         if (TP && C != LitClass::None && !D.Bound[TP->getIndex()])
-          D.Bound[TP->getIndex()] =
-              C == LitClass::Int ? Ctx.getISize() : Ctx.getF64();
+          D.Bound[TP->getIndex()] = literalDefault(C);
       }
       for (size_t I = 0; I != D.Params.size(); ++I)
         if (!D.Bound[I]) {
@@ -8425,10 +8471,9 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
       Diags.error(F.Loc, "field '" + F.Name + "' is initialized twice");
       check(F.Value, nullptr);
     } else {
-      if (fieldHidden(S, FD))
+      if (fieldHidden(S, FD, F.Loc))
         Diags.error(F.Loc, "the field '" + F.Name + "' of struct '" + L->Name +
-                               "' is private to module '" +
-                               S->origin()->Module->Name + "'");
+                               "' is private to " + privateTo(S));
       expectType(F.Value, FD->Ty);
     }
   }
@@ -8493,8 +8538,7 @@ EnumDecl *Sema::variantEnum(PathExpr *P, EnumDecl *G, unsigned Index,
       LitClass C = literalClass(Call->Args[I]);
       if (TP && C != LitClass::None && TP->getIndex() < Dd.Bound.size() &&
           Dd.Params[TP->getIndex()] == TP && !Dd.Bound[TP->getIndex()])
-        Dd.Bound[TP->getIndex()] =
-            C == LitClass::Int ? Ctx.getISize() : Ctx.getF64();
+        Dd.Bound[TP->getIndex()] = literalDefault(C);
     }
   }
   for (size_t I = 0; I != Dd.Params.size(); ++I)
@@ -8582,8 +8626,17 @@ bool Sema::checkArgs(CallExpr *E, FunctionDecl *F) {
       Ok &= expectArg(E->Args[I], F->Params[I]->Ty);
       continue;
     }
-    // Variadic part: C default promotions are not applied implicitly.
-    Type *T = check(E->Args[I], nullptr);
+    // Variadic part: C default promotions are not applied implicitly. A
+    // string literal is the `char *` of C there.
+    auto Literal = [](auto &&Self, const Expr *A) -> bool {
+      A = ignoreParens(A);
+      if (const auto *T = dyn_cast<TernaryExpr>(A))
+        return Self(Self, T->Then) && Self(Self, T->Else);
+      return isa<StringLitExpr>(A);
+    };
+    Type *T = check(E->Args[I], Literal(Literal, E->Args[I])
+                                    ? Ctx.getPointer(Ctx.getU8(), false)
+                                    : nullptr);
     auto *B = dyn_cast<BuiltinType>(T);
     bool Passable =
         T->isError() || T->isPointer() || T->isReference() ||
@@ -8708,6 +8761,9 @@ FunctionDecl *Sema::resolveOverload(SourceLoc Loc, llvm::StringRef Name,
       } else if (Classes[I] == LitClass::Float) {
         Viable = P->isFloat();
         Cost += P != Ctx.getF64();
+      } else if (Classes[I] == LitClass::Str) {
+        Viable = literalFits(LitClass::Str, P);
+        Cost += P != StrTy;
       } else if (isCoercible(Args[I]->Ty, P)) {
         // One for a dropped `mut`, one for a layout that is forgotten: the
         // overload that keeps more of the argument wins.
