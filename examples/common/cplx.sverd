@@ -1,0 +1,22 @@
+// Un nombre complexe en double précision, pour les exemples : le type
+// `complex<f64>` du plan n'est pas encore dans le compilateur. Même
+// disposition que `double _Complex` de C.
+module cplx;
+
+pub struct Complex { pub re: f64, pub im: f64 }
+
+pub fn complex(re: f64, im: f64) -> Complex { return Complex { re: re, im: im }; }
+
+pub fn operator+(a: Complex, b: Complex) -> Complex { return Complex { re: a.re + b.re, im: a.im + b.im }; }
+pub fn operator-(a: Complex, b: Complex) -> Complex { return Complex { re: a.re - b.re, im: a.im - b.im }; }
+pub fn operator*(a: Complex, b: Complex) -> Complex {
+    return Complex { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re };
+}
+pub fn operator*(k: f64, a: Complex) -> Complex { return Complex { re: k * a.re, im: k * a.im }; }
+
+/// Le carré du module.
+pub fn norm2(a: Complex) -> f64 { return a.re * a.re + a.im * a.im; }
+
+// Ce qu'il faut pour être un `Numeric` du prélude : `+` et `*` sont
+// ci-dessus, il manque le zéro.
+impl Zero<Complex> for Complex { fn zero() -> Complex { return Complex { re: 0.0, im: 0.0 }; } }

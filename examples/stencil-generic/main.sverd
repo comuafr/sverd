@@ -1,0 +1,118 @@
+// Stencil générique : une fonction, trois instances. Voir README.md.
+// REQUIRES: numpy, gfortran
+// RUN: rm -rf %t.d && mkdir %t.d && cd %t.d
+// RUN: %sverdc -O2 -I %S/../common %s -o %t.d/sverd && %t.d/sverd sverd | %FileCheck %s
+// RUN: %clang -O2 -ffp-contract=off -I%S/../common %S/ref.c -lm -o %t.d/c && %t.d/c c
+// RUN: %cxx -O2 -ffp-contract=off -I%S/../common %S/ref.cpp -o %t.d/cpp && %t.d/cpp cpp
+// RUN: %gfortran -O2 -ffp-contract=off -J%t.d %S/../common/npy.f90 %S/ref.f90 -o %t.d/f90 && %t.d/f90 f90
+// RUN: %python %S/../common/compare.py --rtol 1e-12 jacobi diffusion_re diffusion_im | %FileCheck %s --check-prefix=SAME
+// RUN: %python %S/../common/compare.py --rtol 1e-5 blur | %FileCheck %s --check-prefix=SAME32
+// CHECK: jacobi 91.883612 1.545659
+// CHECK-NEXT: blur 0.84544
+// CHECK-NEXT: diffusion 0.446814 -0.129045
+// SAME: jacobi: c cpp f90 agree with sverd
+// SAME: diffusion_re: c cpp f90 agree with sverd
+// SAME: diffusion_im: c cpp f90 agree with sverd
+// SAME32: blur: c cpp f90 agree with sverd
+
+import io;
+import cplx;
+
+// Applique à l'intérieur de `src` le stencil carré de rayon `R` et de poids
+// `w`, et range le résultat dans `dst` ; les bords, sur une largeur `R`,
+// ne sont pas touchés. `T` est n'importe quel type qui a un zéro, `+` et
+// `*` ; `R` est connu à la compilation, les boucles sur les poids aussi.
+fn apply<T, R: isize>(src: View<T, 2>, dst: View<mut T, 2>, w: &[2 * R + 1][2 * R + 1]T) where T: Numeric {
+    for j in R..src.extent(1) - R {
+        for i in R..src.extent(0) - R {
+            let mut acc = T::zero();
+            for dj in 0..2 * R + 1 {
+                for di in 0..2 * R + 1 {
+                    acc = acc + (*w)[dj][di] * src[i + di - R, j + dj - R];
+                }
+            }
+            dst[i, j] = acc;
+        }
+    }
+}
+
+// Fait `steps` pas en alternant deux tableaux ; le résultat est dans `a`.
+fn iterate<T, R: isize>(a: View<mut T, 2>, b: View<mut T, 2>, w: &[2 * R + 1][2 * R + 1]T, steps: isize) where T: Numeric {
+    for s in 0..steps {
+        apply::<T, R>(a, b, w);
+        a[R..a.extent(0) - R, R..a.extent(1) - R] = b[R..a.extent(0) - R, R..a.extent(1) - R];
+    }
+}
+
+// Jacobi pour l'équation de Laplace : bord gauche chaud, 200 pas.
+fn jacobi(prefix: str) -> Result<Unit, IoError> {
+    let nx = 48;
+    let ny = 40;
+    let mut a = Array::<f64, 2>::new(nx, ny);
+    let mut b = Array::<f64, 2>::new(nx, ny);
+    for j in 0..ny { a[0, j] = 100.0; b[0, j] = 100.0; }
+    let w: [3][3]f64 = [[0.0, 0.25, 0.0], [0.25, 0.0, 0.25], [0.0, 0.25, 0.0]];
+    iterate::<f64, 1>(a.view_mut(), b.view_mut(), &w, 200);
+    println($"jacobi {a[1, ny / 2]:F6} {a[nx / 2, ny / 2]:F6}");
+    return write_npy($"{prefix}_jacobi.npy", a.view());
+}
+
+// Flou binomial 5x5 en simple précision sur une image synthétique.
+fn blur(prefix: str) -> Result<Unit, IoError> {
+    let nx = 64;
+    let ny = 48;
+    let mut a = Array::<f32, 2>::new(nx, ny);
+    let mut b = Array::<f32, 2>::new(nx, ny);
+    for j in 0..ny { for i in 0..nx {
+        a[i, j] = ((i / 8 + j / 8) % 2) as f32 + 0.01f32 * i as f32;
+        b[i, j] = a[i, j];
+    } }
+    let c: [5]f32 = [1.0, 4.0, 6.0, 4.0, 1.0];
+    let mut w: [5][5]f32 = [[0.0; 5]; 5];
+    for dj in 0..5 { for di in 0..5 { w[dj][di] = c[dj] * c[di] / 256.0f32; } }
+    iterate::<f32, 2>(a.view_mut(), b.view_mut(), &w, 3);
+    println($"blur {a[nx / 2, ny / 2]:F5}");
+    return write_npy($"{prefix}_blur.npy", a.view());
+}
+
+// Diffusion à coefficient complexe : un `Complex` du programme dans la même
+// fonction.
+fn diffusion(prefix: str) -> Result<Unit, IoError> {
+    let nx = 40;
+    let ny = 40;
+    let mut a = Array::<Complex, 2>::new(nx, ny);
+    let mut b = Array::<Complex, 2>::new(nx, ny);
+    for j in 0..ny { for i in 0..nx {
+        let x = (i - nx / 2) as f64 / 4.0;
+        let y = (j - ny / 2) as f64 / 4.0;
+        let g = exp(-(x * x + y * y));
+        a[i, j] = complex(g * cos(2.0 * x), g * sin(2.0 * x));
+        b[i, j] = a[i, j];
+    } }
+    let k = complex(0.1, 0.05);
+    let o = complex(0.0, 0.0);
+    let center = complex(1.0, 0.0) - 4.0 * k;
+    let w: [3][3]Complex = [[o, k, o], [k, center, k], [o, k, o]];
+    iterate::<Complex, 1>(a.view_mut(), b.view_mut(), &w, 20);
+    let mut re = Array::<f64, 2>::new(nx, ny);
+    let mut im = Array::<f64, 2>::new(nx, ny);
+    for j in 0..ny { for i in 0..nx { re[i, j] = a[i, j].re; im[i, j] = a[i, j].im; } }
+    println($"diffusion {re[nx / 2, ny / 2]:F6} {im[nx / 2, ny / 2]:F6}");
+    try write_npy($"{prefix}_diffusion_re.npy", re.view());
+    return write_npy($"{prefix}_diffusion_im.npy", im.view());
+}
+
+fn run(prefix: str) -> Result<Unit, IoError> {
+    try jacobi(prefix);
+    try blur(prefix);
+    return diffusion(prefix);
+}
+
+fn main() -> i32 {
+    let given = args();
+    let prefix = given.len() > 1 ? given.get(1).as_str() : "sverd";
+    match run(prefix) {
+        Result::Ok(u) => { return 0; }
+        Result::Err(e) => { eprintln($"error: {e}"); return 1; }
+    }
+}

@@ -5,6 +5,7 @@ Des programmes complets en Sverd, chacun avec la même chose écrite en C, en C+
 | Répertoire | Programme |
 |---|---|
 | `montecarlo` | Prix d'une option asiatique par simulation de trajectoires |
+| `stencil-generic` | Un stencil générique sur le type et le rayon, instancié en `f64`, `f32` et complexes |
 
 ## Lancer
 

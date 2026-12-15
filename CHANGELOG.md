@@ -2420,3 +2420,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Étape `Examples` dans la CI ; ligne dans `CLAUDE.md`.
 
 **Écarts** : le plan annonçait `reduce(+:)` dans le Monte-Carlo ; la boucle est séquentielle, parce que chaque tirage dépend de l'état du générateur. Les exemples ne sont pas dans `check-sverd`, la CI les lance par une étape à part, pas encore exécutée. NumPy ne vient ici que de `SVERD_PYTHON`.
+
+### Tour 147 : exemples, étape 1 : stencil générique
+
+**Demandé** : suite du plan des exemples.
+
+**Fait** :
+- `examples/stencil-generic` : `apply<T, R: isize>` avec `T: Numeric` et un tableau de poids `[2 * R + 1][2 * R + 1]T`, instancié en Jacobi `f64`, flou `f32` et diffusion sur `Complex` ; références C (macro), C++ (template), Fortran (interface). Identique au bit près en `f64` et `f32`, à 2e-16 près sur les complexes.
+- `examples/common/cplx.sverd` : module `cplx`, un `Complex` avec ses opérateurs et son `impl Zero`.
+
+**Écarts** : `complex<f64>` du plan n'existe pas dans le compilateur, d'où le struct du programme. Le compilateur a tout accepté du premier coup : aucune lacune trouvée à cette étape.

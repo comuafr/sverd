@@ -48,13 +48,14 @@ def build_runtime(cc, work):
     return objects
 
 
-def run_one(sverdc, cc, runtime, program, work, index):
+def run_one(sverdc, cc, runtime, program, work, index, include):
     name = os.path.splitext(os.path.basename(program))[0]
     here = os.path.join(work, "%d-%s" % (index, name))
     os.makedirs(here)
     obj = os.path.join(here, "t.o")
     exe = os.path.join(here, "t")
-    r = subprocess.run([sverdc, "-O0", "-c", program, "-o", obj], capture_output=True, text=True)
+    dirs = [flag for d in include for flag in ("-I", d)]
+    r = subprocess.run([sverdc, "-O0", *dirs, "-c", program, "-o", obj], capture_output=True, text=True)
     if r.returncode != 0:
         return program, "does not compile", r.stderr
     r = subprocess.run([cc, *FLAGS, obj, *runtime, "-lm", "-o", exe], capture_output=True, text=True)
@@ -79,6 +80,8 @@ def main():
     parser.add_argument("--sverdc", default=os.path.join(ROOT, "build", "sverdc"))
     parser.add_argument("--cc")
     parser.add_argument("-j", type=int, default=os.cpu_count() or 1)
+    parser.add_argument("-I", dest="include", action="append", default=[],
+                        help="a directory of modules, passed to sverdc")
     parser.add_argument("programs", nargs="*")
     args = parser.parse_args()
     programs = args.programs or sorted(glob.glob(os.path.join(ROOT, "test", "torture", "execute", "*.sverd")))
@@ -87,7 +90,8 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         runtime = build_runtime(cc, work)
         with concurrent.futures.ThreadPoolExecutor(args.j) as pool:
-            jobs = [pool.submit(run_one, os.path.abspath(args.sverdc), cc, runtime, os.path.abspath(p), work, i)
+            jobs = [pool.submit(run_one, os.path.abspath(args.sverdc), cc, runtime, os.path.abspath(p), work, i,
+                                [os.path.abspath(d) for d in args.include])
                     for i, p in enumerate(programs)]
             for job in jobs:
                 program, why, output = job.result()
