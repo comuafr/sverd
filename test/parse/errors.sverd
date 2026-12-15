@@ -52,3 +52,6 @@ enum NoValue { A(), B }
 // CHECK: errors.sverd:[[@LINE-1]]:17: error: a variant without payload is written without parentheses: 'A'
 enum Open { A(f64 }
 // CHECK: errors.sverd:[[@LINE-1]]:19: error: expected ')' to close the payload of the variant
+
+concept AttrReq<T> { [[inline]] fn inl(x: T) -> T; }
+// CHECK: errors.sverd:[[@LINE-1]]:22: error: of the attributes, only '{{\[\[}}elemental{{\]\]}}' applies to a requirement of a concept

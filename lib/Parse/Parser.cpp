@@ -434,6 +434,14 @@ void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
       C->AssocTypes.push_back(A);
       continue;
     }
+    // `[[elemental]] fn act(x: T) -> T;`: required as an elemental
+    // function (D74), which the body then calls on arrays.
+    Attributes Attrs = parseAttributes();
+    if (Attrs.Any && (Attrs.Inline != InlineKind::Default || Attrs.Cold ||
+                      Attrs.Pure || Attrs.MayAlias || Attrs.Replaces ||
+                      !Attrs.ExportName.empty() || !Attrs.Fx.empty()))
+      Diags.error(Attrs.Loc, "of the attributes, only '[[elemental]]' "
+                             "applies to a requirement of a concept");
     // `const fn add(a: T, b: T) -> T;`: required as a `const fn` (D65).
     bool IsConst = at(TK::KwConst) && peek().is(TK::KwFn);
     if (IsConst)
@@ -446,6 +454,7 @@ void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
     if (FunctionDecl *F = parseFunction(/*IsProto=*/true)) {
       if (F->IsVariadic)
         Diags.error(F->Loc, "only extern declarations can be variadic");
+      F->IsElemental = F->IsPure = Attrs.Elemental;
       F->IsConst = IsConst;
       C->Requirements.push_back(F);
     }

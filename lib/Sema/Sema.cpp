@@ -1327,10 +1327,7 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       };
       if (F->ImplOf && !F->ConceptImpl)
         ElementalInImpls.insert(F->Name);
-      if (F->ConceptImpl)
-        Diags.error(F->Loc, "an '[[elemental]]' function in the 'impl' of a "
-                            "concept is not supported yet");
-      else if (F->IsExternC || F->IsVariadic || (!F->Body && !F->IsImported))
+      if (F->IsExternC || F->IsVariadic || (!F->Body && !F->IsImported))
         Diags.error(F->Loc, "'[[elemental]]' applies to a function of the "
                             "program, with a body");
       else if (F->Params.empty() || !Scalar(Ret) ||
@@ -3943,6 +3940,14 @@ bool Sema::isElementwiseOp(const Expr *E) {
     auto Elemental = [&](llvm::StringRef Name, bool InImpl = true) {
       if (InImpl && ElementalInImpls.count(Name))
         return true;
+      // An `[[elemental]]` requirement of a concept, on a parameter or on
+      // a known type (D66).
+      for (const ConceptDecl *C : Unit->Concepts)
+        if (!C->GenericOf || C->takesArgs())
+          for (const FunctionDecl *R : C->Requirements)
+            if (R->IsElemental && R->Name == Name &&
+                findConcept(C->Name, E->Loc) == C)
+              return true;
       auto It = Functions.find(Name);
       return It != Functions.end() &&
              llvm::any_of(It->second,
@@ -5789,6 +5794,22 @@ void Sema::declareConcepts(TranslationUnit &TU) {
       }
       Ok &= !Ret->isError();
       F->Ty = Ctx.getFunction(std::move(Params), Ret, false);
+      // An `[[elemental]]` requirement (D74): values in, a value out;
+      // that they are copied is asked of each witness.
+      if (F->IsElemental) {
+        auto Value = [](Type *T) {
+          return T->isError() || (!T->isVoid() && !T->isReference() &&
+                                  !isa<DescriptorType>(T) &&
+                                  !isa<PointerType>(T) && !isa<ArrayType>(T));
+        };
+        if (F->Params.empty() || !Value(Ret) ||
+            llvm::any_of(F->Params,
+                         [&](const VarDecl *P) { return !Value(P->Ty); }))
+          Diags.error(F->Loc,
+                      "an '[[elemental]]' function takes values that are "
+                      "copied, one at least, and returns one: no reference, "
+                      "pointer, array or view");
+      }
       if (!Ok) {
         C->Unsupported = true;
         continue;
@@ -6304,6 +6325,15 @@ void Sema::declareConceptImpls(TranslationUnit &TU) {
           Broken.insert(I);
           break;
         }
+        // An `[[elemental]]` requirement is called on arrays: so is its
+        // witness.
+        if (Req->IsElemental && !F->IsElemental) {
+          Diags.error(F->Loc, "'" + C->Name + "' requires '" + F->Name +
+                                  "' as an '[[elemental]]' function");
+          Diags.note(Req->Loc, "the requirement is here");
+          Broken.insert(I);
+          break;
+        }
         if (I->Given[R]) {
           Diags.error(F->Loc, "redefinition of function '" + F->Name + "'");
           Diags.note(I->Given[R]->Loc, "previous declaration is here");
@@ -6540,6 +6570,8 @@ void Sema::makeSlots(TypeParamType *Owner, Type *Self, ConceptDecl *D,
           Ctx.make<FunctionDecl>(R->Loc.isValid() ? R->Loc : Loc, R->Name);
       S->IsOperator = R->IsOperator;
       S->IsConst = R->IsConst;
+      S->IsElemental = R->IsElemental;
+      S->IsPure = R->IsPure;
       for (const VarDecl *P : R->Params) {
         auto *V = Ctx.make<VarDecl>(P->Loc, P->Name, P->TyRepr, nullptr);
         V->IsParam = true;
@@ -6603,6 +6635,8 @@ FunctionDecl *Sema::slotFor(ConceptDecl *C, Type *X, size_t I) {
   auto *S = Ctx.make<FunctionDecl>(R->Loc, R->Name);
   S->IsOperator = R->IsOperator;
   S->IsConst = R->IsConst;
+  S->IsElemental = R->IsElemental;
+  S->IsPure = R->IsPure;
   for (const VarDecl *P : R->Params) {
     auto *V = Ctx.make<VarDecl>(P->Loc, P->Name, P->TyRepr, nullptr);
     V->IsParam = true;
@@ -6678,6 +6712,14 @@ std::vector<FunctionDecl *> Sema::requirementsFor(CallExpr *E,
       return Self(Self, I->Base) && llvm::all_of(I->Indices, [&](Expr *X) {
                return isa<IntLitExpr>(X) || isa<NameExpr>(X);
              });
+    // `x - 8.0`, `-x`: the type is that of the operand that has one.
+    if (const auto *U = dyn_cast<UnaryExpr>(A))
+      return Self(Self, U->Sub);
+    if (const auto *B = dyn_cast<BinaryExpr>(A)) {
+      bool L = Self(Self, B->LHS), R = Self(Self, B->RHS);
+      return (L && R) || (L && literalClass(B->RHS) != LitClass::None) ||
+             (R && literalClass(B->LHS) != LitClass::None);
+    }
     return false;
   };
   std::vector<Expr *> Checked;
@@ -7288,6 +7330,11 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
       return Fail("'" + Asked +
                       "' is required as a 'const fn', and this "
                       "one is not",
+                  Fn->Loc);
+    if (R->IsElemental && !Fn->IsElemental)
+      return Fail("'" + Asked +
+                      "' is required as an '[[elemental]]' function, and "
+                      "this one is not",
                   Fn->Loc);
     Found.push_back({Fn, Witness::Operator, FnArgs});
   }

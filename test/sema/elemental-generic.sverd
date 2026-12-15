@@ -3,7 +3,7 @@
 
 struct S { x: f64 }
 concept Dbl<T> { fn twice(s: T) -> T; }
-impl Dbl<S> for S { [[elemental]] fn twice(s: S) -> S { return S { x: s.x * 2.0 }; } } // expected-error {{an '[[elemental]]' function in the 'impl' of a concept is not supported yet}}
+impl Dbl<S> for S { [[elemental]] fn twice(s: S) -> S { return S { x: s.x * 2.0 }; } }
 [[elemental]] fn keep<T>(x: T) -> T { return x; } // expected-error {{an '[[elemental]]' function takes values that are copied, one at least, and returns one: no reference, pointer, array or view}}
 [[elemental]] fn sq<T>(x: T) -> T where T: Numeric { return x * x; } // expected-note {{the constraint is here}}
 fn f(a: View<f64, 1>, m: View<bool, 1>) {

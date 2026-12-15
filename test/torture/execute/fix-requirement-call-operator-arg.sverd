@@ -1,0 +1,12 @@
+// A requirement called on a known type with an operator expression as its
+// argument, beside a function of the same name: `act(x - 8.0)`.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Act<T> { fn act(x: T) -> T; }
+impl Act<f64> for f64 { fn act(x: f64) -> f64 { return x + 0.5; } }
+fn act(x: i32) -> i32 { return x * 2; }
+fn main() -> i32 {
+  let x = 2.0;
+  let k = 3i32;
+  unsafe { printf("%g %g %g %d %d\n", act(x), act(x - 8.0), act(-x), act(k), act(k + 1i32)); }
+  return 0;
+}

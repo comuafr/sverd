@@ -1,0 +1,27 @@
+// An `[[elemental]]` requirement of a concept, called on arrays.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Act<T> { [[elemental]] fn act(x: T) -> T; fn name(x: &T) -> i32; }
+struct C2 { re: f64, im: f64 }
+impl Act<f64> for f64 { [[elemental]] fn act(x: f64) -> f64 { return x > 0.0 ? x : 0.0; } fn name(x: &f64) -> i32 { return 1; } }
+impl Act<C2> for C2 { [[elemental]] fn act(x: C2) -> C2 { return C2 { re: x.im, im: x.re }; } fn name(x: &C2) -> i32 { return 2; } }
+[[elemental]] fn act(x: i32) -> i32 { return x * 2; }
+fn name(x: &i32) -> i32 { return 3; }
+fn apply<T>(v: View<mut T, 1>) where T: Act, T: Copy { v = act(v); }
+fn one<T>(x: T) -> T where T: Act, T: Copy { return act(x); }
+fn main() -> i32 {
+  let mut a = Array::<f64, 1>::new(4);
+  a[0] = -1.0; a[1] = 2.0; a[2] = -3.0; a[3] = 4.0;
+  apply(a.view_mut());
+  let mut c = Array::<C2, 1>::new(2);
+  c[0] = C2 { re: 1.0, im: 2.0 }; c[1] = C2 { re: 3.0, im: 4.0 };
+  apply(c.view_mut());
+  let mut k = Array::<i32, 1>::new(3);
+  k[0] = 1; k[1] = 2; k[2] = 3;
+  apply(k.view_mut());
+  let mut b = Array::<f64, 1>::new(4);
+  b[0] = -5.0; b[1] = 6.0; b[2] = -7.0; b[3] = 8.0;
+  b = act(b) + 1.0;
+  let s = sum(act(b - 8.0));
+  unsafe { printf("%g %g %g %g | %g %g %g %g | %d %d %d | %g %g %g %g | %g %g\n", a[0], a[1], a[2], a[3], c[0].re, c[0].im, c[1].re, c[1].im, k[0], k[1], k[2], b[0], b[1], b[2], b[3], s, one(-2.5)); }
+  return 0;
+}

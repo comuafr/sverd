@@ -1,0 +1,17 @@
+// An `[[elemental]]` requirement: its shape, and what its witness is.
+// RUN: %sverdc --verify %s
+
+concept Act<T> { [[elemental]] fn act(x: T) -> T; } // expected-note {{the requirement is here}}
+concept Ref<T> { [[elemental]] fn rf(x: &T) -> T; } // expected-error {{an '[[elemental]]' function takes values that are copied, one at least, and returns one: no reference, pointer, array or view}}
+concept Plain<T> { fn pl(x: T) -> T; }
+impl Act<f64> for f64 { fn act(x: f64) -> f64 { return x; } } // expected-error {{'Act' requires 'act' as an '[[elemental]]' function}}
+// An elemental function may be the witness of a requirement that is not.
+impl Plain<f64> for f64 { [[elemental]] fn pl(x: f64) -> f64 { return x; } }
+fn act(x: i32) -> i32 { return x; } // expected-note {{'act(i32) -> i32' is required as an '[[elemental]]' function, and this one is not}}
+fn apply<T>(v: View<mut T, 1>) where T: Act, T: Copy { v = act(v); } // expected-note {{the constraint is here}}
+fn other<T>(v: View<mut T, 1>) where T: Plain, T: Copy { v = pl(v); } // expected-error {{expected 'T', found 'View<mut T, 1>'}}
+fn main() -> i32 {
+  let mut k = Array::<i32, 1>::new(3);
+  apply(k.view_mut()); // expected-error {{'i32' does not satisfy 'T: Act', which 'apply' requires}}
+  return 0;
+}

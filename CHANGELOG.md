@@ -2230,3 +2230,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - §3.9. Tests : `test/exec|sema/concept-impl-fn-size-pattern.sverd`, torture `execute/concept-impl-fn-size-pattern` ; adaptés : `test/sema/concept-impl-array.sverd` (le refus porte sur `[N * N]T`), `test/sema/concept-impl-partial.sverd` (`Duo<T, fn(T) -> T>` est accepté).
 
 **Écarts** : les tailles de deux paramètres restent refusées. Deux tailles calculées (`[N + 1]T` et `[2 * M]T`) sont tenues pour se recouvrir sans calcul.
+
+### Tour 132 : `[[elemental]]` dans un concept et son `impl` (D74)
+
+**Demandé** : finir M3 (suite) ; dernier point de la liste.
+
+**Fait** :
+- `concept Act<T> { [[elemental]] fn act(x: T) -> T; }` : une exigence élémentaire (le parseur admet cet attribut, et lui seul, devant une exigence). Le slot est élémentaire : un générique l'appelle sur des tableaux (`v = act(v)`, `sum(act(v))`), et le programme sur ceux d'un type connu.
+- Le témoin d'une telle exigence est une fonction `[[elemental]]`, de l'`impl` ou du programme (« 'Act' requires 'act' as an '[[elemental]]' function »), sur le modèle de `const fn`. Une fonction `[[elemental]]` dans l'`impl` d'un concept n'est plus refusée.
+- Forme de l'exigence contrôlée à la déclaration du concept (valeurs, pas de référence, pointeur, tableau ni vue).
+- **Bogue corrigé (D66)** : `act(x - 8.0)` sur un type connu, à côté d'une fonction libre du même nom, ne trouvait pas l'exigence (« expected 'i32', found 'f64' ») : un argument fait d'opérateurs sur des opérandes typés dit maintenant son type (`requirementsFor`). Test `fix-requirement-call-operator-arg`.
+- §3.6. Tests : `test/exec|sema/elemental-requirement.sverd`, `test/parse/errors.sverd`, torture `execute/elemental-requirement` ; adapté : `test/sema/elemental-generic.sverd`.
+
+**Écarts** : vu en passant, pas corrigé : `[[elemental]] fn f(x: Own) -> Own` sur un struct move-only par un de ses champs est accepté à la déclaration (son usage sur un tableau est refusé ensuite) ; antérieur à ce tour.
