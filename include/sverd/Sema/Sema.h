@@ -286,6 +286,8 @@ class Sema {
   /// The `try` of the statement being checked; null where one cannot be
   /// written yet (a loop condition).
   std::vector<TryExpr *> *TryList = nullptr;
+  /// The borrows of a temporary (D88) of the statement being checked.
+  std::vector<AddrOfExpr *> *TempList = nullptr;
   /// The variables of the `reduce` of the loops around, and the uses of
   /// their names that are their updates.
   std::map<const VarDecl *, ReduceOp> ReduceVars;

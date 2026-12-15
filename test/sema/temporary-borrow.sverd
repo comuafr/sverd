@@ -1,0 +1,20 @@
+// A temporary is lent to read (D88), never to write; where its value
+// cannot be made ahead of the statement, it is refused for now.
+// RUN: %sverdc --verify %s
+
+struct C { n: i32 }
+fn make() -> C { return C { n: 1 }; }
+fn get(c: &C) -> i32 { return c.n; }
+fn bump(c: &mut C) { c.n = c.n + 1; }
+fn sq(x: &f64) -> f64 { return *x * *x; } // expected-note {{declared here}}
+const K: f64 = sq(&2.0); // expected-error {{cannot take the address of a temporary value}} expected-error {{a value of type '&f64' is not supported in a constant expression}} expected-error {{cannot call 'sq' in a constant expression: it is not a 'const fn'}}
+fn main() -> i32 {
+  let a = make().get();
+  let b = get(&make());
+  make().bump(); // expected-error {{expected '&mut C', found 'C'}}
+  bump(&mut make()); // expected-error {{cannot take a mutable reference to an expression that is not a place}}
+  let mut v = Array::<f64, 1>::new(3);
+  v = v + sq(&1.5); // expected-error {{borrowing a temporary value here is not supported yet: bind it with 'let' ahead of this statement}}
+  for i in 0..2, j in 0..make().get() as isize { } // expected-error {{expected '&C', found 'C'}}
+  return a + b;
+}

@@ -512,6 +512,11 @@ class AddrOfExpr : public Expr {
 public:
   bool Mut;
   Expr *Sub;
+  /// `&make()` (D88): the value borrowed is not a place. It is put in a
+  /// variable ahead of the statement (`Sub->Spill`), which lives to the
+  /// end of the block; `Hoisted` once `Sema::tryOrder` has placed it.
+  bool Temp = false;
+  bool Hoisted = false;
   AddrOfExpr(SourceLoc Loc, bool Mut, Expr *Sub)
       : Expr(EK_AddrOf, Loc), Mut(Mut), Sub(Sub) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_AddrOf; }

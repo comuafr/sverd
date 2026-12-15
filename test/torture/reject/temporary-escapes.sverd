@@ -1,0 +1,6 @@
+// A borrowed temporary (D88) is a variable of the block: what refers to
+// it does not leave the function.
+fn name() -> String { return String::from("abc"); }
+fn leak() -> str { return name().as_str(); }
+fn main() -> i32 { return leak().len() as i32; }
+// error: cannot return a value that refers to the local variable 'temporary'

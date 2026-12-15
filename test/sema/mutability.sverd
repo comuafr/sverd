@@ -40,5 +40,5 @@ fn loops() {
         i = 3;                    // expected-error {{cannot assign to 'i', a loop variable}}
     }
     1 = 2;                        // expected-error {{cannot assign to an expression that is not a place}}
-    let t: &i32 = &(1 + 2);       // expected-error {{cannot take the address of a temporary value}}
+    let t: &i32 = &(1 + 2); // a temporary is borrowed (D88)
 }

@@ -1,0 +1,12 @@
+// What refers to a borrowed temporary (D88) refers to a variable of the
+// block: it does not leave it.
+// RUN: %sverdc --verify %s
+
+fn name() -> String { return String::from("abc"); }
+fn mk() -> Array<f64, 1> { return Array::<f64, 1>::new(4); }
+fn idr(v: &Array<f64, 1>) -> &Array<f64, 1> { return v; }
+fn leak() -> str { return name().as_str(); } // expected-error {{cannot return a value that refers to the local variable 'temporary'}}
+fn leak2() -> str { let s = name().as_str(); return s; } // expected-error {{cannot return a value that refers to the local variable 'temporary'}}
+fn leak3() -> &Array<f64, 1> { return idr(&mk()); } // expected-error {{cannot return a reference to the local variable 'temporary'}}
+fn fine() -> isize { let s = name().as_str(); return s.len(); }
+fn main() -> i32 { return 0; }

@@ -2395,3 +2395,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - README et plan : M5 et M5b marqués faits.
 
 **Écarts** : aucun sur ce qui était demandé. Restent hors jalons la branche Windows du runtime, jamais compilée, et la question ouverte de §13 point 64.
+
+### Tour 145 : D86 et D87 confirmées ; point 64 tranché : un temporaire s'emprunte (D88)
+
+**Demandé** : pousser `7557c93` ; « fais au mieux » pour les deux points à confirmer et à trancher.
+
+**Fait** :
+- `7557c93` poussé sur `main`.
+- D86, D87 et `IoError` dans le prélude : confirmés, DÉCIDÉ dans le plan (§2, §13 points 62 et 63).
+- Point 64 tranché pour (a), D88 : `&make()`, `&2.5`, le receveur `make().get()` et `Path::join(d, n).as_str()` sont acceptés. La valeur va dans une variable devant l'instruction, qui vit jusqu'à la fin du bloc ; l'ordre d'évaluation est gardé par la mécanique des `try` (`AddrOfExpr::Temp`, `Sema::TempList`, `tryOrder`, `lowerPlace`). `&mut` d'un temporaire reste refusé. (b), la conversion implicite de `String` en `str`, est écartée.
+- Tests : `test/exec/temporary-borrow.sverd`, `test/sema/temporary-borrow.sverd`, `test/sema/temporary-borrow-roots.sverd`, torture `execute/temporary-view-through-call`, `execute/temporary-ref-through-id` (deux programmes de `reject/` devenus valides), `reject/temporary-escapes` ; neuf tests de `test/sema` et `reject/safe-temp-array-ref` adaptés.
+- Plan (§2, §3.7, §13), `CLAUDE.md`.
+
+**Écarts** : la durée de vie est le bloc, pas l'instruction comme l'issue (a) le disait : c'est ce qui rend les garde-fous gratuits, mais un temporaire emprunté dans la condition d'un `if` vit jusqu'à la fin du bloc autour. Les surcharges par valeur de M5b ne sont pas retirées : `println(name)` consomme toujours `name`. Refusé pour l'instant : dans une expression de tableaux, la borne d'un indice interne de `for` (message « expected '&C', found 'C' », peu clair), une constante. Le message d'une fuite nomme la variable `temporary`. `mk().len()` et `mk().view()` sur un tableau temporaire restent refusés par leurs règles d'avant.

@@ -56,7 +56,7 @@ fn errors(x: f64, i: i32) {
     h();                                  // expected-error {{a 'fn(f64) -> f64' expects 1 argument, 0 given}}
     h(i);                                 // expected-error {{expected 'f64', found 'i32'}}
     let k: i32 = h(1.0);                  // expected-error {{expected 'i32', found 'f64'}}
-    let l = &sq;                          // expected-error {{cannot take the address of a temporary value}}
+    let l = &sq; // a temporary is borrowed (D88)
     let hd = Handler { f: twice, k: 1.0 };
     hd.f(1.0);                            // expected-error {{no function 'f' to call on a 'Handler'}} expected-note {{to call the field 'f', put it in parentheses: '(x.f)(...)'}}
     let t: fn(void) = noop;               // expected-error {{'void' is only allowed as a return type}}

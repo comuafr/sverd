@@ -20,7 +20,7 @@ fn a6(v: Vec<f64>) { } // expected-error {{'N' is a value parameter: 'f64' is a 
 
 fn b1<N: isize>() -> isize { N = 3; return N; } // expected-error {{cannot assign to an expression that is not a place}}
 fn b2<N: isize>() -> f64 { return N; } // expected-error {{expected 'f64', found 'isize'}}
-fn b3<N: isize>() -> isize { let p: &isize = &N; return *p; } // expected-error {{cannot take the address of a temporary value}}
+fn b3<N: isize>() -> isize { let p: &isize = &N; return *p; } // a temporary is borrowed (D88)
 
 // ---- Two sizes are the same when they are written the same.
 

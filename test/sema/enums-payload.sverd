@@ -39,7 +39,7 @@ fn errors(r: &f64) {
   let u = s;
   let v = copies(Slot::Free); // expected-error {{'Slot' does not satisfy 'T: Copy', which 'copies' requires}} expected-note {{a value of this type is moved: the type has a destructor, or holds a value that has one}}
   let w = copies(Shape::Empty);
-  let x = use_tag(&Borrow::Ref(r)); // expected-error {{cannot take the address of a temporary value}} expected-error {{'Borrow' does not satisfy 'T: Tagged', which 'use_tag' requires}}
-  let y = use_tag(&Shape::Empty); // expected-error {{cannot take the address of a temporary value}}
+  let x = use_tag(&Borrow::Ref(r)); // expected-error {{'Borrow' does not satisfy 'T: Tagged', which 'use_tag' requires}}
+  let y = use_tag(&Shape::Empty); // a temporary is borrowed (D88)
   let z = Shape::Circle(1.0).x; // expected-error {{type 'Shape' has no fields}}
 }

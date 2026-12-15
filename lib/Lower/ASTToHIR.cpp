@@ -629,6 +629,14 @@ class Lowering {
   }
 
   hir::Expr *lowerPlace(const Expr *E) {
+    // A borrowed temporary (D88): the variable made for it ahead of the
+    // statement is the place.
+    if (E->Spill && Spilled.insert(E).second) {
+      hir::Expr *V = lowerValue(E);
+      hir::Local *L = makeTemp("temporary", V->Ty);
+      Ahead.push_back(Ctx.make<hir::LetStmt>(L, V, E->Loc));
+      return Ctx.make<hir::LocalExpr>(L, E->Loc);
+    }
     switch (E->getKind()) {
     case Expr::EK_Paren:
       return lowerPlace(cast<ParenExpr>(E)->Sub);

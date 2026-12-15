@@ -30,7 +30,7 @@ fn main() -> i32 {
     m.bump();
     let y = m.both(1) + c.take(1) + c.whole();
     c.bump();            // expected-error {{cannot take a mutable reference to 'c', which is not declared 'mut'}} expected-note@-6 {{declared here}}
-    let z = make().get();  // expected-error {{expected '&C', found 'C'}}
+    let z = make().get(); // a temporary is borrowed (D88)
     // The other arguments are not borrowed.
     let w = get(c);      // expected-error {{expected '&C', found 'C'}}
     let v = c.only(c);   // expected-error {{expected 'i32', found 'C'}}

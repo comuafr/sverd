@@ -1,0 +1,105 @@
+// A borrowed temporary (D88) is kept in a variable made ahead of its
+// statement: it lives to the end of the block, is evaluated in the order
+// of the source, and only when its operand is.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.2 && %t.2 | %FileCheck %s
+
+import io;
+struct Loud { id: i32 }
+fn drop(l: &mut Loud) { println($"drop {l.id}"); }
+fn make(id: i32) -> Loud { println($"make {id}"); return Loud { id: id }; }
+fn get(l: &Loud) -> i32 { return l.id; }
+fn two(a: i32, b: &Loud) -> i32 { return a + b.id; }
+fn say(n: i32) -> i32 { println($"say {n}"); return n; }
+fn half(x: &f64) -> f64 { return *x / 2.0; }
+fn opt(n: i32) -> Option<i32> { if n > 0 { return Option::Some(n); } return Option::None; }
+fn tries(n: i32) -> Option<i32> {
+  let v = two(say(1), &make(try opt(n)));
+  return Option::Some(v);
+}
+struct V2 { x: f64, y: f64 }
+struct Pair { a: V2, n: String }
+fn unit() -> V2 { return V2 { x: 1.0, y: 2.0 }; }
+fn pair() -> Pair { return Pair { a: unit(), n: String::from("p") }; }
+fn total(v: &V2) -> f64 { return v.x + v.y; }
+fn sq(x: f64) -> f64 { return x * x; }
+fn apply(f: &fn(f64) -> f64, x: f64) -> f64 { return (*f)(x); }
+fn mk() -> Array<f64, 1> { let mut a = Array::<f64, 1>::new(4); a[1] = 4.0; return a; }
+fn idr(v: &Array<f64, 1>) -> &Array<f64, 1> { return v; }
+
+fn main() -> i32 {
+  // The receiver of a call.
+  // CHECK: make 1
+  // CHECK-NEXT: 1
+  println($"{make(1).get()}");
+  // An argument, after what is written before it.
+  // CHECK-NEXT: say 10
+  // CHECK-NEXT: make 2
+  // CHECK-NEXT: n 12
+  let n = two(say(10), &make(2));
+  println($"n {n}");
+  // To the end of the block.
+  // CHECK-NEXT: make 3
+  // CHECK-NEXT: in block 3
+  // CHECK-NEXT: drop 3
+  {
+    let k = get(&make(3));
+    println($"in block {k}");
+  }
+  // CHECK-NEXT: 1.25
+  println($"{half(&2.5)}");
+  // What the library needed it for.
+  // CHECK-NEXT: 3 dir/f.txt
+  let p = Path::join("a", "b").as_str().len();
+  println($"{p} {Path::join("dir", "f.txt").as_str()}");
+  // The condition of a loop: one at each turn.
+  // CHECK-NEXT: make 20
+  // CHECK-NEXT: turn
+  // CHECK-NEXT: drop 20
+  // CHECK-NEXT: make 21
+  // CHECK-NEXT: turn
+  // CHECK-NEXT: drop 21
+  // CHECK-NEXT: make 22
+  // CHECK-NEXT: drop 22
+  let mut i = 0i32;
+  while make(i + 20).get() < 22 { i = i + 1; println("turn"); }
+  // An operand that is not evaluated makes no temporary.
+  // CHECK-NEXT: make 5
+  // CHECK-NEXT: drop 5
+  // CHECK-NEXT: false 5
+  let c = n > 100 && get(&make(4)) > 0;
+  let d = n > 5 ? get(&make(5)) : get(&make(6));
+  println($"{c} {d}");
+  // CHECK-NEXT: make 7
+  // CHECK-NEXT: seven
+  if get(&make(7)) == 7 { println("seven"); }
+  // CHECK-NEXT: 104
+  // CHECK-NEXT: 233
+  for ch in String::from("hé").as_str().chars() { println($"{ch}"); }
+  // With a `try`: in order, and nothing made after the one that returns.
+  // CHECK-NEXT: say 1
+  // CHECK-NEXT: make 1
+  // CHECK-NEXT: drop 1
+  // CHECK-NEXT: some 2
+  // CHECK-NEXT: say 1
+  // CHECK-NEXT: none
+  match tries(1) { Option::Some(v) => { println($"some {v}"); } Option::None => { println("none"); } }
+  match tries(0) { Option::Some(v) => { println($"some {v}"); } Option::None => { println("none"); } }
+  // A field of a temporary, a function, a subview, a computed value, and a
+  // reference that comes back from the call.
+  // CHECK-NEXT: 3 3 9 7 3
+  // CHECK-NEXT: 4
+  let mut a = Array::<f64, 2>::new(2, 2);
+  a[1, 0] = 7.0;
+  let r = &a[.., 0];
+  let t: &i32 = &(1 + 2);
+  println($"{total(&unit())} {total(&pair().a)} {apply(&sq, 3.0)} {(*r)[1]} {*t}");
+  let q = idr(&mk());
+  println($"{(*q)[1]}");
+  // CHECK-NEXT: end
+  // CHECK-NEXT: drop 7
+  // CHECK-NEXT: drop 2
+  // CHECK-NEXT: drop 1
+  println("end");
+  return 0;
+}

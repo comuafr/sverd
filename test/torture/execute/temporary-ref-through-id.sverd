@@ -1,0 +1,10 @@
+// &mk() passed to a function that returns its reference (D88): the
+// temporary lives to the end of the block. It was refused before D88.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+fn mk() -> Array<f64,1> { let mut a = Array::<f64,1>::new(4); a[2] = 2.5; return a; }
+fn idr(v: &Array<f64,1>) -> &Array<f64,1> { return v; }
+fn main() -> i32 {
+  let r = idr(&mk());
+  unsafe { printf("%g %ld\n", (*r)[2], (*r).len()); }
+  return 0;
+}

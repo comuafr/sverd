@@ -43,5 +43,5 @@ fn main() -> i32 {
 // An argument with an error is reported once.
 fn temporary() -> i32 { return 1; }
 fn of_temporary() {
-  let a = clone(&temporary()); // expected-error {{cannot take the address of a temporary value}}
+  let a = clone(&temporary()); // a temporary is borrowed (D88)
 }

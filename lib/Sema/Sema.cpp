@@ -2925,19 +2925,24 @@ struct Sema::TryScope {
   Sema &S;
   std::vector<TryExpr *> List;
   std::vector<TryExpr *> *Saved;
+  std::vector<AddrOfExpr *> Temps;
+  std::vector<AddrOfExpr *> *SavedTemps;
   bool SavedSaw;
   explicit TryScope(Sema &S)
-      : S(S), Saved(S.TryList), SavedSaw(S.SawElementwise) {
+      : S(S), Saved(S.TryList), SavedTemps(S.TempList),
+        SavedSaw(S.SawElementwise) {
     S.TryList = &List;
+    S.TempList = &Temps;
     S.SawElementwise = false;
   }
   void finish(Expr *Root) { finish(llvm::ArrayRef<Expr *>(Root)); }
   /// \p Roots are evaluated one after the other.
   void finish(llvm::ArrayRef<Expr *> Roots) {
     S.TryList = Saved;
+    S.TempList = SavedTemps;
     bool Saw = S.SawElementwise;
     S.SawElementwise = SavedSaw || Saw;
-    if (List.empty())
+    if (List.empty() && Temps.empty())
       return;
     S.Spills.clear();
     S.SawElementwise = Saw;
@@ -2952,6 +2957,13 @@ struct Sema::TryScope {
                       "a 'try' after an expression that is evaluated before "
                       "it is not supported yet: bind its value with 'let' "
                       "ahead of this statement");
+    // A borrowed temporary (D88) that could not be put ahead in order.
+    std::set<AddrOfExpr *> Said;
+    for (AddrOfExpr *A : Temps)
+      if (!A->Hoisted && Said.insert(A).second)
+        S.Diags.error(A->Sub->Loc,
+                      "borrowing a temporary value here is not supported "
+                      "yet: bind it with 'let' ahead of this statement");
   }
 };
 
@@ -2974,7 +2986,8 @@ static bool hasTry(const Expr *E) {
   case Expr::EK_Paren:
     return hasTry(cast<ParenExpr>(E)->Sub);
   case Expr::EK_AddrOf:
-    return hasTry(cast<AddrOfExpr>(E)->Sub);
+    // A borrowed temporary is made ahead of the statement, as a `try` is.
+    return cast<AddrOfExpr>(E)->Temp || hasTry(cast<AddrOfExpr>(E)->Sub);
   case Expr::EK_Unary:
     return hasTry(cast<UnaryExpr>(E)->Sub);
   case Expr::EK_Cast:
@@ -3034,6 +3047,21 @@ bool Sema::tryOrder(Expr *E) {
   case Expr::EK_Paren:
     return tryOrder(cast<ParenExpr>(E)->Sub);
   case Expr::EK_AddrOf: {
+    // A temporary (D88): its value goes to a variable ahead of the
+    // statement, whose address is then always the same.
+    if (auto *A = cast<AddrOfExpr>(E); A->Temp) {
+      tryOrder(A->Sub);
+      if (SawElementwise || A->Sub->Elementwise)
+        return false;
+      A->Hoisted = true;
+      // `&make().a`: the whole value is kept, and its field borrowed.
+      Expr *Root = ignoreParens(A->Sub);
+      while (auto *F = dyn_cast<FieldExpr>(Root))
+        Root = ignoreParens(F->Base);
+      Root->Spill = true;
+      Spills.push_back(Root);
+      return true;
+    }
     // The address of a variable, or of a field of one, is always the same.
     Expr *P = ignoreParens(cast<AddrOfExpr>(E)->Sub);
     while (auto *F = dyn_cast<FieldExpr>(P))
@@ -3415,6 +3443,9 @@ void Sema::checkStmt(Stmt *S) {
       {
         std::vector<TryExpr *> Scratch;
         llvm::SaveAndRestore<std::vector<TryExpr *> *> Peek(TryList, &Scratch);
+        std::vector<AddrOfExpr *> ScratchTemps;
+        llvm::SaveAndRestore<std::vector<AddrOfExpr *> *> PeekTemps(
+            TempList, &ScratchTemps);
         llvm::SaveAndRestore<std::vector<const Expr *>> NoSpill(Spills);
         llvm::SaveAndRestore<bool> NoMark(SawElementwise);
         T = check(F->Iters[0].Lo, nullptr);
@@ -5215,7 +5246,11 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
                                 N->Name +
                                 "', which is a value and has none: copy it "
                                 "to a variable first");
-      else
+      else if (TryList && TempList && CurFn && !inConst() && !T->isVoid()) {
+        // D88: the temporary lives in a variable ahead of the statement.
+        A->Temp = true;
+        TempList->push_back(A);
+      } else
         Diags.error(E->Loc, "cannot take the address of a temporary value");
     }
     return Ctx.getReference(T, A->Mut);
@@ -8873,9 +8908,16 @@ bool Sema::borrowsReceiver(const Expr *Recv,
                            llvm::ArrayRef<FunctionDecl *> Candidates,
                            size_t NumArgs, bool &Mut) {
   Type *T = Recv->Ty;
-  if (!T || T->isError() || isa<ReferenceType>(T) ||
-      classifyPlace(Recv) == PlaceKind::NotPlace)
+  if (!T || T->isError() || isa<ReferenceType>(T))
     return false;
+  // A temporary is lent too (D88), but only to read: what is written to
+  // it would be lost.
+  bool IsTemp = classifyPlace(Recv) == PlaceKind::NotPlace;
+  if (IsTemp) {
+    auto *N = dyn_cast<NameExpr>(ignoreParens(Recv));
+    if ((N && N->Const) || T->isVoid() || !TryList || !TempList)
+      return false;
+  }
   bool Shared = false, Unique = false;
   for (FunctionDecl *F : Candidates) {
     if (F->Params.size() != NumArgs || F->IsVariadic || !F->Params[0]->Ty)
@@ -8900,6 +8942,8 @@ bool Sema::borrowsReceiver(const Expr *Recv,
       (R->isMut() ? Unique : Shared) = true;
   }
   Mut = !Shared;
+  if (IsTemp)
+    return Shared;
   return Shared || Unique;
 }
 

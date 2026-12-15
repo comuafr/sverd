@@ -23,8 +23,8 @@ fn main() -> i32 {
     let o = Other { k: 1 };
     let p = Pair::<V2> { a: v, b: v };
     let q = Pair::<Other> { a: o, b: o };
-    let ok = total(&v) + total(&p) + total(&V2::unit()); // expected-error {{cannot take the address of a temporary value}}
-    let ok2 = total(&v) + total(&p) + gen(&p) + total(&Pair::<V2>::unit().a); // expected-error {{cannot take the address of a temporary value}}
+    let ok = total(&v) + total(&p) + total(&V2::unit()); // a temporary is borrowed (D88)
+    let ok2 = total(&v) + total(&p) + gen(&p) + total(&Pair::<V2>::unit().a); // a temporary is borrowed (D88)
     let u = V2::unit();
     let pu = Pair::<V2>::unit();
     let z = f64::zero() + V2::unit().x;

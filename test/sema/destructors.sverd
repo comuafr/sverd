@@ -17,7 +17,7 @@ fn rules(b: Buf) {
     std::drop(x);
     std::drop(1, 2);              // expected-error {{'std::drop' expects 1 argument, 2 given}}
     let t = &b;
-    let u = &Buf { p: b.p };      // expected-error {{cannot take the address of a temporary value}}
+    let u = &Buf { p: b.p }; // a temporary is borrowed (D88)
 }
 
 fn drop(x: f64) { }               // expected-error {{'drop' is the destructor: it must be declared as 'fn drop(x: &mut T)' for a struct T}}
