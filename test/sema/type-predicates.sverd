@@ -9,7 +9,7 @@ fn small<T>(x: T) -> isize where sizeof(T) <= 8 { return sizeof(T); } // expecte
 fn cp<T>(x: &T) -> i32 where is_copy<T> { return 1; } // expected-note {{the condition that does not hold is here}}
 fn bare<T>(x: T) -> i32 where T > 4 { return 0; } // expected-error {{the type 'T' is not a value: a condition asks of a type with 'sizeof(T)' or 'is_copy<T>'}}
 struct Small<T> where sizeof(T) <= 8 { v: T } // expected-note {{the condition is here}} expected-note 2 {{the condition that does not hold is here}}
-struct Early { d: [sizeof(P)]u8 } // expected-error {{in the type of a field or of a parameter, a constant expression that is not made of literals, constants and operators only is not supported yet}}
+struct Early { d: [sizeof(P)]u8 }
 
 // ---- In a generic, the function around says the same.
 

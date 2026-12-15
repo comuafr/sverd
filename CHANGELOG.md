@@ -2130,3 +2130,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - M8 : répondu (une ligne du plan, GPU, ouvert, rien de commencé).
 
 **Écarts** : premier des points restants de M3 ; les autres suivent, un commit chacun. Une contrainte `fn(...)` sur le destructeur d'un struct générique reste refusée.
+
+### Tour 124 : `sizeof` et `is_copy` dans le type d'un champ ou d'un paramètre
+
+**Demandé** : finir M3 (suite).
+
+**Fait** :
+- `struct Buf { raw: [sizeof(S)]u8 }`, `fn take(x: [sizeof(S)]u8)`, de même avec `is_copy<S>`, à travers une constante (`const W: isize = sizeof(Buf) + 1;`), pour un struct, un enum, une instance d'un générique (`sizeof(Pair<i32>)`). Les champs des types sont résolus à la demande, dans l'ordre où ils ont besoin les uns des autres, quel que soit l'ordre du fichier ; un type qui a besoin de sa propre taille est refusé (« the layout of struct 'A' depends on itself »).
+- `is_copy` y lit le destructeur à sa forme écrite (`fn drop(x: &mut S)` dans le module du struct), les fonctions n'étant pas encore déclarées à ce moment.
+- §3.9. Tests : `test/exec|sema/sizeof-in-declaration.sverd`, torture `execute/sizeof-in-declaration` ; `test/sema/type-predicates.sverd` adapté (un refus devenu un cas admis).
+
+**Écarts** :
+- Reste refusé, avec un message propre : `sizeof(T)` ou `is_copy<T>` d'un paramètre de type dans le type d'un champ ou d'un paramètre (`struct Raw<T> { raw: [sizeof(T)]u8 }`). Le plan ne listait que le cas d'un struct.
+- Reste refusé aussi : l'appel d'une `const fn` dans un tel type (`[twice(2)]f64`), que le plan ne liste pas.
+- Un struct dont un champ est d'un type associé (`T::Real`) n'a pas sa taille dans une déclaration.

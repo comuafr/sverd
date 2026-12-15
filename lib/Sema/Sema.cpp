@@ -572,6 +572,7 @@ void Sema::resolveFields(StructDecl *S) {
   std::set<llvm::StringRef> Seen;
   enterGenerics(S->Generics);
   DeclStruct = S;
+  S->Lay = TypeDecl::LayResolving;
   for (FieldDecl *F : S->Fields) {
     // A struct that could not be declared has no parameters to resolve
     // its fields with.
@@ -584,6 +585,7 @@ void Sema::resolveFields(StructDecl *S) {
     if (F->Ty->isReference())
       Diags.error(F->Loc, "a field cannot have a reference type");
   }
+  S->Lay = TypeDecl::LayDone;
   DeclStruct = nullptr;
   TypeScope.clear();
 }
@@ -592,6 +594,7 @@ void Sema::resolvePayloads(EnumDecl *E) {
   ModuleScope InModule(*this, E->Module);
   enterGenerics(E->Generics);
   DeclStruct = E;
+  E->Lay = TypeDecl::LayResolving;
   bool Declared =
       E->Ty && !E->Unsupported && (!E->isGeneric() || E->Generics[0].Ty);
   for (EnumDecl::Variant &V : E->Variants)
@@ -603,6 +606,7 @@ void Sema::resolvePayloads(EnumDecl *E) {
       }
       V.Payload.push_back(T);
     }
+  E->Lay = TypeDecl::LayDone;
   DeclStruct = nullptr;
   TypeScope.clear();
 }
@@ -711,7 +715,7 @@ void Sema::declareStructs(TranslationUnit &TU) {
     if (!S->Where.empty() && S->isGeneric())
       for (FieldDecl *F : S->Fields)
         S->LateFields |= namesAssoc(F->TyRepr, S->Generics);
-    if (!S->LateFields)
+    if (!S->LateFields && S->Lay == TypeDecl::LayPending)
       resolveFields(S);
   }
   // What the variants of the enums carry.
@@ -720,7 +724,7 @@ void Sema::declareStructs(TranslationUnit &TU) {
       for (EnumDecl::Variant &V : E->Variants)
         for (TypeRepr *R : V.PayloadReprs)
           E->LateFields |= namesAssoc(R, E->Generics);
-    if (!E->LateFields)
+    if (!E->LateFields && E->Lay == TypeDecl::LayPending)
       resolvePayloads(E);
   }
   for (EnumDecl *E : TU.Enums)
@@ -1987,6 +1991,7 @@ static bool isSimpleConstExpr(const Expr *E) {
   case Expr::EK_BoolLit:
   case Expr::EK_Name:
   case Expr::EK_Path:
+  case Expr::EK_TypeQuery:
     return true;
   case Expr::EK_Paren:
     return isSimpleConstExpr(cast<ParenExpr>(E)->Sub);
@@ -2004,6 +2009,88 @@ static bool isSimpleConstExpr(const Expr *E) {
   default:
     return false;
   }
+}
+
+/// While the declarations are made, `sizeof(T)` or `is_copy<T>` in the
+/// type of a field or of a parameter needs the layout of \p T: the fields
+/// of its structs are resolved now, whatever the order of the file, and
+/// whether each is move-only is told from its destructor and its fields.
+/// False, an error being reported, when a type needs its own layout.
+bool Sema::layoutKnown(Type *T, SourceLoc Loc) {
+  if (auto *A = dyn_cast<ArrayType>(T))
+    return layoutKnown(A->getElement(), Loc);
+  TypeDecl *D = nullptr;
+  if (auto *ST = dyn_cast<StructType>(T))
+    D = ST->getDecl();
+  else if (auto *ET = dyn_cast<EnumType>(T))
+    D = ET->getDecl();
+  if (!D)
+    return true;
+  auto *S = D->IsEnum ? nullptr : static_cast<StructDecl *>(D);
+  auto *E = D->IsEnum ? static_cast<EnumDecl *>(D) : nullptr;
+  TypeDecl *G = S ? static_cast<TypeDecl *>(S->GenericOf)
+                  : static_cast<TypeDecl *>(E->GenericOf);
+  TypeDecl *Own = G ? G : D;
+  if (Own->Lay == TypeDecl::LayResolving) {
+    Diags.error(Loc, Twine("the layout of ") + Own->kind() + " '" + Own->Name +
+                         "' depends on itself");
+    return false;
+  }
+  if (Own->LateFields || Own->Unsupported) {
+    Diags.error(Loc, Twine("the layout of ") + Own->kind() + " '" + Own->Name +
+                         "' in a declaration is not supported yet: a field "
+                         "of an associated type is known later");
+    return false;
+  }
+  if (Own->Lay == TypeDecl::LayPending) {
+    FreshContext Fresh(*this);
+    llvm::SaveAndRestore SavedFn(DeclFn, static_cast<FunctionDecl *>(nullptr));
+    llvm::SaveAndRestore SavedIn(DeclStruct, static_cast<TypeDecl *>(nullptr));
+    if (Own->IsEnum)
+      resolvePayloads(static_cast<EnumDecl *>(Own));
+    else
+      resolveFields(static_cast<StructDecl *>(Own));
+  }
+  // An instance gets its fields from those of its generic.
+  if (G) {
+    if (S)
+      S->GenericOf->FieldsResolved = true;
+    else
+      E->GenericOf->PayloadsResolved = true;
+    Ctx.completeInstances();
+  }
+  bool MoveOnly = false;
+  if (S) {
+    for (FieldDecl *F : S->Fields) {
+      if (!F->Ty || !layoutKnown(F->Ty, Loc))
+        return false;
+      MoveOnly |= F->Ty->isMoveOnly();
+    }
+    // The destructor, by how it is written when the functions are not
+    // declared yet: `fn drop(x: &mut S)` in the module of the struct.
+    const StructDecl *O = S->origin();
+    MoveOnly |= O->Drop != nullptr;
+    for (const FunctionDecl *F : Unit->Functions) {
+      if (F->Name != "drop" || F->ImplOf || F->Params.size() != 1 ||
+          F->Module != O->Module)
+        continue;
+      const TypeRepr *R = F->Params[0]->TyRepr;
+      MoveOnly |= R && R->K == TypeRepr::Reference && R->Inner &&
+                  (R->Inner->K == TypeRepr::Named ||
+                   R->Inner->K == TypeRepr::Instance) &&
+                  R->Inner->Name == O->Name;
+    }
+    S->IsMoveOnly |= MoveOnly;
+  } else {
+    for (const EnumDecl::Variant &V : E->Variants)
+      for (Type *P : V.Payload) {
+        if (!layoutKnown(P, Loc))
+          return false;
+        MoveOnly |= P->isMoveOnly();
+      }
+    E->IsMoveOnly |= MoveOnly;
+  }
+  return true;
 }
 
 /// Makes sure \p C has its type and its value; false if it cannot, an
@@ -2067,6 +2154,7 @@ std::optional<ConstValue> Sema::evalConst(Expr *E, Type *Ty) {
     return std::nullopt;
   }
   bool SavedErrorType = SawErrorType;
+  llvm::SaveAndRestore Early(EarlyConst, !DeclsDone);
   hir::Function *F = lowerConstExpr(E, Ty);
   std::optional<ConstValue> V;
   if (F)
@@ -4732,13 +4820,14 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     Q->Of = resolveType(Q->Repr);
     if (Q->Of->isError())
       return Ctx.getError();
-    // The layout of a struct or an enum is known once all are declared.
-    if (!DeclsDone && !Q->Of->isDependent() && !isa<BuiltinType>(Q->Of) &&
-        !isa<PointerType>(Q->Of)) {
+    // In a declaration, the types it needs are laid out now.
+    if (!DeclsDone && !Q->Of->isDependent() && !layoutKnown(Q->Of, E->Loc))
+      return Ctx.getError();
+    if (EarlyConst && Q->Of->isDependent()) {
       Diags.error(E->Loc, Twine(IsCopy ? "'is_copy'" : "'sizeof'") + " of " +
                               quote(Q->Of) +
-                              " in a declaration is not supported yet: the "
-                              "types are not laid out yet");
+                              ", which depends on a parameter, in the type of "
+                              "a field or of a parameter is not supported yet");
       return Ctx.getError();
     }
     return IsCopy ? Ctx.getBool() : Ctx.getISize();

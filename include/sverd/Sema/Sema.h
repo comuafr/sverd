@@ -368,6 +368,7 @@ class Sema {
   void resolveFields(StructDecl *S);
   void resolvePayloads(EnumDecl *E);
   void completeLateFields(TranslationUnit &TU);
+  bool layoutKnown(Type *T, SourceLoc Loc);
   void bindWhere(std::vector<GenericParam> &Generics,
                  std::vector<WherePredicate> &Where, llvm::StringRef Owner,
                  const char *What, bool Quiet);
@@ -377,6 +378,9 @@ class Sema {
   /// any body: its `where` clause is what is known of its parameters.
   FunctionDecl *DeclFn = nullptr;
   TypeDecl *DeclStruct = nullptr;
+  /// A constant expression is evaluated while the declarations are made:
+  /// the size of an array in the type of a field or of a parameter.
+  bool EarlyConst = false;
   /// Instances named before the functions were declared, checked once
   /// they are, each with the declaration it was named in.
   struct PendingInstance {

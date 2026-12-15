@@ -1,0 +1,13 @@
+// `sizeof` in the type of a field: a type cannot need its own layout,
+// and that of a type parameter is not there yet.
+// RUN: %sverdc --verify %s
+
+struct A { raw: [sizeof(B)]u8 }
+struct B { raw: [sizeof(A)]u8 } // expected-error {{the layout of struct 'A' depends on itself}}
+struct C { raw: [sizeof(C)]u8 } // expected-error {{the layout of struct 'C' depends on itself}}
+struct Raw<T> { raw: [sizeof(T)]u8 } // expected-error {{'sizeof' of 'T', which depends on a parameter, in the type of a field or of a parameter is not supported yet}}
+fn f<T>(x: [is_copy<T> ? 1 : 2]u8) {} // expected-error {{'is_copy' of 'T', which depends on a parameter, in the type of a field or of a parameter is not supported yet}}
+struct S { a: f64 }
+struct Ok { raw: [sizeof(S)]u8 }
+fn g(x: [sizeof(Ok)]u8) {}
+fn main() -> i32 { return 0; }

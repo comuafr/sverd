@@ -1,0 +1,24 @@
+// `sizeof` and `is_copy` in the type of a field or of a parameter.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+// Used before it is declared, and through a constant.
+struct Buf { raw: [sizeof(S)]u8, n: i32 }
+struct S { a: f64, b: i32 }
+const W: isize = sizeof(Buf) + 1;
+struct Wide { raw: [W]u8 }
+struct Pair<T> { a: T, b: T }
+struct Slot { raw: [sizeof(Pair<i32>)]u8 }
+enum Shape { Dot, Circle(f64), Box(f64, f64) }
+struct Sh { raw: [sizeof(Shape)]u8 }
+struct Res { p: *mut u8 }
+fn drop(x: &mut Res) { }
+struct Holds { r: Res }
+struct Flags { a: [is_copy<S> ? 1 : 2]u8, b: [is_copy<Res> ? 1 : 2]u8, c: [is_copy<Holds> ? 1 : 2]u8 }
+enum Tag { A([sizeof(S)]u8), B }
+fn take(x: [sizeof(S)]u8, y: &[is_copy<Res> ? 3 : 5]i32) -> isize { return y[4] as isize; }
+fn main() -> i32 {
+  let z = [0u8; 16];
+  let y = [1, 2, 3, 4, 5];
+  let y32: [5]i32 = [1, 2, 3, 4, 7];
+  unsafe { printf("%ld %ld %ld %ld %ld %ld %ld %ld\n", sizeof(Buf), sizeof(Wide), sizeof(Slot), sizeof(Sh), sizeof(Flags), sizeof(Tag), sizeof(S), take(z, &y32)); }
+  return 0;
+}

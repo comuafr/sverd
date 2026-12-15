@@ -1008,6 +1008,11 @@ public:
   /// (`T::Real`): resolved once the `where` clause is bound, and the
   /// instances completed once the impls of the concepts are known.
   bool LateFields = false;
+  /// Set by Sema while the declarations are made: whether the types of
+  /// the fields or payloads are being resolved, or are. A `sizeof` in the
+  /// type of a field asks for those of another type first.
+  enum LayoutState { LayPending, LayResolving, LayDone };
+  LayoutState Lay = LayPending;
   bool isGeneric() const { return !Generics.empty(); }
   const char *kind() const { return IsEnum ? "enum" : "struct"; }
 
