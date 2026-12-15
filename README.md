@@ -25,6 +25,7 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 | M6, Fortran | Terminé. `extern "fortran"` (symbole, arguments par référence, longueurs cachées des chaînes), bibliothèques et objets à lier ; `as_ptr`, `as_mut_ptr`, `stride` : `dgemm` et `dgemv` appelés avec des vues et des sous-blocs (critère du jalon) ; `complex<f32>` et `complex<f64>`, passés à C et à Fortran par valeur ou en résultat (thunk compilé par Clang), `_Complex` importé des headers ; `View::from_raw_strides` (une vue avec son `lda`) ; module `linalg` : BLAS et LAPACK derrière des vues, pour les quatre types d'élément (`gemm`, `solve`, `cholesky`, `lstsq`, `eigh`, `svd`...) |
 | M7, parallélisme | Commencé : `-fthreads` partage un `parallel for` entre les threads du runtime OpenMP, réductions comprises, au-dessus d'un seuil d'itérations qui suit le coût du corps ; *unroll-and-jam* à `-O3`. Reste : MLIR |
 | M8 | À faire |
+| M9, outils d'édition | À faire : serveur de langage (autocomplétion, diagnostics) et coloration syntaxique pour Vim, Emacs et VS Code |
 
 ## Exemples
 

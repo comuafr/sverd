@@ -975,6 +975,8 @@ sverd/
 │   └── Interop/    CImporter (Clang), CThunks, FortranABI
 ├── lib/            (implémentations)
 ├── tools/sverdc/    main.cpp
+├── tools/sverd-lsp/ serveur de langage (M9)
+├── editors/        grammaires et configurations des éditeurs (M9)
 ├── runtime/        sverd_rt.c (panic, alloc), + intrinsics
 ├── stdlib/         core/, math/, linalg/
 ├── test/           lit + FileCheck
@@ -1297,6 +1299,18 @@ Une bibliothèque d'entrées-sorties aussi commode que celle de .NET, qui garde 
 
 - Attribut `[[kernel]]`, `Space` dans `View`, backends NVPTX/AMDGPU, runtime d'offload LLVM.
 
+### M9 — Outils d'édition (ouvert, demandé par l'auteur le 2026-12-15)
+
+Le langage doit s'écrire dans les grands éditeurs avec l'autocomplétion et la coloration syntaxique : Vim et Neovim, Emacs, VS Code au moins. Le jalon ne dépend ni de M7 ni de M8 et peut se faire avant eux ou en parallèle (ordre à trancher, §13, point 68).
+
+- **Serveur de langage** (`sverd-lsp`, protocole LSP, sur l'entrée standard) : un seul serveur pour tous les éditeurs. Il réutilise `Lex`, `Parse` et `Sema` comme bibliothèque, sans seconde analyse du langage à maintenir. Par ordre d'utilité : diagnostics à la frappe (ceux de `sverdc`, élaboration comprise), complétion (noms visibles, champs et fonctions après `x.`, variantes après `E::`, modules après `import`), type au survol, aller à la définition, aide à la signature, références et renommage, symboles du document.
+- **Ce que cela demande au compilateur** : une analyse qui survit à un source incomplet (reprise sur erreur du parseur, `Sema` qui continue après un nom inconnu), des positions de fin pour chaque nœud (des intervalles, pas seulement un début), une table des usages vers les déclarations que `Sema` connaît déjà, et l'analyse d'un tampon en mémoire plutôt que d'un fichier. Les modules importés sont relus par leur interface (D38).
+- **Coloration syntaxique** : une grammaire Tree-sitter (Neovim, Emacs 29 et suivants, Helix), une grammaire TextMate pour VS Code, un fichier de syntaxe Vim classique. Le serveur peut ajouter les *semantic tokens* (un paramètre de type n'a pas la couleur d'un struct).
+- **Intégrations** : une extension VS Code (grammaire et client du serveur), la configuration pour `nvim-lspconfig`, pour `eglot` et `lsp-mode`, dans `editors/`.
+- Possible ensuite : formateur (`sverd-fmt`), actions de code.
+
+**Acceptation** : dans VS Code, Neovim et Emacs, un fichier `.sverd` est coloré, les erreurs de `sverdc` s'affichent à la frappe, `x.` propose les champs et les fonctions du type de `x`, et « aller à la définition » fonctionne à travers un `import`, prélude et `std/` compris. Les réponses du serveur sont testées par lit sur des échanges LSP enregistrés.
+
 **Total du socle (M0 à M6)** : 56 à 81 semaines, soit de l'ordre d'**un an et demi-développeur**, avec la même incertitude. M3 et M5 en portent la plus grande part.
 
 ---
@@ -1398,6 +1412,7 @@ Tranchées en v0.2 par la règle d'arbitrage : passage `Array` vers `View`, cont
 33. **Plusieurs opérations de réduction sur une boucle** (rencontré en portant `REDUCE_STRUCT` de RAJAPerf) : **tranché le 2026-12-12 : plusieurs clauses `reduce(...)` devant le `for`** (D48).
 34. **Threads de `parallel for`** : **tranché le 2026-12-12 : option `-fthreads` éteinte par défaut, `OpenMPIRBuilder`, seuil sur le nombre d'itérations** (D49). Reste ouvert dans M7 : le choix de MLIR (point 14).
 59. **Suites du §3.6 et du rang générique** : **tranché le 2026-12-14**. (1) `break` dans `for j in 0..n, i in 0..m` : il quitte la boucle interne, comme l'implémentation le faisait (D76) ; dans `for x in v`, qui est une seule boucle, il quitte tout. (2) `One` et `Ordered` à part de `Numeric` (D77), plutôt que `one()` dans `Numeric` (qui aurait cassé les `impl` existants) ou `One` seul. (3) `minval` / `maxval` d'un tableau vide pour un type sans infini : panic en debug, indéfini sans, plutôt que d'exiger `lowest()` et `highest()`. (4) `View::<T, R>::from_raw_like(p, v)` (D78), plutôt que des extents dans un `[R]isize` ou rien. (5) `match R { 2 => ... }` sur un paramètre de valeur (D79), plutôt que `match rank(v)` ou d'attendre.
+68. **Outils d'édition (M9)** : demandé par l'auteur le 2026-12-15 (autocomplétion, donc un serveur de langage pour Vim, Emacs et VS Code au moins, et coloration syntaxique). À trancher : (a) l'ordre, avant M7 (MLIR) et M8 ou après ; (b) le serveur dans ce dépôt, en C++ sur les bibliothèques du compilateur (proposé), ou à part ; (c) la grammaire de référence pour la coloration, Tree-sitter avec une grammaire TextMate dérivée pour VS Code (proposé), ou l'inverse.
 67. **`linalg` (D91)** : décidé en route le 2026-12-15, confirmé par l'auteur le même jour. Choix faits seul : (a) les noms sont ceux de BLAS sans la lettre du type (`gemm`, `axpy`) pour BLAS, des noms parlants pour LAPACK (`solve`, `cholesky`, `eigh`, `svd`) ; (b) tout passe par des vues modifiables et écrase ses arguments comme LAPACK, seuls `matmul` et `matvec` allouent ; (c) panic pour des extents faux, `Result` pour ce qui dépend des valeurs ; (d) `dot` conjugue son premier vecteur (`dotc`), `dotu` non ; (e) `iamax` rend un indice à partir de 0, -1 pour un vecteur vide ; (f) pas de vecteur à pas. Un type d'un autre module peut écrire son `impl Blas` (le concept n'est pas scellé) : il fournit alors ses propres fonctions, sans passer par les routines.
 66. **`from_raw_strides` (D90)** : décidé en route le 2026-12-15, confirmé par l'auteur le même jour. Le point 19 renvoyait à M6 la forme de `from_raw` avec strides. Retenu : une fonction à part plutôt que des arguments de plus à `from_raw` (dont le nombre d'arguments dit le rang), les strides en éléments comme `stride(d)` les rend, et seulement ceux que le layout garde. Pas de stride négatif (`incx < 0` de BLAS) : une vue n'en a pas.
 65. **Complexes en bibliothèque (D89)** : décidé en route le 2026-12-15, confirmé par l'auteur le même jour. Les exemples (`examples/`) avaient besoin de complexes et le compilateur refusait `complex`. Retenu : pas de type du compilateur, un struct générique du prélude avec des opérateurs génériques (D64), ce qui donne la disposition de C99 sans rien de plus dans `Sema` ni `CodeGen`. Conséquences : `complex<i32>` est refusé par le `where` du struct ; la division est la formule directe, sans mise à l'échelle contre le débordement des carrés ; la multiplication ne traite pas les infinis comme l'annexe G de C ; pas de littéral imaginaire, `complex(re, im)` construit. Restent pour M6 : un complexe passé ou rendu par valeur à C (`import c` l'omet toujours) et à Fortran, et les fonctions (`exp`, `sqrt`, `arg`) faute d'`atan2` parmi les fonctions `Math`. Deux règles ont suivi : dans la bibliothèque une fonction `Math` (`sqrt`) est celle du langage quoi que le programme déclare sous ce nom, et les opérateurs de la bibliothèque qui ne peuvent pas viser les opérandes ne sont pas candidats (D86 étendu aux opérateurs), pour garder « operator '+' is not defined for ... ».
