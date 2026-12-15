@@ -1,0 +1,3 @@
+module cm;
+extern "C" { fn csqrt(z: complex<f64>) -> complex<f64>; }
+pub fn root(z: complex<f64>) -> complex<f64> { unsafe { return csqrt(z); } }

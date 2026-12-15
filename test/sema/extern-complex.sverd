@@ -1,0 +1,24 @@
+// What passes a complex number by value to C goes through a thunk: not a
+// variadic function, not a function taken as a value; Fortran takes its
+// arguments by reference, complex or not.
+// RUN: %sverdc --verify %s
+
+struct S { x: f64, y: f64 }
+extern "C" {
+  fn cabs(z: complex<f64>) -> f64;
+  fn csqrt(z: complex<f64>) -> complex<f64>;
+  fn log_all(n: i32, z: complex<f64>, ...); // expected-error {{passing 'complex<f64>' by value to C is not supported yet}}
+  fn by_struct(s: S) -> f64; // expected-error {{passing 'S' by value to C is not supported yet}}
+}
+extern "fortran" {
+  fn zdotc(n: &i32, x: *complex<f64>, incx: &i32, y: *complex<f64>, incy: &i32) -> complex<f64>;
+  fn bad(z: complex<f64>); // expected-error {{a procedure of Fortran takes its arguments by reference: 'z' is a '&complex<f64>', or a pointer for an array}}
+  fn pair() -> S; // expected-error {{a procedure of Fortran that returns 'S' is not supported yet; a subroutine returns nothing, a function an integer, a float or a complex number}}
+}
+fn main() -> i32 {
+  let z = cabs(complex(1.0, 0.0)); // expected-error {{calling the extern function 'cabs' requires an 'unsafe' block}}
+  unsafe {
+    let f: fn(complex<f64>) -> complex<f64> = csqrt; // expected-error {{using the function 'csqrt', which passes a complex number by value to C, as a value is not supported yet}}
+  }
+  return 0;
+}

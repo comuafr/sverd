@@ -198,6 +198,20 @@ class Writer {
       Why = "a volatile type";
       return false;
     }
+    // `complex<T>` of the library has the layout of `_Complex` (D89).
+    if (const auto *CT = T->getAs<clang::ComplexType>()) {
+      const auto *ET = CT->getElementType()->getAs<clang::BuiltinType>();
+      if (ET && ET->getKind() == clang::BuiltinType::Float) {
+        Out = "complex<f32>";
+        return true;
+      }
+      if (ET && ET->getKind() == clang::BuiltinType::Double) {
+        Out = "complex<f64>";
+        return true;
+      }
+      Why = "the type '" + T.getAsString() + "'";
+      return false;
+    }
     if (const auto *BT = T->getAs<clang::BuiltinType>()) {
       if (BT->getKind() == clang::BuiltinType::Bool) {
         Out = "bool";
@@ -332,9 +346,12 @@ public:
     if (isSverdWord(Name))
       return skip(Name, "its name is a word of Sverd");
     std::string Line = "    fn " + Name + "(", Why, T;
-    bool ByValue = FT->getReturnType()->isRecordType();
+    auto IsByValue = [](clang::QualType Q) {
+      return Q->isRecordType() || Q->isAnyComplexType();
+    };
+    bool ByValue = IsByValue(FT->getReturnType());
     for (unsigned I = 0; I != FT->getNumParams(); ++I)
-      ByValue |= FT->getParamType(I)->isRecordType();
+      ByValue |= IsByValue(FT->getParamType(I));
     if (ByValue)
       return thunk(Name, FT);
     for (unsigned I = 0; I != FT->getNumParams(); ++I) {
@@ -360,6 +377,11 @@ public:
     clang::QualType T = Q.getCanonicalType();
     if (T->isBooleanType()) {
       Out = "false";
+    } else if (const auto *CT = T->getAs<clang::ComplexType>()) {
+      const auto *ET = CT->getElementType()->getAs<clang::BuiltinType>();
+      Out = ET && ET->getKind() == clang::BuiltinType::Float
+                ? "complex(0.0f32, 0.0f32)"
+                : "complex(0.0, 0.0)";
     } else if (const auto *ET = T->getAs<clang::EnumType>()) {
       std::string Name = enumName(ET->getDecl());
       if (Name.empty())
@@ -413,14 +435,15 @@ public:
   /// and signature of the C one calls the thunk.
   void thunk(const std::string &Name, const clang::FunctionProtoType *FT) {
     if (FT->isVariadic())
-      return skip(Name, "it is variadic and passes a struct by value");
+      return skip(Name, "it is variadic and passes a struct or a complex "
+                        "number by value");
     clang::PrintingPolicy Policy(C.getLangOpts());
     auto CType = [&](clang::QualType Q) {
       return "__typeof__(" + Q.getUnqualifiedType().getAsString(Policy) + ")";
     };
     std::string Why, T;
     clang::QualType Ret = FT->getReturnType();
-    bool RetStruct = Ret->isRecordType();
+    bool RetStruct = Ret->isRecordType() || Ret->isAnyComplexType();
     std::string RetTy, Zero;
     if (!type(Ret, RetTy, Why, false))
       return skip(Name, "it returns " + Why);
@@ -438,7 +461,7 @@ public:
       if (!type(P, T, Why, false))
         return skip(Name, "it takes " + Why);
       std::string A = "a" + std::to_string(I);
-      bool Struct = P->isRecordType();
+      bool Struct = P->isRecordType() || P->isAnyComplexType();
       Params += (I ? ", " : "") + A + ": " + T;
       Decl +=
           (Decl.back() == '(' ? "" : ", ") + A + ": " + (Struct ? "*" + T : T);

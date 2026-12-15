@@ -886,6 +886,10 @@ struct Module {
   /// One object per module (plan §3.14): what several objects define must
   /// have the same name and the same content in each.
   bool Separate = false;
+  /// C source of the thunks of the C and Fortran functions the program
+  /// declares that pass a complex number by value (plan §6.7): the driver
+  /// has Clang compile it into the module.
+  std::string ExternThunks;
   /// The destructor of each struct that has one.
   std::map<const StructDecl *, Function *> Destructors;
   /// That of a generic struct, a generic function: each instance of the

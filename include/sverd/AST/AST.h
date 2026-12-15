@@ -990,6 +990,10 @@ public:
   /// of a C function: calling it is calling C, in `unsafe`, and every
   /// object that uses it has its own copy.
   bool IsCWrapper = false;
+  /// Set by Sema on a C or Fortran function that takes or returns a
+  /// `complex<T>` by value (plan §6.7): the call goes through a C thunk
+  /// that takes and gives the complex numbers by pointer.
+  bool PassesComplex = false;
   /// Its body is part of the interface of its module: other modules
   /// instantiate it, evaluate it or inline it.
   bool keptInInterface() const {
@@ -1329,6 +1333,19 @@ struct TranslationUnit {
   /// Set by Sema: the bodies of the lambdas, innermost first.
   std::vector<FunctionDecl *> Lambdas;
 };
+
+/// For `complex<f32>` or `complex<f64>` of the library (D89), the type of
+/// its parts; null for any other type.
+inline Type *complexElementOf(const Type *T) {
+  const auto *S = T ? llvm::dyn_cast<StructType>(T) : nullptr;
+  if (!S)
+    return nullptr;
+  const StructDecl *D = S->getDecl();
+  if (!D->GenericOf || !D->GenericOf->Loc.isPrelude() ||
+      D->GenericOf->Name != "complex" || D->TypeArgs.size() != 1)
+    return nullptr;
+  return D->TypeArgs[0];
+}
 
 /// Prints the tree as indented S-expressions (`sverdc --emit-ast`).
 void printAST(const TranslationUnit &TU, llvm::raw_ostream &OS);

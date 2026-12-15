@@ -1206,6 +1206,30 @@ int compile(Options O, const char *Argv0) {
       return 1;
     }
   }
+  // Those of the functions the program declares that pass a complex number
+  // by value: the same, from the declarations alone.
+  if (!HIR.ExternThunks.empty()) {
+    std::string Error;
+    std::unique_ptr<llvm::Module> Thunks =
+        compileCThunks(HIR.ExternThunks, {}, Context, Error);
+    if (Thunks)
+      for (llvm::Function &F : *Thunks) {
+        if (F.isDeclaration())
+          continue;
+        F.removeFnAttr("target-cpu");
+        F.removeFnAttr("tune-cpu");
+        F.removeFnAttr("target-features");
+        if (!O.CG.CPU.empty())
+          F.addFnAttr("target-cpu", O.CG.CPU);
+        if (!O.CG.Features.empty())
+          F.addFnAttr("target-features", O.CG.Features);
+      }
+    if (!Thunks || llvm::Linker::linkModules(*M, std::move(Thunks))) {
+      llvm::errs() << "sverdc: error: cannot compile the thunks of the "
+                      "functions that pass a complex number by value\n";
+      return 1;
+    }
+  }
   // A wrapper nothing calls goes first: its thunk names a C function the
   // program may not link.
   auto CallsThunk = [](const llvm::Function &F) {

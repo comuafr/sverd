@@ -1300,7 +1300,11 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       if (auto *RT = dyn_cast<ReferenceType>(P->Ty);
           P->Replaces && !(RT && RT->isMut()) && !P->Ty->isError())
         Diags.error(P->Loc, "'replaces' applies to a '&mut' parameter");
-      if (F->IsExternC && !F->IsFortran && P->Ty->isAggregate())
+      // A complex number goes through a thunk (plan §6.7).
+      if (F->IsExternC && !F->IsFortran && !F->Body && !F->IsVariadic &&
+          complexElementOf(P->Ty))
+        F->PassesComplex = true;
+      else if (F->IsExternC && !F->IsFortran && P->Ty->isAggregate())
         Diags.error(P->Loc, "passing " + quote(P->Ty) +
                                 " by value to C is not supported yet");
       // Fortran takes every argument by reference (plan §3.15).
@@ -1330,15 +1334,19 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                 : F->RetRepr   ? resolveType(F->RetRepr, /*AllowVoid=*/true)
                                : Ctx.getVoid();
     TypeScope.clear();
-    if (F->IsExternC && !F->IsFortran && Ret->isAggregate())
+    if (F->IsExternC && !F->Body && !F->IsVariadic && complexElementOf(Ret))
+      F->PassesComplex = true;
+    else if (F->IsExternC && !F->IsFortran && Ret->isAggregate())
       Diags.error(F->Loc, "returning " + quote(Ret) +
                               " by value from C is not supported yet");
     if (F->IsFortran && F->IsVariadic)
       Diags.error(F->Loc, "a procedure of Fortran is not variadic");
-    if (F->IsFortran && !Ret->isError() && !Ret->isVoid() && !Ret->isNumeric())
+    if (F->IsFortran && !Ret->isError() && !Ret->isVoid() &&
+        !Ret->isNumeric() && !complexElementOf(Ret))
       Diags.error(F->Loc, "a procedure of Fortran that returns " + quote(Ret) +
                               " is not supported yet; a subroutine returns "
-                              "nothing, a function an integer or a float");
+                              "nothing, a function an integer, a float or a "
+                              "complex number");
     F->Ty = Ctx.getFunction(std::move(Params), Ret, F->IsVariadic);
     // `[[elemental]]` (D74): values in, a value out, one element at a time.
     if (F->IsElemental) {
@@ -9226,6 +9234,13 @@ Type *Sema::checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
   if (F->IsFortran) {
     Diags.error(Loc, "using the Fortran procedure '" + Name +
                          "' as a value is not supported yet");
+    return Ctx.getError();
+  }
+  // The function of that name and type is a thunk away.
+  if (F->PassesComplex) {
+    Diags.error(Loc, "using the function '" + Name +
+                         "', which passes a complex number by value to C, as "
+                         "a value is not supported yet");
     return Ctx.getError();
   }
   if ((F->IsExternC && !F->Body && !F->IsImported) || F->IsCWrapper)

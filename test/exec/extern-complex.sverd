@@ -1,0 +1,43 @@
+// A complex number by value to C, and the complex result of a C function
+// or of a Fortran function (plan §3.15, §6.7): the call goes through a
+// thunk Clang compiles, which knows how the platform passes a `_Complex`.
+// REQUIRES: gfortran
+// RUN: %gfortran -O1 -c %S/Inputs/complex.f90 -o %t.f.o
+// RUN: %sverdc -O0 %s %t.f.o -lgfortran -lm -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s %t.f.o -lgfortran -lm -o %t.2 && %t.2 | %FileCheck %s
+
+extern "fortran" {
+  fn zsum(n: &i32, x: *complex<f64>) -> complex<f64>;
+  fn cscale(a: &f32, z: &complex<f32>) -> complex<f32>;
+  fn zaxpy1(n: &i32, a: &complex<f64>, x: *complex<f64>, y: *mut complex<f64>);
+}
+extern "C" {
+  fn cabs(z: complex<f64>) -> f64;
+  fn csqrt(z: complex<f64>) -> complex<f64>;
+  fn cpowf(z: complex<f32>, w: complex<f32>) -> complex<f32>;
+}
+
+fn count(n: &mut i32) -> f64 { *n = *n + 1; return *n as f64; }
+
+fn main() -> i32 {
+  let mut x = Array::<complex<f64>, 1>::new(3);
+  let mut y = Array::<complex<f64>, 1>::new(3);
+  for i in 0..3 { x[i] = complex(i as f64, 1.0); }
+  let n = 3i32;
+  let a = complex(0.0, 2.0);
+  let k = 2.0f32;
+  unsafe {
+    zaxpy1(&n, &a, x.as_ptr(), y.as_mut_ptr());
+    // CHECK: -6+6i 3-2i -2+4i
+    println($"{zsum(&n, y.as_ptr())} {cscale(&k, &complex(1.5f32, -1.0f32))} {y[2]}");
+    // CHECK-NEXT: 5 0+2i 4+0i
+    println($"{cabs(complex(3.0, 4.0))} {csqrt(complex(-4.0, 0.0))} {cpowf(complex(2.0f32, 0.0f32), complex(2.0f32, 0.0f32))}");
+    // The arguments are evaluated once, in order; the result is a value
+    // like another.
+    let mut c = 0i32;
+    let r = csqrt(complex(count(&mut c), 0.0)) + csqrt(complex(count(&mut c) * 2.0, 0.0));
+    // CHECK-NEXT: 3+0i 2
+    println($"{r} {c}");
+  }
+  return 0;
+}

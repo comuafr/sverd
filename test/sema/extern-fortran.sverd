@@ -10,8 +10,8 @@ extern "fortran" {
     fn view(a: View<f64, 2>); // expected-error {{a procedure of Fortran takes its arguments by reference: 'a' is a '&View<f64, 2>', or a pointer for an array}}
     fn out(name: *mut u8); // expected-error {{a character argument that Fortran writes, a '*mut u8', is not supported yet}}
     fn many(n: &i32, ...); // expected-error {{a procedure of Fortran is not variadic}}
-    fn flag(n: &i32) -> bool; // expected-error {{a procedure of Fortran that returns 'bool' is not supported yet; a subroutine returns nothing, a function an integer or a float}}
-    fn made(n: &i32) -> P; // expected-error {{a procedure of Fortran that returns 'P' is not supported yet; a subroutine returns nothing, a function an integer or a float}}
+    fn flag(n: &i32) -> bool; // expected-error {{a procedure of Fortran that returns 'bool' is not supported yet; a subroutine returns nothing, a function an integer, a float or a complex number}}
+    fn made(n: &i32) -> P; // expected-error {{a procedure of Fortran that returns 'P' is not supported yet; a subroutine returns nothing, a function an integer, a float or a complex number}}
 }
 
 fn main() -> i32 {

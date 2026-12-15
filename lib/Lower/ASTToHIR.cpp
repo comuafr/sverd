@@ -457,12 +457,128 @@ class Lowering {
               cast<StringLitExpr>(A)->Value.size(),
               Ctx.getBuiltin(BuiltinType::USize), A->Loc));
         }
+    // The thunk of a function that passes a complex number by value (plan
+    // §6.7) takes each by reference, and the result by a first argument:
+    // `{ let r; thunk(&mut r, ...); r }`.
+    if (Target->PassesComplex) {
+      for (size_t I = 0; I != Target->Params.size(); ++I)
+        if (complexElementOf(Target->Params[I]->Ty))
+          Lowered[I] = Ctx.make<hir::AddrOfExpr>(
+              Ctx.make<hir::MaterializeExpr>(Lowered[I], Lowered[I]->Loc),
+              /*Mut=*/false,
+              Ctx.getReference(Target->Params[I]->Ty, /*Mut=*/false),
+              Lowered[I]->Loc);
+      Type *Ret = Target->Ty->getResult();
+      if (complexElementOf(Ret)) {
+        hir::Local *R = makeTemp("result", Ret);
+        std::vector<hir::Stmt *> Stmts;
+        Stmts.push_back(Ctx.make<hir::LetStmt>(R, nullptr, Loc));
+        Lowered.insert(Lowered.begin(),
+                       Ctx.make<hir::AddrOfExpr>(
+                           Ctx.make<hir::LocalExpr>(R, Loc), /*Mut=*/true,
+                           Ctx.getReference(Ret, /*Mut=*/true), Loc));
+        auto *Call = Ctx.make<hir::CallExpr>(
+            function(Target), std::move(Lowered), Ctx.getVoid(), Loc);
+        Call->InUnsafe = UnsafeDepth != 0;
+        Stmts.push_back(Ctx.make<hir::ExprStmt>(Call, Loc));
+        return Ctx.make<hir::BlockValueExpr>(
+            Ctx.make<hir::BlockStmt>(std::move(Stmts), Loc),
+            Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(R, Loc), Loc),
+            Loc);
+      }
+    }
     auto *Call = Ctx.make<hir::CallExpr>(
         function(Target), std::move(Lowered),
         Ctx.substitute(Target->Ty->getResult(), Map), Loc);
     Call->InUnsafe = UnsafeDepth != 0;
     Call->TypeArgs = TypeArgs;
     return Call;
+  }
+
+  /// The C type that is passed as a value of \p T is, for the thunk of a
+  /// function the program declares.
+  std::string cTypeOf(Type *T) {
+    if (Type *E = complexElementOf(T))
+      return E == Ctx.getBuiltin(BuiltinType::F32) ? "float _Complex"
+                                                   : "double _Complex";
+    if (auto *B = dyn_cast<BuiltinType>(T))
+      switch (B->getBuiltinKind()) {
+      case BuiltinType::I8:
+        return "__INT8_TYPE__";
+      case BuiltinType::I16:
+        return "__INT16_TYPE__";
+      case BuiltinType::I32:
+        return "__INT32_TYPE__";
+      case BuiltinType::I64:
+        return "__INT64_TYPE__";
+      case BuiltinType::ISize:
+        return "__PTRDIFF_TYPE__";
+      case BuiltinType::U8:
+        return "__UINT8_TYPE__";
+      case BuiltinType::U16:
+        return "__UINT16_TYPE__";
+      case BuiltinType::U32:
+        return "__UINT32_TYPE__";
+      case BuiltinType::U64:
+        return "__UINT64_TYPE__";
+      case BuiltinType::USize:
+        return "__SIZE_TYPE__";
+      case BuiltinType::F32:
+        return "float";
+      case BuiltinType::F64:
+        return "double";
+      case BuiltinType::Bool:
+        return "_Bool";
+      case BuiltinType::Void:
+        return "void";
+      }
+    if (T->isEnum())
+      return "int";
+    // A pointer, a reference, a function: one address.
+    return "void *";
+  }
+
+  /// Gives \p F, the function of the C or Fortran function \p FD that
+  /// passes a complex number by value, the name and the type of a thunk,
+  /// and writes the thunk: Clang knows how the platform passes a complex.
+  void makeComplexThunk(const FunctionDecl *FD, hir::Function *F,
+                        std::string &Source) {
+    std::string Real = F->Symbol, Sym = "__sverd_thunk_0" + Real;
+    Type *Ret = FD->Ty->getResult();
+    bool RetComplex = complexElementOf(Ret);
+    std::vector<Type *> Params;
+    std::string CParams, CDecl, CArgs;
+    if (RetComplex) {
+      Params.push_back(Ctx.getReference(Ret, /*Mut=*/true));
+      CParams = cTypeOf(Ret) + " *out";
+      F->ParamMayAlias.insert(F->ParamMayAlias.begin(), false);
+      F->ParamReplaces.insert(F->ParamReplaces.begin(), false);
+    }
+    // The lengths of the character arguments of Fortran are among them.
+    const std::vector<Type *> &Old = F->Ty->getParams();
+    for (size_t I = 0; I != Old.size(); ++I) {
+      bool Complex = complexElementOf(Old[I]);
+      Params.push_back(Complex ? Ctx.getReference(Old[I], /*Mut=*/false)
+                               : Old[I]);
+      std::string A = "a" + std::to_string(I), T = cTypeOf(Old[I]);
+      CParams +=
+          (CParams.empty() ? "" : ", ") + T + (Complex ? " const *" : " ") + A;
+      CDecl += (I ? ", " : "") + T;
+      CArgs += (I ? ", " : "") + std::string(Complex ? "*" : "") + A;
+    }
+    bool Void = Ret->isVoid();
+    std::string CRet = cTypeOf(Ret);
+    Source += CRet + " " + Real + "(" + (CDecl.empty() ? "void" : CDecl) +
+              ");\n" + "__attribute__((always_inline)) " +
+              (RetComplex ? "void" : CRet) + " " + Sym + "(" +
+              (CParams.empty() ? "void" : CParams) + ") { " +
+              (RetComplex ? "*out = "
+               : Void     ? ""
+                          : "return ") +
+              Real + "(" + CArgs + "); }\n";
+    F->Ty = Ctx.getFunction(std::move(Params), RetComplex ? Ctx.getVoid() : Ret,
+                            false);
+    F->Symbol = Sym;
   }
 
   hir::Expr *lowerIndexOperator(const IndexExpr *I) {
@@ -2241,6 +2357,8 @@ public:
       // A function of the prelude is in every object that uses it.
       if (FD->Loc.isPrelude() && FD->Body && !IsMain)
         F->Link = hir::Linkage::LinkOnce;
+      if (FD->PassesComplex && !FD->Ty->isError())
+        makeComplexThunk(FD, F, M.ExternThunks);
       // What the compilation of its module found it to do.
       if (FD->IsImported && FD->FxText.size() == 5) {
         llvm::StringRef Fx = FD->FxText;

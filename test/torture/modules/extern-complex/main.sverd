@@ -1,0 +1,5 @@
+// A C function that takes and returns a complex number by value, declared
+// by two modules: each object has its own thunk (plan §6.7).
+import cm;
+extern "C" { fn csqrt(z: complex<f64>) -> complex<f64>; }
+fn main() -> i32 { unsafe { println($"{root(complex(-9.0, 0.0))} {csqrt(complex(-1.0, 0.0))}"); } return 0; }

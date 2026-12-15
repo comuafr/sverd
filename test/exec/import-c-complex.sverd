@@ -1,0 +1,25 @@
+// `_Complex` of a C header is `complex<T>` of the library (D89), by
+// pointer, in a struct, and by value through a thunk (plan §6.7).
+// RUN: %clang -O1 -c %S/Inputs/cx.c -o %t.o
+// RUN: %sverdc -O0 -I %S/Inputs %s %t.o -lm -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 -I %S/Inputs %s %t.o -lm -o %t.2 && %t.2 | %FileCheck %s
+
+import c "cx.h";
+import c "complex.h";
+
+fn main() -> i32 {
+  let z = complex(1.0, 2.0);
+  let mut a = Array::<complex<f64>, 1>::new(3);
+  unsafe {
+    let p = Phasor { z: z, n: 2 };
+    // CHECK: -2+1i 3.5+1i 4.47213595499958
+    println($"{cx_rot(z)} {cx_addf(complex(1.0f32, 1.0f32), 2.5f32)} {cx_norm(p)}");
+    // The functions of <complex.h>.
+    // CHECK-NEXT: 5 1+0i 0+2i 1 1-1i
+    println($"{cabs(complex(3.0, 4.0))} {cexp(complex(0.0, 0.0))} {csqrt(complex(-4.0, 0.0))} {creal(z)} {conjf(complex(1.0f32, 1.0f32))}");
+    cx_fill(a.as_mut_ptr(), 3);
+  }
+  // CHECK-NEXT: 2-2i
+  println($"{a[2]}");
+  return 0;
+}
