@@ -2109,3 +2109,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Le sens d'un programme existant change si l'indice et la valeur d'un `op=`, ou les bornes et les opérandes d'une affectation de tableaux, ont des effets l'un sur l'autre.
 - `-fcore-dump` n'a pas de test qui constate le fichier (il dépend du réglage du système) : le test vérifie le symbole émis et le panic ; le core dump lui-même a été constaté à la main (« Aborted (core dumped) »).
 - Aucun code pour le bras `_` ni pour le point 36 : expliqués seulement.
+
+### Tour 122 : décisions de l'auteur reportées au plan
+
+**Demandé** : l'ordre « la valeur d'abord » convient ; point 36 : option (a) ; pousser `5a2577b` sur `main`.
+
+**Fait** :
+- `5a2577b` poussé (`18f49f2..5a2577b`), suite complète verte à 2593 tests.
+- Plan : D39 passe de PROPOSITION à DÉCIDÉ ; §13 point 36 tranché (a), ne rien changer et attendre LLVM ; point 60 complété (sens confirmé, bras `_` de `match R` toujours obligatoire).
+
+**Écarts** : aucun. Documentation seule, pas de code.
