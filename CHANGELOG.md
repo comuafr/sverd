@@ -2243,3 +2243,11 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - §3.6. Tests : `test/exec|sema/elemental-requirement.sverd`, `test/parse/errors.sverd`, torture `execute/elemental-requirement` ; adapté : `test/sema/elemental-generic.sverd`.
 
 **Écarts** : vu en passant, pas corrigé : `[[elemental]] fn f(x: Own) -> Own` sur un struct move-only par un de ses champs est accepté à la déclaration (son usage sur un tableau est refusé ensuite) ; antérieur à ce tour.
+
+### Tour 133 : M3 noté fait
+
+**Demandé** : « finis M3 ».
+
+**Fait** : `README.md` : M3 passe de « en cours » à « fait » (six critères d'acceptation, liste « pas encore là » du §3.9 faite aux tours 123 à 132), avec ce qui reste refusé. `CLAUDE.md` : clés des `impl` génériques (types de fonction, type précis, taille calculée), exigence `[[elemental]]`, appel d'une exigence d'un concept à plusieurs paramètres.
+
+**Écarts** : restent refusés avec « not supported yet » : `sizeof(T)` d'un paramètre de type (et un appel de `const fn`) dans le type d'un champ ou d'un paramètre, un motif d'`impl` dont la taille a deux paramètres (`[N + M]T`). Les paramètres de valeur sont limités aux entiers et à `bool`. L'indexation par un tableau d'indices reste écartée par l'auteur (§13, point 53).
