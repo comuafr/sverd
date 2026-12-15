@@ -19,7 +19,7 @@ struct Cp<T> where T: Copy { x: T } // expected-note {{the constraint is here}}
 
 struct B1<T> where U: Numeric { x: T } // expected-error {{'U' is not a type parameter of 'B1'}}
 struct B2<T> where T: Nope { x: T } // expected-error {{unknown concept 'Nope'}}
-struct B3<F> where F: fn(f64) -> f64 { f: F } // expected-error {{a 'fn' constraint on a struct is not supported yet}}
+struct B3<F> where F: fn(f64) -> f64 { f: F }
 struct B4<T> where T: Numeric, T: Numeric { x: T } // expected-error {{'T' already has the 'Numeric' constraint}}
 struct B5<T, N: isize> where N: Copy { x: T } // expected-error {{'N' is not a type parameter of 'B5'}}
 struct B6<N: isize> where N { x: i32 } // expected-error {{expected 'bool', found 'isize'}}

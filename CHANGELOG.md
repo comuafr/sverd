@@ -2119,3 +2119,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Plan : D39 passe de PROPOSITION à DÉCIDÉ ; §13 point 36 tranché (a), ne rien changer et attendre LLVM ; point 60 complété (sens confirmé, bras `_` de `match R` toujours obligatoire).
 
 **Écarts** : aucun. Documentation seule, pas de code.
+
+### Tour 123 : contrainte `fn(...)` sur un struct ou un enum
+
+**Demandé** : finir M3 (la liste « pas encore là » du §3.9) ; dire ce qu'il y a dans M8.
+
+**Fait** :
+- `struct Op<F> where F: fn(f64) -> f64` et de même sur un enum : la contrainte est vérifiée à chaque instance (fonction, closure, paramètre contraint de la même façon), sa signature peut nommer les autres paramètres (`F: fn(T) -> T`), et les fonctions de l'`impl` du type appellent un champ de ce type.
+- §3.9. Tests : `test/exec|sema/struct-fn-constraint.sverd`, torture `execute/struct-fn-constraint` ; `test/sema/struct-where.sverd` adapté (un refus devenu un cas admis).
+- M8 : répondu (une ligne du plan, GPU, ouvert, rien de commencé).
+
+**Écarts** : premier des points restants de M3 ; les autres suivent, un commit chacun. Une contrainte `fn(...)` sur le destructeur d'un struct générique reste refusée.

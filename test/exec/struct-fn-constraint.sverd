@@ -1,0 +1,30 @@
+// `where F: fn(...)` on a struct and on an enum (plan §3.9): checked at
+// each instance, and how a field of that type is called in the `impl`.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// CHECK: 6 22 10 24 5 2
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+struct Op<F> where F: fn(f64) -> f64 { f: F, k: f64 }
+impl<F> Op<F> {
+  fn run(o: &Op<F>, x: f64) -> f64 { return (o.f)(x) * o.k; }
+  fn make(f: F) -> Op<F> { return Op::<F> { f: f, k: 1.0 }; }
+}
+struct Map2<T, F> where F: fn(T) -> T { f: F, x: T }
+impl<T, F> Map2<T, F> { fn go(m: &Map2<T, F>) -> T where T: Copy { return (m.f)(m.x); } }
+enum Maybe<F> where F: fn(i32) -> i32 { Some(F), None }
+fn twice(x: f64) -> f64 { return 2.0 * x; }
+fn inc(x: i32) -> i32 { return x + 1; }
+fn apply<F>(o: &Op<F>, x: f64) -> f64 where F: fn(f64) -> f64 { return o.run(x); }
+fn main() -> i32 {
+  let o = Op::<fn(f64) -> f64> { f: twice, k: 3.0 };
+  let c = 10.0;
+  let l = Op { f: [c](x: f64) -> f64 { return x + c; }, k: 2.0 };
+  let m = Op::make(twice);
+  let four: i32 = 4; let q = Map2 { f: inc, x: four };
+  let e = Maybe::Some(inc);
+  let mut r: i32 = 0;
+  match e { Maybe::Some(g) => { r = g(1); } Maybe::None => { } }
+  unsafe { printf("%g %g %g %g %d %d\n", o.run(1.0), l.run(1.0), m.run(5.0), apply(&l, 2.0), q.go(), r); }
+  return 0;
+}

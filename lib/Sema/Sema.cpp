@@ -1223,6 +1223,14 @@ void Sema::declareFunctions(TranslationUnit &TU) {
               Mine->Ty->setCopy();
               Mine->CopyLoc = W.Loc;
             }
+            if (FunctionType *Sig = Env.callable(G->Generics[I].Ty);
+                Sig && !Env.callable(Mine->Ty)) {
+              Env.setCallable(
+                  Mine->Ty,
+                  cast<FunctionType>(Ctx.substitute(
+                      Sig, ASTContext::makeTypeMap(G->Generics, *ImplArgs))));
+              Mine->ConstraintLoc = W.Loc;
+            }
             for (const ConstraintEnv::Bound &B :
                  Env.concepts(G->Generics[I].Ty)) {
               bool Has = false;
@@ -2382,6 +2390,8 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, const TypeMap &Map,
 void Sema::bindWhere(std::vector<GenericParam> &Generics,
                      std::vector<WherePredicate> &Where, llvm::StringRef Owner,
                      const char *What, bool Quiet) {
+  bool OnType =
+      llvm::StringRef(What) == "a struct" || llvm::StringRef(What) == "an enum";
   auto Error = [&](SourceLoc Loc, const Twine &Msg) {
     if (!Quiet)
       Diags.error(Loc, Msg);
@@ -2406,7 +2416,19 @@ void Sema::bindWhere(std::vector<GenericParam> &Generics,
       continue;
     }
     if (W.Bound->K != TypeRepr::Named && W.Bound->K != TypeRepr::Instance) {
-      if (W.Bound->K == TypeRepr::Function)
+      if (W.Bound->K == TypeRepr::Function && OnType) {
+        // `struct Op<F> where F: fn(f64) -> f64`: checked at each instance,
+        // and how a value of the type is called in the `impl` of the type.
+        Type *Bound = resolveType(W.Bound);
+        if (Bound->isError())
+          continue;
+        if (Env.callable(GP->Ty)) {
+          Error(W.Loc, "'" + W.Param + "' already has a 'fn' constraint");
+          continue;
+        }
+        Env.setCallable(GP->Ty, cast<FunctionType>(Bound));
+        GP->ConstraintLoc = W.Loc;
+      } else if (W.Bound->K == TypeRepr::Function)
         Diags.error(W.Bound->Loc, Twine("a 'fn' constraint on ") + What +
                                       " is not supported yet");
       else
@@ -2499,6 +2521,19 @@ bool Sema::checkInstanceWhere(SourceLoc Loc, TypeDecl *G,
                            "' requires");
       Diags.note(P.CopyLoc, "the constraint is here");
       return false;
+    }
+    if (FunctionType *Wanted = Env.callable(P.Ty)) {
+      auto *Sig = cast<FunctionType>(Ctx.substitute(Wanted, Map));
+      if (!isCallableAs(Args[I], Sig)) {
+        Diags.error(Loc, quote(Args[I]) + " does not satisfy '" + P.Name +
+                             ": " + Sig->str() + "', which " + G->kind() +
+                             " '" + G->Name + "' requires");
+        Diags.note(P.ConstraintLoc, "the constraint is here");
+        if (auto *S = dyn_cast<StructType>(Args[I]))
+          if (const LambdaExpr *L = S->getDecl()->ClosureOf)
+            Diags.note(L->Loc, "the lambda is a " + quote(L->Fn->Ty));
+        return false;
+      }
     }
     for (const ConstraintEnv::Bound &B : Env.concepts(P.Ty)) {
       std::string Why;

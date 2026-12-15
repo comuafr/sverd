@@ -1,0 +1,17 @@
+// `where F: fn(...)` on a struct: what an instance must be.
+// RUN: %sverdc --verify %s
+
+struct Op<F> where F: fn(f64) -> f64 { f: F } // expected-note 4 {{the constraint is here}}
+struct Two<F> where F: fn(f64) -> f64, F: fn(i32) -> i32 { f: F } // expected-error {{'F' already has a 'fn' constraint}}
+fn inc(x: i32) -> i32 { return x + 1; }
+fn twice(x: f64) -> f64 { return 2.0 * x; }
+fn g<F>(f: F) { let o = Op::<F> { f: f }; } // expected-error {{'F' does not satisfy 'F: fn(f64) -> f64', which struct 'Op' requires}}
+fn h<F>(f: F) where F: fn(f64) -> f64 { let o = Op::<F> { f: f }; }
+fn main() -> i32 {
+  let a = Op::<i32> { f: 1 }; // expected-error {{'i32' does not satisfy 'F: fn(f64) -> f64', which struct 'Op' requires}}
+  let b = Op { f: inc }; // expected-error {{'fn(i32) -> i32' does not satisfy 'F: fn(f64) -> f64', which struct 'Op' requires}}
+  let c = Op { f: [](x: i32) -> i32 { return x; } }; // expected-error {{'closure fn(i32) -> i32' does not satisfy 'F: fn(f64) -> f64', which struct 'Op' requires}} expected-note {{the lambda is a 'fn(i32) -> i32'}}
+  let d = Op { f: twice };
+  let e = Op { f: [](x: f64) -> f64 { return x; } };
+  return 0;
+}
