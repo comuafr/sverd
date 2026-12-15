@@ -2195,3 +2195,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - §3.9. Tests : `test/exec/concept-requires-several.sverd`, `concept-assoc-bound-several.sverd`, `test/sema/concept-several-in-concept.sverd`, torture `execute/` des deux ; adaptés : `test/sema/concept-params.sverd` (deux refus devenus des erreurs de nombre d'arguments), `test/parse/errors.sverd` (un cas retiré : `type S: Zero<T>` est maintenant une erreur de `Sema`).
 
 **Écarts** : aucun sur ces deux points. Restent de D67 : un paramètre d'`impl` qui n'est que dans les arguments, l'appel direct d'une exigence sur un type connu et `Mat::Out`.
+
+### Tour 129 : appel direct d'une exigence d'un concept à plusieurs paramètres ; `Mat::Out` (D67)
+
+**Demandé** : finir M3 (suite).
+
+**Fait** :
+- `mul(&m, &v)` sur des types connus : les arguments disent de quel `impl` du concept il s'agit (`Mul<Vec>` ou `Mul<Mat>`), exigence générique comprise ; forme méthode `m.mul(&v)`.
+- `Vec::Res`, `Mat::Out` : le type associé d'un type qui a un seul `impl` du concept ; avec deux, ambigu (« 'Mat::Out' is ambiguous: 'Mul<Vec>' and 'Mul<Mat>' both have an associated type 'Out' »). Vaut dans une signature.
+- §3.9. Tests : `test/exec|sema/concept-several-direct.sverd`, torture `execute/concept-several-direct`.
+
+**Écarts** : reste de D67, un paramètre d'`impl` qui n'est que dans les arguments (`impl<V> Mul<Mat, V> for Mat`).

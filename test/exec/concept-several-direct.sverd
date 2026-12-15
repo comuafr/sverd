@@ -1,0 +1,25 @@
+// A requirement of a concept of several parameters called on known
+// types, and the associated type of a type that has one impl of it (plan
+// §3.9, D66, D67): `mul(&m, &v)`, `m.mul(&v)`, `Vec::Res`.
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+// CHECK: 6 4 18 8 6 1.5 18
+
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept Mul<T, Rhs> { type Out; fn mul(a: &T, b: &Rhs) -> T::Out; fn twice<A>(a: &T, b: &Rhs, k: A) -> A where A: Numeric; }
+concept Dot<T, Rhs> { type Res; fn dot(a: &T, b: &Rhs) -> T::Res; }
+struct Mat { x: f64 }
+struct Vec { x: f64 }
+impl Mul<Mat, Vec> for Mat { type Out = Vec; fn mul(a: &Mat, b: &Vec) -> Vec { return Vec { x: a.x * b.x }; } fn twice<A>(a: &Mat, b: &Vec, k: A) -> A where A: Numeric { return k + k; } }
+impl Mul<Mat, Mat> for Mat { type Out = Mat; fn mul(a: &Mat, b: &Mat) -> Mat { return Mat { x: a.x + b.x }; } fn twice<A>(a: &Mat, b: &Mat, k: A) -> A where A: Numeric { return k; } }
+impl Dot<Vec, Vec> for Vec { type Res = f64; fn dot(a: &Vec, b: &Vec) -> f64 { return a.x * b.x; } }
+fn keep(r: Vec::Res) -> Vec::Res { return r; }
+fn main() -> i32 {
+  let m = Mat { x: 2.0 };
+  let v = Vec { x: 3.0 };
+  let r = mul(&m, &v);
+  let s = mul(&m, &m);
+  let d: Vec::Res = dot(&v, &r);
+  unsafe { printf("%g %g %g %ld %g %g %g\n", r.x, s.x, d, twice(&m, &v, 4), m.mul(&v).x, twice(&m, &m, 1.5), keep(d)); }
+  return 0;
+}

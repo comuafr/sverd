@@ -1,0 +1,19 @@
+// The associated type of a type that has two impls of a concept of
+// several parameters is ambiguous; a call names the impl by its arguments.
+// RUN: %sverdc --verify %s
+
+concept Mul<T, Rhs> { type Out; fn mul(a: &T, b: &Rhs) -> T::Out; }
+struct Mat { x: f64 }
+struct Vec { x: f64 }
+impl Mul<Mat, Vec> for Mat { type Out = Vec; fn mul(a: &Mat, b: &Vec) -> Vec { return Vec { x: a.x * b.x }; } }
+impl Mul<Mat, Mat> for Mat { type Out = Mat; fn mul(a: &Mat, b: &Mat) -> Mat { return Mat { x: a.x + b.x }; } }
+fn sig(a: Mat::Out) { } // expected-error {{'Mat::Out' is ambiguous: 'Mul<Vec>' and 'Mul<Mat>' both have an associated type 'Out'}}
+fn main() -> i32 {
+  let m = Mat { x: 2.0 };
+  let v = Vec { x: 3.0 };
+  let a = mul(&v, &m); // expected-error {{use of undeclared function 'mul'}}
+  let q: Mat::Out = mul(&m, &v); // expected-error {{'Mat::Out' is ambiguous: 'Mul<Mat>' and 'Mul<Vec>' both have an associated type 'Out'}}
+  let w: Vec::Out = v; // expected-error {{no impl of a concept for 'Vec' gives a type 'Out'}}
+  let ok = mul(&m, &v);
+  return 0;
+}

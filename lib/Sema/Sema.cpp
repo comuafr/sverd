@@ -380,6 +380,7 @@ Type *Sema::resolveAssocOf(const TypeRepr *T, Type *X) {
   llvm::StringRef In;
   bool Named = false;
   auto Take = [&](llvm::StringRef C, Type *Ty) {
+    C = Ctx.intern(C);
     if (Found && In != C) {
       Diags.error(T->MemberLoc, "'" + assocBase(T) + "::" + T->Member +
                                     "' is ambiguous: '" + In + "' and '" + C +
@@ -399,6 +400,19 @@ Type *Sema::resolveAssocOf(const TypeRepr *T, Type *X) {
         Named = true;
         if (Found && Found->isError())
           continue;
+        // Of a concept of several parameters, each instance the type has
+        // an impl of gives one: `Mat::Out` when there is only one (D67).
+        if (C->takesArgs()) {
+          std::vector<std::pair<std::string, Type *>> Each;
+          for (const auto &[Key, Given] : Ctx.AssocTypes)
+            if (Key.first->GenericOf == C && Key.second == X &&
+                I < Given.size())
+              Each.push_back({Key.first->str(), Given[I]});
+          llvm::sort(Each);
+          for (const auto &[Shown, Ty] : Each)
+            Take(Shown, Ty);
+          continue;
+        }
         auto Given = Ctx.AssocTypes.find({C, X});
         if (Given != Ctx.AssocTypes.end() && I < Given->second.size()) {
           Take(C->Name, Given->second[I]);
@@ -427,7 +441,16 @@ Type *Sema::resolveAssocOf(const TypeRepr *T, Type *X) {
         if (lookupNamedType(I->ForRepr->Name) != X ||
             (Found && Found->isError()))
           continue;
-        Take(I->ConceptRepr->Name, resolveType(A.Repr));
+        // Two impls of a concept of several parameters are two concepts.
+        std::string Shown = I->ConceptRepr->Name.str();
+        for (size_t K = 1; K < I->ConceptRepr->Args.size(); ++K)
+          Shown += (K == 1 ? "<" : ", ") +
+                   (I->ConceptRepr->Args[K]->K == TypeRepr::Named
+                        ? I->ConceptRepr->Args[K]->Name.str()
+                        : "#" + std::to_string(
+                                    I->ConceptRepr->Args[K]->Loc.Offset)) +
+                   (K + 1 == I->ConceptRepr->Args.size() ? ">" : "");
+        Take(Shown, resolveType(A.Repr));
       }
     }
     if (!Found)
@@ -6586,7 +6609,7 @@ std::vector<FunctionDecl *> Sema::requirementsFor(CallExpr *E,
   std::vector<Expr *> Checked;
   for (ConceptDecl *C : Unit->Concepts) {
     // `tot::total(&v)`: a concept that the module exports.
-    if (C->Unsupported || C->Generics.size() != 1 || !C->Generics[0].Ty ||
+    if (C->Unsupported || C->Generics.empty() || !C->Generics[0].Ty ||
         (Of ? C->Module != Of || !C->IsPub : findConcept(C->Name, E->Loc) != C))
       continue;
     for (size_t I = 0; I != C->Requirements.size(); ++I) {
@@ -6594,9 +6617,14 @@ std::vector<FunctionDecl *> Sema::requirementsFor(CallExpr *E,
       if (R->Name != Name || !R->TakesSelf || !R->Ty ||
           R->Params.size() != E->Args.size())
         continue;
+      // Of a concept of several parameters, the arguments of the call say
+      // the others too: `mul(&m, &v)` is of `Mul<Vec>` (D67).
       Deduction D;
-      D.Params = {C->Generics[0].Ty};
-      D.Bound = {nullptr};
+      for (const GenericParam &G : C->Generics)
+        D.Params.push_back(G.Ty);
+      D.Bound.assign(D.Params.size(), nullptr);
+      if (llvm::is_contained(D.Params, nullptr))
+        continue;
       // A parameter of a generic requirement is told by the call itself,
       // once the type is known: an argument of such a type tells nothing.
       TypeMap Own;
@@ -6623,13 +6651,17 @@ std::vector<FunctionDecl *> Sema::requirementsFor(CallExpr *E,
       }
       Type *X = D.Bound[0];
       if (!Ok || !X || X->isError() || isa<TypeParamType>(X) ||
-          isa<AssocType>(X))
+          isa<AssocType>(X) || llvm::is_contained(D.Bound, nullptr))
         continue;
+      ConceptDecl *Of1 = C;
+      if (C->takesArgs())
+        Of1 = Ctx.getConceptInstance(
+            C, std::vector<Type *>(D.Bound.begin() + 1, D.Bound.end()));
       std::string Why;
       SourceLoc WhyLoc;
-      if (!satisfies(X, C, Why, WhyLoc) || !witnessNeedsSlot(C, X, I))
+      if (!satisfies(X, Of1, Why, WhyLoc) || !witnessNeedsSlot(Of1, X, I))
         continue;
-      if (FunctionDecl *S = slotFor(C, X, I))
+      if (FunctionDecl *S = slotFor(Of1, X, I))
         Result.push_back(S);
     }
   }
@@ -6655,22 +6687,36 @@ std::vector<FunctionDecl *> Sema::receiverRequirements(Type *X,
       isa<ReferenceType>(X))
     return Result;
   for (ConceptDecl *C : Unit->Concepts) {
-    if (C->Unsupported || C->Generics.size() != 1 || !C->Generics[0].Ty ||
+    if (C->Unsupported || C->Generics.empty() || !C->Generics[0].Ty ||
         findConcept(C->Name, Loc) != C)
       continue;
-    for (size_t I = 0; I != C->Requirements.size(); ++I) {
-      const FunctionDecl *R = C->Requirements[I];
-      if (R->Name != Name || !R->TakesSelf || !R->Ty ||
-          R->Params.size() != NumArgs ||
-          stripReferences(R->Params[0]->Ty) != C->Generics[0].Ty)
-        continue;
-      std::string Why;
-      SourceLoc WhyLoc;
-      if (!satisfies(X, C, Why, WhyLoc) || !witnessNeedsSlot(C, X, I))
-        continue;
-      if (FunctionDecl *S = slotFor(C, X, I))
-        Result.push_back(S);
-    }
+    // Of a concept of several parameters, each instance the type has an
+    // impl of: the other arguments of the call choose among them (D67).
+    std::vector<ConceptDecl *> Instances;
+    if (!C->takesArgs())
+      Instances.push_back(C);
+    else
+      for (const auto &[Key, Ws] : Ctx.Witnesses)
+        if (Key.first->GenericOf == C && Key.second == X)
+          Instances.push_back(const_cast<ConceptDecl *>(Key.first));
+    // In an order that does not depend on addresses.
+    llvm::sort(Instances, [](const ConceptDecl *A, const ConceptDecl *B) {
+      return A->str() < B->str();
+    });
+    for (ConceptDecl *D : Instances)
+      for (size_t I = 0; I != D->Requirements.size(); ++I) {
+        const FunctionDecl *R = D->Requirements[I];
+        if (R->Name != Name || !R->TakesSelf || !R->Ty ||
+            R->Params.size() != NumArgs ||
+            stripReferences(R->Params[0]->Ty) != D->Generics[0].Ty)
+          continue;
+        std::string Why;
+        SourceLoc WhyLoc;
+        if (!satisfies(X, D, Why, WhyLoc) || !witnessNeedsSlot(D, X, I))
+          continue;
+        if (FunctionDecl *S = slotFor(D, X, I))
+          Result.push_back(S);
+      }
   }
   return Result;
 }
