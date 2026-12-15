@@ -2438,3 +2438,11 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Fait** : `examples/schrodinger2d` : paquet d'onde contre un mur à deux fentes, stencil à cinq points sur un tableau de `Complex`, saute-mouton en temps avec deux tableaux échangés par `swap` ; références C (`double complex`), C++ (`std::complex`), Fortran (`complex(real64)`, pointeurs). Écart maximal 9e-16.
 
 **Écarts** : trouvé en route, à dire à l'auteur : (1) la rotation de trois vues (ancien, courant, nouveau), par `=>` ou par deux `swap`, est refusée par les garde-fous (« arguments 1 and 3 may overlap ») ; l'exemple contourne par le schéma à deux tableaux en place, sans `unsafe`. (2) `step` est un mot réservé : `fn step(...)` donne « expected 'identifier' as function name », message correct mais qui ne dit pas que c'est un mot-clé. Aucun des deux n'est corrigé ici.
+
+### Tour 149 : exemples, étape 3 : onde acoustique 3D
+
+**Demandé** : suite du plan des exemples.
+
+**Fait** : `examples/wave3d` : équation des ondes 3D, ordre 8 en espace (25 points), deux couches de vitesse, couche absorbante, source de Ricker ; sorties : une coupe et un sismogramme. Références C, C++, Fortran. Identique au bit près, Sverd étant compilé à `-O3`. Le pic de l'onde directe arrive au pas attendu.
+
+**Écarts** : l'amortissement est celui de l'équation amortie (terme `2 sigma du/dt`), pas l'éponge multiplicative de Cerjan : il s'écrit en place avec deux tableaux. Je n'ai pas lu l'assembleur du noyau à cette étape, donc je ne dis rien de sa vectorisation.

@@ -7,6 +7,7 @@ Des programmes complets en Sverd, chacun avec la même chose écrite en C, en C+
 | `montecarlo` | Prix d'une option asiatique par simulation de trajectoires |
 | `stencil-generic` | Un stencil générique sur le type et le rayon, instancié en `f64`, `f32` et complexes |
 | `schrodinger2d` | Équation de Schrödinger 2D : un stencil sur des complexes, paquet d'onde et deux fentes |
+| `wave3d` | Onde acoustique 3D : stencil à 25 points, vitesse variable, bords absorbants |
 
 ## Lancer
 
