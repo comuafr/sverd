@@ -1,0 +1,4 @@
+// The module `stats` refuses it.
+import stats;
+fn main() -> i32 { let mut a = Array::<f64, 1>::new(3); let x = stats::mean(a[1..1]); return 0; }
+// panic: stats: there are no elements

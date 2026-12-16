@@ -1,0 +1,58 @@
+// The module `stats` against NumPy, on arrays that NumPy wrote.
+// REQUIRES: numpy
+// RUN: rm -rf %t.d && mkdir %t.d && cd %t.d && %python %S/Inputs/stats_check.py write
+// RUN: %sverdc -O0 %s -o %t && cd %t.d && %t && %python %S/Inputs/stats_check.py read
+// RUN: %sverdc -O3 %s -o %t && cd %t.d && %t && %python %S/Inputs/stats_check.py read
+import io;
+import stats;
+
+const QS: isize = 11;
+
+fn one<T, R: isize>(name: str) -> Result<Unit, IoError> where T: Plain, T: Float, T: Ordered {
+  let a = try read_npy::<T, R>($"{name}.npy");
+  let mut out = Array::<f64, 1>::new(4 + QS);
+  out[0] = float_to(stats::mean(a));
+  out[1] = float_to(stats::variance(a));
+  out[2] = float_to(stats::std_dev(a));
+  out[3] = float_to(stats::median(a));
+  for k in 0..QS { out[4 + k] = float_to(stats::quantile(a, k as f64 / (QS - 1) as f64)); }
+  try write_npy($"{name}_stats.npy", out.view());
+  try write_npy($"{name}_h10.npy", stats::histogram(a, -2.0, 3.0, 10).view());
+  try write_npy($"{name}_h7.npy", stats::histogram(a, -1.0, 0.1, 7).view());
+  try write_npy($"{name}_h1.npy", stats::histogram(a, 0.0, 0.5, 1).view());
+  return Result::Ok(Unit { });
+}
+fn run() -> Result<Unit, IoError> {
+  try one::<f64, 1>("normal");
+  try one::<f64, 1>("edges");
+  try one::<f64, 1>("far");
+  try one::<f64, 1>("two");
+  try one::<f64, 1>("nan");
+  try one::<f64, 2>("matrix");
+  try one::<f64, 3>("cube");
+  try one::<f32, 1>("single");
+  // Pairs: the columns, then the rows, of a matrix.
+  let m = try read_npy::<f64, 2>("pairs.npy");
+  let n = m.extent(1);
+  let mut cov = Array::<f64, 2>::new(n, n);
+  let mut cor = Array::<f64, 2>::new(n, n);
+  for j in 0..n, i in 0..n {
+    cov[i, j] = stats::covariance(m[.., i], m[.., j]);
+    cor[i, j] = stats::correlation(m[.., i], m[.., j]);
+  }
+  try write_npy("cov.npy", cov.view());
+  try write_npy("cor.npy", cor.view());
+  let k = m.extent(0);
+  let mut rows = Array::<f64, 2>::new(k, 4);
+  for i in 0..k {
+    rows[i, 0] = stats::mean(m[i, ..]);
+    rows[i, 1] = stats::variance(m[i, ..]);
+    rows[i, 2] = stats::median(m[i, ..]);
+    rows[i, 3] = stats::covariance(m[i, ..], m[0, ..]);
+  }
+  try write_npy("rows.npy", rows.view());
+  return Result::Ok(Unit { });
+}
+fn main() -> i32 {
+  match run() { Result::Ok(u) => { return 0; } Result::Err(e) => { println($"error: {e}"); return 1; } }
+}

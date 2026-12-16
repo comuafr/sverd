@@ -1,0 +1,4 @@
+// The module `stats` refuses it.
+import stats;
+fn main() -> i32 { let mut a = Array::<f64, 1>::new(3); let x = stats::quantile(a, 1.5); return 0; }
+// panic: stats: the part of a quantile is between 0 and 1

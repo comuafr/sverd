@@ -1,0 +1,4 @@
+// The module `stats` refuses it.
+import stats;
+fn main() -> i32 { let mut a = Array::<f64, 1>::new(3); let x = stats::histogram(a, 1.0, 1.0, 3); return 0; }
+// panic: stats: the limits of a histogram are two numbers in increasing order

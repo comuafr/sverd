@@ -1,0 +1,153 @@
+// Statistics of the elements of an array (plan §11), whatever its rank: a
+// view with a stride, as the row of a matrix, is taken too. The elements
+// are `f32` or `f64`, and the sums are made in `f64`.
+//
+// A NaN among the elements gives a NaN, and no elements are a panic, as an
+// index out of bounds is.
+module stats;
+
+import sort;
+
+fn some(n: isize) {
+    if n == 0 { panic("stats: there are no elements"); }
+}
+
+[[pure]] fn total<T, R: isize>(a: View<T, R, Strided>) -> f64 where T: Float {
+    let mut s = 0.0;
+    reduce(+: s) for x in a { s += float_to(x); }
+    return s;
+}
+
+/// The mean of the elements.
+/// - `a`: The elements, one or more.
+pub fn mean<T, R: isize>(a: View<T, R, Strided>) -> T where T: Float {
+    some(a.len());
+    return T::float_from(total(a) / a.len() as f64);
+}
+
+// The sum of the squares of the distances to the mean. The second sum would
+// be 0 without rounding: it takes the rounding of the mean away.
+[[pure]] fn spread<T, R: isize>(a: View<T, R, Strided>) -> f64 where T: Float {
+    let n = a.len() as f64;
+    let m = total(a) / n;
+    let mut s = 0.0;
+    let mut rest = 0.0;
+    reduce(+: s, rest) for x in a {
+        let d = float_to(x) - m;
+        s += d * d;
+        rest += d;
+    }
+    return s - rest * rest / n;
+}
+
+/// The variance of what the elements are a sample of: the squares of the
+/// distances to the mean are divided by `n - 1`. It is a NaN for one
+/// element, which says nothing of it.
+/// - `a`: The elements, one or more.
+pub fn variance<T, R: isize>(a: View<T, R, Strided>) -> T where T: Float {
+    some(a.len());
+    return T::float_from(spread(a) / (a.len() - 1) as f64);
+}
+
+/// The standard deviation: the square root of `variance`.
+/// - `a`: The elements, one or more.
+pub fn std_dev<T, R: isize>(a: View<T, R, Strided>) -> T where T: Float {
+    some(a.len());
+    return T::float_from(sqrt(spread(a) / (a.len() - 1) as f64));
+}
+
+/// The value below which the part `q` of the elements is: 0 for the least
+/// one, 0.5 for the median, 1 for the greatest one. Between two elements,
+/// it is in proportion.
+/// - `a`: The elements, one or more; they do not change.
+/// - `q`: The part, of [0, 1].
+pub fn quantile<T, R: isize>(a: View<T, R, Strided>, q: f64) -> T where T: Float, T: Ordered {
+    let n = a.len();
+    some(n);
+    if !(q >= 0.0 && q <= 1.0) { panic("stats: the part of a quantile is between 0 and 1"); }
+    let mut v = Array::<T, 1>::new(n);
+    let mut k: isize = 0;
+    for x in a { v[k] = x; k += 1; }
+    sort::sort(v);
+    if !(v[n - 1] == v[n - 1]) { return v[n - 1]; }
+    let at = q * (n - 1) as f64;
+    let i = min(floor(at) as isize, n - 1);
+    let lo = float_to(v[i]);
+    let hi = float_to(v[min(i + 1, n - 1)]);
+    if lo == hi { return v[i]; }
+    // From the nearest of the two: exact on both.
+    let g = at - i as f64;
+    return T::float_from(g < 0.5 ? lo + (hi - lo) * g : hi - (hi - lo) * (1.0 - g));
+}
+
+/// The median: the element in the middle, or the mean of the two that are.
+/// - `a`: The elements, one or more; they do not change.
+pub fn median<T, R: isize>(a: View<T, R, Strided>) -> T where T: Float, T: Ordered { return quantile(a, 0.5); }
+
+/// How many elements are in each of the `bins` equal parts of `lo` to `hi`.
+/// What is on the limit of two parts is in the second one, and `hi` is in
+/// the last part. What is outside, and the NaN, are not counted.
+/// - `a`: The elements; there may be none.
+/// - `lo`: Where the first part starts.
+/// - `hi`: Where the last part ends, above `lo`.
+/// - `bins`: How many parts there are, one or more.
+pub fn histogram<T, R: isize>(a: View<T, R, Strided>, lo: f64, hi: f64, bins: isize) -> Array<isize, 1> where T: Float {
+    if bins < 1 { panic("stats: a histogram has one part or more"); }
+    if !(lo < hi && hi - lo < 1.0 / 0.0) { panic("stats: the limits of a histogram are two numbers in increasing order"); }
+    let mut c = Array::<isize, 1>::new(bins);
+    let width = (hi - lo) / bins as f64;
+    for e in a {
+        let x = float_to(e);
+        if !(x >= lo && x <= hi) { continue; }
+        // The part by a division, then by its limits, which the rounding
+        // of the division does not change.
+        let mut i = min((x - lo) / (hi - lo) * bins as f64, (bins - 1) as f64) as isize;
+        if x < lo + i as f64 * width { i -= 1; }
+        else if i < bins - 1 && x >= lo + (i + 1) as f64 * width { i += 1; }
+        c[i] += 1;
+    }
+    return c;
+}
+
+// The sum of the products of the distances of each to its mean.
+[[pure]] fn together<T>(x: View<T, 1, Strided>, y: View<T, 1, Strided>) -> f64 where T: Float {
+    let n = x.len() as f64;
+    let mx = total(x) / n;
+    let my = total(y) / n;
+    let mut s = 0.0;
+    let mut rx = 0.0;
+    let mut ry = 0.0;
+    reduce(+: s, rx, ry) for i in 0..x.len() {
+        let dx = float_to(x[i]) - mx;
+        let dy = float_to(y[i]) - my;
+        s += dx * dy;
+        rx += dx;
+        ry += dy;
+    }
+    return s - rx * ry / n;
+}
+
+fn same_length(n: isize, m: isize) {
+    if n != m { panic("stats: the two arrays do not have the same length"); }
+    some(n);
+}
+
+/// The covariance of what `x` and `y` are a sample of, divided by `n - 1` as
+/// `variance` is.
+/// - `x`: The first values, one or more.
+/// - `y`: The second value of each pair.
+pub fn covariance<T>(x: View<T, 1, Strided>, y: View<T, 1, Strided>) -> T where T: Float {
+    same_length(x.len(), y.len());
+    return T::float_from(together(x, y) / (x.len() - 1) as f64);
+}
+
+/// The correlation of Pearson, between -1 and 1; a NaN when the values of
+/// `x`, or those of `y`, are all the same.
+/// - `x`: The first values, one or more.
+/// - `y`: The second value of each pair.
+pub fn correlation<T>(x: View<T, 1, Strided>, y: View<T, 1, Strided>) -> T where T: Float {
+    same_length(x.len(), y.len());
+    let c = together(x, y) / (sqrt(spread(x)) * sqrt(spread(y)));
+    // The rounding may go past 1; a NaN stays.
+    return T::float_from(c > 1.0 ? 1.0 : c < -1.0 ? -1.0 : c);
+}

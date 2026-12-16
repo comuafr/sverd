@@ -1,0 +1,4 @@
+// The module `stats` refuses it.
+import stats;
+fn main() -> i32 { let mut a = Array::<f64, 1>::new(3); let x = stats::histogram(a, 0.0, 1.0, 0); return 0; }
+// panic: stats: a histogram has one part or more
