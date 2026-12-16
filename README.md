@@ -26,6 +26,7 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 | M7, parallélisme | Commencé : `-fthreads` partage un `parallel for` entre les threads du runtime OpenMP, réductions comprises, celles par un opérateur du programme aussi, au-dessus d'un seuil d'itérations qui suit le coût du corps, calculé à l'exécution quand une boucle interne a une longueur qui n'est connue que là ; `-ftile` (expérimental) coupe en tuiles le nid d'un produit de matrices ; *unroll-and-jam* à `-O3`. Reste : MLIR |
 | M8 | À faire |
 | M9, outils d'édition | En cours : coloration syntaxique et indentation pour Vim, Neovim, Emacs et VS Code faites ([`editors/`](editors/README.md)) ; le serveur de langage `sverd-lsp` donne les erreurs, l'autocomplétion, l'aide sur les arguments, la navigation (survol, définition, usages, plan du fichier), le renommage et l'extraction de fonction, branché dans Vim (par vim-lsp) et VS Code ; reste à essayer Neovim et Emacs ([#3](https://github.com/comuafr/sverd/issues/3)) |
+| Bibliothèque numérique | Fait (2026-12-16), quatre modules en Sverd : `random` (xoshiro256\*\*, lois, un flux par itération), `sort` (tri, indices, recherche), `fft` (toutes longueurs, complexes, réels, matrices, plans), `stats` (moyenne, variance, quantiles, histogramme, corrélation) ; vérifiés contre NumPy (`docs/PLAN.md`, §11) |
 
 ## Exemples
 

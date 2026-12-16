@@ -116,7 +116,7 @@ fn f(x: io::@@) { }
 //- args
 // ---- modules
 import @@
-//+ io linalg
+//+ io linalg random sort fft stats
 // ---- modules of a directory
 import io::@@;
 //+ raw

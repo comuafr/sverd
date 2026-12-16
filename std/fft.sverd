@@ -421,7 +421,8 @@ impl<T> RealPlan<T> where T: Float {
 pub fn len<T>(p: &RealPlan<T>) -> isize where T: Float { return p.n; }
 
 /// The transform of the real numbers `x` in `y`: the elements 0 to `n / 2` of
-/// the complex transform.
+/// the complex transform. Nothing is allocated when `n` is even, without a
+/// prime factor larger than 31, and `x` contiguous.
 /// - `p`: The plan of the length.
 /// - `x`: The `n` real numbers; a view with a stride is taken too.
 /// - `y`: Where the result goes: `n / 2 + 1` elements.
@@ -464,7 +465,7 @@ pub fn forward<T>(p: &RealPlan<T>, x: View<T, 1, Strided>, y: View<mut complex<T
 
 /// The `n` real numbers whose transform is `y`, which undoes `forward`. The
 /// imaginary part of y[0], and that of y[n / 2] when `n` is even, are those
-/// of real numbers: they are not read.
+/// of real numbers: they are not read. An array is allocated for the work.
 /// - `p`: The plan of the length.
 /// - `y`: The `n / 2 + 1` elements of the transform.
 /// - `x`: Where the `n` real numbers go.
