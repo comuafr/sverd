@@ -509,7 +509,8 @@ impl Blas<{T}> for {T} {{
 
 # OpenBLAS 0.3.26 has a wrong `zdotc` for the processors it takes for
 # `ARMV8SVE` (a Neoverse-V3): the eigenvalues of a matrix come out wrong, and
-# nothing says so. What can go through this routine checks it first.
+# nothing says so. Its assembly writes registers it does not declare; 0.3.28
+# has the correction, Ubuntu 24.04 does not. What can go through this routine checks it first.
 CHECK = r'''
 /// Stops the program when `{p}dotc` is wrong, as that of OpenBLAS 0.3.26
 /// is on some ARM processors: the routines of LAPACK call it, and would
@@ -522,7 +523,7 @@ fn check_{p}dotc() {{
     let mut d = complex(0.0{f}, 0.0{f});
     unsafe {{ d = {p}dotc(&n, &x[0] as *{T}, &one, &y[0] as *{T}, &one); }}
     if d.re != 70.0{f} || d.im != -8.0{f} {{
-        panic("linalg: the BLAS library computes {p}dotc wrongly on this processor; with OpenBLAS on ARM, set OPENBLAS_CORETYPE=NEOVERSEN1 or use another version");
+        panic("linalg: the BLAS library computes {p}dotc wrongly on this processor; with OpenBLAS on ARM, use version 0.3.28 or later, or set OPENBLAS_CORETYPE=NEOVERSEN1");
     }}
 }}
 '''

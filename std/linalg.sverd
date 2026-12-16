@@ -874,7 +874,7 @@ fn check_cdotc() {
     let mut d = complex(0.0f32, 0.0f32);
     unsafe { d = cdotc(&n, &x[0] as *complex<f32>, &one, &y[0] as *complex<f32>, &one); }
     if d.re != 70.0f32 || d.im != -8.0f32 {
-        panic("linalg: the BLAS library computes cdotc wrongly on this processor; with OpenBLAS on ARM, set OPENBLAS_CORETYPE=NEOVERSEN1 or use another version");
+        panic("linalg: the BLAS library computes cdotc wrongly on this processor; with OpenBLAS on ARM, use version 0.3.28 or later, or set OPENBLAS_CORETYPE=NEOVERSEN1");
     }
 }
 
@@ -1201,7 +1201,7 @@ fn check_zdotc() {
     let mut d = complex(0.0, 0.0);
     unsafe { d = zdotc(&n, &x[0] as *complex<f64>, &one, &y[0] as *complex<f64>, &one); }
     if d.re != 70.0 || d.im != -8.0 {
-        panic("linalg: the BLAS library computes zdotc wrongly on this processor; with OpenBLAS on ARM, set OPENBLAS_CORETYPE=NEOVERSEN1 or use another version");
+        panic("linalg: the BLAS library computes zdotc wrongly on this processor; with OpenBLAS on ARM, use version 0.3.28 or later, or set OPENBLAS_CORETYPE=NEOVERSEN1");
     }
 }
 

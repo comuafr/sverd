@@ -1,5 +1,5 @@
 // A BLAS whose `zdotc` is wrong, as that of OpenBLAS 0.3.26 on a
-// Neoverse-V3 (the conjugate is not taken right, and `eigh` gave -2.236 and
+// Neoverse-V3 (a register its assembly writes and does not declare; `eigh` gave -2.236 and
 // 2.236 for a matrix whose eigenvalues are 1 and 3): the program stops and
 // says why. The wrong routine is one linked before the library; nothing
 // is said of the reals, which do not use it.
@@ -14,7 +14,7 @@
 
 // REAL: 1.000000 3.000000
 // COMPLEX-NOT: 2.236
-// COMPLEX: panic: linalg: the BLAS library computes zdotc wrongly on this processor; with OpenBLAS on ARM, set OPENBLAS_CORETYPE=NEOVERSEN1 or use another version
+// COMPLEX: panic: linalg: the BLAS library computes zdotc wrongly on this processor; with OpenBLAS on ARM, use version 0.3.28 or later, or set OPENBLAS_CORETYPE=NEOVERSEN1
 // GOOD: 1.000000 3.000000
 
 import io;

@@ -2582,3 +2582,10 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Le défaut est dans OpenBLAS : Sverd le détecte, il ne le corrige pas. Un programme sur ces machines doit poser `OPENBLAS_CORETYPE`.
+
+### Tour 161 : cause du `zdotc` faux, et autocomplétion
+
+**Demandé** : signaler le défaut d'OpenBLAS (l'auteur s'en charge), corriger le plan et le message, reprendre l'autocomplétion.
+
+**Fait** :
+- Cause trouvée dans le binaire d'Ubuntu : registres écrits par l'assembleur sans être déclarés. OpenBLAS l'a corrigé en 0.3.28 ; le rapport est à faire chez Ubuntu. Le message de `linalg` et le plan (§13, point 71) le disent.
