@@ -10,7 +10,7 @@ const [extension, server] = process.argv.slice(2);
 const on = {};
 const event = name => f => { on[name] = f; return { dispose() {} }; };
 const shown = new Map();
-let provider, signatures, hover, definition, references, highlights, renaming;
+let provider, signatures, hover, definition, references, highlights, renaming, symbols;
 class Range { constructor(...at) { this.at = at; } }
 const vscode = {
   Range,
@@ -36,6 +36,11 @@ const vscode = {
     }
   },
   DocumentHighlight: class { constructor(range) { this.range = range; } },
+  DocumentSymbol: class {
+    constructor(name, detail, kind, range, selectionRange) {
+      Object.assign(this, { name, detail, kind, range, selectionRange });
+    }
+  },
   WorkspaceEdit: class {
     constructor() { this.edits = []; }
     replace(uri, range, text) {
@@ -70,7 +75,8 @@ const vscode = {
     registerDefinitionProvider: (_selector, p) => { definition = p; },
     registerReferenceProvider: (_selector, p) => { references = p; },
     registerDocumentHighlightProvider: (_selector, p) => { highlights = p; },
-    registerRenameProvider: (_selector, p) => { renaming = p; }
+    registerRenameProvider: (_selector, p) => { renaming = p; },
+    registerDocumentSymbolProvider: (_selector, p) => { symbols = p; }
   },
   commands: { registerCommand: (_name, f) => event('restart')(f) },
   workspace: {
@@ -143,6 +149,9 @@ const change = text => {
   assert.strictEqual(await definition.provideDefinition(document, nothing),
                      null);
 
+  const plan = await symbols.provideDocumentSymbols(document);
+  assert.deepStrictEqual(plan.map(s => s.name), ['two', 'f']);
+  assert.strictEqual(plan[0].kind, 11); // a function
   const used = await references.provideReferences(
       document, name, { includeDeclaration: false });
   assert.deepStrictEqual(used.map(l => l.range.at), [[2, 17, 2, 20]]);

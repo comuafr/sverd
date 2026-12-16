@@ -5,6 +5,7 @@
 // compiler on a program half written stops that process, not the server.
 //
 //===----------------------------------------------------------------------===//
+#include "Symbols.h"
 #include "sverd/Driver/Check.h"
 #include "sverd/Lex/Lexer.h"
 #include "llvm/ADT/ScopeExit.h"
@@ -282,6 +283,42 @@ void describe(const SourceManager &SM, const std::vector<Completion> &Found,
   OS << json::Value(json::Object{{"text", json::fixUTF8(Text)},
                                  {"places", std::move(Places)}});
 }
+
+/// The positions of a text.
+class Lines {
+  StringRef Text;
+  std::vector<size_t> Starts = {0};
+
+  lsp::Range range(size_t Begin, size_t End) const {
+    return lsp::Range(position(Begin), position(End));
+  }
+
+public:
+  explicit Lines(StringRef Text) : Text(Text) {
+    for (size_t I = 0; I != Text.size(); ++I)
+      if (Text[I] == '\n')
+        Starts.push_back(I + 1);
+  }
+  lsp::Position position(size_t Offset) const {
+    size_t Line = llvm::upper_bound(Starts, Offset) - Starts.begin() - 1;
+    return lsp::Position(Line, utf16Length(Text.slice(Starts[Line], Offset)));
+  }
+  json::Array symbols(const std::vector<Symbol> &All) const {
+    json::Array Out;
+    for (const Symbol &S : All) {
+      json::Object O{
+          {"name", json::fixUTF8(S.Name)},
+          {"detail", json::fixUTF8(S.Detail)},
+          {"kind", static_cast<int>(S.Kind)},
+          {"range", lsp::toJSON(range(S.Begin, S.End))},
+          {"selectionRange", lsp::toJSON(range(S.NameBegin, S.NameEnd))}};
+      if (!S.Children.empty())
+        O["children"] = symbols(S.Children);
+      Out.push_back(std::move(O));
+    }
+    return Out;
+  }
+};
 
 /// The texts of the files an answer is about.
 class Texts {
@@ -832,6 +869,7 @@ public:
     Handler.method("textDocument/prepareRename", this,
                    &Server::onPrepareRename);
     Handler.method("textDocument/rename", this, &Server::onRename);
+    Handler.method("textDocument/documentSymbol", this, &Server::onSymbols);
   }
   ~Server() {
     {
@@ -863,6 +901,7 @@ public:
              {"definitionProvider", true},
              {"referencesProvider", true},
              {"documentHighlightProvider", true},
+             {"documentSymbolProvider", true},
              {"renameProvider", json::Object{{"prepareProvider", true}}}}},
         {"serverInfo", json::Object{{"name", "sverd-lsp"}}}});
   }
@@ -960,6 +999,19 @@ public:
   }
   void onRename(const PlaceParams &P, lsp::Callback<json::Value> Reply) {
     ask("rename", P, orWhyNot(std::move(Reply)));
+  }
+  void onSymbols(const lsp::DocumentSymbolParams &P,
+                 lsp::Callback<json::Value> Reply) {
+    std::string Text;
+    {
+      std::lock_guard<std::mutex> Guard(Lock);
+      auto It = Documents.find(P.textDocument.uri.file().str());
+      if (It == Documents.end())
+        return Reply(json::Value(nullptr));
+      Text = It->second.Text;
+    }
+    Lines L(Text);
+    Reply(json::Value(L.symbols(symbolsOf(Text))));
   }
   void onClose(const lsp::DidCloseTextDocumentParams &P) {
     std::unique_lock<std::mutex> L(Lock);

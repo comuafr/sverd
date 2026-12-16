@@ -91,7 +91,8 @@ add_executable(sverdc tools/sverdc/main.cpp)
 target_link_libraries(sverdc PRIVATE sverd)
 
 # The language server of the editors (plan §9, M9).
-add_executable(sverd-lsp tools/sverd-lsp/main.cpp)
+add_executable(sverd-lsp tools/sverd-lsp/main.cpp
+                         tools/sverd-lsp/Symbols.cpp)
 target_link_libraries(sverd-lsp PRIVATE sverd)
 if(NOT LLVM_LINK_LLVM_DYLIB)
   target_link_libraries(sverd-lsp PRIVATE LLVMSupportLSP)

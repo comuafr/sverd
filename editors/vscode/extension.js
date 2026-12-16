@@ -273,6 +273,22 @@ function activate(context) {
              found.map(h => new vscode.DocumentHighlight(range(h.range)));
     }
   };
+  const symbols = {
+    async provideDocumentSymbols(document) {
+      await client.ready;
+      const found = await client.request('textDocument/documentSymbol',
+                                         { textDocument: id(document) });
+      const symbol = s => {
+        // Kinds are numbered from 1 in the protocol, from 0 here.
+        const to = new vscode.DocumentSymbol(s.name, s.detail, s.kind - 1,
+                                             range(s.range),
+                                             range(s.selectionRange));
+        to.children = (s.children || []).map(symbol);
+        return to;
+      };
+      return found && found.map(symbol);
+    }
+  };
   const renaming = {
     async prepareRename(document, position) {
       const found = await client.require('textDocument/prepareRename',
@@ -318,7 +334,8 @@ function activate(context) {
       vscode.languages.registerDefinitionProvider(ours, definition),
       vscode.languages.registerReferenceProvider(ours, references),
       vscode.languages.registerDocumentHighlightProvider(ours, highlights),
-      vscode.languages.registerRenameProvider(ours, renaming));
+      vscode.languages.registerRenameProvider(ours, renaming),
+      vscode.languages.registerDocumentSymbolProvider(ours, symbols));
   return start();
 }
 

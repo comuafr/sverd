@@ -1,0 +1,35 @@
+// The declarations of a file, read in one that has errors too.
+// RUN: sed -e 's#DIR#%S#g' %s | %sverd-lsp --lit-test | %FileCheck %s
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":1,"rootUri":null,"capabilities":{}}}
+// CHECK: "documentSymbolProvider": true
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://DIR/s.sverd","languageId":"sverd","version":1,"text":"const N: isize = 3;\nstruct P<T> { pub x: T, v: View<T, 2> }\nimpl<T> P<T> {\n  [[pure]] pub fn get(p: &P<T>) -> T\n    where T: Copy { return p.x; }\n}\nfn f(x: i32) { if x > 0 {\n}\nenum E { A(f64, i32), B }\npub fn operator<(a: P<i32>, b: P<i32>) -> bool { return true; }\nextern \"C\" { fn puts(s: *u8) -> i32; }\n"}}}
+// -----
+{"jsonrpc":"2.0","id":1,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://DIR/s.sverd"}}}
+// CHECK: "id": 1
+// CHECK: "detail": "isize"
+// CHECK-NEXT: "kind": 14
+// CHECK-NEXT: "name": "N"
+// CHECK: "children": [
+// CHECK: "detail": "T"
+// CHECK-NEXT: "kind": 8
+// CHECK: "detail": "View<T, 2>"
+// CHECK: "name": "P"
+// CHECK: "children": [
+// CHECK: "detail": "fn get(p: &P<T>) -> T where T: Copy"
+// CHECK-NEXT: "kind": 6
+// CHECK-NEXT: "name": "get"
+// CHECK: "name": "impl<T> P<T>"
+// `f` lacks a `}`: what follows is not in it.
+// CHECK: "detail": "fn f(x: i32)"
+// CHECK: "detail": "(f64, i32)"
+// CHECK-NEXT: "kind": 22
+// CHECK-NEXT: "name": "A"
+// CHECK: "name": "E"
+// CHECK: "kind": 25
+// CHECK-NEXT: "name": "operator<"
+// CHECK: "name": "puts"
+// -----
+{"jsonrpc":"2.0","id":2,"method":"shutdown"}
+// -----
+{"jsonrpc":"2.0","method":"exit"}
