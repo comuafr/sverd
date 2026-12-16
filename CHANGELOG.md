@@ -2621,3 +2621,11 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - La correction pour ARM n'est vérifiée ici que pour la transmission de la variable ; que la variante `NEOVERSEN1` rende `zdotc` juste sur un Neoverse-V3 vient du programme C du tour 160.
+
+### Tour 164 : avertissements à la compilation
+
+**Demandé** : sortie de la compilation sur l'autre machine, avec deux avertissements de Clang dans `Sema.cpp`.
+
+**Fait** : les deux sont supprimés, sans changement de comportement ; tout recompilé, il n'en reste aucun.
+
+**Écarts** : aucun.

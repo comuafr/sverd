@@ -5786,10 +5786,10 @@ Type *Sema::checkAssign(AssignExpr *A) {
              !isa<AssocType>(R) && !isa<HeapArrayType>(R);
     });
   };
-  bool Moves = A->Rebind || isa<HeapArrayType>(LT) && !A->HasOp &&
-                                isa<CallExpr>(ignoreParens(A->RHS)) &&
-                                !isElementwiseOp(ignoreParens(A->RHS)) &&
-                                !MakesNoArray(ignoreParens(A->RHS));
+  bool Moves = A->Rebind || (isa<HeapArrayType>(LT) && !A->HasOp &&
+                             isa<CallExpr>(ignoreParens(A->RHS)) &&
+                             !isElementwiseOp(ignoreParens(A->RHS)) &&
+                             !MakesNoArray(ignoreParens(A->RHS)));
   if (isa<DescriptorType>(LT) && !Moves)
     return checkArrayAssign(A, LT, IsSection);
   bool Writable =
@@ -7629,7 +7629,7 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
                      Sig->getResult() == Params[0];
     }
     if (Builtin) {
-      Found.push_back({nullptr});
+      Found.emplace_back(); // no function: the operator of the language
       continue;
     }
     // Else a function with exactly this signature: of an impl of the type
