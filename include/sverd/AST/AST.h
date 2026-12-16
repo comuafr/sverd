@@ -922,8 +922,8 @@ public:
   /// The module that declares it; null for the prelude.
   const ModuleInfo *Module = nullptr;
   std::vector<VarDecl *> Params;
-  TypeRepr *RetRepr; // null: returns void
-  BlockStmt *Body;   // null for a declaration
+  TypeRepr *RetRepr = nullptr; // null: returns void
+  BlockStmt *Body = nullptr;   // null for a declaration
   bool IsPub = false;
   /// Declared in an `extern "C"` block, or defined with `extern "C" fn`.
   bool IsExternC = false;

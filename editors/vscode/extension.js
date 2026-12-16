@@ -1,0 +1,232 @@
+// The client of sverd-lsp: errors and completion. It speaks the few messages
+// the server knows over its standard input and output, without any package.
+'use strict';
+const vscode = require('vscode');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+/// The server: the setting, else the one built in the repository this
+/// extension belongs to, else the one in the PATH.
+function serverPath() {
+  const set = vscode.workspace.getConfiguration('sverd').get('server.path');
+  if (set)
+    return set;
+  const built = path.join(fs.realpathSync(__dirname), '..', '..', 'build',
+                          'sverd-lsp');
+  return fs.existsSync(built) ? built : 'sverd-lsp';
+}
+
+class Client {
+  constructor(log, diagnostics) {
+    this.log = log;
+    this.diagnostics = diagnostics;
+    this.waiting = new Map(); // the questions without an answer yet
+    this.next = 1;
+    this.documents = new Set(); // those the server has
+    this.input = Buffer.alloc(0);
+    const command = serverPath();
+    const args =
+        vscode.workspace.getConfiguration('sverd').get('server.arguments', []);
+    this.process = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    this.process.on('error', e => {
+      this.end();
+      vscode.window.showWarningMessage(
+          `Sverd: the language server '${command}' does not start (${
+              e.message}); see the setting 'sverd.server.path'`);
+    });
+    this.process.on('exit', (code, signal) => {
+      if (!this.ended)
+        log.appendLine(`sverd-lsp has stopped (${signal || code})`);
+      this.end();
+    });
+    this.process.stdin.on('error', () => {}); // said by 'exit'
+    this.process.stderr.on('data', d => log.append(d.toString()));
+    this.process.stdout.on('data', d => this.receive(d));
+    this.ready = this.request('initialize', {
+      processId: process.pid, rootUri: null, capabilities: {}
+    }).then(() => this.notify('initialized', {}));
+  }
+
+  send(message) {
+    if (this.ended)
+      return;
+    const body = Buffer.from(JSON.stringify({ jsonrpc: '2.0', ...message }));
+    this.process.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
+    this.process.stdin.write(body);
+  }
+  notify(method, params) { this.send({ method, params }); }
+  /// The result, or null when the server has none to give.
+  request(method, params) {
+    return new Promise(resolve => {
+      if (this.ended)
+        return resolve(null);
+      const id = this.next++;
+      this.waiting.set(id, resolve);
+      this.send({ id, method, params });
+    });
+  }
+
+  receive(data) {
+    this.input = Buffer.concat([this.input, data]);
+    for (;;) {
+      const end = this.input.indexOf('\r\n\r\n');
+      if (end < 0)
+        return;
+      const length =
+          /Content-Length: *(\d+)/i.exec(this.input.toString('ascii', 0, end));
+      const start = end + 4;
+      const stop = start + (length ? Number(length[1]) : 0);
+      if (this.input.length < stop)
+        return;
+      const body = this.input.toString('utf8', start, stop);
+      this.input = this.input.subarray(stop);
+      if (length)
+        this.handle(JSON.parse(body));
+    }
+  }
+
+  handle(message) {
+    if (message.method === 'textDocument/publishDiagnostics')
+      return this.publish(message.params);
+    const resolve = this.waiting.get(message.id);
+    if (message.method || !resolve)
+      return;
+    this.waiting.delete(message.id);
+    if (message.error)
+      this.log.appendLine(`sverd-lsp: ${message.error.message}`);
+    resolve(message.error ? null : message.result);
+  }
+
+  publish({ uri, diagnostics }) {
+    this.diagnostics.set(vscode.Uri.parse(uri), diagnostics.map(d => {
+      // Severities are numbered from 1 in the protocol, from 0 here.
+      const to = new vscode.Diagnostic(range(d.range), d.message,
+                                       (d.severity || 1) - 1);
+      to.source = d.source;
+      to.relatedInformation = (d.relatedInformation || []).map(
+          r => new vscode.DiagnosticRelatedInformation(
+              new vscode.Location(vscode.Uri.parse(r.location.uri),
+                                  range(r.location.range)),
+              r.message));
+      return to;
+    }));
+  }
+
+  /// No answer will come any more.
+  end() {
+    this.ended = true;
+    for (const resolve of this.waiting.values())
+      resolve(null);
+    this.waiting.clear();
+    this.diagnostics.clear();
+  }
+
+  async stop() {
+    if (this.ended)
+      return;
+    await this.request('shutdown', null);
+    this.notify('exit', null);
+    this.ended = true;
+  }
+}
+
+function range(r) {
+  return new vscode.Range(r.start.line, r.start.character, r.end.line,
+                          r.end.character);
+}
+
+let client;
+
+function activate(context) {
+  const log = vscode.window.createOutputChannel('Sverd');
+  const diagnostics = vscode.languages.createDiagnosticCollection('sverd');
+  const has = d => client.documents.has(d.uri.toString());
+  const isOurs = d => d.languageId === 'sverd' && d.uri.scheme === 'file';
+  const id = d => ({ uri: d.uri.toString() });
+
+  // Until the server is ready nothing is sent: it gets then what is open.
+  const opened = d => {
+    if (!isOurs(d) || !client.isReady || client.documents.has(id(d).uri))
+      return;
+    client.documents.add(id(d).uri);
+    client.notify('textDocument/didOpen', {
+      textDocument: {
+        ...id(d), languageId: 'sverd', version: d.version, text: d.getText()
+      }
+    });
+  };
+  const start = async () => {
+    const started = client = new Client(log, diagnostics);
+    await started.ready;
+    started.isReady = true;
+    if (started === client)
+      vscode.workspace.textDocuments.forEach(opened);
+  };
+  const restart = async () => {
+    const old = client;
+    await old.stop();
+    diagnostics.clear();
+    await start();
+  };
+
+  const complete = {
+    async provideCompletionItems(document, position, _token, how) {
+      const asked = client;
+      await asked.ready;
+      const list = await asked.request('textDocument/completion', {
+        textDocument: id(document),
+        position: { line: position.line, character: position.character },
+        context: {
+          triggerKind: how.triggerKind + 1,
+          triggerCharacter: how.triggerCharacter
+        }
+      });
+      if (!list)
+        return null;
+      const items = list.items.map(i => {
+        // Kinds are numbered from 1 in the protocol, from 0 here.
+        const item = new vscode.CompletionItem(
+            { label: i.label, description: i.detail }, (i.kind || 1) - 1);
+        item.detail = i.detail;
+        item.sortText = i.sortText;
+        if (i.documentation)
+          item.documentation = new vscode.MarkdownString(i.documentation);
+        return item;
+      });
+      return new vscode.CompletionList(items, list.isIncomplete);
+    }
+  };
+
+  context.subscriptions.push(
+      log, diagnostics,
+      vscode.workspace.onDidOpenTextDocument(opened),
+      vscode.workspace.onDidChangeTextDocument(({ document }) => {
+        if (has(document))
+          client.notify('textDocument/didChange', {
+            textDocument: { ...id(document), version: document.version },
+            contentChanges: [{ text: document.getText() }]
+          });
+      }),
+      vscode.workspace.onDidSaveTextDocument(document => {
+        if (has(document))
+          client.notify('textDocument/didSave', { textDocument: id(document) });
+      }),
+      vscode.workspace.onDidCloseTextDocument(document => {
+        if (client.documents.delete(id(document).uri))
+          client.notify('textDocument/didClose',
+                        { textDocument: id(document) });
+      }),
+      vscode.workspace.onDidChangeConfiguration(e => {
+        if (e.affectsConfiguration('sverd.server'))
+          return restart();
+      }),
+      vscode.commands.registerCommand('sverd.restartServer', restart),
+      vscode.languages.registerCompletionItemProvider(
+          { language: 'sverd', scheme: 'file' }, complete, '.', ':'));
+  return start();
+}
+
+function deactivate() { return client && client.stop(); }
+
+module.exports = { activate, deactivate };

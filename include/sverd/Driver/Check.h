@@ -3,6 +3,7 @@
 #define SVERD_DRIVER_CHECK_H
 
 #include "sverd/Basic/Diagnostics.h"
+#include "sverd/Sema/Completion.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include <map>
 #include <string>
@@ -35,6 +36,12 @@ bool checkFile(const CheckRequest &R, const char *Argv0, std::string &Error,
                llvm::function_ref<void(const DiagnosticEngine &,
                                        const std::vector<CheckedImport> &)>
                    Done);
+
+/// What can be written at the byte \p Offset of \p R.Path, where a name may
+/// be begun: every name possible, those that do not start as it does
+/// included. False, with \p Error, when the file cannot be read.
+bool completeFile(const CheckRequest &R, size_t Offset, const char *Argv0,
+                  std::string &Error, std::vector<Completion> &Found);
 
 } // namespace sverd
 

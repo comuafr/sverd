@@ -202,6 +202,8 @@ Parser::Attributes Parser::parseAttributes() {
 }
 
 void Parser::parseItem(TranslationUnit &TU) {
+  if (Ctx.CompletionAt == ASTContext::CP_None)
+    Ctx.CompletionParams.clear();
   ItemBegin = tok().Loc;
   Attributes Attrs = parseAttributes();
   bool IsPub = tryConsume(TK::KwPub);
@@ -359,6 +361,8 @@ void Parser::parseItem(TranslationUnit &TU) {
     return;
   }
   default:
+    if (Ctx.isCompletion(tok().Text))
+      Ctx.CompletionAt = ASTContext::CP_Item;
     Diags.error(tok().Loc, "expected a function or a struct");
     consume();
     skipToItem();
@@ -405,6 +409,8 @@ void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
       if (!expect(TK::Identifier, "as the name of a required concept"))
         break;
       R.Name = Tokens[Pos - 1].Text;
+      if (Ctx.isCompletion(R.Name))
+        Ctx.CompletionAt = ASTContext::CP_Concept;
       if (at(TK::Less))
         R.Args = parseTypeArgs();
       else
@@ -439,6 +445,8 @@ void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
             Ok = false;
             break;
           }
+          if (Ctx.isCompletion(Bound.Text))
+            Ctx.CompletionAt = ASTContext::CP_Concept;
           // `type S: Scaled<f64>;`: the other arguments of the concept.
           std::vector<TypeRepr *> BoundArgs;
           if (at(TK::Less))
@@ -500,6 +508,8 @@ void Parser::parseImpl(TranslationUnit &TU) {
   if (at(TK::Less))
     Generics = parseGenerics();
   TypeRepr *Ty = parseType();
+  if (Ctx.isCompletion(Ty->Name))
+    Ctx.CompletionAt = ASTContext::CP_Impl;
   ConceptImplDecl *OfConcept = nullptr;
   if (at(TK::KwFor)) {
     // `impl Concept<X> for X { ... }` (plan §3.9).
@@ -720,6 +730,15 @@ FunctionDecl *Parser::parseFunction(bool IsProto) {
     F = Ctx.make<FunctionDecl>(Name.Loc, Name.Text);
   }
   F->Begin = ItemBegin;
+  // Being written, in an editor: its signature alone says what can be in it.
+  auto HalfWritten = [&]() -> FunctionDecl * {
+    skipToItem();
+    if (Ctx.CompletionName.empty())
+      return nullptr;
+    F->Body = Ctx.make<BlockStmt>(F->Loc, std::vector<Stmt *>());
+    F->End = F->BodyBegin = F->Loc;
+    return F;
+  };
   if (at(TK::Less))
     F->Generics = parseGenerics();
   if (!expect(TK::LParen, "after function name")) {
@@ -751,10 +770,8 @@ FunctionDecl *Parser::parseFunction(bool IsProto) {
     if (!tryConsume(TK::Comma))
       break;
   }
-  if (!expect(TK::RParen, "after parameters")) {
-    skipToItem();
-    return nullptr;
-  }
+  if (!expect(TK::RParen, "after parameters"))
+    return HalfWritten();
   F->RetRepr = tryConsume(TK::Arrow) ? parseType() : nullptr;
   if (at(TK::KwWhere))
     F->Where = parseWhere();
@@ -770,8 +787,7 @@ FunctionDecl *Parser::parseFunction(bool IsProto) {
     F->IsImported = true;
   } else {
     Diags.error(tok().Loc, "expected function body");
-    skipToItem();
-    return nullptr;
+    return HalfWritten();
   }
   return F;
 }
@@ -1013,6 +1029,9 @@ std::vector<GenericParam> Parser::parseGenerics() {
       break;
   }
   closeAngle("after generic parameters");
+  if (!Ctx.CompletionName.empty() && Ctx.CompletionAt == ASTContext::CP_None)
+    for (const GenericParam &P : Params)
+      Ctx.CompletionParams.push_back(P.Name);
   if (Params.empty())
     Diags.error(tok().Loc, "expected a generic parameter");
   return Params;
@@ -1034,10 +1053,14 @@ std::vector<WherePredicate> Parser::parseWhere() {
       parseType();
       continue;
     }
+    if (at(TK::Identifier) && Ctx.isCompletion(tok().Text))
+      Ctx.CompletionAt = ASTContext::CP_Param;
     if (at(TK::Identifier) && peek().is(TK::Colon)) {
       P.Param = consume().Text;
       consume(); // :
       P.Bound = parseType();
+      if (Ctx.isCompletion(P.Bound->Name))
+        Ctx.CompletionAt = ASTContext::CP_Concept;
       if (at(TK::Plus)) {
         Diags.error(tok().Loc, "each constraint is written apart: '" + P.Param +
                                    ": A, " + P.Param + ": B'");
@@ -1120,6 +1143,8 @@ TypeRepr *Parser::parseType() {
   case TK::Identifier: {
     auto *T = Ctx.make<TypeRepr>(TypeRepr::Named, Loc);
     T->Name = consume().Text;
+    if (Ctx.isCompletion(T->Name))
+      Ctx.CompletionAt = ASTContext::CP_Type;
     if (at(TK::Less) &&
         (T->Name == "Array" || T->Name == "View" || T->Name == "Split"))
       return parseGenericArgs(T->Name, Loc);
@@ -1362,7 +1387,7 @@ Stmt *Parser::parseMatch() {
   auto *M = Ctx.make<MatchStmt>(Loc, parseCond());
   if (!expect(TK::LBrace, "to open the arms of the match")) {
     skipToStmtEnd();
-    return nullptr;
+    return Ctx.CompletionName.empty() ? nullptr : M;
   }
   while (!at(TK::RBrace) && !at(TK::Eof)) {
     MatchStmt::Arm A;
@@ -1424,6 +1449,17 @@ Stmt *Parser::parseMatch() {
       Diags.error(tok().Loc, "the arm of a match is a block: '=> { ... }'");
       Ok = false;
     }
+    if (!Ok && (Ctx.isCompletion(A.Name) || Ctx.isCompletion(A.Qualifier) ||
+                Ctx.isCompletion(tok().Text))) {
+      // The pattern being written: the type of the subject says the rest.
+      A.K = MatchStmt::Arm::Variant;
+      if (A.Name.empty())
+        A.Qualifier = Ctx.CompletionName;
+      A.Body = Ctx.make<BlockStmt>(A.Loc, std::vector<Stmt *>());
+      M->Arms.push_back(std::move(A));
+      skipToStmtEnd();
+      return M;
+    }
     if (!Ok) {
       // Leave the match: what follows cannot be told from its arms.
       unsigned Depth = 1;
@@ -1434,7 +1470,7 @@ Stmt *Parser::parseMatch() {
           --Depth;
         consume();
       }
-      return nullptr;
+      return Ctx.CompletionName.empty() ? nullptr : M;
     }
     A.Body = parseBlock();
     tryConsume(TK::Comma);
@@ -1549,7 +1585,9 @@ Stmt *Parser::parseFor() {
     if (!tryConsume(TK::DotDot) && !tryConsume(TK::DotDotEq)) {
       Diags.error(tok().Loc, "expected '..' or '..=' in loop range");
       skipToStmtEnd();
-      return nullptr;
+      // Half written, for the completion: what it has is checked.
+      return Ctx.CompletionName.empty() ? nullptr
+                                        : Ctx.make<ExprStmt>(Loc, It.Lo);
     }
     It.Hi = parseCond();
     It.Step = tryConsume(TK::KwStep) ? parseCond() : nullptr;
@@ -1935,7 +1973,7 @@ Expr *Parser::parsePrimary() {
         return Ctx.make<NameExpr>(T.Loc, T.Text);
       // `geom::Point { x: 1.0 }`, a struct of another module.
       if (!Qual && at(TK::LBrace) && !NoStructLit &&
-          (peek().is(TK::RBrace) ||
+          (peek().is(TK::RBrace) || Ctx.isCompletion(peek().Text) ||
            (peek().is(TK::Identifier) && peek(2).is(TK::Colon)))) {
         Expr *Lit = parseStructLit(Member, {});
         llvm::cast<StructLitExpr>(Lit)->Qualifier = T.Text;
@@ -2034,6 +2072,14 @@ Expr *Parser::parseStructLit(const Token &Name,
   std::vector<StructLitExpr::FieldInit> Fields;
   while (!at(TK::RBrace) && !at(TK::Eof)) {
     Token FName = tok();
+    if (Ctx.isCompletion(FName.Text) && !peek().is(TK::Colon)) {
+      consume();
+      Fields.push_back(
+          {FName.Loc, FName.Text, Ctx.make<IntLitExpr>(FName.Loc, 0, "")});
+      if (tryConsume(TK::Comma))
+        continue;
+      break;
+    }
     if (!expect(TK::Identifier, "as field name") ||
         !expect(TK::Colon, "after field name")) {
       skipToStmtEnd();

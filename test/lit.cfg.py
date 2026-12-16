@@ -78,3 +78,9 @@ python = os.environ.get("SVERD_PYTHON", sys.executable)
 config.substitutions.append(("%python", python))
 if subprocess.run([python, "-c", "import numpy"], capture_output=True).returncode == 0:
     config.available_features.add("numpy")
+
+# Node.js, for the test of the VS Code extension.
+node = shutil.which("node")
+if node:
+    config.available_features.add("node")
+    config.substitutions.append(("%node", node))

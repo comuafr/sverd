@@ -1,0 +1,2 @@
+// What the server offers at the cursor, in the situations of complete.txt.
+// RUN: %python %S/Inputs/complete.py %sverd-lsp %S/Inputs/complete.txt

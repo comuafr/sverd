@@ -1646,6 +1646,150 @@ bool sverd::checkFile(
   return true;
 }
 
+namespace {
+
+bool isNameChar(char C) { return llvm::isAlnum(C) || C == '_'; }
+
+/// The `///` lines before the declaration at \p Loc.
+std::string commentBefore(const SourceManager &SM, SourceLoc Loc) {
+  std::vector<StringRef> Lines;
+  // `struct Point { x: f64 }`: the comment is that of the struct.
+  if (Loc.isValid() && SM.getLineText(Loc)
+                               .take_front(SM.getLineCol(Loc).Col - 1)
+                               .find_first_of("{(,") != StringRef::npos)
+    return "";
+  while (Loc.isValid()) {
+    LineCol LC = SM.getLineCol(Loc);
+    if (LC.Line <= 1 || LC.Col > Loc.Offset)
+      break;
+    Loc = SourceLoc(Loc.Offset - LC.Col); // the end of the line before
+    StringRef Line = SM.getLineText(Loc).trim();
+    if (Line.starts_with("[[") && Lines.empty())
+      continue;
+    if (!Line.consume_front("///"))
+      break;
+    Line.consume_front(" ");
+    Lines.push_back(Line);
+  }
+  std::reverse(Lines.begin(), Lines.end());
+  return llvm::join(Lines, "\n");
+}
+
+/// The modules whose file is in one of \p Dirs, under \p Sub.
+void completeModules(const std::vector<std::string> &Dirs, StringRef Sub,
+                     StringRef Self, std::vector<Completion> &Found) {
+  std::set<std::string> Names;
+  for (const std::string &Dir : Dirs) {
+    llvm::SmallString<256> Path(Dir.empty() ? "." : Dir);
+    llvm::sys::path::append(Path, Sub);
+    std::error_code EC;
+    for (llvm::sys::fs::directory_iterator It(Path, EC), End; !EC && It != End;
+         It.increment(EC)) {
+      StringRef Stem = llvm::sys::path::stem(It->path());
+      if (Stem.empty() || llvm::isDigit(Stem[0]) ||
+          !llvm::all_of(Stem, isNameChar) || realPath(It->path()) == Self)
+        continue;
+      if (llvm::sys::path::extension(It->path()) == ".sverd")
+        Names.insert(Stem.str());
+    }
+  }
+  for (const std::string &Name : Names)
+    Found.push_back({Completion::Module, Name, "module"});
+}
+
+} // namespace
+
+bool sverd::completeFile(const CheckRequest &R, size_t Offset,
+                         const char *Argv0, std::string &Error,
+                         std::vector<Completion> &Found) {
+  Options O;
+  O.Input = R.Path;
+  O.ImportDirs = R.ImportDirs;
+  O.StdDir = findStdDir(Argv0);
+  O.Open = &R.Open;
+  auto Source = readSource(O.Input, O);
+  if (!Source) {
+    Error = Source.getError().message();
+    return false;
+  }
+  StringRef Text = *Source;
+  Offset = std::min(Offset, Text.size());
+  // The name begun, and its end when the cursor is inside it.
+  size_t Begin = Offset, End = Offset;
+  while (Begin != 0 && isNameChar(Text[Begin - 1]))
+    --Begin;
+  while (End != Text.size() && isNameChar(Text[End]))
+    ++End;
+  if (Begin != Offset && llvm::isDigit(Text[Begin]))
+    return true; // a number
+  StringRef Before = Text.take_front(Begin);
+  if (Before.ends_with(".") && !Before.ends_with("..") && Before.size() > 1 &&
+      llvm::isDigit(Before[Before.size() - 2])) {
+    StringRef Number = Before.drop_back();
+    size_t From = Number.size();
+    while (From != 0 && isNameChar(Number[From - 1]))
+      --From;
+    if (llvm::isDigit(Number[From]))
+      return true; // `1.`
+  }
+  StringRef Line = Before.substr(Before.rfind('\n') + 1);
+  // `import io::`: the files, and not what they declare.
+  if (StringRef Path = Line.ltrim(); Path.consume_front("import ")) {
+    std::string Sub;
+    Path = Path.ltrim();
+    while (!Path.empty()) {
+      auto [Dir, Rest] = Path.split("::");
+      if (Rest.data() == Dir.end() || !llvm::all_of(Dir, isNameChar))
+        return true;
+      Sub += (Sub.empty() ? "" : "/") + Dir.str();
+      Path = Rest;
+    }
+    completeModules(moduleDirs(O.Input, O), Sub, realPath(O.Input), Found);
+    if (Sub.empty())
+      Found.push_back({Completion::Keyword, "c", "import c \"header.h\";"});
+    return true;
+  }
+  // An attribute.
+  if (size_t Open = Line.rfind("[[");
+      Open != StringRef::npos &&
+      (Line.take_front(Open).trim().empty() ||
+       Line.take_front(Open).rtrim().ends_with("]]") ||
+       Line.take_front(Open).contains("fn ")) &&
+      !Line.substr(Open).contains(']') &&
+      llvm::all_of(Line.substr(Open + 2), [](char C) {
+        return isNameChar(C) || C == ',' || C == ' ';
+      })) {
+    for (const char *Name : {"inline", "noinline", "cold", "pure", "elemental",
+                             "may_alias", "replaces", "export_name"})
+      Found.push_back({Completion::Keyword, Name, "attribute"});
+    return true;
+  }
+
+  std::string Marked = Before.str() + CompletionMarker + Text.substr(End).str();
+  SourceManager SM(O.Input, Marked);
+  DiagnosticEngine Diags(SM, llvm::nulls());
+  Diags.setQuiet(true);
+  ASTContext Ctx;
+  Ctx.CompletionName = CompletionMarker;
+  Ctx.CompletionLoc = SourceLoc(Begin);
+  std::string ModuleName = defaultModuleName(O.Input);
+  TranslationUnit TU;
+  TU.ModuleName = ModuleName;
+  ModuleInfo *Root = parseMainFile(SM, Diags, Ctx, TU, O.Prelude);
+  ModuleLoader(SM, Diags, Ctx, TU, O).load(Root, O.Input);
+  Sema S(Ctx, Diags);
+  S.check(TU);
+  S.completeDropped(Root);
+  Found = std::move(S.Completions);
+  for (Completion &C : Found)
+    C.Doc = commentBefore(SM, C.Loc);
+  if (Found.empty() && Ctx.CompletionAt == ASTContext::CP_Item)
+    for (const char *Name : {"fn", "struct", "enum", "impl", "concept", "const",
+                             "import", "pub", "extern", "module"})
+      Found.push_back({Completion::Keyword, Name, ""});
+  return true;
+}
+
 int sverd::runDriver(int Argc, const char *const *Argv) {
   Options O;
   int Exit = 0;

@@ -1,6 +1,6 @@
 # Sverd dans les éditeurs
 
-Coloration syntaxique et indentation (M9 du plan). Le serveur de langage, `build/sverd-lsp`, donne déjà les erreurs de `sverdc` à un client LSP (`-I <répertoire>` comme `sverdc`) ; aucun éditeur n'est encore configuré ici pour le lancer. La navigation et l'autocomplétion viendront ensuite. Dans les commandes, `<sverd>` est le chemin de ce dépôt.
+Coloration syntaxique et indentation (M9 du plan), et le serveur de langage `build/sverd-lsp` : les erreurs de `sverdc` à la frappe et l'autocomplétion (`-I <répertoire>` comme `sverdc`). La navigation viendra ensuite. Dans les commandes, `<sverd>` est le chemin de ce dépôt ; le serveur est construit avec le compilateur (`cmake --build build`).
 
 ## Vim
 
@@ -9,6 +9,19 @@ mkdir -p ~/.vim/pack/sverd/start && ln -s <sverd>/editors/vim ~/.vim/pack/sverd/
 ```
 
 Il faut `syntax on` et `filetype plugin indent on` dans `~/.vimrc`.
+
+Pour les erreurs et l'autocomplétion, Vim a besoin d'un client LSP, [vim-lsp](https://github.com/prabirshrestha/vim-lsp) (Vim 8.1.1035 ou plus récent) :
+
+```bash
+git clone https://github.com/prabirshrestha/vim-lsp ~/.vim/pack/lsp/start/vim-lsp
+```
+
+`plugin/sverd.vim` lui donne le serveur, trouvé par le lien ci-dessus ; `Ctrl-X Ctrl-O` complète. Pour des propositions à la frappe, ajouter [asyncomplete.vim](https://github.com/prabirshrestha/asyncomplete.vim) et [asyncomplete-lsp.vim](https://github.com/prabirshrestha/asyncomplete-lsp.vim) de la même façon. Réglages, dans `~/.vimrc` :
+
+```vim
+let g:sverd_lsp = '/ailleurs/sverd-lsp'       " un autre serveur ('' : aucun)
+let g:sverd_lsp_args = ['-I', '/mes/modules'] " ses arguments
+```
 
 ## Neovim
 
@@ -31,6 +44,20 @@ vim.api.nvim_create_autocmd('FileType', {
 })
 ```
 
+Le serveur, avec le client de Neovim (0.11 ou plus récent) :
+
+```lua
+vim.lsp.config('sverd', { cmd = { '<sverd>/build/sverd-lsp' }, filetypes = { 'sverd' } })
+vim.lsp.enable('sverd')
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(a)
+    vim.lsp.completion.enable(true, a.data.client_id, a.buf, { autotrigger = true })
+  end,
+})
+```
+
+Cette configuration n'a pas encore été essayée.
+
 ## Emacs (29 ou plus récent)
 
 ```elisp
@@ -40,13 +67,21 @@ vim.api.nvim_create_autocmd('FileType', {
 
 puis une fois `M-x treesit-install-language-grammar RET sverd RET`, qui compile la grammaire.
 
+Le serveur, avec `eglot` (`M-x eglot` dans un fichier Sverd, `C-M-i` complète) ; pas encore essayé :
+
+```elisp
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               '(sverd-ts-mode . ("<sverd>/build/sverd-lsp"))))
+```
+
 ## VS Code
 
 ```bash
-ln -s <sverd>/editors/vscode ~/.vscode/extensions/comuafr.sverd-0.1.0
+ln -s <sverd>/editors/vscode ~/.vscode/extensions/comuafr.sverd-0.2.0
 ```
 
-puis relancer VS Code. Pour un fichier `.vsix` : `npx @vscode/vsce package` dans `editors/vscode`.
+puis relancer VS Code (retirer d'abord un ancien lien `comuafr.sverd-0.1.0`). L'extension (`extension.js`, sans dépendance) lance le serveur du dépôt où mène le lien ; les réglages `sverd.server.path` et `sverd.server.arguments` en donnent un autre et ses arguments, la commande « Sverd: Restart the language server » le relance. Pour un fichier `.vsix` : `npx @vscode/vsce package` dans `editors/vscode`.
 
 ## Changer la grammaire
 

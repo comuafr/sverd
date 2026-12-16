@@ -3,6 +3,7 @@
 #define SVERD_AST_ASTCONTEXT_H
 
 #include "sverd/AST/Type.h"
+#include "sverd/Basic/SourceManager.h"
 #include "llvm/ADT/StringRef.h"
 #include <deque>
 #include <functional>
@@ -85,6 +86,29 @@ public:
     T *Node = new T(std::forward<Args>(A)...);
     Nodes.emplace_back(Node, [](void *P) { delete static_cast<T *>(P); });
     return Node;
+  }
+
+  /// For the completion in an editor: the name that stands at the cursor,
+  /// empty in a compilation. The parser keeps what it can of a construct
+  /// that has it, and Sema says what could be there.
+  llvm::StringRef CompletionName;
+  SourceLoc CompletionLoc;
+  /// What the parser knows of the cursor, for a construct it gives up: a
+  /// declaration starts there, or it wants a type, a concept, what an
+  /// `impl` is of, or a generic parameter; and the generic parameters of the
+  /// declaration.
+  enum CompletionPlace {
+    CP_None,
+    CP_Item,
+    CP_Type,
+    CP_Concept,
+    CP_Impl,
+    CP_Param
+  };
+  CompletionPlace CompletionAt = CP_None;
+  std::vector<llvm::StringRef> CompletionParams;
+  bool isCompletion(llvm::StringRef Name) const {
+    return !CompletionName.empty() && Name == CompletionName;
   }
 
   /// Copies \p S into storage owned by the context.

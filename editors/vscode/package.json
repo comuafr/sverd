@@ -1,14 +1,44 @@
 {
   "name": "sverd",
   "displayName": "Sverd",
-  "description": "Syntax highlighting for the Sverd language",
-  "version": "0.1.0",
+  "description": "The Sverd language: colours, errors, completion",
+  "version": "0.2.0",
   "publisher": "comuafr",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/comuafr/sverd.git" },
   "engines": { "vscode": "^1.75.0" },
   "categories": ["Programming Languages"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:sverd"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In a folder that is not trusted, its settings do not choose the language server.",
+      "restrictedConfigurations": ["sverd.server.path", "sverd.server.arguments"]
+    }
+  },
   "contributes": {
+    "commands": [
+      { "command": "sverd.restartServer", "title": "Sverd: Restart the language server" }
+    ],
+    "configuration": {
+      "title": "Sverd",
+      "properties": {
+        "sverd.server.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "The language server, sverd-lsp. Empty: the one built in the repository this extension is linked from, else the one in the PATH."
+        },
+        "sverd.server.arguments": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "machine-overridable",
+          "description": "Arguments of the language server, as [\"-I\", \"/path/of/modules\"]."
+        }
+      }
+    },
     "languages": [
       {
         "id": "sverd",

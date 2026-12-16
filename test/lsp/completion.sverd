@@ -1,0 +1,33 @@
+// The completion in the protocol: what triggers it, its answer, and no
+// answer to a `:` that is alone. The text is that of the editor.
+// RUN: sed -e 's#DIR#%S#g' %s | %sverd-lsp --lit-test | %FileCheck %s
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":1,"rootUri":null,"capabilities":{}}}
+// CHECK: "completionProvider"
+// CHECK: "triggerCharacters": [
+// CHECK-NEXT: "."
+// CHECK-NEXT: ":"
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://DIR/c.sverd","languageId":"sverd","version":1,"text":"/// A point.\nstruct Point {\n  /// Abscissa.\n  x: f64,\n  y: f64\n}\nfn f(p: &Point) {\n  p.\n}\n"}}}
+// CHECK: "version": 1
+// -----
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://DIR/c.sverd"},"position":{"line":7,"character":4},"context":{"triggerKind":2,"triggerCharacter":"."}}}
+// CHECK: "id": 1
+// CHECK: "detail": "f64"
+// CHECK: Abscissa.
+// CHECK: "label": "x"
+// CHECK: "label": "y"
+// Then the functions that take it.
+// CHECK: "detail": "fn f(p: &Point)"
+// -----
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://DIR/c.sverd"},"position":{"line":6,"character":7},"context":{"triggerKind":2,"triggerCharacter":":"}}}
+// CHECK: "id": 2
+// CHECK: "items": []
+// -----
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://DIR/none.sverd"},"position":{"line":0,"character":0},"context":{"triggerKind":1}}}
+// A file that is not open.
+// CHECK: "id": 3
+// CHECK: "items": []
+// -----
+{"jsonrpc":"2.0","id":4,"method":"shutdown"}
+// -----
+{"jsonrpc":"2.0","method":"exit"}

@@ -6,6 +6,7 @@
 #include "sverd/AST/ASTContext.h"
 #include "sverd/Basic/Diagnostics.h"
 #include "sverd/Lower/ASTToHIR.h"
+#include "sverd/Sema/Completion.h"
 #include "llvm/ADT/StringSet.h"
 #include <map>
 #include <memory>
@@ -529,8 +530,34 @@ class Sema {
   PlaceKind classifyPlace(const Expr *E) const;
   bool requireMutablePlace(const Expr *E, bool IsAssignment);
 
+  // Completion (lib/Sema/Complete.cpp): each is called where the name at
+  // the cursor was looked for, and keeps what could have been found.
+  void offer(Completion::Kind K, llvm::StringRef Name,
+             const llvm::Twine &Detail, SourceLoc Loc, unsigned Rank);
+  void offerFunction(const FunctionDecl *F, unsigned Rank, bool Method = false);
+  void offerVariants(const EnumDecl *D, bool Qualified);
+  void offerTypes(bool Values);
+  void offerVariables();
+  void completeName(Type *Hint, bool IsStmt);
+  void completeType();
+  void completeConcept();
+  void completeMember(Expr *Base);
+  void completePath(const PathExpr *P);
+  void completeExport(const ModuleInfo *M, bool Values);
+  void completeAssoc(const TypeRepr *T);
+  void completeField(const StructDecl *S, const StructLitExpr *L);
+  bool takesReceiver(FunctionDecl *F, Expr *Recv);
+  unsigned rankOf(const ModuleInfo *M, SourceLoc Loc) const;
+  bool holdsCursor(const FunctionDecl *F) const;
+
 public:
   Sema(ASTContext &Ctx, DiagnosticEngine &Diags);
+  /// What could be written at ASTContext::CompletionName, after check()
+  /// and completeDropped().
+  std::vector<Completion> Completions;
+  /// When check() did not meet the name, the parser having dropped what
+  /// holds it: what is possible in the module \p M there.
+  void completeDropped(const ModuleInfo *M);
   /// `-Wtemporary`: tell each array assignment that needs a temporary.
   bool WarnTemporary = false;
   /// `-Warray-copy`: `a = b` between arrays copies every element.

@@ -2590,3 +2590,11 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Fait** :
 - Cause trouvée dans le binaire d'Ubuntu : registres écrits par l'assembleur sans être déclarés. OpenBLAS l'a corrigé en 0.3.28 ; le rapport est à faire chez Ubuntu. Le message de `linalg` et le plan (§13, point 71) le disent.
 - Trouvé en essayant l'autocomplétion : `sverdc` plantait quand une exigence d'un concept contraint son propre paramètre par un concept déclaré plus bas (`fn g<R>(a: &T, b: &R) -> R where R: B;`). C'est corrigé ; quand ce concept dépend de celui qu'on déclare, c'est refusé (« is not supported yet »). Tests `fix-concept-requirement-*`.
+- Autocomplétion dans `sverd-lsp` : champs et fonctions après `x.`, variantes, fonctions d'un type ou d'un module après `::`, noms visibles, types, concepts, champs d'un littéral, modules après `import`, attributs, trous des chaînes interpolées ; dans un programme en cours de frappe aussi (signature, `match` ou `for` inachevés). Réponse en 30 ms environ. Tests `test/lsp` (une quarantaine de situations).
+- Essais : un nom effacé au hasard dans un fichier du dépôt est proposé dans 98 à 99 % des cas (le reste : surtout des noms qu'on déclare) ; 12 000 fichiers abîmés au hasard, aucun plantage.
+- Vim (`editors/vim/plugin/sverd.vim`, par vim-lsp) et VS Code (`editors/vscode/extension.js`, sans dépendance) lancent le serveur ; lignes à copier pour Neovim et Emacs dans `editors/README.md`.
+
+**Écarts** :
+- Aucun vrai éditeur n'a servi aux essais, sauf Vim avec un faux vim-lsp ; l'extension VS Code est essayée avec un faux éditeur et le vrai serveur. Les configurations de Neovim et d'Emacs n'ont pas été essayées.
+- Pas de navigation (survol, définition), comme convenu : c'est l'étape suivante.
+- `T::` dans une signature inachevée ne propose rien tant que la clause `where` n'est pas écrite.

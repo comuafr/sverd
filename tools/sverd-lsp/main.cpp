@@ -14,6 +14,7 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Program.h"
+#include "llvm/Support/Signals.h"
 #include <chrono>
 #include <condition_variable>
 #include <csignal>
@@ -131,8 +132,80 @@ void describe(const DiagnosticEngine &Engine,
   OS << json::Value(std::move(A));
 }
 
-/// Reads a request on the standard input, writes the diagnostics.
+/// The byte of \p Text at a position of LSP.
+size_t offsetOf(StringRef Text, int64_t Line, int64_t Character) {
+  size_t At = 0;
+  for (; Line > 0; --Line) {
+    size_t End = Text.find('\n', At);
+    if (End == StringRef::npos)
+      return Text.size();
+    At = End + 1;
+  }
+  while (At < Text.size() && Text[At] != '\n' && Character > 0) {
+    size_t Next = At + 1;
+    while (Next < Text.size() && (Text[Next] & 0xC0) == 0x80)
+      ++Next;
+    Character -= utf16Length(Text.slice(At, Next));
+    At = Next;
+  }
+  return At;
+}
+
+void describe(const std::vector<Completion> &Found, llvm::raw_ostream &OS) {
+  auto KindOf = [](Completion::Kind K) {
+    using Kind = lsp::CompletionItemKind;
+    switch (K) {
+    case Completion::Keyword:
+      return Kind::Keyword;
+    case Completion::Variable:
+      return Kind::Variable;
+    case Completion::Constant:
+      return Kind::Constant;
+    case Completion::Function:
+      return Kind::Function;
+    case Completion::Method:
+      return Kind::Method;
+    case Completion::Field:
+      return Kind::Field;
+    case Completion::Struct:
+      return Kind::Struct;
+    case Completion::Enum:
+      return Kind::Enum;
+    case Completion::Variant:
+      return Kind::EnumMember;
+    case Completion::Concept:
+      return Kind::Interface;
+    case Completion::Type:
+      return Kind::Class;
+    case Completion::TypeParameter:
+      return Kind::TypeParameter;
+    case Completion::Module:
+      return Kind::Module;
+    }
+    return Kind::Text;
+  };
+  json::Array A;
+  for (const Completion &C : Found) {
+    json::Object Item{{"label", C.Name},
+                      {"kind", static_cast<int>(KindOf(C.K))},
+                      {"sortText", std::to_string(C.Rank) + C.Name}};
+    std::string Detail = C.Detail;
+    if (C.Overloads)
+      Detail += " (+" + std::to_string(C.Overloads) +
+                (C.Overloads == 1 ? " overload)" : " overloads)");
+    if (!Detail.empty())
+      Item["detail"] = json::fixUTF8(Detail);
+    if (!C.Doc.empty())
+      Item["documentation"] = json::fixUTF8(C.Doc);
+    A.push_back(std::move(Item));
+  }
+  OS << json::Value(std::move(A));
+}
+
+/// Reads a request on the standard input, writes the diagnostics, or the
+/// names that can be at the place it gives.
 int runCheck(const char *Argv0) {
+  llvm::sys::PrintStackTraceOnErrorSignal(Argv0);
   auto Input = llvm::MemoryBuffer::getSTDIN();
   if (!Input)
     return 2;
@@ -153,11 +226,24 @@ int runCheck(const char *Argv0) {
     for (const json::Value &Dir : *Dirs)
       R.ImportDirs.push_back(Dir.getAsString().value_or("").str());
   std::string Error;
-  bool Ok = checkFile(R, Argv0, Error,
-                      [](const DiagnosticEngine &Diags,
-                         const std::vector<CheckedImport> &Imports) {
-                        describe(Diags, Imports, llvm::outs());
-                      });
+  bool Ok;
+  if (const json::Object *At = Request->getObject("complete")) {
+    std::vector<Completion> Found;
+    auto Text = R.Open.find(realPath(R.Path));
+    size_t Offset =
+        Text == R.Open.end()
+            ? 0
+            : offsetOf(Text->second, At->getInteger("line").value_or(0),
+                       At->getInteger("character").value_or(0));
+    Ok = completeFile(R, Offset, Argv0, Error, Found);
+    if (Ok)
+      describe(Found, llvm::outs());
+  } else
+    Ok = checkFile(R, Argv0, Error,
+                   [](const DiagnosticEngine &Diags,
+                      const std::vector<CheckedImport> &Imports) {
+                     describe(Diags, Imports, llvm::outs());
+                   });
   if (!Ok)
     llvm::errs() << "sverd-lsp: cannot read '" << R.Path << "': " << Error
                  << '\n';
@@ -196,7 +282,14 @@ class Server {
   /// Counts the changes: an analysis started before one is stale.
   uint64_t Generation = 0;
   bool Busy = false, Stop = false;
-  std::thread Worker;
+  /// The last completion asked for, which makes one before it useless.
+  struct Asked {
+    std::string Request;
+    lsp::Callback<json::Value> Reply;
+  };
+  std::optional<Asked> Pending;
+  bool Completing = false;
+  std::thread Worker, Completer;
 
   /// Runs `sverd-lsp --check`; nothing when \p Stale or when it fails,
   /// then with the reason in \p Failure.
@@ -265,6 +358,52 @@ class Server {
     return std::move(*Value);
   }
 
+  /// What an analysis is given: the file \p Path, and the texts of those
+  /// that are open.
+  json::Object requestFor(StringRef Path) {
+    json::Object Open;
+    for (const auto &[Path, D] : Documents)
+      Open[realPath(Path)] = json::fixUTF8(D.Text);
+    return json::Object{{"path", Path.str()},
+                        {"open", std::move(Open)},
+                        {"dirs", json::Array(O.ImportDirs)}};
+  }
+
+  static json::Value completionList(json::Value Items, bool Incomplete) {
+    return json::Object{{"isIncomplete", Incomplete},
+                        {"items", std::move(Items)}};
+  }
+
+  void complete() {
+    std::unique_lock<std::mutex> L(Lock);
+    for (;;) {
+      Changed.wait(L, [&] { return Stop || Pending; });
+      if (Stop)
+        return;
+      Asked Now = std::move(*Pending);
+      Pending.reset();
+      Completing = true;
+      L.unlock();
+      std::string Failure;
+      std::optional<json::Value> Found = check(
+          Now.Request,
+          [&] {
+            std::lock_guard<std::mutex> Guard(Lock);
+            return Stop || Pending;
+          },
+          Failure);
+      if (!Failure.empty())
+        lsp::Logger::error("completion: {0}", Failure);
+      // Nothing when the analysis fails: asked again at the next letter.
+      bool Known = Found && Found->getAsArray();
+      Now.Reply(completionList(
+          Known ? std::move(*Found) : json::Value(json::Array()), !Known));
+      L.lock();
+      Completing = false;
+      Changed.notify_all();
+    }
+  }
+
   void work() {
     std::unique_lock<std::mutex> L(Lock);
     for (;;) {
@@ -282,15 +421,9 @@ class Server {
         Changed.wait_until(L, Next->Due);
         continue;
       }
-      json::Object Open;
-      for (const auto &[Path, D] : Documents)
-        Open[realPath(Path)] = json::fixUTF8(D.Text);
       std::string Path = Next->URI.file().str();
       std::string Request;
-      llvm::raw_string_ostream(Request)
-          << json::Value(json::Object{{"path", Path},
-                                      {"open", std::move(Open)},
-                                      {"dirs", json::Array(O.ImportDirs)}});
+      llvm::raw_string_ostream(Request) << json::Value(requestFor(Path));
       lsp::PublishDiagnosticsParams Params(Next->URI, Next->Version);
       Next->Dirty = false;
       Busy = true;
@@ -363,7 +496,7 @@ public:
       : O(O),
         Publish(Handler.outgoingNotification<lsp::PublishDiagnosticsParams>(
             "textDocument/publishDiagnostics")),
-        Worker([this] { work(); }) {
+        Worker([this] { work(); }), Completer([this] { complete(); }) {
     Handler.method("initialize", this, &Server::onInitialize);
     Handler.notification("initialized", this, &Server::onInitialized);
     Handler.method("shutdown", this, &Server::onShutdown);
@@ -371,6 +504,7 @@ public:
     Handler.notification("textDocument/didChange", this, &Server::onChange);
     Handler.notification("textDocument/didSave", this, &Server::onSave);
     Handler.notification("textDocument/didClose", this, &Server::onClose);
+    Handler.method("textDocument/completion", this, &Server::onCompletion);
   }
   ~Server() {
     {
@@ -379,6 +513,7 @@ public:
     }
     Changed.notify_all();
     Worker.join();
+    Completer.join();
   }
 
   void onInitialize(const lsp::InitializeParams &,
@@ -388,7 +523,9 @@ public:
          json::Object{
              {"textDocumentSync", json::Object{{"openClose", true},
                                                {"change", 1}, // the whole text
-                                               {"save", true}}}}},
+                                               {"save", true}}},
+             {"completionProvider",
+              json::Object{{"triggerCharacters", json::Array{".", ":"}}}}}},
         {"serverInfo", json::Object{{"name", "sverd-lsp"}}}});
   }
   void onInitialized(const lsp::NoParams &) {}
@@ -419,6 +556,33 @@ public:
     std::unique_lock<std::mutex> L(Lock);
     touch(P.textDocument.uri.file(), /*Wait=*/false);
     settle(L);
+  }
+  void onCompletion(const lsp::CompletionParams &P,
+                    lsp::Callback<json::Value> Reply) {
+    std::unique_lock<std::mutex> L(Lock);
+    auto It = Documents.find(P.textDocument.uri.file().str());
+    if (It == Documents.end())
+      return Reply(completionList(json::Array(), false));
+    // `:` asks for it, and only `::` has something after it.
+    StringRef Text = It->second.Text;
+    size_t At = offsetOf(Text, P.position.line, P.position.character);
+    if (P.context.triggerCharacter == ":" &&
+        !Text.take_front(At).ends_with("::"))
+      return Reply(completionList(json::Array(), false));
+    json::Object Request = requestFor(It->first);
+    Request["complete"] = json::Object{{"line", P.position.line},
+                                       {"character", P.position.character}};
+    std::optional<Asked> Before = std::move(Pending);
+    Pending.emplace();
+    llvm::raw_string_ostream(Pending->Request)
+        << json::Value(std::move(Request));
+    Pending->Reply = std::move(Reply);
+    Changed.notify_all();
+    if (O.LitTest) // the answers come in the order of the questions
+      Changed.wait(L, [&] { return !Pending && !Completing; });
+    L.unlock();
+    if (Before)
+      Before->Reply(completionList(json::Array(), true));
   }
   void onClose(const lsp::DidCloseTextDocumentParams &P) {
     std::unique_lock<std::mutex> L(Lock);

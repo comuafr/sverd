@@ -43,6 +43,7 @@ add_library(sverd STATIC
   lib/AST/ASTContext.cpp
   lib/AST/ASTPrinter.cpp
   lib/Parse/Parser.cpp
+  lib/Sema/Complete.cpp
   lib/Sema/Sema.cpp
   lib/HIR/HIRPrinter.cpp
   lib/HIR/HIRVerifier.cpp

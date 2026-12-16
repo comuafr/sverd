@@ -132,6 +132,10 @@ Type *Sema::resolveTypeImpl(const TypeRepr *T, bool AllowVoid) {
   case TypeRepr::Assoc:
     return resolveAssoc(T);
   case TypeRepr::Named: {
+    if (Ctx.isCompletion(T->Name)) {
+      completeType();
+      return Ctx.getError();
+    }
     if (auto It = TypeScope.find(T->Name); It != TypeScope.end()) {
       if (!It->second->isValueParam())
         return It->second;
@@ -201,6 +205,10 @@ Type *Sema::resolveTypeImpl(const TypeRepr *T, bool AllowVoid) {
   case TypeRepr::Generic:
     return resolveGeneric(T);
   case TypeRepr::Instance:
+    if (Ctx.isCompletion(T->Name)) {
+      completeType();
+      return Ctx.getError();
+    }
     return resolveInstance(T);
   case TypeRepr::Function: {
     std::vector<Type *> Params;
@@ -248,6 +256,14 @@ void Sema::ensureAssocSlots(Type *T) {
 }
 
 Type *Sema::resolveAssoc(const TypeRepr *T) {
+  if (Ctx.isCompletion(T->Member)) {
+    completeAssoc(T);
+    return Ctx.getError();
+  }
+  if (Ctx.isCompletion(T->Name)) {
+    completeType();
+    return Ctx.getError();
+  }
   // `T::Real::Real`: among what the declaration of `Real` asks of it.
   if (T->Inner) {
     Type *Base = resolveType(T->Inner);
@@ -500,6 +516,9 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
   bool IsView = T->Name == "View" || IsSplit;
   Type *Elem = resolveType(T->Inner);
   bool Ok = !Elem->isError();
+  if (Ctx.isCompletion(T->Layout))
+    for (const char *Name : {"Strided", "ColMajor"})
+      offer(Completion::Type, Name, "layout", SourceLoc(), 0);
   if (T->NumArgs < 2 || (!IsView && T->NumArgs > 2)) {
     if (IsView)
       Diags.error(T->Loc, "'" + T->Name +
@@ -522,6 +541,9 @@ Type *Sema::resolveGeneric(const TypeRepr *T) {
     else
       PendingElements.push_back({T->Inner->Loc, Elem});
   }
+  // The rank is a value parameter or a constant.
+  if (auto *N = dyn_cast<NameExpr>(T->Size); N && Ctx.isCompletion(N->Name))
+    completeName(nullptr, /*IsStmt=*/false);
   // Fortran allows 15 dimensions; 7 was its limit for long and is plenty.
   std::optional<int64_t> Rank;
   // `View<T, R>`: the rank is a value parameter, each instance has its
@@ -2033,7 +2055,8 @@ bool Sema::check(TranslationUnit &TU) {
     if (!E->Where.empty())
       preparePredicates(E);
   for (FunctionDecl *F : TU.Functions)
-    checkFunction(F);
+    if (Ctx.CompletionName.empty() || holdsCursor(F))
+      checkFunction(F);
   // For the instances of the generics: `Pair<i32>` where the definition
   // only knew that `Pair<U>` has the functions.
   Ctx.FindWitnesses = [this](const ConceptDecl *C, Type *X) {
@@ -2585,6 +2608,8 @@ ConceptDecl *Sema::findConcept(llvm::StringRef Name, SourceLoc From) {
 /// (D67). \p First is the number of arguments written before the others
 /// (`impl Mul<Mat, Vec>`: one). Null when it is none, said unless \p Quiet.
 ConceptDecl *Sema::conceptNamed(const TypeRepr *R, size_t First, bool Quiet) {
+  if (Ctx.isCompletion(R->Name))
+    completeConcept();
   auto Error = [&](SourceLoc Loc, const Twine &Msg) {
     if (!Quiet)
       Diags.error(Loc, Msg);
@@ -3597,6 +3622,11 @@ void Sema::checkMatch(MatchStmt *M) {
     }
     std::optional<uint64_t> Key;
     std::string Spelling;
+    if (Ctx.isCompletion(A.Name) || Ctx.isCompletion(A.Qualifier)) {
+      if (D)
+        offerVariants(D, /*Qualified=*/!Ctx.isCompletion(A.Name));
+      Ok = false;
+    }
     switch (A.K) {
     case Arm::Wildcard:
       if (!CatchAll)
@@ -3860,6 +3890,8 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
     if (F->HasReduce) {
       for (ForStmt::Reduction &R : F->Reductions) {
         VarDecl *V = lookupVar(R.Name);
+        if (Ctx.isCompletion(R.Name))
+          offerVariables();
         if (!V) {
           Diags.error(R.Loc, "use of undeclared identifier '" + R.Name + "'");
           continue;
@@ -4167,6 +4199,8 @@ Type *Sema::checkLambda(LambdaExpr *L) {
   }
   std::map<llvm::StringRef, VarDecl *> Scope;
   for (LambdaExpr::Capture &C : L->Captures) {
+    if (Ctx.isCompletion(C.Name))
+      offerVariables();
     VarDecl *V = lookupVar(C.Name);
     Type *Ty = Ctx.getError();
     if (!V) {
@@ -5043,6 +5077,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     return StrTy;
   case Expr::EK_Name: {
     auto *N = cast<NameExpr>(E);
+    if (Ctx.isCompletion(N->Name)) {
+      completeName(Hint, StmtExpr == E);
+      return Ctx.getError();
+    }
     if (!N->TypeArgs.empty() && (lookupVar(N->Name) || Consts.count(N->Name))) {
       Diags.error(E->Loc, "'" + N->Name + "' takes no type arguments");
       return Ctx.getError();
@@ -5120,6 +5158,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     return checkLambda(cast<LambdaExpr>(E));
   case Expr::EK_Path: {
     auto *P = cast<PathExpr>(E);
+    if (Ctx.isCompletion(P->Name) || Ctx.isCompletion(P->Qualifier)) {
+      completePath(P);
+      return Ctx.getError();
+    }
     auto It = Enums.find(P->Qualifier);
     if (const ModuleInfo *M =
             P->QualRepr ? nullptr : importedModule(P->Qualifier)) {
@@ -5283,6 +5325,10 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     Type *BaseTy = check(F->Base, nullptr);
     if (BaseTy->isError())
       return BaseTy;
+    if (Ctx.isCompletion(F->Name)) {
+      completeMember(F->Base);
+      return Ctx.getError();
+    }
     auto *S = dyn_cast<StructType>(stripReferences(BaseTy));
     if (!S) {
       Diags.error(E->Loc, "type " + quote(BaseTy) + " has no fields");
@@ -8715,6 +8761,13 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
     return Ctx.getError();
   };
   StructDecl *S = nullptr;
+  if (Ctx.isCompletion(L->Name) || Ctx.isCompletion(L->Qualifier)) {
+    if (const ModuleInfo *M = importedModule(L->Qualifier))
+      completeExport(M, /*Values=*/true);
+    else
+      completeName(Hint, /*IsStmt=*/false);
+    return CheckFieldsOnly();
+  }
   if (!L->Qualifier.empty()) {
     const ModuleInfo *M = importedModule(L->Qualifier);
     if (!M) {
@@ -8739,6 +8792,8 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
     }
     S = It->second;
   }
+  if (!Ctx.CompletionName.empty())
+    completeField(S, L);
   if (!S->isGeneric() && !L->TypeArgs.empty()) {
     Diags.error(L->Loc, "'" + L->Name +
                             "' is not a generic struct: it takes no type "
@@ -9862,6 +9917,10 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     if (BaseTy->isError())
       return CheckArgsOnly();
     Name = Field->Name;
+    if (Ctx.isCompletion(Name)) {
+      completeMember(Field->Base);
+      return CheckArgsOnly();
+    }
     if (auto *D = dyn_cast<DescriptorType>(stripReferences(BaseTy));
         D && !E->IsMethodCall &&
         (Name == "len" || Name == "extent" || Name == "view" ||
@@ -9971,6 +10030,11 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       E->Args.insert(E->Args.begin(), Recv);
     }
     E->IsMethodCall = true;
+  } else if (auto *Path = dyn_cast<PathExpr>(Callee);
+             Path && (Ctx.isCompletion(Path->Name) ||
+                      Ctx.isCompletion(Path->Qualifier))) {
+    completePath(Path);
+    return CheckArgsOnly();
   } else if (auto *Path = dyn_cast<PathExpr>(Callee);
              Path && Path->QualRepr && Path->QualRepr->K == TypeRepr::Generic) {
     return checkArrayNew(E, Path);
@@ -10097,6 +10161,10 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
   } else if (auto *N = dyn_cast<NameExpr>(Callee)) {
     Name = N->Name;
     TypeArgs = &N->TypeArgs;
+    if (Ctx.isCompletion(Name)) {
+      completeName(nullptr, StmtExpr == E);
+      return CheckArgsOnly();
+    }
     if (lookupVar(Name))
       return checkIndirectCall(E, check(Callee, nullptr));
     if (Name == "clone" && E->Args.size() == 1 && N->TypeArgs.empty())

@@ -1,0 +1,147 @@
+import io;
+/// A point of the plane.
+struct Point { x: f64, y: f64 }
+struct Mesh<T, R: isize> where T: Numeric { nodes: Array<T, R>, step: T }
+enum Shape { Circle(f64), Square(f64, f64), Empty }
+impl Shape { fn area(s: &Shape) -> f64 { return 1.0; } }
+fn norm(p: &Point) -> f64 { return sqrt(p.x * p.x + p.y * p.y); }
+const LIMIT: isize = 10;
+concept Sized2<T> { type Real; fn size(x: &T) -> isize; fn unit() -> T; }
+// ---- the fields, through a reference, then the functions that take it
+fn f(p: &Point, n: isize) {
+  let a = 1;
+  p.@@
+  let b = 2;
+}
+//= x y f norm swap
+// ---- the fields of an argument, the call unfinished
+fn f(p: Point) { let a = norm(&p.@@
+//= x y f norm swap
+// ---- fields of a generic struct
+fn f(m: &Mesh<f64, 2>) { let a = m.nodes.@@; }
+//+ extent len view clone
+//- nodes
+// ---- methods of an enum
+fn f(s: &Shape) { s.@@ }
+//+ area
+//- norm x
+// ---- a view
+fn f(v: View<mut f64, 2>) { let a = v.@@; }
+//+ extent len stride as_ptr as_mut_ptr split_at
+// ---- a list, in a condition
+fn f() { let mut l = List::<i32>::new(); if l.is@@ { } }
+//+ is_empty len push
+// ---- after a number, no field
+fn f() { let a = 1.@@; }
+//=
+// ---- the variants
+fn f() { let s = Shape::@@; }
+//+ Circle Square Empty area
+//- Point
+// ---- a pattern
+fn f(s: Shape) { match s { Shape::Circle(r) => { } Shape::@@ } }
+//= Circle Empty Square
+// ---- names: locals first, then the program
+fn f(s: &Shape) {
+  let abc = 1;
+  a@@
+  let later = 3;
+}
+//+ abc s norm LIMIT Point Shape println sqrt let while
+//- later Sized2
+// ---- the enum that is expected
+fn f() { let s: Shape = @@; }
+//+ Shape::Circle Shape::Empty
+// ---- names of the end of a range
+fn f(n: isize) { for i in 0..@@ { } }
+//+ n LIMIT
+//- i
+// ---- the beginning of a loop
+fn f(n: isize, l: &List<i32>) {
+  for x in l.@@
+  let b = 2;
+}
+//+ iter len
+// ---- a type in an unfinished signature, another function after
+fn f(p: P@@
+
+fn g(v: View<f64, 1>) -> f64 { return v[0]; }
+//+ Point Shape View f64 Option
+//- norm LIMIT
+// ---- the type of a result
+fn f<T>(x: T) -> @@
+//+ T Point f64
+// ---- the name of a type that has arguments
+fn f(m: &M@@<f64, 2>) { }
+//+ Mesh Array View List
+// ---- a layout and a rank
+fn f<R: isize>(v: View<f64, R, @@>) { }
+//= ColMajor Strided
+// ---- the rank of a view
+fn f<R: isize>(v: View<f64, @@>) { }
+//+ R LIMIT
+// ---- the type of a field
+struct S<U> { x: @@
+//+ U Point f64
+// ---- a payload
+enum E { A(@@
+//+ Point f64
+// ---- a concept
+fn f<T>(x: T) where T: @@ { }
+//+ Sized2 Copy Numeric
+//- Point f64
+// ---- what a concept is implemented for
+impl @@
+//+ Sized2 Point Shape
+// ---- what a type parameter has
+fn f<T>(x: &T) where T: Sized2 { let n = x.@@; }
+//+ size
+//- unit
+// ---- what a type parameter has, by its name
+fn f<T>(x: &T) where T: Sized2 { let n = T::@@; }
+//+ unit
+// ---- its associated type
+fn f<T>(x: &T) where T: Sized2 { let n: T::@@ }
+//= Real
+// ---- a struct literal offers the fields that are left
+fn f() { let p = Point { x: 1.0, @@ }; }
+//= y
+// ---- a module, its functions and types
+fn f() { io::@@ }
+//+ File Path args
+//- raw norm
+// ---- a module, its types
+fn f(x: io::@@) { }
+//+ Reader Writer
+//- args
+// ---- modules
+import @@
+//+ io linalg
+// ---- modules of a directory
+import io::@@;
+//+ raw
+// ---- attributes
+[[pure]] [[n@@]] fn f() { }
+//+ noinline pure elemental
+//- norm
+// ---- declarations
+@@
+fn f() { }
+//+ fn struct enum impl import
+//- let norm
+// ---- a hole of an interpolated string
+fn f(p: Point) { println($"a {p.@@} b"); }
+//= x y f norm swap
+// ---- nothing in a string
+fn f(p: Point) { let a = "p.@@"; }
+//=
+// ---- nothing in a comment
+fn f(p: Point) { // p.@@
+}
+//=
+// ---- nothing for a name that is declared
+fn f(n: isize) { let ab@@ = 3; }
+//=
+// ---- after an emoji, columns are UTF-16 units
+fn f(p: Point) { let s = "é😀"; p.@@ }
+//= x y f norm swap
