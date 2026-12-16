@@ -10,7 +10,8 @@ const [extension, server] = process.argv.slice(2);
 const on = {};
 const event = name => f => { on[name] = f; return { dispose() {} }; };
 const shown = new Map();
-let provider, signatures, hover, definition, references, highlights, renaming, symbols;
+let provider, signatures, hover, definition, references, highlights, renaming, symbols,
+    actions;
 class Range { constructor(...at) { this.at = at; } }
 const vscode = {
   Range,
@@ -47,6 +48,15 @@ const vscode = {
       this.edits.push([uri.toString(), range.at, text]);
     }
   },
+  Position: class {
+    constructor(line, character) { Object.assign(this, { line, character }); }
+  },
+  CodeAction: class {
+    constructor(title, kind) { Object.assign(this, { title, kind }); }
+  },
+  CodeActionKind: {
+    RefactorExtract: { append: s => ({ value: `refactor.extract.${s}` }) }
+  },
   Hover: class { constructor(contents) { this.contents = contents; } },
   CompletionItem: class {
     constructor(label, kind) { Object.assign(this, { label, kind }); }
@@ -76,7 +86,8 @@ const vscode = {
     registerReferenceProvider: (_selector, p) => { references = p; },
     registerDocumentHighlightProvider: (_selector, p) => { highlights = p; },
     registerRenameProvider: (_selector, p) => { renaming = p; },
-    registerDocumentSymbolProvider: (_selector, p) => { symbols = p; }
+    registerDocumentSymbolProvider: (_selector, p) => { symbols = p; },
+    registerCodeActionsProvider: (_selector, p) => { actions = p; }
   },
   commands: { registerCommand: (_name, f) => event('restart')(f) },
   workspace: {
@@ -166,6 +177,20 @@ const change = text => {
   ]);
   await assert.rejects(renaming.provideRenameEdits(document, name, 'if'),
                        /'if' is not a name/);
+
+  const [action] = await actions.provideCodeActions(
+      document,
+      { start: { line: 1, character: 31 }, end: { line: 1, character: 36 } },
+      {});
+  assert.strictEqual(action.kind.value, 'refactor.extract.function');
+  assert.deepStrictEqual(action.edit.edits.map(e => e[1]),
+                         [[1, 31, 1, 36], [1, 39, 1, 39]]);
+  assert.strictEqual(action.command.command, 'editor.action.rename');
+  const [no] = await actions.provideCodeActions(
+      document,
+      { start: { line: 1, character: 4 }, end: { line: 1, character: 5 } },
+      {});
+  assert(no.disabled.reason && !no.edit);
 
   change('fn main() -> i32 { return 0; }\n');
   await until(() => errors().length === 0);

@@ -1,0 +1,4 @@
+// A function made of statements or of an expression: how its variables are
+// passed, what it returns, and what cannot be taken out.
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: %python %S/Inputs/extract.py %sverd-lsp %S/Inputs/extract.txt %t.d

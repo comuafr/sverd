@@ -585,9 +585,14 @@ public:
     /// language.
     SourceLoc Decl;
     bool Fixed = false; // as in Completion
+    const VarDecl *Var = nullptr;
   };
   std::vector<NameUse> Uses;
   const DiagnosticEngine &getDiags() const { return Diags; }
+  const TranslationUnit &getUnit() const { return *Unit; }
+  /// With ASTContext::Indexing: the uses of a variable that change it, or
+  /// borrow it as `&mut`; not those that change what it refers to.
+  std::set<uint32_t> Changes;
   /// Two declarations that have one name or none: a requirement of a
   /// concept and the function that meets it, a variable and its capture.
   std::vector<std::pair<SourceLoc, SourceLoc>> SameName;

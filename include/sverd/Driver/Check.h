@@ -113,6 +113,20 @@ bool renameAt(const CheckRequest &R, size_t Offset, llvm::StringRef Name,
               std::string &Error, std::vector<TextChange> &Changes,
               std::string &Refused);
 
+/// A function made of a part of another.
+struct Extraction {
+  std::vector<TextChange> Changes;
+  /// Where the call names it, in the text once changed.
+  size_t Name = 0;
+  /// Why there is none.
+  std::string Refused;
+};
+/// Makes a function of what is between the bytes \p Begin and \p End of
+/// \p R.Path: whole statements, or an expression. As for renameAt(), the
+/// program is analysed once changed.
+bool extractFunction(const CheckRequest &R, size_t Begin, size_t End,
+                     const char *Argv0, std::string &Error, Extraction &Out);
+
 /// The text of the prelude as a file an editor can open, next to the
 /// compiler; empty when there is none.
 std::string preludeFile(const char *Argv0);

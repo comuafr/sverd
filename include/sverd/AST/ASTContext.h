@@ -15,6 +15,8 @@
 
 namespace sverd {
 
+class Expr;
+class Stmt;
 class StructDecl;
 class ConceptDecl;
 class ConceptImplDecl;
@@ -112,6 +114,13 @@ public:
   bool Querying = false;
   /// Every name is asked (Sema::Uses), but those of the prelude.
   bool Indexing = false;
+  /// With Indexing: where each expression and each statement is written.
+  struct Span {
+    SourceLoc Begin, End;
+    Expr *E = nullptr;
+    Stmt *S = nullptr;
+  };
+  std::vector<Span> Spans;
   /// The last one isQueried() was true for.
   mutable SourceLoc Asked;
   bool isQueried(SourceLoc Loc) const {

@@ -115,6 +115,12 @@ class Parser {
   BlockStmt *parseBlock();
   Stmt *parseStmt();
   Stmt *parseStmtHere();
+  /// \p E, which starts at \p Begin and that the last token ends.
+  Expr *spanned(SourceLoc Begin, Expr *E) {
+    if (Ctx.Indexing && E)
+      Ctx.Spans.push_back({Begin, prevEnd(), E, nullptr});
+    return E;
+  }
   Stmt *parseLet();
   Stmt *parseIf(unsigned Chain = 0);
   Stmt *parseMatch();

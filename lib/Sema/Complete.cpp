@@ -420,7 +420,7 @@ void Sema::note(Completion C) {
     return;
   Uses.push_back({Ctx.Asked, C.K,
                   SM.getTextFrom(Ctx.Asked).take_front(C.Name.size()), C.Loc,
-                  C.Fixed});
+                  C.Fixed, C.K == Completion::Variable ? UseVar : nullptr});
 }
 
 void Sema::noteConcept(const ConceptDecl *C) {

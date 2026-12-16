@@ -476,6 +476,30 @@ int runCheck(const char *Argv0) {
     if (Ok)
       describe(Occ, Ask, Request->getBoolean("declaration").value_or(true),
                {realPath(R.Path), Offset}, T, llvm::outs());
+  } else if (Ask == "codeAction") {
+    Extraction X;
+    size_t End = Offset;
+    if (const json::Object *To = Request->getObject("to");
+        To && Text != R.Open.end())
+      End = offsetOf(Text->second, To->getInteger("line").value_or(0),
+                     To->getInteger("character").value_or(0));
+    Ok = extractFunction(R, Offset, End, Argv0, Error, X);
+    Texts T(R);
+    json::Object Action{{"title", "Extract function"},
+                        {"kind", "refactor.extract.function"}};
+    if (!X.Refused.empty()) {
+      Action["disabled"] = json::Object{{"reason", json::fixUTF8(X.Refused)}};
+    } else if (Ok) {
+      Action["edit"] = changesOf(X.Changes, T);
+      // Where an editor can ask for a better name.
+      std::string New = Text->second;
+      for (const TextChange &C : llvm::reverse(X.Changes))
+        New.replace(C.At.Offset, C.Length, C.Text);
+      Action["data"] =
+          json::Object{{"name", lsp::toJSON(Lines(New).position(X.Name))}};
+    }
+    if (Ok)
+      llvm::outs() << json::Value(json::Array{std::move(Action)});
   } else if (Ask == "rename") {
     std::vector<TextChange> Changes;
     std::string Refused;
@@ -525,7 +549,29 @@ struct PlaceParams : lsp::TextDocumentPositionParams {
   bool Declaration = true;
   /// `textDocument/rename`.
   std::string NewName;
+  /// `textDocument/codeAction`: the end of the selection.
+  lsp::Position End;
 };
+
+/// What is selected, for `textDocument/codeAction`.
+struct SelectionParams : PlaceParams {
+  /// The kinds of action asked for; any when empty.
+  std::vector<std::string> Only;
+};
+
+bool fromJSON(const json::Value &Value, SelectionParams &P, json::Path Path) {
+  json::ObjectMapper O(Value, Path);
+  lsp::Range Selected;
+  if (!O || !O.map("textDocument", P.textDocument) || !O.map("range", Selected))
+    return false;
+  P.position = Selected.start;
+  P.End = Selected.end;
+  if (const json::Object *Context = Value.getAsObject()->getObject("context"))
+    if (const json::Array *Only = Context->getArray("only"))
+      for (const json::Value &K : *Only)
+        P.Only.push_back(K.getAsString().value_or("").str());
+  return true;
+}
 
 /// What the server needs of `initialize`.
 struct Opening {
@@ -714,6 +760,7 @@ class Server {
     Request["ask"] = Ask;
     Request["at"] = json::Object{{"line", P.position.line},
                                  {"character", P.position.character}};
+    Request["to"] = lsp::toJSON(P.End);
     Request["invoked"] = P.Invoked;
     Request["declaration"] = P.Declaration;
     Request["newName"] = json::fixUTF8(P.NewName);
@@ -870,6 +917,7 @@ public:
                    &Server::onPrepareRename);
     Handler.method("textDocument/rename", this, &Server::onRename);
     Handler.method("textDocument/documentSymbol", this, &Server::onSymbols);
+    Handler.method("textDocument/codeAction", this, &Server::onCodeAction);
   }
   ~Server() {
     {
@@ -902,6 +950,9 @@ public:
              {"referencesProvider", true},
              {"documentHighlightProvider", true},
              {"documentSymbolProvider", true},
+             {"codeActionProvider",
+              json::Object{{"codeActionKinds",
+                            json::Array{"refactor.extract.function"}}}},
              {"renameProvider", json::Object{{"prepareProvider", true}}}}},
         {"serverInfo", json::Object{{"name", "sverd-lsp"}}}});
   }
@@ -999,6 +1050,16 @@ public:
   }
   void onRename(const PlaceParams &P, lsp::Callback<json::Value> Reply) {
     ask("rename", P, orWhyNot(std::move(Reply)));
+  }
+  void onCodeAction(const SelectionParams &P,
+                    lsp::Callback<json::Value> Reply) {
+    bool Wanted = P.Only.empty();
+    for (StringRef K : P.Only)
+      Wanted |= K.empty() || K == "refactor" || K == "refactor.extract" ||
+                K == "refactor.extract.function";
+    if (!Wanted || P.position == P.End)
+      return Reply(json::Value(json::Array()));
+    ask("codeAction", P, orNull(std::move(Reply)));
   }
   void onSymbols(const lsp::DocumentSymbolParams &P,
                  lsp::Callback<json::Value> Reply) {

@@ -4814,6 +4814,13 @@ static const char *sharedIndirection(const Expr *E) {
 }
 
 bool Sema::requireMutablePlace(const Expr *E, bool IsAssignment) {
+  if (const NameExpr *Root = Ctx.Indexing ? rootName(E) : nullptr;
+      Root && Root->Var && Root->Var->Mutable) {
+    Root->Var->Mutable = false;
+    if (classifyPlace(E) != PlaceKind::Mutable)
+      Changes.insert(Root->Loc.Offset);
+    Root->Var->Mutable = true;
+  }
   const char *Verb = IsAssignment ? "assign" : "take a mutable reference";
   switch (classifyPlace(E)) {
   case PlaceKind::Mutable:
@@ -5851,6 +5858,9 @@ Type *Sema::checkAssign(AssignExpr *A) {
              !isa<AssocType>(R) && !isa<HeapArrayType>(R);
     });
   };
+  if (const NameExpr *Root =
+          Ctx.Indexing && A->Rebind ? rootName(A->LHS) : nullptr)
+    Changes.insert(Root->Loc.Offset);
   bool Moves = A->Rebind || (isa<HeapArrayType>(LT) && !A->HasOp &&
                              isa<CallExpr>(ignoreParens(A->RHS)) &&
                              !isElementwiseOp(ignoreParens(A->RHS)) &&

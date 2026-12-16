@@ -300,6 +300,39 @@ function activate(context) {
           'textDocument/rename', { ...place(document, position), newName }));
     }
   };
+  const actions = {
+    async provideCodeActions(document, selected, { only }) {
+      if (selected.isEmpty)
+        return [];
+      await client.ready;
+      const { line, character } = selected.end;
+      const found = await client.request('textDocument/codeAction', {
+        textDocument: id(document),
+        range: {
+          start: place(document, selected.start).position,
+          end: { line, character }
+        },
+        context: { diagnostics: [], only: only && [only.value] }
+      });
+      return (found || []).map(a => {
+        const action = new vscode.CodeAction(
+            a.title, vscode.CodeActionKind.RefactorExtract.append('function'));
+        if (a.disabled) {
+          action.disabled = a.disabled;
+          return action;
+        }
+        action.edit = edit(a.edit);
+        // Then its name is asked.
+        const { line, character } = a.data.name;
+        action.command = {
+          title: 'Rename',
+          command: 'editor.action.rename',
+          arguments: [[document.uri, new vscode.Position(line, character)]]
+        };
+        return action;
+      });
+    }
+  };
   const ours = { language: 'sverd', scheme: 'file' };
 
   context.subscriptions.push(
@@ -335,7 +368,10 @@ function activate(context) {
       vscode.languages.registerReferenceProvider(ours, references),
       vscode.languages.registerDocumentHighlightProvider(ours, highlights),
       vscode.languages.registerRenameProvider(ours, renaming),
-      vscode.languages.registerDocumentSymbolProvider(ours, symbols));
+      vscode.languages.registerDocumentSymbolProvider(ours, symbols),
+      vscode.languages.registerCodeActionsProvider(ours, actions, {
+        providedCodeActionKinds: [vscode.CodeActionKind.RefactorExtract]
+      }));
   return start();
 }
 

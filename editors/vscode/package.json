@@ -1,8 +1,8 @@
 {
   "name": "sverd",
   "displayName": "Sverd",
-  "description": "The Sverd language: colours, errors, completion",
-  "version": "0.2.0",
+  "description": "The Sverd language: colours, errors, completion, navigation, renaming",
+  "version": "0.3.0",
   "publisher": "comuafr",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/comuafr/sverd.git" },

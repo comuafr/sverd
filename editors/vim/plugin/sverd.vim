@@ -7,6 +7,8 @@
 "   gd      where it is declared (CTRL-] too, and CTRL-T comes back)
 "   gr      where it is used
 "   <leader>rn  gives it another name, in every file of the program
+"   <leader>ef  (what is selected) makes a function of the statements or of
+"               the expression
 "
 "   g:sverd_lsp       the server (default: the one built in the repository
 "                     this directory belongs to, else the one in $PATH)
@@ -69,6 +71,9 @@ function! s:enabled() abort
   endif
   if empty(maparg('<leader>rn', 'n'))
     nmap <buffer> <leader>rn <plug>(lsp-rename)
+  endif
+  if empty(maparg('<leader>ef', 'x'))
+    xnoremap <buffer> <leader>ef :LspCodeAction refactor.extract<CR>
   endif
 endfunction
 

@@ -1,0 +1,459 @@
+Read by extract.py.
+
+=== a value that the rest uses
+fn main() -> i32 {
+    let a = [1.0, 2.0, 3.0];
+    // The sum of the squares.
+    ⟦let mut s = 0.0;
+    for i in 0..3 {
+        s += a[i] * a[i];
+    }⟧
+    s += 1.0;
+    return s as i32;
+}
+>>>
+fn main() -> i32 {
+    let a = [1.0, 2.0, 3.0];
+    // The sum of the squares.
+    let mut s = extracted(&a);
+    s += 1.0;
+    return s as i32;
+}
+
+fn extracted(a: &[3]f64) -> f64 {
+    let mut s = 0.0;
+    for i in 0..3 {
+        s += a[i] * a[i];
+    }
+    return s;
+}
+=== a variable changed is given back
+fn main() -> i32 {
+    let mut s: i64 = 0;
+    for i in 0..10 { ⟦s += i as i64;⟧ }
+    return s as i32;
+}
+>>>
+fn main() -> i32 {
+    let mut s: i64 = 0;
+    for i in 0..10 { s = extracted(s, i); }
+    return s as i32;
+}
+
+fn extracted(s: i64, i: isize) -> i64 {
+    let mut s = s;
+    s += i as i64;
+    return s;
+}
+=== a reduction
+fn main() -> i32 {
+    let mut s: i64 = 0;
+    reduce(+: s) for i in 0..10 { ⟦s += i as i64;⟧ }
+    return s as i32;
+}
+>>> taken out, it would have an error: in a loop that reduces it with '+', 's' is only updated as 's += ...' or 's -= ...': its value is not known before the end of the loop
+=== several changed, by reference
+fn main() -> i32 {
+    let mut a: i32 = 1;
+    let mut b: i32 = 2;
+    ⟦let t = a;
+    a = b;
+    b = t + a;⟧
+    return a * 10 + b;
+}
+>>>
+fn main() -> i32 {
+    let mut a: i32 = 1;
+    let mut b: i32 = 2;
+    extracted(&mut a, &mut b);
+    return a * 10 + b;
+}
+
+fn extracted(a: &mut i32, b: &mut i32) {
+    let t = *a;
+    *a = *b;
+    *b = t + *a;
+}
+=== arrays as views
+fn f(n: isize) -> f64 {
+    let mut a = Array::<f64, 2>::new(n, n);
+    let w = Array::<f64, 1>::new(n);
+    ⟦for j in 0..n, i in 0..n { a[i, j] += w[i] * 2.0; }⟧
+    return sum(a);
+}
+fn main() -> i32 { return f(3) as i32; }
+>>>
+fn f(n: isize) -> f64 {
+    let mut a = Array::<f64, 2>::new(n, n);
+    let w = Array::<f64, 1>::new(n);
+    extracted(n, a.view_mut(), w.view());
+    return sum(a);
+}
+
+fn extracted(n: isize, a: View<mut f64, 2>, w: View<f64, 1>) {
+    for j in 0..n, i in 0..n { a[i, j] += w[i] * 2.0; }
+}
+fn main() -> i32 { return f(3) as i32; }
+=== an array given away
+fn eat(a: Array<f64, 1>) -> isize { return a.len(); }
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(4);
+    ⟦let n = eat(a);⟧
+    return n as i32;
+}
+>>>
+fn eat(a: Array<f64, 1>) -> isize { return a.len(); }
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(4);
+    let n = extracted(a);
+    return n as i32;
+}
+
+fn extracted(a: Array<f64, 1>) -> isize {
+    let n = eat(a);
+    return n;
+}
+=== a struct by reference
+struct P { x: f64, y: f64, z: f64 }
+fn norm2(p: &P) -> f64 { return p.x * p.x + p.y * p.y; }
+fn main() -> i32 {
+    let p = P { x: 1.0, y: 2.0, z: 3.0 };
+    let q = ⟦norm2(&p) + p.z⟧;
+    return q as i32;
+}
+>>>
+struct P { x: f64, y: f64, z: f64 }
+fn norm2(p: &P) -> f64 { return p.x * p.x + p.y * p.y; }
+fn main() -> i32 {
+    let p = P { x: 1.0, y: 2.0, z: 3.0 };
+    let q = extracted(&p);
+    return q as i32;
+}
+
+fn extracted(p: &P) -> f64 {
+    return norm2(p) + p.z;
+}
+=== the end of the function
+fn sign(x: i32) -> i32 {
+    let y = x * 2;
+    ⟦if y < 0 { return -1; }
+    return y > 0 ? 1 : 0;⟧
+}
+fn main() -> i32 { return sign(3); }
+>>>
+fn sign(x: i32) -> i32 {
+    let y = x * 2;
+    return extracted(y);
+}
+
+fn extracted(y: i32) -> i32 {
+    if y < 0 { return -1; }
+    return y > 0 ? 1 : 0;
+}
+fn main() -> i32 { return sign(3); }
+=== a return in the middle
+fn sign(x: i32) -> i32 {
+    ⟦if x < 0 { return -1; }⟧
+    return x > 0 ? 1 : 0;
+}
+fn main() -> i32 { return sign(3); }
+>>> a 'return' of the selection leaves the function, which goes on after the selection otherwise
+=== try in statements
+fn half(x: i32) -> Result<i32, i32> {
+    if x % 2 != 0 { return Result::Err(x); }
+    return Result::Ok(x / 2);
+}
+fn f(x: i32) -> Result<i32, i32> {
+    ⟦let a = try half(x);
+    let b = a + try half(a);⟧
+    return Result::Ok(b);
+}
+fn main() -> i32 { return f(4).is_ok() ? 0 : 1; }
+>>>
+fn half(x: i32) -> Result<i32, i32> {
+    if x % 2 != 0 { return Result::Err(x); }
+    return Result::Ok(x / 2);
+}
+fn f(x: i32) -> Result<i32, i32> {
+    let b = try extracted(x);
+    return Result::Ok(b);
+}
+
+fn extracted(x: i32) -> Result<i32, i32> {
+    let a = try half(x);
+    let b = a + try half(a);
+    return Result::Ok(b);
+}
+fn main() -> i32 { return f(4).is_ok() ? 0 : 1; }
+=== try in statements that give nothing
+fn check(x: i32) -> Option<i32> {
+    if x < 0 { return Option::None; }
+    return Option::Some(x);
+}
+fn f(x: i32) -> Option<i32> {
+    ⟦try check(x);
+    try check(x - 1);⟧
+    return Option::Some(x);
+}
+fn main() -> i32 { return f(4).is_some() ? 0 : 1; }
+>>>
+fn check(x: i32) -> Option<i32> {
+    if x < 0 { return Option::None; }
+    return Option::Some(x);
+}
+fn f(x: i32) -> Option<i32> {
+    try extracted(x);
+    return Option::Some(x);
+}
+
+fn extracted(x: i32) -> Option<Unit> {
+    try check(x);
+    try check(x - 1);
+    return Option::Some(Unit {});
+}
+fn main() -> i32 { return f(4).is_some() ? 0 : 1; }
+=== a generic function and its constraints
+fn dot<T>(x: View<T, 1>, y: View<T, 1>) -> T where T: Numeric {
+    let mut s = T::zero();
+    for i in 0..x.len() { s = s + ⟦x[i] * y[i]⟧; }
+    return s;
+}
+fn main() -> i32 { let a = Array::<i32, 1>::new(2); return dot(a, a); }
+>>>
+fn dot<T>(x: View<T, 1>, y: View<T, 1>) -> T where T: Numeric {
+    let mut s = T::zero();
+    for i in 0..x.len() { s = s + extracted(x, i, y); }
+    return s;
+}
+
+fn extracted<T>(x: View<T, 1>, i: isize, y: View<T, 1>) -> T where T: Numeric {
+    return x[i] * y[i];
+}
+fn main() -> i32 { let a = Array::<i32, 1>::new(2); return dot(a, a); }
+=== a type that no argument gives
+fn start<T>(x: T) -> T where T: Numeric {
+    let z = ⟦T::zero()⟧;
+    return z + x;
+}
+fn main() -> i32 { return start(0); }
+>>>
+fn start<T>(x: T) -> T where T: Numeric {
+    let z = extracted::<T>();
+    return z + x;
+}
+
+fn extracted<T>() -> T where T: Numeric {
+    return T::zero();
+}
+fn main() -> i32 { return start(0); }
+=== a function of an impl
+struct S<T> { v: T }
+impl<T> S<T> where T: Copy {
+    fn pair(self: &S<T>) -> [2]T {
+        ⟦let a = self.v;⟧
+        return [a, a];
+    }
+}
+fn main() -> i32 { let s = S { v: 1 }; return s.pair()[0]; }
+>>>
+struct S<T> { v: T }
+impl<T> S<T> where T: Copy {
+    fn pair(self: &S<T>) -> [2]T {
+        let a = extracted(self);
+        return [a, a];
+    }
+}
+
+fn extracted<T>(self: &S<T>) -> T where T: Copy {
+    let a = self.v;
+    return a;
+}
+fn main() -> i32 { let s = S { v: 1 }; return s.pair()[0]; }
+=== unsafe
+extern "C" { fn abs(x: i32) -> i32; }
+fn main() -> i32 {
+    let x: i32 = 1;
+    unsafe {
+        ⟦let y = c_abs(x);
+        let z = y + 1;⟧
+        return z;
+    }
+}
+unsafe fn c_abs(x: i32) -> i32 { return abs(x); }
+>>>
+extern "C" { fn abs(x: i32) -> i32; }
+fn main() -> i32 {
+    let x: i32 = 1;
+    unsafe {
+        let z = extracted(x);
+        return z;
+    }
+}
+
+fn extracted(x: i32) -> i32 {
+    let y = c_abs(x);
+    let z = y + 1;
+    return z;
+}
+unsafe fn c_abs(x: i32) -> i32 { return abs(x); }
+=== a pure function
+[[pure]] fn f(x: f64) -> f64 { return ⟦x * x⟧ + 1.0; }
+fn main() -> i32 { return f(2.0) as i32; }
+>>>
+[[pure]] fn f(x: f64) -> f64 { return extracted(x) + 1.0; }
+
+[[pure]] fn extracted(x: f64) -> f64 {
+    return x * x;
+}
+fn main() -> i32 { return f(2.0) as i32; }
+=== the name is taken
+fn extracted() -> i32 { return 1; }
+fn main() -> i32 { return ⟦extracted() + 1⟧; }
+>>>
+fn extracted() -> i32 { return 1; }
+fn main() -> i32 { return extracted2(); }
+
+fn extracted2() -> i32 {
+    return extracted() + 1;
+}
+=== a type of another module
+import shapes;
+fn main() -> i32 {
+    let s = shapes::square(2.0);
+    let a = ⟦s.side * s.side⟧;
+    return a as i32;
+}
+--- shapes.sverd
+pub struct Square { pub side: f64, pub name: i64, pub tag: i64 }
+pub fn square(side: f64) -> Square { return Square { side: side, name: 1, tag: 2 }; }
+>>>
+import shapes;
+fn main() -> i32 {
+    let s = shapes::square(2.0);
+    let a = extracted(&s);
+    return a as i32;
+}
+
+fn extracted(s: &shapes::Square) -> f64 {
+    return s.side * s.side;
+}
+=== a view set to another one
+fn halve(a: View<mut i64, 1>) {
+    let mut v: View<mut i64, 1> = a[..];
+    while v.len() > 1 {
+        ⟦v[0] += v[v.len() / 2];
+        v => v[0..v.len() / 2];⟧
+    }
+}
+fn main() -> i32 { return 0; }
+>>>
+fn halve(a: View<mut i64, 1>) {
+    let mut v: View<mut i64, 1> = a[..];
+    while v.len() > 1 {
+        v => extracted(v);
+    }
+}
+
+fn extracted(v: View<mut i64, 1>) -> View<mut i64, 1> {
+    let mut v = v;
+    v[0] += v[v.len() / 2];
+    v => v[0..v.len() / 2];
+    return v;
+}
+fn main() -> i32 { return 0; }
+=== parameters that may overlap
+fn f([[may_alias]] y: View<mut i64, 1>, [[may_alias]] x: View<i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    ⟦for i in 0..y.len() { y[i] = i as i64; s += x[0]; }
+    return s;⟧
+}
+fn main() -> i32 { return 0; }
+>>>
+fn f([[may_alias]] y: View<mut i64, 1>, [[may_alias]] x: View<i64, 1>) -> i64 {
+    let mut s: i64 = 0;
+    return extracted(y, s, x);
+}
+
+fn extracted([[may_alias]] y: View<mut i64, 1>, s: i64, [[may_alias]] x: View<i64, 1>) -> i64 {
+    let mut s = s;
+    for i in 0..y.len() { y[i] = i as i64; s += x[0]; }
+    return s;
+}
+fn main() -> i32 { return 0; }
+=== a reference to what is changed
+fn main() -> i32 {
+    let mut s: i32 = 1;
+    let r = &mut s;
+    ⟦*r += 1;
+    let t = s;⟧
+    return t;
+}
+>>> taken out, it would have an error: arguments 1 and 2 may overlap: both refer to 's' and one of them is mutable
+=== a copy of elements
+fn main() -> i32 {
+    let mut p = Array::<f64, 1>::new(4);
+    let q = Array::<f64, 1>::new(4);
+    p = ⟦q⟧;
+    return 0;
+}
+>>> the assignment copies the elements of the array, and would take the one that a function gives
+=== a value given away now and then
+struct D { x: i32 }
+fn drop(d: &mut D) { println("bye"); }
+fn eat(d: D) -> i32 { return d.x; }
+fn main() -> i32 {
+    let d = D { x: 1 };
+    let n = 3;
+    ⟦let r = n > 2 ? eat(d) : 0;⟧
+    println("hello");
+    return r;
+}
+>>> taken out, it would have an error: cannot move a value of type 'D' out of a reference
+=== two values
+fn main() -> i32 {
+    ⟦let a: i32 = 1;
+    let b: i32 = 2;⟧
+    return a + b;
+}
+>>> 'a' and 'b' are declared in the selection and used after it: a function gives one value
+=== a loop outside
+fn main() -> i32 {
+    let mut n: i32 = 0;
+    while true { ⟦n += 1;
+        if n > 3 { break; }⟧ }
+    return n;
+}
+>>> a 'break' or a 'continue' of the selection is of a loop that is not in it
+=== a lambda
+fn main() -> i32 {
+    let f = [](x: i32) -> i32 { return x + 1; };
+    return ⟦f(1) + 2⟧;
+}
+>>> the type of 'f' has no name: it is that of a lambda
+=== not whole
+fn main() -> i32 {
+    let a: i32 = 1 + ⟦2 * 3 + 4⟧;
+    return a;
+}
+>>> the selection is neither an expression nor whole statements
+=== a destructor that would run too early
+struct D { x: i32 }
+fn drop(d: &mut D) { println("bye"); }
+fn main() -> i32 {
+    ⟦let d = D { x: 1 };
+    println($"{d.x}");⟧
+    println("hello");
+    return 0;
+}
+>>> 'd' is destroyed at the end of its block: it would be as soon as the function returns
+=== the function has an error
+fn main() -> i32 {
+    let a = 1 + 1.5;
+    ⟦let b = 2;⟧
+    return b;
+}
+>>> the function has errors: operands of '+' have different types 'isize' and 'f64'
+=== an error elsewhere
+fn broken() -> i32 { return 1.5; }
+fn main() -> i32 { return ⟦1 + 2⟧ * 3; }
+>>> the selection is neither an expression nor whole statements

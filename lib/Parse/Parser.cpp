@@ -1394,8 +1394,11 @@ BlockStmt *Parser::parseBlock() {
 
 Stmt *Parser::parseStmt() {
   unsigned Errors = Diags.getNumErrors();
-  StmtStack.push_back(tok().Loc);
+  SourceLoc Begin = tok().Loc;
+  StmtStack.push_back(Begin);
   Stmt *S = parseStmtHere();
+  if (Ctx.Indexing && S)
+    Ctx.Spans.push_back({Begin, prevEnd(), nullptr, S});
   if (FirstError.empty() && Diags.getNumErrors() != Errors)
     FirstError = StmtStack;
   StmtStack.pop_back();
@@ -1840,6 +1843,7 @@ Expr *Parser::parseCond() {
 }
 
 Expr *Parser::parseTernary() {
+  SourceLoc Begin = tok().Loc;
   Expr *Cond = parseBinary(1);
   if (!at(TK::Question))
     return Cond;
@@ -1847,7 +1851,7 @@ Expr *Parser::parseTernary() {
   Expr *Then = parseExpr();
   expect(TK::Colon, "in conditional expression");
   Expr *Else = parseTernary();
-  return Ctx.make<TernaryExpr>(Loc, Cond, Then, Else);
+  return spanned(Begin, Ctx.make<TernaryExpr>(Loc, Cond, Then, Else));
 }
 
 /// Precedence of plan §4: unlike C, bitwise operators bind tighter than
@@ -1914,6 +1918,7 @@ static unsigned getBinaryOp(TK K, BinaryOp &Op) {
 }
 
 Expr *Parser::parseBinary(unsigned MinPrec) {
+  SourceLoc Begin = tok().Loc;
   Expr *LHS = parseCast();
   for (unsigned Chain = 0;; ++Chain) {
     BinaryOp Op;
@@ -1922,17 +1927,19 @@ Expr *Parser::parseBinary(unsigned MinPrec) {
       return LHS;
     SourceLoc Loc = consume().Loc;
     Expr *RHS = parseBinary(Prec + 1);
-    LHS = Ctx.make<BinaryExpr>(Loc, Op, LHS, RHS);
+    LHS = spanned(Begin, Ctx.make<BinaryExpr>(Loc, Op, LHS, RHS));
   }
 }
 
 Expr *Parser::parseCast() {
-  Expr *E = parseUnary();
+  SourceLoc Begin = tok().Loc;
+  Expr *E = spanned(Begin, parseUnary());
   for (unsigned Chain = 0; at(TK::KwAs); ++Chain) {
     if (tooDeep(Chain > MaxChain))
       break;
     SourceLoc Loc = consume().Loc;
     E = Ctx.make<CastExpr>(Loc, E, parseType());
+    spanned(Begin, E);
   }
   return E;
 }
@@ -1942,23 +1949,27 @@ Expr *Parser::parseUnary() {
   Nesting N(*this);
   if (tooDeep(Depth > MaxDepth))
     return Ctx.make<IntLitExpr>(Loc, 0, "");
+  auto operand = [&] {
+    SourceLoc Begin = tok().Loc;
+    return spanned(Begin, parseUnary());
+  };
   switch (tok().Kind) {
   case TK::Minus:
     consume();
-    return Ctx.make<UnaryExpr>(Loc, UnaryOp::Neg, parseUnary());
+    return Ctx.make<UnaryExpr>(Loc, UnaryOp::Neg, operand());
   case TK::Bang:
     consume();
-    return Ctx.make<UnaryExpr>(Loc, UnaryOp::Not, parseUnary());
+    return Ctx.make<UnaryExpr>(Loc, UnaryOp::Not, operand());
   case TK::Tilde:
     consume();
-    return Ctx.make<UnaryExpr>(Loc, UnaryOp::BitNot, parseUnary());
+    return Ctx.make<UnaryExpr>(Loc, UnaryOp::BitNot, operand());
   case TK::Star:
     consume();
-    return Ctx.make<DerefExpr>(Loc, parseUnary());
+    return Ctx.make<DerefExpr>(Loc, operand());
   case TK::Amp: {
     consume();
     bool Mut = tryConsume(TK::KwMut);
-    return Ctx.make<AddrOfExpr>(Loc, Mut, parseUnary());
+    return Ctx.make<AddrOfExpr>(Loc, Mut, operand());
   }
   case TK::AmpAmp: {
     consume();
@@ -1968,7 +1979,7 @@ Expr *Parser::parseUnary() {
   }
   case TK::KwTry:
     consume();
-    return Ctx.make<TryExpr>(Loc, parseUnary());
+    return Ctx.make<TryExpr>(Loc, operand());
   default:
     return parsePostfix();
   }
@@ -2012,9 +2023,11 @@ std::vector<Expr *> Parser::parseIndexList() {
 }
 
 Expr *Parser::parsePostfix() {
+  SourceLoc Begin = tok().Loc;
   Expr *E = parsePrimary();
   for (unsigned Chain = 0;; ++Chain) {
     SourceLoc Loc = tok().Loc;
+    spanned(Begin, E);
     if (tooDeep(Chain > MaxChain))
       return E;
     if (tryConsume(TK::LParen)) {
