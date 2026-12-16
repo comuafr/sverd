@@ -949,6 +949,18 @@ impl String {
     }
 }
 
+/// Whether the elements of `a` follow one another in memory. A block of a
+/// matrix keeps the distance between the columns of the matrix: they do
+/// not, unless it is made of whole columns or of one.
+[[pure]] fn is_contiguous<T, R: isize>(a: View<T, R>) -> bool {
+    let mut together: isize = 1;
+    for d in 0..R {
+        if a.extent(d) > 1 && a.stride(d) != together { return false; }
+        together *= a.extent(d);
+    }
+    return true;
+}
+
 /// A type whose every pattern of bits is a value: the integers and the
 /// floats. It is what the library asks to read values from the bytes of a
 /// file. `bool`, enums and structs are not: a program has no impl of this

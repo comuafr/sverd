@@ -2696,3 +2696,4 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Fait** :
 - Bogue du compilateur, trouvé en préparant la bibliothèque : `a.extent(d)` et `a.stride(d)` avec un `d` calculé, dans une fonction générique sur le rang, paniquaient toujours avec les contrôles debug (rang tenu pour 0) ; un `d` littéral trop grand pour le rang de l'instance n'était pas contrôlé du tout.
+- Bogue de `io` : `write_npy`, `write_array` et `read_array` d'un bloc de matrice (`a[1..3, 1..3]`) écrivaient ou lisaient des éléments qui n'étaient pas les siens, sans erreur, parce qu'un bloc n'est pas contigu en mémoire. `is_contiguous(a)` (prélude) le dit.

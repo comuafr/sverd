@@ -521,9 +521,9 @@ pub fn args() -> List<String> {
 // Arrays
 //===--------------------------------------------------------------------===//
 
-/// The bytes of the elements of `a`, in the order of memory. A `View`
-/// that is not strided is contiguous by its type, and a `Plain` element
-/// has no byte that is not of its value.
+/// The bytes of the elements of `a`, in the order of memory: `a` is
+/// contiguous (`is_contiguous`), and a `Plain` element has no byte that is
+/// not of its value.
 fn bytes_of<T, R: isize>(a: View<T, R>) -> View<u8, 1> where T: Plain {
     unsafe { return View::<u8, 1>::from_raw(a.as_ptr() as *u8, a.len() * sizeof(T)); }
 }
@@ -534,15 +534,22 @@ fn bytes_of_mut<T, R: isize>(a: View<mut T, R>) -> View<mut u8, 1> where T: Plai
 
 /// The elements of `a` as they are in memory: the bytes of the machine,
 /// the first index fastest.
-/// - `a`: The elements, which are contiguous.
+/// - `a`: The elements.
 pub fn write_array<T, R: isize>([[replaces]] w: &mut Writer, a: View<T, R>) -> Result<Unit, IoError> where T: Plain {
-    return write(w, bytes_of(a));
+    if is_contiguous(a) { return write(w, bytes_of(a)); }
+    let mut whole = Array::<T, R>::like(a);
+    whole = a;
+    return write(w, bytes_of(whole.view()));
 }
 /// Fills `a` with elements written by `write_array`; the end of the file
 /// before that is an error.
 /// - `a`: Where the elements go; its extents say how many are read.
 pub fn read_array<T, R: isize>(r: &mut Reader, a: View<mut T, R>) -> Result<Unit, IoError> where T: Plain {
-    return read_exact(r, bytes_of_mut(a));
+    if is_contiguous(a) { return read_exact(r, bytes_of_mut(a)); }
+    let mut whole = Array::<T, R>::like(a);
+    try read_exact(r, bytes_of_mut(whole.view_mut()));
+    a = whole;
+    return done();
 }
 
 /// The name NumPy gives the type `T`.
@@ -561,7 +568,7 @@ fn invalid() -> IoError { return IoError::new(IoErrorKind::InvalidData); }
 /// `numpy.load` reads: the elements as they are in memory, declared in the
 /// order of Fortran, which is that of the language. Ranks 1 to 3.
 /// - `path`: The path of the file.
-/// - `a`: The elements, which are contiguous.
+/// - `a`: The elements.
 pub fn write_npy<T, R: isize>(path: str, a: View<T, R>) -> Result<Unit, IoError> where T: Plain {
     let mut shape = String::new();
     match R {
