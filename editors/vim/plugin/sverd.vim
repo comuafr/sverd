@@ -1,5 +1,10 @@
-" The language server of Sverd, sverd-lsp: errors and completion, through
-" vim-lsp (https://github.com/prabirshrestha/vim-lsp) when it is there.
+" The language server of Sverd, sverd-lsp: errors, completion, the arguments
+" of a call, navigation, through vim-lsp
+" (https://github.com/prabirshrestha/vim-lsp) when it is there.
+"
+" In a Sverd file, unless they are mapped already:
+"   K       what the name under the cursor is
+"   gd      where it is declared (CTRL-] too, and CTRL-T comes back)
 "
 "   g:sverd_lsp       the server (default: the one built in the repository
 "                     this directory belongs to, else the one in $PATH)
@@ -33,9 +38,25 @@ function! s:register() abort
         \ })
 endfunction
 
+function! s:enabled() abort
+  if &filetype !=# 'sverd'
+    return
+  endif
+  " CTRL-X CTRL-O completes.
+  setlocal omnifunc=lsp#complete
+  if exists('+tagfunc')
+    setlocal tagfunc=lsp#tagfunc
+  endif
+  if empty(maparg('K', 'n'))
+    nmap <buffer> K <plug>(lsp-hover)
+  endif
+  if empty(maparg('gd', 'n'))
+    nmap <buffer> gd <plug>(lsp-definition)
+  endif
+endfunction
+
 augroup sverd_lsp
   autocmd!
   autocmd User lsp_setup call s:register()
-  " CTRL-X CTRL-O completes.
-  autocmd User lsp_buffer_enabled if &filetype ==# 'sverd' | setlocal omnifunc=lsp#complete | endif
+  autocmd User lsp_buffer_enabled call s:enabled()
 augroup END

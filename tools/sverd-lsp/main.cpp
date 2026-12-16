@@ -62,12 +62,13 @@ lsp::Range rangeOf(const SourceManager &SM, SourceLoc Loc) {
   return lsp::Range(lsp::Position(L, First), lsp::Position(L, Last));
 }
 
-/// The place of \p Loc, when it is in a file an editor can open.
-std::optional<lsp::Location> locationOf(const SourceManager &SM,
-                                        SourceLoc Loc) {
-  if (!Loc.isValid() || Loc.isPrelude())
+/// The place of \p Loc, when it is in a file an editor can open; that of
+/// the prelude is \p Prelude.
+std::optional<lsp::Location> locationOf(const SourceManager &SM, SourceLoc Loc,
+                                        StringRef Prelude = "") {
+  if (!Loc.isValid() || (Loc.isPrelude() && Prelude.empty()))
     return std::nullopt;
-  std::string Path = realPath(SM.getFilename(Loc));
+  std::string Path = realPath(Loc.isPrelude() ? Prelude : SM.getFilename(Loc));
   if (!llvm::sys::path::is_absolute(Path))
     return std::nullopt; // `<import c "...">`
   auto URI = lsp::URIForFile::fromFile(Path);
@@ -151,7 +152,9 @@ size_t offsetOf(StringRef Text, int64_t Line, int64_t Character) {
   return At;
 }
 
-void describe(const std::vector<Completion> &Found, llvm::raw_ostream &OS) {
+/// \p Arguments: what a call takes, and not every name.
+void describe(const std::vector<Completion> &Found, bool Arguments,
+              llvm::raw_ostream &OS) {
   auto KindOf = [](Completion::Kind K) {
     using Kind = lsp::CompletionItemKind;
     switch (K) {
@@ -186,9 +189,10 @@ void describe(const std::vector<Completion> &Found, llvm::raw_ostream &OS) {
   };
   json::Array A;
   for (const Completion &C : Found) {
-    json::Object Item{{"label", C.Name},
-                      {"kind", static_cast<int>(KindOf(C.K))},
-                      {"sortText", std::to_string(C.Rank) + C.Name}};
+    json::Object Item{
+        {"label", C.Name},
+        {"kind", static_cast<int>(KindOf(C.K))},
+        {"sortText", std::to_string(std::min(C.Rank, 9u)) + C.Name}};
     std::string Detail = C.Detail;
     if (size_t N = C.Overloads.size())
       Detail +=
@@ -198,13 +202,89 @@ void describe(const std::vector<Completion> &Found, llvm::raw_ostream &OS) {
     if (!C.Doc.empty())
       Item["documentation"] =
           json::Object{{"kind", "markdown"}, {"value", json::fixUTF8(C.Doc)}};
+    if (Arguments)
+      Item["argument"] = true;
     A.push_back(std::move(Item));
   }
   OS << json::Value(std::move(A));
 }
 
-/// Reads a request on the standard input, writes the diagnostics, or the
-/// names that can be at the place it gives.
+json::Value markdown(StringRef Text) {
+  return json::Object{{"kind", "markdown"}, {"value", json::fixUTF8(Text)}};
+}
+
+/// The answer to `textDocument/signatureHelp`.
+void describe(const CallHelp &Help, llvm::raw_ostream &OS) {
+  if (Help.Signatures.empty()) {
+    OS << "null";
+    return;
+  }
+  json::Array Signatures;
+  for (const Signature &S : Help.Signatures) {
+    json::Array Params;
+    for (const Signature::Param &P : S.Params) {
+      json::Object O{{"label", json::fixUTF8(P.Text)}};
+      if (!P.Doc.empty())
+        O["documentation"] = markdown(P.Doc);
+      Params.push_back(std::move(O));
+    }
+    std::string Doc = S.Doc;
+    // An editor may show one signature at a time, without the others.
+    if (Help.Signatures.size() > 1) {
+      Doc += Doc.empty() ? "Also:" : "\n\nAlso:";
+      for (const Signature &Other : Help.Signatures)
+        if (&Other != &S)
+          Doc += "\n- `" + Other.Label + "`";
+    }
+    json::Object O{{"label", json::fixUTF8(S.Label)},
+                   {"parameters", std::move(Params)}};
+    if (!Doc.empty())
+      O["documentation"] = markdown(Doc);
+    Signatures.push_back(std::move(O));
+  }
+  const Signature &Shown = Help.Signatures[Help.Active];
+  unsigned Param = Help.Param;
+  if (Shown.Variadic && !Shown.Params.empty())
+    Param = std::min<unsigned>(Param, Shown.Params.size() - 1);
+  OS << json::Value(json::Object{{"signatures", std::move(Signatures)},
+                                 {"activeSignature", Help.Active},
+                                 {"activeParameter", Param}});
+}
+
+/// What a name is, for `textDocument/hover` and `textDocument/definition`.
+void describe(const SourceManager &SM, const std::vector<Completion> &Found,
+              StringRef Prelude, llvm::raw_ostream &OS) {
+  std::string Text;
+  json::Array Places;
+  std::string LastDoc;
+  for (const Completion &C : Found) {
+    std::string Shown = C.Detail.empty() ? C.Name : C.Detail;
+    if (!Text.empty())
+      Text += "\n\n";
+    Text += "```sverd\n" + Shown + "\n```";
+    // Overloads often share theirs.
+    if (!C.Doc.empty() && C.Doc != LastDoc)
+      Text += "\n\n" + C.Doc;
+    LastDoc = C.Doc;
+    std::optional<lsp::Location> At;
+    if (C.File.empty()) {
+      At = locationOf(SM, C.Loc, Prelude);
+    } else if (auto URI = lsp::URIForFile::fromFile(realPath(C.File))) {
+      At = lsp::Location(*URI, lsp::Range(lsp::Position(0, 0)));
+    } else {
+      llvm::consumeError(URI.takeError());
+    }
+    if (At)
+      // Its own copy of the URI: that of `lsp::toJSON` refers to At's.
+      Places.push_back(json::Object{{"uri", At->uri.uri().str()},
+                                    {"range", lsp::toJSON(At->range)}});
+  }
+  OS << json::Value(json::Object{{"text", json::fixUTF8(Text)},
+                                 {"places", std::move(Places)}});
+}
+
+/// Reads a request on the standard input, writes the diagnostics, or what
+/// it asks of a place.
 int runCheck(const char *Argv0) {
   llvm::sys::PrintStackTraceOnErrorSignal(Argv0);
   auto Input = llvm::MemoryBuffer::getSTDIN();
@@ -227,18 +307,46 @@ int runCheck(const char *Argv0) {
     for (const json::Value &Dir : *Dirs)
       R.ImportDirs.push_back(Dir.getAsString().value_or("").str());
   std::string Error;
-  bool Ok;
-  if (const json::Object *At = Request->getObject("complete")) {
+  bool Ok = true;
+  size_t Offset = 0;
+  auto Text = R.Open.find(realPath(R.Path));
+  if (const json::Object *At = Request->getObject("at");
+      At && Text != R.Open.end())
+    Offset = offsetOf(Text->second, At->getInteger("line").value_or(0),
+                      At->getInteger("character").value_or(0));
+  StringRef Ask = Request->getString("ask").value_or("");
+  if (Ask == "completion") {
     std::vector<Completion> Found;
-    auto Text = R.Open.find(realPath(R.Path));
-    size_t Offset =
+    // After `(` or `,`, what the call takes; all the names when there is
+    // nothing to say of it and the editor was asked.
+    StringRef Before =
         Text == R.Open.end()
-            ? 0
-            : offsetOf(Text->second, At->getInteger("line").value_or(0),
-                       At->getInteger("character").value_or(0));
-    Ok = completeFile(R, Offset, Argv0, Error, Found);
+            ? StringRef()
+            : StringRef(Text->second).take_front(Offset).rtrim(" \t");
+    bool InCall = false, Opens = Before.ends_with("(") || Before.ends_with(",");
+    if (Opens)
+      Ok = completeArgument(R, Offset, Argv0, Error, Found, InCall);
+    bool Arguments = !Found.empty();
+    if (Ok && Found.empty() &&
+        (!Opens || Request->getBoolean("invoked").value_or(false)))
+      Ok = completeFile(R, Offset, Argv0, Error, Found);
     if (Ok)
-      describe(Found, llvm::outs());
+      describe(Found, Arguments, llvm::outs());
+  } else if (Ask == "signatureHelp") {
+    CallHelp Help;
+    Ok = helpWithCall(R, Offset, Argv0, Error, Help);
+    if (Ok)
+      describe(Help, llvm::outs());
+  } else if (Ask == "hover" || Ask == "definition") {
+    Ok = lookupFile(
+        R, Offset, Argv0, Error,
+        [&](const SourceManager &SM, const std::vector<Completion> &Found) {
+          describe(SM, Found, preludeFile(Argv0), llvm::outs());
+        });
+  } else if (std::string Prelude = preludeFile(Argv0);
+             !Prelude.empty() && realPath(R.Path) == realPath(Prelude)) {
+    // Read with every program, it is not one.
+    llvm::outs() << "[]";
   } else
     Ok = checkFile(R, Argv0, Error,
                    [](const DiagnosticEngine &Diags,
@@ -264,6 +372,24 @@ struct ServerOptions {
   bool LitTest = false;
 };
 
+/// A place in a file, and how it came to be asked.
+struct PlaceParams : lsp::TextDocumentPositionParams {
+  std::string Trigger;
+  /// Asked by the user, not by a character that was typed.
+  bool Invoked = false;
+};
+
+bool fromJSON(const json::Value &Value, PlaceParams &P, json::Path Path) {
+  if (!lsp::fromJSON(Value, static_cast<lsp::TextDocumentPositionParams &>(P),
+                     Path))
+    return false;
+  if (const json::Object *Context = Value.getAsObject()->getObject("context")) {
+    P.Trigger = Context->getString("triggerCharacter").value_or("").str();
+    P.Invoked = Context->getInteger("triggerKind").value_or(0) == 1;
+  }
+  return true;
+}
+
 class Server {
   using Clock = std::chrono::steady_clock;
   struct Document {
@@ -283,12 +409,15 @@ class Server {
   /// Counts the changes: an analysis started before one is stale.
   uint64_t Generation = 0;
   bool Busy = false, Stop = false;
-  /// The last completion asked for, which makes one before it useless.
+  /// What is asked of a place, by kind: the last one of a kind makes one
+  /// before it useless.
   struct Asked {
     std::string Request;
-    lsp::Callback<json::Value> Reply;
+    /// Given nothing when there is no answer, or when it is not awaited any
+    /// more.
+    llvm::unique_function<void(std::optional<json::Value>)> Answer;
   };
-  std::optional<Asked> Pending;
+  std::map<std::string, Asked> Pending;
   bool Completing = false;
   std::thread Worker, Completer;
 
@@ -375,14 +504,39 @@ class Server {
                         {"items", std::move(Items)}};
   }
 
+  /// Asks \p Ask of the place \p P; \p Answer is called later.
+  void ask(const char *Ask, const PlaceParams &P,
+           llvm::unique_function<void(std::optional<json::Value>)> Answer) {
+    std::unique_lock<std::mutex> L(Lock);
+    auto It = Documents.find(P.textDocument.uri.file().str());
+    if (It == Documents.end())
+      return Answer(std::nullopt);
+    json::Object Request = requestFor(It->first);
+    Request["ask"] = Ask;
+    Request["at"] = json::Object{{"line", P.position.line},
+                                 {"character", P.position.character}};
+    Request["invoked"] = P.Invoked;
+    Asked Now;
+    llvm::raw_string_ostream(Now.Request) << json::Value(std::move(Request));
+    Now.Answer = std::move(Answer);
+    Asked Before = std::exchange(Pending[Ask], std::move(Now));
+    Changed.notify_all();
+    if (O.LitTest) // the answers come in the order of the questions
+      Changed.wait(L, [&] { return Pending.empty() && !Completing; });
+    L.unlock();
+    if (Before.Answer)
+      Before.Answer(std::nullopt);
+  }
+
   void complete() {
     std::unique_lock<std::mutex> L(Lock);
     for (;;) {
-      Changed.wait(L, [&] { return Stop || Pending; });
+      Changed.wait(L, [&] { return Stop || !Pending.empty(); });
       if (Stop)
         return;
-      Asked Now = std::move(*Pending);
-      Pending.reset();
+      std::string Kind = Pending.begin()->first;
+      Asked Now = std::move(Pending.begin()->second);
+      Pending.erase(Pending.begin());
       Completing = true;
       L.unlock();
       std::string Failure;
@@ -390,15 +544,12 @@ class Server {
           Now.Request,
           [&] {
             std::lock_guard<std::mutex> Guard(Lock);
-            return Stop || Pending;
+            return Stop || Pending.count(Kind);
           },
           Failure);
       if (!Failure.empty())
-        lsp::Logger::error("completion: {0}", Failure);
-      // Nothing when the analysis fails: asked again at the next letter.
-      bool Known = Found && Found->getAsArray();
-      Now.Reply(completionList(
-          Known ? std::move(*Found) : json::Value(json::Array()), !Known));
+        lsp::Logger::error("{0}: {1}", Kind, Failure);
+      Now.Answer(std::move(Found));
       L.lock();
       Completing = false;
       Changed.notify_all();
@@ -506,6 +657,10 @@ public:
     Handler.notification("textDocument/didSave", this, &Server::onSave);
     Handler.notification("textDocument/didClose", this, &Server::onClose);
     Handler.method("textDocument/completion", this, &Server::onCompletion);
+    Handler.method("textDocument/signatureHelp", this,
+                   &Server::onSignatureHelp);
+    Handler.method("textDocument/hover", this, &Server::onHover);
+    Handler.method("textDocument/definition", this, &Server::onDefinition);
   }
   ~Server() {
     {
@@ -526,7 +681,12 @@ public:
                                                {"change", 1}, // the whole text
                                                {"save", true}}},
              {"completionProvider",
-              json::Object{{"triggerCharacters", json::Array{".", ":"}}}}}},
+              json::Object{
+                  {"triggerCharacters", json::Array{".", ":", "(", ","}}}},
+             {"signatureHelpProvider",
+              json::Object{{"triggerCharacters", json::Array{"(", ","}}}},
+             {"hoverProvider", true},
+             {"definitionProvider", true}}},
         {"serverInfo", json::Object{{"name", "sverd-lsp"}}}});
   }
   void onInitialized(const lsp::NoParams &) {}
@@ -558,32 +718,59 @@ public:
     touch(P.textDocument.uri.file(), /*Wait=*/false);
     settle(L);
   }
-  void onCompletion(const lsp::CompletionParams &P,
-                    lsp::Callback<json::Value> Reply) {
-    std::unique_lock<std::mutex> L(Lock);
-    auto It = Documents.find(P.textDocument.uri.file().str());
-    if (It == Documents.end())
-      return Reply(completionList(json::Array(), false));
+  void onCompletion(const PlaceParams &P, lsp::Callback<json::Value> Reply) {
     // `:` asks for it, and only `::` has something after it.
-    StringRef Text = It->second.Text;
-    size_t At = offsetOf(Text, P.position.line, P.position.character);
-    if (P.context.triggerCharacter == ":" &&
-        !Text.take_front(At).ends_with("::"))
-      return Reply(completionList(json::Array(), false));
-    json::Object Request = requestFor(It->first);
-    Request["complete"] = json::Object{{"line", P.position.line},
-                                       {"character", P.position.character}};
-    std::optional<Asked> Before = std::move(Pending);
-    Pending.emplace();
-    llvm::raw_string_ostream(Pending->Request)
-        << json::Value(std::move(Request));
-    Pending->Reply = std::move(Reply);
-    Changed.notify_all();
-    if (O.LitTest) // the answers come in the order of the questions
-      Changed.wait(L, [&] { return !Pending && !Completing; });
-    L.unlock();
-    if (Before)
-      Before->Reply(completionList(json::Array(), true));
+    if (P.Trigger == ":") {
+      std::lock_guard<std::mutex> Guard(Lock);
+      auto It = Documents.find(P.textDocument.uri.file().str());
+      if (It != Documents.end() &&
+          !StringRef(It->second.Text)
+               .take_front(offsetOf(It->second.Text, P.position.line,
+                                    P.position.character))
+               .ends_with("::"))
+        return Reply(completionList(json::Array(), true));
+    }
+    ask("completion", P,
+        [Reply = std::move(Reply)](std::optional<json::Value> Found) mutable {
+          // Nothing when the analysis fails: asked again at the next letter.
+          // The arguments a call takes are not all the names there are: asked
+          // again too, as when there is nothing to say of a call: an editor
+          // that has a whole list keeps it for the letters that follow.
+          bool Known = Found && Found->getAsArray();
+          bool Partial = !Known || Found->getAsArray()->empty();
+          if (Known)
+            for (const json::Value &Item : *Found->getAsArray())
+              if (const json::Object *O = Item.getAsObject())
+                Partial |= O->getBoolean("argument").value_or(false);
+          Reply(completionList(
+              Known ? std::move(*Found) : json::Value(json::Array()), Partial));
+        });
+  }
+  void onSignatureHelp(const PlaceParams &P, lsp::Callback<json::Value> Reply) {
+    ask("signatureHelp", P,
+        [Reply = std::move(Reply)](std::optional<json::Value> Found) mutable {
+          Reply(Found ? std::move(*Found) : json::Value(nullptr));
+        });
+  }
+  void onHover(const PlaceParams &P, lsp::Callback<json::Value> Reply) {
+    ask("hover", P,
+        [Reply = std::move(Reply)](std::optional<json::Value> Found) mutable {
+          const json::Object *O = Found ? Found->getAsObject() : nullptr;
+          StringRef Text = O ? O->getString("text").value_or("") : "";
+          if (Text.empty())
+            return Reply(json::Value(nullptr));
+          Reply(json::Object{{"contents", markdown(Text)}});
+        });
+  }
+  void onDefinition(const PlaceParams &P, lsp::Callback<json::Value> Reply) {
+    ask("definition", P,
+        [Reply = std::move(Reply)](std::optional<json::Value> Found) mutable {
+          json::Object *O = Found ? Found->getAsObject() : nullptr;
+          json::Array *Places = O ? O->getArray("places") : nullptr;
+          if (!Places || Places->empty())
+            return Reply(json::Value(nullptr));
+          Reply(json::Value(std::move(*Places)));
+        });
   }
   void onClose(const lsp::DidCloseTextDocumentParams &P) {
     std::unique_lock<std::mutex> L(Lock);

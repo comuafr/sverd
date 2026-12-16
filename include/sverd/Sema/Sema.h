@@ -538,6 +538,17 @@ class Sema {
   void offerVariants(const EnumDecl *D, bool Qualified);
   void offerTypes(bool Values);
   void offerVariables();
+  /// What the name at the cursor is: see Use.
+  void noteFunction(const FunctionDecl *F);
+  void noteVariable(const VarDecl *V);
+  void noteVariant(const EnumDecl *D, const EnumDecl::Variant &V);
+  void noteType(const Type *T);
+  void noteTypeName(llvm::StringRef Name, SourceLoc Loc);
+  void noteModule(const ModuleInfo *M, llvm::StringRef Name);
+  void noteUse(const Expr *E);
+  const VarDecl *UseVar = nullptr;
+  void addSignature(const FunctionDecl *F, unsigned Rank, bool Method);
+  void addSignature(llvm::StringRef Label);
   void completeName(Type *Hint, bool IsStmt);
   void completeType();
   void completeConcept();
@@ -555,6 +566,13 @@ public:
   /// What could be written at ASTContext::CompletionName, after check()
   /// and completeDropped().
   std::vector<Completion> Completions;
+  /// Those of ASTContext::SignaturesOf, the nearest first.
+  std::vector<Signature> Signatures;
+  /// What the name at the cursor is (ASTContext::Querying), after check()
+  /// and findDeclared().
+  std::optional<Completion> Use;
+  /// When no use was met at the cursor: the declaration that is there.
+  void findDeclared();
   /// When check() did not meet the name, the parser having dropped what
   /// holds it: what is possible in the module \p M there.
   void completeDropped(const ModuleInfo *M);

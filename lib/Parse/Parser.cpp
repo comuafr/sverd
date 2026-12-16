@@ -1895,7 +1895,9 @@ Expr *Parser::parsePostfix() {
       Token Name = tok();
       if (!expect(TK::Identifier, "after '.'"))
         return E;
-      E = Ctx.make<FieldExpr>(Loc, E, Name.Text);
+      auto *F = Ctx.make<FieldExpr>(Loc, E, Name.Text);
+      F->NameLoc = Name.Loc;
+      E = F;
     } else {
       return E;
     }

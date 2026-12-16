@@ -1,0 +1,3 @@
+// The help of a call, what is shown over a name and where it is declared,
+// in the situations of navigate.txt.
+// RUN: %python %S/Inputs/navigate.py %sverd-lsp %S/Inputs/navigate.txt

@@ -43,6 +43,37 @@ bool checkFile(const CheckRequest &R, const char *Argv0, std::string &Error,
 bool completeFile(const CheckRequest &R, size_t Offset, const char *Argv0,
                   std::string &Error, std::vector<Completion> &Found);
 
+/// The call that holds the byte \p Offset of \p R.Path, between its
+/// parentheses: the functions it may be of, the most likely one, and the
+/// argument the byte is in. No signature when there is no such call.
+struct CallHelp {
+  std::vector<Signature> Signatures;
+  unsigned Active = 0, Param = 0;
+};
+bool helpWithCall(const CheckRequest &R, size_t Offset, const char *Argv0,
+                  std::string &Error, CallHelp &Help);
+
+/// What can be given as the argument that starts at the byte \p Offset: the
+/// variables and constants of the type it takes, as they are passed
+/// (`&p`), the values of an enum. \p InCall is false when no call is
+/// there.
+bool completeArgument(const CheckRequest &R, size_t Offset, const char *Argv0,
+                      std::string &Error, std::vector<Completion> &Found,
+                      bool &InCall);
+
+/// What the name at the byte \p Offset of \p R.Path is: given to \p Done,
+/// several when the call that names a function is not complete enough to
+/// choose; none when it is not known.
+bool lookupFile(const CheckRequest &R, size_t Offset, const char *Argv0,
+                std::string &Error,
+                llvm::function_ref<void(const SourceManager &,
+                                        const std::vector<Completion> &)>
+                    Done);
+
+/// The text of the prelude as a file an editor can open, next to the
+/// compiler; empty when there is none.
+std::string preludeFile(const char *Argv0);
+
 } // namespace sverd
 
 #endif

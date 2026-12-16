@@ -2629,3 +2629,20 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Fait** : les deux sont supprimés, sans changement de comportement ; tout recompilé, il n'en reste aucun.
 
 **Écarts** : aucun.
+
+### Tour 165 : aide sur les arguments et navigation
+
+**Demandé** : que la complétion avec la documentation réapparaisse après `x.method(`, avec complétion et documentation sur les arguments ; ensuite la navigation.
+
+**Fait** :
+- Après `(` et `,` : la signature (toutes les surcharges), l'argument en cours et la documentation, pour une fonction, une méthode, une fonction d'un module ou d'un type, une variante, une exigence de concept, une lambda, une fonction du langage ; l'appel peut être inachevé. Une ligne ``- `nom`: ...`` du commentaire d'une fonction documente son argument.
+- La complétion s'ouvre au même endroit, sur ce qui est du type attendu, écrit comme il se passe (`&p`, `&mut q`, `a.view()`, les variantes d'un enum). Dès la première lettre, tous les noms.
+- Survol et « aller à la définition » : variables avec leur type, champs, fonctions (la surcharge choisie), variantes, types, constantes, motifs, modules importés, `std/` ; le prélude s'ouvre dans `build/prelude.sverd`, écrit à la compilation.
+- Vim : `K`, `gd`, `Ctrl-]` ; VS Code : les commandes de l'éditeur.
+- Trouvé en route et corrigé : la complétion ne proposait pas par leur nom les exigences d'un concept (`solve` de `linalg`).
+- Essais sur les programmes du dépôt : 800 noms tirés au hasard, aucune définition à côté du nom ; 500 appels, un sans aide (corrigé depuis) ; 1200 fichiers abîmés, aucun plantage.
+
+**Écarts** :
+- Pas essayé ici avec le vrai vim-lsp, dont le code est seulement lu : sa fenêtre d'aide se ferme quand le curseur bouge et ne revient qu'à la virgule suivante ; elle montre une signature à la fois, les autres étant listées dessous.
+- Un seul commit pour les deux demandes : elles partagent la même analyse et les mêmes tests.
+- Rien n'est montré sur un paramètre de type à l'endroit où il est déclaré, ni sur le nom d'un type associé dans un `impl`.

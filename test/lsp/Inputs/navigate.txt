@@ -1,0 +1,193 @@
+import io;
+import io::raw;
+/// A point of the plane.
+struct Point { x: f64, y: f64 }
+enum Shape { Circle(f64), Square(f64, f64), Empty }
+/// Its norm.
+/// - `p`: the point.
+fn norm(p: &Point, scale: f64) -> f64 { return scale * sqrt(p.x * p.x); }
+fn put(x: i64) { }
+fn put(x: f64, n: isize) { }
+fn paint(s: Shape, on: bool) { }
+concept Sized2<T> { fn size(x: &T, unit: isize) -> isize; }
+const LIMIT: isize = 10;
+struct Pair<T> { a: T, b: T }
+// ---- a function, its first argument
+fn f() { let a = norm(@@ }
+//( fn norm(p: &Point, scale: f64) -> f64
+//^ p: &Point
+// ---- its second argument, the call complete
+fn f(q: Point) { let a = norm(&q, 1.0@@); let b = 1; }
+//^ scale: f64
+// ---- a method, without its receiver
+fn f(q: Point) { let a = q.norm(@@
+  let b = 1;
+}
+//( fn norm(scale: f64) -> f64
+//^ scale: f64
+// ---- a method of the library
+fn f() { let mut l = List::<i32>::new(); l.insert(0, @@); }
+//( fn insert(i: isize, v: T)
+//^ v: T
+// ---- inside an argument, the innermost call
+fn f(q: Point) { put(norm(&q, (1.0 + @@)), 3); }
+//^ scale: f64
+// ---- after the inner call, the one around
+fn f(q: Point) { put(norm(&q, 2.0), @@); }
+//( fn put(x: f64, n: isize)
+//^ n: isize
+// ---- commas of type arguments and of an inner array do not count
+fn f(q: Point) { norm(g::<i32, f64>([1, 2, 3]), @@); }
+//^ scale: f64
+// ---- a function of the language
+fn f() { let a = pow(2.0, @@); }
+//( fn pow(x, y)
+//^ y
+// ---- a builtin method
+fn f(v: View<f64, 2>) { let a = v.split_at(@@); }
+//( fn split_at(k: isize) -> Split
+// ---- a function of a module
+fn f() { let a = raw::open("a", @@); }
+//^ flags: i32
+// ---- a function of a type
+fn f() { let a = String::from(@@); }
+//^ s: str
+// ---- a variant
+fn f() { let a = Shape::Square(1.0, @@); }
+//( Square(f64, f64) -> Shape
+// ---- the requirement of a concept
+fn f<T>(x: &T) where T: Sized2 { let n = x.size(@@); }
+//^ unit: isize
+// ---- on a type that has it
+impl Sized2<Point> for Point { fn size(x: &Point, unit: isize) -> isize { return unit; } }
+fn f(q: Point) { let n = size(&q, @@); }
+//^ unit: isize
+// ---- a closure
+fn f() { let add = [](a: f64, b: i32) -> f64 { return a; }; let c = add(1.0, @@); }
+//( add(a: f64, b: i32) -> f64
+//^ b: i32
+// ---- a parameter bound by a type of function
+fn f<F>(g: F) where F: fn(i32, f64) -> f64 { let a = g(1, @@); }
+//( g(i32, f64) -> f64
+// ---- no help in a declaration
+fn f(a: i32, @@) { }
+//( none
+// ---- nor between the parentheses of an expression
+fn f() { let a = (1 + @@); }
+//( none
+// ---- nor in the body of a lambda
+fn f() { norm([]() { @@ }); }
+//( none
+// ---- what a variable is
+fn f(q: &Point) { let d = 2.0; let a = @@d + 1.0; }
+//! d: f64
+//> navigate.txt:fn f(q: &Point) { let d = 2.0; let a = @@d + 1.0; }
+// ---- a variable where it is declared
+fn f(q: &Point) { let to@@tal = norm(q, 1.0); }
+//! total: f64
+// ---- a parameter
+fn f(q: &Point) { let a = norm(q@@, 1.0); }
+//! q: &Point
+// ---- a function, its documentation
+fn f(q: &Point) { let a = no@@rm(q, 1.0); }
+//! fn norm(p: &Point, scale: f64) -> f64
+//! Its norm.
+//> navigate.txt:fn norm(p: &Point, scale: f64) -> f64 { return scale * sqrt(p.x * p.x); }
+// ---- the overload that is called
+fn f() { p@@ut(1.0, 2); }
+//! fn put(x: f64, n: isize)
+//> navigate.txt:fn put(x: f64, n: isize) { }
+// ---- a method
+fn f(q: &Point) { let a = q.no@@rm(1.0); }
+//! fn norm(p: &Point
+// ---- a field
+fn f(q: &Point) { let a = q.@@y; }
+//! y: f64
+//> navigate.txt:struct Point { x: f64, y: f64 }
+// ---- a field of a generic struct
+fn f(q: &Pair<i32>) { let a = q.@@b; }
+//! b: i32
+//> navigate.txt:struct Pair<T> { a: T, b: T }
+// ---- the field of a literal
+fn f() { let a = Point { @@x: 1.0, y: 2.0 }; }
+//! x: f64
+// ---- a type, in a signature
+fn f(q: &Poi@@nt) { }
+//! A point of the plane.
+//> navigate.txt:struct Point { x: f64, y: f64 }
+// ---- a type parameter
+fn f<T>(q: &@@T) where T: Sized2 { }
+//! T: Sized2
+// ---- a concept
+fn f<T>(q: &T) where T: Si@@zed2 { }
+//! concept Sized2
+//> navigate.txt:concept Sized2<T> { fn size(x: &T, unit: isize) -> isize; }
+// ---- what a type parameter has
+fn f<T>(q: &T) where T: Sized2 { let n = q.si@@ze(1); }
+//> navigate.txt:concept Sized2<T> { fn size(x: &T, unit: isize) -> isize; }
+// ---- a variant, and the enum before it
+fn f() { let s = Shape::Cir@@cle(1.0); }
+//! Shape::Circle(f64)
+// ---- the enum of a variant
+fn f() { let s = Sha@@pe::Circle(1.0); }
+//! enum Shape { Circle, Square, Empty }
+// ---- a pattern
+fn f(s: Shape) { match s { Shape::Sq@@uare(a, b) => { } _ => { } } }
+//! Shape::Square(f64, f64)
+// ---- what a pattern names
+fn f(s: Shape) { match s { Shape::Square(a, b@@) => { } _ => { } } }
+//! b: f64
+// ---- a constant
+fn f() { let a = LIM@@IT; }
+//! const LIMIT: isize
+// ---- a function of the language
+fn f() { let a = sq@@rt(1.0); }
+//! square root
+//> none
+// ---- a builtin method
+fn f(v: View<f64, 2>) { let a = v.ext@@ent(0); }
+//! along the dimension
+// ---- a type of the language
+fn f(v: Vi@@ew<f64, 2>) { }
+//! read through
+// ---- the library: its file
+fn f() { let a = io::Fi@@le::exists("a"); }
+//> io.sverd:pub struct File { }
+// ---- a function of the library
+fn f() { let a = io::File::ex@@ists("a"); }
+//! Whether the path names a file.
+//> io.sverd:pub fn exists(path: str) -> bool {
+// ---- the prelude: its file
+fn f() { let mut l = List::<i32>::new(); l.pu@@sh(1); }
+//! added at the end
+//> prelude.sverd:fn push<T>([[replaces]] l: &mut List<T>, v: T) {
+// ---- an import
+import lin@@alg;
+fn f() { }
+//! module linalg
+//> linalg.sverd:// Linear algebra (plan §11, M6): BLAS and LAPACK behind arrays and views.
+// ---- a module before a name
+fn f() { let a = ra@@w::stdin(); }
+//> raw.sverd:// The files of the system, at the level of C without its traps (plan §9,
+// ---- in a hole of a string
+fn f(q: &Point) { println($"{q.x@@}"); }
+//! x: f64
+// ---- a lambda's parameter, and what it captures
+fn f(k: f64) { let g = [k@@](a: f64) -> f64 { return a * k; }; }
+//! k: f64
+// ---- in a program with an error elsewhere
+fn bad( { }
+fn f(q: &Point) { let a = no@@rm(q, 1.0); let b = ; }
+//! Its norm.
+// ---- an attribute
+[[no@@inline]] fn f() { }
+//! never
+// ---- a function without a declaration
+fn f() { pan@@ic("no"); }
+//! Stops the program
+//> none
+// ---- a comment is nothing
+fn f() { // no@@rm
+}
+//! none
+//> none

@@ -1,0 +1,63 @@
+// The questions about a place in the protocol: what is announced, the help
+// of a call, what a name is and where it is declared, no answer when there is
+// none, and no diagnostics for the file of the prelude.
+// RUN: sed -e 's#DIR#%S#g' -e 's#BUILD#%sverd-build#g' %s | %sverd-lsp --lit-test | %FileCheck %s
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":1,"rootUri":null,"capabilities":{}}}
+// CHECK: "definitionProvider": true
+// CHECK: "hoverProvider": true
+// CHECK: "signatureHelpProvider"
+// CHECK: "triggerCharacters": [
+// CHECK-NEXT: "("
+// CHECK-NEXT: ","
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://DIR/c.sverd","languageId":"sverd","version":1,"text":"/// Their sum.\n/// - `a`: the first.\nfn add(a: f64, b: f64) -> f64 { return a + b; }\nfn f(x: f64) -> f64 { return add(x, ); }\nfn g(x: View<f64, \n"}}}
+// CHECK: "version": 1
+// -----
+{"jsonrpc":"2.0","id":1,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file://DIR/c.sverd"},"position":{"line":3,"character":33}}}
+// CHECK: "id": 1
+// CHECK: "activeParameter": 0
+// CHECK: "activeSignature": 0
+// CHECK: Their sum.
+// CHECK: "label": "fn add(a: f64, b: f64) -> f64"
+// CHECK: the first.
+// CHECK: "label": "a: f64"
+// CHECK: "label": "b: f64"
+// -----
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://DIR/c.sverd"},"position":{"line":3,"character":36},"context":{"triggerKind":2,"triggerCharacter":","}}}
+// The list is not for the letters that follow.
+// CHECK: "id": 2
+// CHECK: "isIncomplete": true
+// CHECK: "label": "x"
+// -----
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://DIR/c.sverd"},"position":{"line":4,"character":18}}}
+// A comma that is not that of a call: nothing until something is written.
+// CHECK: "id": 3
+// CHECK: "isIncomplete": true
+// CHECK: "items": []
+// -----
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://DIR/c.sverd"},"position":{"line":3,"character":30}}}
+// CHECK: "id": 4
+// CHECK: "kind": "markdown"
+// CHECK: fn add(a: f64, b: f64) -> f64
+// -----
+{"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://DIR/c.sverd"},"position":{"line":3,"character":30}}}
+// CHECK: "id": 5
+// CHECK: "character": 6,
+// CHECK-NEXT: "line": 2
+// CHECK: "uri": "file://{{.*}}/c.sverd"
+// -----
+{"jsonrpc":"2.0","id":6,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://DIR/c.sverd"},"position":{"line":3,"character":23}}}
+// CHECK: "id": 6
+// CHECK: "result": null
+// -----
+{"jsonrpc":"2.0","id":7,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://DIR/none.sverd"},"position":{"line":0,"character":0}}}
+// CHECK: "id": 7
+// CHECK: "result": null
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://BUILD/prelude.sverd","languageId":"sverd","version":1,"text":"fn f() -> i32 { return no; }\n"}}}
+// CHECK: "diagnostics": []
+// CHECK: prelude.sverd
+// -----
+{"jsonrpc":"2.0","id":8,"method":"shutdown"}
+// -----
+{"jsonrpc":"2.0","method":"exit"}

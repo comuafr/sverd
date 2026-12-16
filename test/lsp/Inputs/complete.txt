@@ -179,3 +179,22 @@ fn f() { let a = Option::@@; }
 // ---- documentation of attributes
 [[p@@]] fn f() { }
 //? pure no effect
+// ---- an argument: what is of its type, as it is passed
+fn f(q: Point, r: &Point, n: isize) { let a = norm(@@ }
+//= &q r
+//? &q Argument `p: &Point`
+// ---- an argument of an enum
+fn paint(s: Shape, on: bool) { }
+fn f(s: Shape) { paint(@@); }
+//= s Shape::Circle Shape::Empty Shape::Square
+// ---- an argument that is changed
+fn fill(p: &mut Point, v: View<f64, 1>, by: f64) { }
+fn f() { let mut q = Point { x: 1.0, y: 1.0 }; let r = Point { x: 1.0, y: 1.0 }; fill(@@); }
+//= &mut q
+// ---- an array given as a view
+fn fill(p: &mut Point, v: View<f64, 1>, by: f64) { }
+fn f(a: Array<f64, 1>, b: Array<i32, 1>, w: View<f64, 1>) { fill(q, @@); }
+//= a.view() w
+// ---- an argument begun: every name
+fn f(q: Point) { let a = norm(q@@ }
+//+ q norm Point

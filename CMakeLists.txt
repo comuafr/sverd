@@ -116,6 +116,11 @@ add_custom_target(sverd_std ALL
   COMMENT "Copying the modules of the library")
 add_dependencies(sverdc sverd_std)
 add_dependencies(sverd-lsp sverd_std)
+# The prelude as a file, which an editor opens on one of its declarations.
+add_custom_command(TARGET sverdc POST_BUILD
+  COMMAND sverdc --print-prelude > $<TARGET_FILE_DIR:sverdc>/prelude.sverd
+  COMMENT "Writing the prelude as a file" VERBATIM)
+add_dependencies(sverd-lsp sverdc)
 
 # Tests: lit + FileCheck from the same LLVM.
 find_program(SVERD_LIT NAMES lit-${SVERD_LLVM_VERSION} llvm-lit lit

@@ -1,5 +1,6 @@
-// The client of sverd-lsp: errors and completion. It speaks the few messages
-// the server knows over its standard input and output, without any package.
+// The client of sverd-lsp: errors, completion, the arguments of a call, what
+// a name is and where it is declared. It speaks the few messages the server
+// knows over its standard input and output, without any package.
 'use strict';
 const vscode = require('vscode');
 const { spawn } = require('child_process');
@@ -170,17 +171,23 @@ function activate(context) {
     await start();
   };
 
+  /// The answer of the server about a place.
+  const ask = async (method, document, position, context) => {
+    const asked = client;
+    await asked.ready;
+    return asked.request(`textDocument/${method}`, {
+      textDocument: id(document),
+      position: { line: position.line, character: position.character },
+      context
+    });
+  };
+  const markdown = text => text && new vscode.MarkdownString(text.value);
+
   const complete = {
     async provideCompletionItems(document, position, _token, how) {
-      const asked = client;
-      await asked.ready;
-      const list = await asked.request('textDocument/completion', {
-        textDocument: id(document),
-        position: { line: position.line, character: position.character },
-        context: {
-          triggerKind: how.triggerKind + 1,
-          triggerCharacter: how.triggerCharacter
-        }
+      const list = await ask('completion', document, position, {
+        triggerKind: how.triggerKind + 1,
+        triggerCharacter: how.triggerCharacter
       });
       if (!list)
         return null;
@@ -190,13 +197,45 @@ function activate(context) {
             { label: i.label, description: i.detail }, (i.kind || 1) - 1);
         item.detail = i.detail;
         item.sortText = i.sortText;
-        if (i.documentation)
-          item.documentation = new vscode.MarkdownString(i.documentation.value);
+        item.documentation = markdown(i.documentation);
         return item;
       });
       return new vscode.CompletionList(items, list.isIncomplete);
     }
   };
+  const signatures = {
+    async provideSignatureHelp(document, position) {
+      const found = await ask('signatureHelp', document, position);
+      if (!found)
+        return null;
+      const help = new vscode.SignatureHelp();
+      help.activeSignature = found.activeSignature;
+      help.activeParameter = found.activeParameter;
+      help.signatures = found.signatures.map(s => {
+        const to = new vscode.SignatureInformation(s.label,
+                                                   markdown(s.documentation));
+        to.parameters = s.parameters.map(
+            p => new vscode.ParameterInformation(p.label,
+                                                 markdown(p.documentation)));
+        return to;
+      });
+      return help;
+    }
+  };
+  const hover = {
+    async provideHover(document, position) {
+      const found = await ask('hover', document, position);
+      return found && new vscode.Hover(markdown(found.contents));
+    }
+  };
+  const definition = {
+    async provideDefinition(document, position) {
+      const found = await ask('definition', document, position);
+      return found && found.map(l => new vscode.Location(
+                                    vscode.Uri.parse(l.uri), range(l.range)));
+    }
+  };
+  const ours = { language: 'sverd', scheme: 'file' };
 
   context.subscriptions.push(
       log, diagnostics,
@@ -223,7 +262,11 @@ function activate(context) {
       }),
       vscode.commands.registerCommand('sverd.restartServer', restart),
       vscode.languages.registerCompletionItemProvider(
-          { language: 'sverd', scheme: 'file' }, complete, '.', ':'));
+          ours, complete, '.', ':', '(', ','),
+      vscode.languages.registerSignatureHelpProvider(ours, signatures, '(',
+                                                     ','),
+      vscode.languages.registerHoverProvider(ours, hover),
+      vscode.languages.registerDefinitionProvider(ours, definition));
   return start();
 }
 

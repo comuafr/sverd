@@ -1,4 +1,4 @@
 // The VS Code extension with a stand-in for the editor: errors, completion,
-// a change, the server started again.
+// the arguments of a call, a name, a change, the server started again.
 // REQUIRES: node
 // RUN: %node %S/Inputs/vscode.js %S/../../editors/vscode/extension.js %sverd-lsp

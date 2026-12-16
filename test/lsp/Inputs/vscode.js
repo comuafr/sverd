@@ -1,5 +1,6 @@
 // Runs the VS Code extension with a stand-in for the editor, against the
-// real server: opens a file, completes, makes an error, closes.
+// real server: opens a file, completes, asks for the arguments of a call and
+// for what a name is, makes an error, closes.
 'use strict';
 const Module = require('module');
 const assert = require('assert');
@@ -9,7 +10,7 @@ const [extension, server] = process.argv.slice(2);
 const on = {};
 const event = name => f => { on[name] = f; return { dispose() {} }; };
 const shown = new Map();
-let provider;
+let provider, signatures, hover, definition;
 class Range { constructor(...at) { this.at = at; } }
 const vscode = {
   Range,
@@ -20,7 +21,21 @@ const vscode = {
     }
   },
   DiagnosticRelatedInformation: class {},
-  Location: class {},
+  Location: class {
+    constructor(uri, range) { Object.assign(this, { uri, range }); }
+  },
+  SignatureHelp: class {},
+  SignatureInformation: class {
+    constructor(label, documentation) {
+      Object.assign(this, { label, documentation });
+    }
+  },
+  ParameterInformation: class {
+    constructor(label, documentation) {
+      Object.assign(this, { label, documentation });
+    }
+  },
+  Hover: class { constructor(contents) { this.contents = contents; } },
   CompletionItem: class {
     constructor(label, kind) { Object.assign(this, { label, kind }); }
   },
@@ -42,7 +57,10 @@ const vscode = {
       set: (uri, list) => shown.set(uri.toString(), list),
       clear: () => shown.clear()
     }),
-    registerCompletionItemProvider: (_selector, p) => { provider = p; }
+    registerCompletionItemProvider: (_selector, p) => { provider = p; },
+    registerSignatureHelpProvider: (_selector, p) => { signatures = p; },
+    registerHoverProvider: (_selector, p) => { hover = p; },
+    registerDefinitionProvider: (_selector, p) => { definition = p; }
   },
   commands: { registerCommand: (_name, f) => event('restart')(f) },
   workspace: {
@@ -95,6 +113,25 @@ const change = text => {
   assert.strictEqual(list.items[0].kind, 4); // a field
   assert.strictEqual(list.items[0].detail, 'f64');
   assert.strictEqual(list.items[0].documentation.value, 'Abscissa.');
+
+  change('/// Twice.\nfn two(a: f64) -> f64 { return a + a; }\n' +
+         'fn f() { let b = two(1.0); }\n');
+  const help = await signatures.provideSignatureHelp(
+      document, { line: 2, character: 21 });
+  assert.strictEqual(help.signatures[0].label, 'fn two(a: f64) -> f64');
+  assert.strictEqual(help.signatures[0].documentation.value, 'Twice.');
+  assert.strictEqual(help.signatures[0].parameters[0].label, 'a: f64');
+  assert.strictEqual(help.activeParameter, 0);
+  const name = { line: 2, character: 18 };
+  const over = await hover.provideHover(document, name);
+  assert(over.contents.value.includes('fn two(a: f64) -> f64'));
+  const [place] = await definition.provideDefinition(document, name);
+  assert.strictEqual(place.uri.toString(), uri.toString());
+  assert.deepStrictEqual(place.range.at, [1, 3, 1, 6]);
+  const nothing = { line: 2, character: 8 };
+  assert.strictEqual(await hover.provideHover(document, nothing), null);
+  assert.strictEqual(await definition.provideDefinition(document, nothing),
+                     null);
 
   change('fn main() -> i32 { return 0; }\n');
   await until(() => errors().length === 0);

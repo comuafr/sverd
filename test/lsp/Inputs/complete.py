@@ -5,7 +5,8 @@ Situations are separated by lines `// ---- <title>`; the cursor is `@@`.
 `//= a b` the whole list in order, `//? a text` a
 text that the documentation of a name must have, and the text before the first situation
 is put before each."""
-import json, os, re, subprocess, sys
+import os, re, sys
+from ask import ask
 
 server, path = sys.argv[1], os.path.abspath(sys.argv[2])
 parts = re.split(r"(?m)^// ---- (.*)\n", open(path).read())
@@ -15,23 +16,13 @@ for title, text in zip(parts[1::2], parts[2::2]):
     wanted = re.findall(r"(?m)^//([+=?-])(.*)\n?", text)
     text = common + re.sub(r"(?m)^//[+=?-].*\n?", "", text)
     assert text.count("@@") == 1 and wanted, title
-    before = text[: text.index("@@")]
-    request = {
-        "path": path,
-        "open": {path: text.replace("@@", "")},
-        "dirs": sys.argv[3:],
-        "complete": {
-            "line": before.count("\n"),
-            "character": len(before.split("\n")[-1].encode("utf-16-le")) // 2,
-        },
-    }
-    run = subprocess.run([server, "--check"], input=json.dumps(request),
-                         capture_output=True, text=True)
-    if run.returncode:
-        print(f"{title}: status {run.returncode}\n{run.stderr[:3000]}")
+    answer, error = ask(server, path, text, "completion", sys.argv[3:],
+                        invoked=True)
+    if error:
+        print(f"{title}: {error}")
         failed += 1
         continue
-    items = sorted(json.loads(run.stdout), key=lambda i: i["sortText"])
+    items = sorted(answer, key=lambda i: i["sortText"])
     names = [i["label"] for i in items]
     for kind, words in wanted:
         if kind == "?":
@@ -42,7 +33,7 @@ for title, text in zip(parts[1::2], parts[2::2]):
                 print(f"{title}: '{wants}' is not in {doc} of {name}")
                 failed += 1
             continue
-        words = words.split()
+        words = re.findall(r"(?:&mut )?\S+", words)
         if kind == "=" and names != words:
             print(f"{title}: expected exactly {words}, got {names[:40]}")
         elif kind == "+" and set(words) - set(names):

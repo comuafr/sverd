@@ -121,7 +121,14 @@ static LitClass literalClass(const Expr *E) {
 //===----------------------------------------------------------------------===//
 
 Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
-  return refined(resolveTypeImpl(T, AllowVoid));
+  Type *R = refined(resolveTypeImpl(T, AllowVoid));
+  if (Ctx.Querying) {
+    if (T->K == TypeRepr::Assoc && Ctx.isQueried(T->MemberLoc))
+      noteType(R);
+    else if (Ctx.isQueried(T->Loc) && !T->Name.empty())
+      noteTypeName(T->Name, T->Loc);
+  }
+  return R;
 }
 
 Type *Sema::resolveTypeImpl(const TypeRepr *T, bool AllowVoid) {
@@ -1618,6 +1625,8 @@ void Sema::checkParallelWrite(const Expr *E, bool IsAssignment) {
 }
 
 void Sema::declareVar(VarDecl *V) {
+  if (Ctx.isQueried(V->Loc))
+    noteVariable(V);
   if (V->Name == "_") {
     Diags.error(V->Loc, "'_' is not a name: it stands for what a pattern of "
                         "'match' leaves aside");
@@ -2610,6 +2619,10 @@ ConceptDecl *Sema::findConcept(llvm::StringRef Name, SourceLoc From) {
 ConceptDecl *Sema::conceptNamed(const TypeRepr *R, size_t First, bool Quiet) {
   if (Ctx.isCompletion(R->Name))
     completeConcept();
+  if (Ctx.isQueried(R->Loc))
+    if (const ConceptDecl *C = findConcept(R->Name, R->Loc))
+      Use = Completion{Completion::Concept, C->Name.str(),
+                       "concept " + C->Name.str(), C->Loc};
   auto Error = [&](SourceLoc Loc, const Twine &Msg) {
     if (!Quiet)
       Diags.error(Loc, Msg);
@@ -3622,6 +3635,12 @@ void Sema::checkMatch(MatchStmt *M) {
     }
     std::optional<uint64_t> Key;
     std::string Spelling;
+    if (Ctx.isQueried(A.Loc) && !A.Qualifier.empty())
+      noteTypeName(A.Qualifier, A.Loc);
+    if (Ctx.isQueried(A.NameLoc) && D)
+      for (const EnumDecl::Variant &V : D->Variants)
+        if (V.Name == A.Name)
+          noteVariant(D, V);
     if (Ctx.isCompletion(A.Name) || Ctx.isCompletion(A.Qualifier)) {
       if (D)
         offerVariants(D, /*Qualified=*/!Ctx.isCompletion(A.Name));
@@ -4599,7 +4618,29 @@ Type *Sema::check(Expr *E, Type *Hint) {
       lookupVar(cast<NameExpr>(PerElem->Callee)->Name))
     PerElem = nullptr;
   size_t LeavesBefore = Elementwise.Leaves.size();
+  // `x.f(y)` becomes `f(x, y)`: where the name is, before that.
+  SourceLoc CalleeLoc;
+  if (auto *Call = dyn_cast<CallExpr>(E); Call && Ctx.Querying) {
+    Expr *Callee = ignoreParens(Call->Callee);
+    if (auto *F = dyn_cast<FieldExpr>(Callee))
+      CalleeLoc = F->NameLoc;
+    else if (auto *P = dyn_cast<PathExpr>(Callee)) {
+      CalleeLoc = P->NameLoc;
+      if (Ctx.isQueried(P->Loc))
+        noteTypeName(P->Qualifier, P->Loc);
+    } else
+      CalleeLoc = Callee->Loc;
+  }
   E->Ty = refined(checkImpl(E, Hint));
+  if (Ctx.Querying) {
+    auto *Call = dyn_cast<CallExpr>(E);
+    if (Call && Ctx.isQueried(CalleeLoc) && Call->VariantOf)
+      noteVariant(Call->VariantOf, Call->VariantOf->Variants[Call->Variant]);
+    else if (Call && Ctx.isQueried(CalleeLoc) && Call->Target)
+      noteFunction(Call->Target);
+    else
+      noteUse(E);
+  }
   if (PerElem && PerElem->Builtin == BuiltinFn::None &&
       Elementwise.Leaves.size() != LeavesBefore && !E->Ty->isError()) {
     PerElem->PerElement = true;

@@ -1,6 +1,6 @@
 # Sverd dans les éditeurs
 
-Coloration syntaxique et indentation (M9 du plan), et le serveur de langage `build/sverd-lsp` : les erreurs de `sverdc` à la frappe et l'autocomplétion (`-I <répertoire>` comme `sverdc`). La navigation viendra ensuite. La documentation montrée avec une proposition est le commentaire qui précède la déclaration : `///`, ou `//` dans le fichier ouvert. Dans les commandes, `<sverd>` est le chemin de ce dépôt ; le serveur est construit avec le compilateur (`cmake --build build`).
+Coloration syntaxique et indentation (M9 du plan), et le serveur de langage `build/sverd-lsp` : les erreurs de `sverdc` à la frappe, l'autocomplétion, l'aide sur les arguments d'un appel et la navigation : ce qu'est un nom, et où il est déclaré, dans un module importé, `std/` et le prélude aussi (`-I <répertoire>` comme `sverdc`). La documentation montrée est le commentaire qui précède la déclaration : `///`, ou `//` dans le fichier ouvert. Une ligne ``- `nom`: ...`` de ce commentaire est celle de l'argument `nom`. Dans les commandes, `<sverd>` est le chemin de ce dépôt ; le serveur est construit avec le compilateur (`cmake --build build`).
 
 ## Vim
 
@@ -16,7 +16,11 @@ Pour les erreurs et l'autocomplétion, Vim a besoin d'un client LSP, [vim-lsp](h
 git clone https://github.com/prabirshrestha/vim-lsp ~/.vim/pack/lsp/start/vim-lsp
 ```
 
-`plugin/sverd.vim` lui donne le serveur, trouvé par le lien ci-dessus ; `Ctrl-X Ctrl-O` complète. Une proposition sélectionnée ouvre à côté de la liste sa signature et sa documentation (Vim 8.2 ou plus récent). Pour des propositions à la frappe, ajouter [asyncomplete.vim](https://github.com/prabirshrestha/asyncomplete.vim) et [asyncomplete-lsp.vim](https://github.com/prabirshrestha/asyncomplete-lsp.vim) de la même façon. Réglages, dans `~/.vimrc` :
+`plugin/sverd.vim` lui donne le serveur, trouvé par le lien ci-dessus ; `Ctrl-X Ctrl-O` complète. Une proposition sélectionnée ouvre à côté de la liste sa signature et sa documentation (Vim 8.2 ou plus récent). Pour des propositions à la frappe, ajouter [asyncomplete.vim](https://github.com/prabirshrestha/asyncomplete.vim) et [asyncomplete-lsp.vim](https://github.com/prabirshrestha/asyncomplete-lsp.vim) de la même façon.
+
+Après `f(`, `x.f(` et chaque virgule, une fenêtre au-dessus du curseur donne la signature, l'argument en cours et la documentation ; la liste au-dessous propose ce qui est du type attendu, écrit comme il se passe (`&p`, `a.view()`, `Trans::None`). Elle se ferme dès qu'on écrit l'argument, et revient à la virgule. En mode normal, sauf si ces touches ont déjà un usage : `K` montre ce qu'est le nom sous le curseur, `gd` va où il est déclaré, `Ctrl-]` aussi, et `Ctrl-T` en revient. La déclaration d'un nom du prélude s'ouvre dans `build/prelude.sverd`, une copie que le compilateur écrit : la modifier ne change rien.
+
+Réglages, dans `~/.vimrc` :
 
 ```vim
 let g:sverd_lsp = '/ailleurs/sverd-lsp'       " un autre serveur ('' : aucun)
@@ -81,7 +85,7 @@ Le serveur, avec `eglot` (`M-x eglot` dans un fichier Sverd, `C-M-i` complète) 
 ln -s <sverd>/editors/vscode ~/.vscode/extensions/comuafr.sverd-0.2.0
 ```
 
-puis relancer VS Code (retirer d'abord un ancien lien `comuafr.sverd-0.1.0`). L'extension (`extension.js`, sans dépendance) lance le serveur du dépôt où mène le lien ; les réglages `sverd.server.path` et `sverd.server.arguments` en donnent un autre et ses arguments, la commande « Sverd: Restart the language server » le relance. Pour un fichier `.vsix` : `npx @vscode/vsce package` dans `editors/vscode`.
+puis relancer VS Code (retirer d'abord un ancien lien `comuafr.sverd-0.1.0`). L'extension (`extension.js`, sans dépendance) lance le serveur du dépôt où mène le lien ; les réglages `sverd.server.path` et `sverd.server.arguments` en donnent un autre et ses arguments, la commande « Sverd: Restart the language server » le relance. L'aide sur les arguments, le survol et « Aller à la définition » (`F12`) sont ceux de l'éditeur. Pour un fichier `.vsix` : `npx @vscode/vsce package` dans `editors/vscode`.
 
 ## Changer la grammaire
 

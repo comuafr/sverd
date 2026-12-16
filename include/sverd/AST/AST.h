@@ -497,6 +497,7 @@ class FieldExpr : public Expr {
 public:
   Expr *Base;
   llvm::StringRef Name;
+  SourceLoc NameLoc = {};
   /// Set by Sema.
   FieldDecl *Field = nullptr;
   FieldExpr(SourceLoc Loc, Expr *Base, llvm::StringRef Name)

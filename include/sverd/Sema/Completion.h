@@ -43,6 +43,30 @@ struct Completion {
   std::vector<SourceLoc> Overloads = {};
   /// The comment before the declaration, in Markdown.
   std::string Doc = {};
+  /// A variable that can be changed.
+  bool Mutable = false;
+  /// For a module, its file.
+  std::string File = {};
+};
+
+/// A function that the call at the cursor may be of.
+struct Signature {
+  struct Param {
+    /// `by: T`, as in Label.
+    std::string Text;
+    std::string Type;
+    /// Of an enum or a `bool`: what can be written.
+    std::vector<std::string> Values;
+    std::string Doc = {};
+  };
+  std::string Label;
+  std::vector<Param> Params;
+  /// The type parameters, which stand for any type in those of Params.
+  std::vector<std::string> Generics;
+  bool Variadic = false;
+  SourceLoc Loc = {};
+  unsigned Rank = 0;
+  std::string Doc = {};
 };
 
 /// What a name of the language is, in Markdown: a function, a type, a

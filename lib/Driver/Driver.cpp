@@ -294,6 +294,13 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       Exit = 0;
       return false;
     }
+    if (A == "--print-prelude") {
+      // For the language server: the file an editor opens on a declaration
+      // of the prelude.
+      llvm::outs() << PreludeSource;
+      Exit = 0;
+      return false;
+    }
     if (A == "--version") {
       llvm::outs() << "sverdc 0.1 (M0), LLVM " << SVERD_LLVM_MAJOR << '\n';
       Exit = 0;
@@ -1729,10 +1736,35 @@ void completeModules(const std::vector<std::string> &Dirs, StringRef Sub,
 
 } // namespace
 
-bool sverd::completeFile(const CheckRequest &R, size_t Offset,
-                         const char *Argv0, std::string &Error,
-                         std::vector<Completion> &Found) {
-  Options O;
+namespace {
+
+/// The analysis of \p Text in place of the file of \p O, for what is at
+/// the cursor: \p Ask says what is asked, \p Done gets the result.
+void analyse(const Options &O, std::string Text, SourceLoc Cursor,
+             llvm::function_ref<void(ASTContext &)> Ask,
+             llvm::function_ref<void(SourceManager &, Sema &, ASTContext &,
+                                     ModuleInfo *)>
+                 Done) {
+  SourceManager SM(O.Input, std::move(Text));
+  DiagnosticEngine Diags(SM, llvm::nulls());
+  Diags.setQuiet(true);
+  ASTContext Ctx;
+  Ctx.CompletionName = CompletionMarker;
+  Ctx.CompletionLoc = Cursor;
+  Ask(Ctx);
+  std::string ModuleName = defaultModuleName(O.Input);
+  TranslationUnit TU;
+  TU.ModuleName = ModuleName;
+  ModuleInfo *Root = parseMainFile(SM, Diags, Ctx, TU, O.Prelude);
+  ModuleLoader(SM, Diags, Ctx, TU, O).load(Root, O.Input);
+  Sema S(Ctx, Diags);
+  S.check(TU);
+  Done(SM, S, Ctx, Root);
+}
+
+/// The options and the text of the file \p R names.
+std::optional<std::string> readFor(const CheckRequest &R, const char *Argv0,
+                                   Options &O, std::string &Error) {
   O.Input = R.Path;
   O.ImportDirs = R.ImportDirs;
   O.StdDir = findStdDir(Argv0);
@@ -1740,8 +1772,410 @@ bool sverd::completeFile(const CheckRequest &R, size_t Offset,
   auto Source = readSource(O.Input, O);
   if (!Source) {
     Error = Source.getError().message();
-    return false;
+    return std::nullopt;
   }
+  return std::move(*Source);
+}
+
+/// Where a call is written.
+struct CallSite {
+  size_t NameBegin, NameEnd; ///< `f`
+  size_t End;                ///< its `)`, or the cursor when it has none
+  unsigned Param = 0;
+};
+
+/// The innermost call of \p Text whose parentheses hold \p Offset.
+std::optional<CallSite> callAt(const std::string &Text, size_t Offset) {
+  SourceManager SM("", Text);
+  DiagnosticEngine Quiet(SM, llvm::nulls());
+  Quiet.setQuiet(true);
+  Lexer Lex(Quiet, Text, 0);
+  std::vector<Token> Tokens;
+  size_t Cursor = std::string::npos;
+  for (Token T = Lex.next(); T.isNot(TokenKind::Eof); T = Lex.next()) {
+    if (Cursor == std::string::npos && T.Loc.Offset >= Offset)
+      Cursor = Tokens.size();
+    Tokens.push_back(T);
+  }
+  Cursor = std::min(Cursor, Tokens.size());
+  using TK = TokenKind;
+  struct Open {
+    size_t At;
+    unsigned Commas = 0;
+  };
+  std::vector<Open> Stack;
+  for (size_t I = 0; I != Cursor; ++I) {
+    const Token &T = Tokens[I];
+    if (T.is(TK::LParen) || T.is(TK::LBracket) || T.is(TK::LBrace))
+      Stack.push_back({I});
+    else if (T.is(TK::RParen) || T.is(TK::RBracket) || T.is(TK::RBrace)) {
+      if (!Stack.empty())
+        Stack.pop_back();
+    } else if (T.is(TK::Comma) && !Stack.empty())
+      ++Stack.back().Commas;
+    else if (T.is(TK::ColonColon) && I + 1 < Cursor &&
+             Tokens[I + 1].is(TK::Less)) {
+      // `f::<i32, f64>`: these commas are not those of the call.
+      int Depth = 0;
+      for (++I; I != Cursor; ++I) {
+        Depth += Tokens[I].is(TK::Less);
+        Depth -= Tokens[I].is(TK::Greater) + 2 * Tokens[I].is(TK::Shr);
+        if (Depth <= 0)
+          break;
+      }
+      if (I == Cursor)
+        break;
+    }
+  }
+  // Those that are open between the call and the cursor: `f((a +`.
+  unsigned Inside = 0;
+  for (; !Stack.empty(); Stack.pop_back(), ++Inside) {
+    Open In = Stack.back();
+    if (Tokens[In.At].is(TK::LBrace))
+      return std::nullopt; // a block, a struct literal
+    if (Tokens[In.At].is(TK::LBracket) || In.At == 0)
+      continue;
+    size_t Name = In.At - 1;
+    if (Tokens[Name].is(TK::RBracket))
+      return std::nullopt; // the parameters of a lambda
+    if (Tokens[Name].is(TK::Greater) || Tokens[Name].is(TK::Shr)) {
+      int Depth = 0;
+      do {
+        Depth += Tokens[Name].is(TK::Greater) + 2 * Tokens[Name].is(TK::Shr);
+        Depth -= Tokens[Name].is(TK::Less);
+      } while (Depth > 0 && Name-- != 0);
+      if (Depth > 0 || Name < 2)
+        continue;
+      Name -= Tokens[Name - 1].is(TK::ColonColon) ? 2 : 1;
+    }
+    if (Tokens[Name].isNot(TK::Identifier))
+      continue; // `(a + b)`
+    if (Name != 0 && Tokens[Name - 1].is(TK::KwFn))
+      return std::nullopt; // its declaration
+    CallSite C;
+    C.NameBegin = Tokens[Name].Loc.Offset;
+    C.NameEnd = C.NameBegin + Tokens[Name].Text.size();
+    C.End = Offset;
+    C.Param = In.Commas;
+    // Its end: not past the statement.
+    int Depth = 0;
+    for (size_t I = Cursor; I != Tokens.size(); ++I) {
+      const Token &T = Tokens[I];
+      if (T.is(TK::LParen) || T.is(TK::LBracket))
+        ++Depth;
+      else if (T.is(TK::Semi) || T.is(TK::LBrace) || T.is(TK::RBrace))
+        break;
+      else if (T.is(TK::RParen) || T.is(TK::RBracket)) {
+        if (Depth) {
+          --Depth;
+        } else if (Inside) {
+          --Inside;
+        } else {
+          if (T.is(TK::RParen))
+            C.End = T.Loc.Offset + 1;
+          break;
+        }
+      }
+    }
+    return C;
+  }
+  return std::nullopt;
+}
+
+/// What the comment of a function says of its parameter \p Name, in a line
+/// `- \`name\`: ...`.
+std::string paramDoc(StringRef Doc, StringRef Name) {
+  llvm::SmallVector<StringRef> Lines;
+  Doc.split(Lines, '\n');
+  std::string Text;
+  for (StringRef L : Lines) {
+    if (!Text.empty()) {
+      if (!L.starts_with("  "))
+        break;
+      Text += " " + L.trim().str();
+    } else if (L.consume_front("- `") && L.consume_front(Name) &&
+               L.consume_front("`:"))
+      Text = L.trim().str();
+  }
+  return Text;
+}
+
+/// Whether a value of type \p Has is of the type \p Want, where a name of
+/// \p Generics stands for any.
+bool fits(StringRef Want, StringRef Has,
+          const std::vector<std::string> &Generics) {
+  if (Want == Has)
+    return true;
+  if (Generics.empty())
+    return false;
+  std::string Pattern = "^";
+  while (!Want.empty()) {
+    StringRef Word = Want.take_while(isNameChar);
+    if (Word.empty()) {
+      Pattern += llvm::Regex::escape(Want.take_front());
+      Want = Want.drop_front();
+      continue;
+    }
+    Pattern += llvm::is_contained(Generics, Word) ? ".+" : Word.str();
+    Want = Want.drop_front(Word.size());
+  }
+  return llvm::Regex(Pattern + "$").match(Has);
+}
+
+} // namespace
+
+std::string sverd::preludeFile(const char *Argv0) {
+  std::string Std = findStdDir(Argv0);
+  if (Std.empty())
+    return "";
+  llvm::SmallString<256> Path(llvm::sys::path::parent_path(Std));
+  llvm::sys::path::append(Path, "prelude.sverd");
+  return llvm::sys::fs::exists(Path) ? std::string(Path) : "";
+}
+
+bool sverd::helpWithCall(const CheckRequest &R, size_t Offset,
+                         const char *Argv0, std::string &Error,
+                         CallHelp &Help) {
+  Options O;
+  std::optional<std::string> Text = readFor(R, Argv0, O, Error);
+  if (!Text)
+    return false;
+  std::optional<CallSite> C = callAt(*Text, std::min(Offset, Text->size()));
+  if (!C)
+    return true;
+  Help.Param = C->Param;
+  std::string Name = Text->substr(C->NameBegin, C->NameEnd - C->NameBegin);
+  // The call is its name alone: what is written of its arguments does not
+  // matter, and may not be complete.
+  std::string Marked = Text->substr(0, C->NameBegin) + CompletionMarker + " " +
+                       Text->substr(C->End);
+  analyse(
+      O, std::move(Marked), SourceLoc(C->NameBegin),
+      [&](ASTContext &Ctx) { Ctx.SignaturesOf = Name; },
+      [&](SourceManager &SM, Sema &S, ASTContext &, ModuleInfo *) {
+        Help.Signatures = std::move(S.Signatures);
+        for (Signature &Sig : Help.Signatures) {
+          if (Sig.Doc.empty())
+            Sig.Doc = commentBefore(SM, Sig.Loc);
+        }
+      });
+  llvm::stable_sort(
+      Help.Signatures,
+      [](const Signature &A, const Signature &B) { return A.Rank < B.Rank; });
+  std::string Doc;
+  for (const Signature &S : Help.Signatures)
+    if (Doc.empty())
+      Doc = S.Doc;
+  for (Signature &S : Help.Signatures) {
+    if (S.Doc.empty())
+      S.Doc = Doc;
+    for (Signature::Param &P : S.Params)
+      P.Doc = paramDoc(S.Doc, StringRef(P.Text).split(':').first);
+  }
+  // The first that takes as many arguments.
+  for (size_t I = 0; I != Help.Signatures.size(); ++I)
+    if (Help.Param < Help.Signatures[I].Params.size() ||
+        Help.Signatures[I].Variadic) {
+      Help.Active = I;
+      break;
+    }
+  return true;
+}
+
+bool sverd::completeArgument(const CheckRequest &R, size_t Offset,
+                             const char *Argv0, std::string &Error,
+                             std::vector<Completion> &Found, bool &InCall) {
+  CallHelp Help;
+  if (!helpWithCall(R, Offset, Argv0, Error, Help))
+    return false;
+  InCall = !Help.Signatures.empty();
+  if (!InCall)
+    return true;
+  std::vector<Completion> Names;
+  if (!completeFile(R, Offset, Argv0, Error, Names))
+    return false;
+  std::set<std::string> Seen;
+  unsigned Order = 0;
+  // The signature the editor shows comes first.
+  std::rotate(Help.Signatures.begin(), Help.Signatures.begin() + Help.Active,
+              Help.Signatures.begin() + Help.Active + 1);
+  for (const Signature &S : Help.Signatures) {
+    if (Help.Param >= S.Params.size())
+      continue;
+    const Signature::Param &P = S.Params[Help.Param];
+    std::string Doc = "Argument `" + P.Text + "`";
+    if (!P.Doc.empty())
+      Doc += ": " + P.Doc;
+    if (!S.Doc.empty())
+      Doc += "\n\n" + S.Doc;
+    // What the program has before the values that can be written.
+    auto Add = [&](Completion::Kind K, const std::string &Text,
+                   const std::string &Detail, bool IsValue = false) {
+      if (Seen.insert(Text).second)
+        Found.push_back(
+            {K, Text, Detail, SourceLoc(), 2 * Order + IsValue, {}, Doc});
+    };
+    for (const Completion &C : Names) {
+      if (C.K != Completion::Variable && C.K != Completion::Constant)
+        continue;
+      StringRef Has = C.Detail, Want = P.Type;
+      bool IsArray = Has.starts_with("Array<");
+      if (fits(Want, Has, S.Generics))
+        Add(C.K, C.Name, C.Detail);
+      else if (Want.starts_with("&mut ")) {
+        if (C.Mutable && fits(Want.drop_front(5), Has, S.Generics))
+          Add(C.K, "&mut " + C.Name, C.Detail);
+      } else if (Want.starts_with("&")) {
+        if (C.K == Completion::Variable &&
+            fits(Want.drop_front(), Has, S.Generics))
+          Add(C.K, "&" + C.Name, C.Detail);
+      } else if (IsArray &&
+                 fits(Want, ("View<" + Has.drop_front(6)).str(), S.Generics))
+        Add(C.K, C.Name + ".view()", C.Detail);
+      else if (IsArray && C.Mutable &&
+               fits(Want, ("View<mut " + Has.drop_front(6)).str(), S.Generics))
+        Add(C.K, C.Name + ".view_mut()", C.Detail);
+      else if (Want == "str" && Has == "String")
+        Add(C.K, C.Name + ".as_str()", C.Detail);
+    }
+    for (const std::string &V : P.Values)
+      Add(StringRef(V).contains("::") ? Completion::Variant
+                                      : Completion::Keyword,
+          V, P.Type, /*IsValue=*/true);
+    ++Order;
+  }
+  return true;
+}
+
+bool sverd::lookupFile(const CheckRequest &R, size_t Offset, const char *Argv0,
+                       std::string &Error,
+                       llvm::function_ref<void(const SourceManager &,
+                                               const std::vector<Completion> &)>
+                           Done) {
+  Options O;
+  std::optional<std::string> Source = readFor(R, Argv0, O, Error);
+  if (!Source)
+    return false;
+  StringRef Text = *Source;
+  Offset = std::min(Offset, Text.size());
+  size_t Begin = Offset, End = Offset;
+  while (Begin != 0 && isNameChar(Text[Begin - 1]))
+    --Begin;
+  while (End != Text.size() && isNameChar(Text[End]))
+    ++End;
+  StringRef Name = Text.slice(Begin, End);
+  std::vector<Completion> Found;
+  if (Name.empty() || llvm::isDigit(Name.front())) {
+    Done(SourceManager("", ""), Found);
+    return true;
+  }
+  // The file a module is in.
+  auto ModuleFile = [&](StringRef Sub, StringRef Module) -> std::string {
+    for (const std::string &Dir : moduleDirs(O.Input, O)) {
+      llvm::SmallString<256> Path(Dir.empty() ? "." : Dir);
+      llvm::sys::path::append(Path, Sub, Module + ".sverd");
+      if (llvm::sys::fs::exists(Path))
+        return std::string(Path);
+    }
+    return "";
+  };
+  size_t LineBegin = Text.rfind('\n', Begin);
+  LineBegin = LineBegin == StringRef::npos ? 0 : LineBegin + 1;
+  if (StringRef Path = Text.slice(LineBegin, Begin).ltrim();
+      Path.consume_front("import ")) {
+    std::string Sub;
+    for (Path = Path.ltrim(); Path.contains("::");) {
+      auto [Dir, Rest] = Path.split("::");
+      Sub += (Sub.empty() ? "" : "/") + Dir.str();
+      Path = Rest;
+    }
+    Completion C{Completion::Module, Name.str(), "module " + Name.str()};
+    C.File = ModuleFile(Sub, Name);
+    if (!C.File.empty())
+      Found.push_back(std::move(C));
+    Done(SourceManager("", ""), Found);
+    return true;
+  }
+  auto Finish = [&](SourceManager &SM, ModuleInfo *Root) {
+    for (Completion &C : Found) {
+      if (C.Doc.empty())
+        C.Doc = commentBefore(SM, C.Loc);
+      if (C.K == Completion::Module)
+        for (const ModuleInfo::Import &I : Root->Imports)
+          if (I.Name == C.Name)
+            C.File = ModuleFile(I.Dir, I.Name);
+    }
+    Done(SM, Found);
+  };
+  bool Known = false;
+  analyse(
+      O, Text.str(), SourceLoc(Begin),
+      [](ASTContext &Ctx) { Ctx.Querying = true; },
+      [&](SourceManager &SM, Sema &S, ASTContext &, ModuleInfo *Root) {
+        S.findDeclared();
+        if (!S.Use)
+          return;
+        Known = true;
+        Found.push_back(std::move(*S.Use));
+        Finish(SM, Root);
+      });
+  if (Known)
+    return true;
+  // A name of the language, or in what could not be checked: what the
+  // completion would offer there under this name.
+  analyse(
+      O,
+      Text.take_front(Begin).str() + CompletionMarker + Text.substr(End).str(),
+      SourceLoc(Begin), [&](ASTContext &Ctx) { Ctx.SignaturesOf = Name; },
+      [&](SourceManager &SM, Sema &S, ASTContext &, ModuleInfo *Root) {
+        S.completeDropped(Root);
+        std::set<uint32_t> Seen;
+        for (Signature &Sig : S.Signatures)
+          if (!Sig.Loc.isValid() || Seen.insert(Sig.Loc.Offset).second)
+            Found.push_back({Completion::Function,
+                             Name.str(),
+                             Sig.Label,
+                             Sig.Loc,
+                             Sig.Rank,
+                             {},
+                             Sig.Doc});
+        llvm::stable_sort(Found, [](const Completion &A, const Completion &B) {
+          return A.Rank < B.Rank;
+        });
+        if (Found.empty())
+          for (Completion &C : S.Completions)
+            if (C.Name == Name && C.K != Completion::Keyword)
+              Found.push_back(C);
+        // An attribute, a word of the language: not in a comment.
+        if (StringRef Doc = languageDoc(Name); Found.empty() && !Doc.empty()) {
+          SourceManager Alone("", Text.str());
+          DiagnosticEngine Quiet(Alone, llvm::nulls());
+          Quiet.setQuiet(true);
+          Lexer Lex(Quiet, Text, 0);
+          Token T = Lex.next();
+          while (T.isNot(TokenKind::Eof) && T.Loc.Offset < Begin)
+            T = Lex.next();
+          if (T.isNot(TokenKind::Eof) && T.Loc.Offset == Begin)
+            Found.push_back({Completion::Keyword,
+                             Name.str(),
+                             Name.str(),
+                             SourceLoc(),
+                             0,
+                             {},
+                             Doc.str()});
+        }
+        Finish(SM, Root);
+      });
+  return true;
+}
+
+bool sverd::completeFile(const CheckRequest &R, size_t Offset,
+                         const char *Argv0, std::string &Error,
+                         std::vector<Completion> &Found) {
+  Options O;
+  std::optional<std::string> Source = readFor(R, Argv0, O, Error);
+  if (!Source)
+    return false;
   StringRef Text = *Source;
   Offset = std::min(Offset, Text.size());
   // The name begun, and its end when the cursor is inside it.
@@ -1802,30 +2236,23 @@ bool sverd::completeFile(const CheckRequest &R, size_t Offset,
   }
 
   std::string Marked = Before.str() + CompletionMarker + Text.substr(End).str();
-  SourceManager SM(O.Input, Marked);
-  DiagnosticEngine Diags(SM, llvm::nulls());
-  Diags.setQuiet(true);
-  ASTContext Ctx;
-  Ctx.CompletionName = CompletionMarker;
-  Ctx.CompletionLoc = SourceLoc(Begin);
-  std::string ModuleName = defaultModuleName(O.Input);
-  TranslationUnit TU;
-  TU.ModuleName = ModuleName;
-  ModuleInfo *Root = parseMainFile(SM, Diags, Ctx, TU, O.Prelude);
-  ModuleLoader(SM, Diags, Ctx, TU, O).load(Root, O.Input);
-  Sema S(Ctx, Diags);
-  S.check(TU);
-  S.completeDropped(Root);
-  Found = std::move(S.Completions);
-  for (Completion &C : Found)
-    if (C.Doc.empty()) {
-      C.Doc = commentBefore(SM, C.Loc);
-      // That of another overload, when the first has none.
-      for (SourceLoc Loc : C.Overloads)
-        if (C.Doc.empty())
-          C.Doc = commentBefore(SM, Loc);
-    }
-  if (Found.empty() && Ctx.CompletionAt == ASTContext::CP_Item)
+  auto Place = ASTContext::CP_None;
+  analyse(
+      O, std::move(Marked), SourceLoc(Begin), [](ASTContext &) {},
+      [&](SourceManager &SM, Sema &S, ASTContext &Ctx, ModuleInfo *Root) {
+        S.completeDropped(Root);
+        Place = Ctx.CompletionAt;
+        Found = std::move(S.Completions);
+        for (Completion &C : Found)
+          if (C.Doc.empty()) {
+            C.Doc = commentBefore(SM, C.Loc);
+            // That of another overload, when the first has none.
+            for (SourceLoc Loc : C.Overloads)
+              if (C.Doc.empty())
+                C.Doc = commentBefore(SM, Loc);
+          }
+      });
+  if (Found.empty() && Place == ASTContext::CP_Item)
     for (const char *Name : {"fn", "struct", "enum", "impl", "concept", "const",
                              "import", "pub", "extern", "module"})
       Found.push_back({Completion::Keyword, Name, ""});

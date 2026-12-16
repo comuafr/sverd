@@ -68,6 +68,61 @@ static std::string signature(const FunctionDecl *F) {
   return S;
 }
 
+/// What can be written for a value of type \p T, when they are few.
+static std::vector<std::string> valuesOf(Type *T) {
+  if (T && T->isBool())
+    return {"true", "false"};
+  std::vector<std::string> Values;
+  if (auto *E = llvm::dyn_cast_or_null<EnumType>(T))
+    for (const EnumDecl::Variant &V : E->getDecl()->Variants)
+      Values.push_back((E->getDecl()->origin()->Name + "::" + V.Name).str());
+  return Values;
+}
+
+void Sema::addSignature(const FunctionDecl *F, unsigned Rank, bool Method) {
+  sverd::Signature S;
+  S.Label = "fn " + F->Name.str() + "(";
+  // The receiver is written before the name.
+  for (size_t I = Method; I < F->Params.size(); ++I) {
+    const VarDecl *P = F->Params[I];
+    std::string T = P->Ty ? P->Ty->str() : "?";
+    S.Params.push_back({P->Name.str() + ": " + T, T, valuesOf(P->Ty)});
+    S.Label += (I > Method ? ", " : "") + S.Params.back().Text;
+  }
+  if (F->IsVariadic)
+    S.Label += S.Params.empty() ? "..." : ", ...";
+  S.Label += ")";
+  if (Type *R = F->Ty ? F->Ty->getResult() : nullptr; R && !R->isVoid())
+    S.Label += " -> " + R->str();
+  for (const GenericParam &G : F->Generics)
+    S.Generics.push_back(G.Name.str());
+  // Those of a concept, in the body of a generic, are met twice.
+  for (const sverd::Signature &Other : Signatures)
+    if (Other.Label == S.Label)
+      return;
+  S.Variadic = F->IsVariadic;
+  S.Loc = F->Loc;
+  S.Rank = Rank;
+  Signatures.push_back(std::move(S));
+}
+
+/// Of what the language has: `fn pow(x, y)`.
+void Sema::addSignature(StringRef Label) {
+  size_t Open = Label.find('('), Close = Label.find(')');
+  if (Open == StringRef::npos || Close == StringRef::npos)
+    return;
+  sverd::Signature S;
+  S.Label = Label.str();
+  llvm::SmallVector<StringRef> Params;
+  Label.slice(Open + 1, Close).split(Params, ", ", -1, /*KeepEmpty=*/false);
+  for (StringRef P : Params) {
+    S.Params.push_back({P.str(), P.split(": ").second.str(), {}});
+    S.Variadic |= P.ends_with("...");
+  }
+  S.Doc = languageDoc(Ctx.SignaturesOf).str();
+  Signatures.push_back(std::move(S));
+}
+
 StringRef sverd::languageDoc(StringRef Name) {
   return llvm::StringSwitch<StringRef>(Name)
       .Case("len", "The number of elements, over all the dimensions.")
@@ -185,6 +240,9 @@ void Sema::offer(Completion::Kind K, StringRef Name, const Twine &Detail,
   if (Name.empty() || Name == "_" || Ctx.isCompletion(Name) ||
       isInternal(Name, Loc))
     return;
+  if (!Loc.isValid() && Name == Ctx.SignaturesOf &&
+      (K == Completion::Function || K == Completion::Method))
+    addSignature(Detail.str());
   for (Completion &C : Completions)
     if (C.Name == Name) {
       // A name nearer masks the others; functions are overloads.
@@ -210,6 +268,8 @@ void Sema::offerFunction(const FunctionDecl *F, unsigned Rank, bool Method) {
   if (!F->Ty || F->Unsupported || F->IsOperator || F->IsDestructor ||
       F->Name.starts_with("operator"))
     return;
+  if (F->Name == Ctx.SignaturesOf)
+    addSignature(F, Rank, Method);
   offer(Method ? Completion::Method : Completion::Function, F->Name,
         signature(F), F->Loc, Rank);
 }
@@ -231,6 +291,20 @@ void Sema::offerVariants(const EnumDecl *D, bool Qualified) {
     }
     std::string Name =
         Qualified ? (D->origin()->Name + "::" + V.Name).str() : V.Name.str();
+    if (V.Name == Ctx.SignaturesOf && !V.Payload.empty()) {
+      sverd::Signature S;
+      S.Label = V.Name.str() + "(";
+      for (Type *T : V.Payload) {
+        std::string Text = T ? T->str() : "?";
+        S.Label += (S.Params.empty() ? "" : ", ") + Text;
+        S.Params.push_back({Text, Text, valuesOf(T)});
+      }
+      S.Label += ") -> " + (D->Ty ? D->Ty->str() : D->Name.str());
+      for (const GenericParam &G : D->origin()->Generics)
+        S.Generics.push_back(G.Name.str());
+      S.Loc = V.Loc;
+      Signatures.push_back(std::move(S));
+    }
     offer(Completion::Variant, Name, Detail, V.Loc, 0);
   }
 }
@@ -263,8 +337,210 @@ void Sema::offerTypes(bool Values) {
 
 void Sema::offerVariables() {
   for (auto It = Scopes.rbegin(); It != Scopes.rend(); ++It)
-    for (const auto &[Name, V] : *It)
+    for (const auto &[Name, V] : *It) {
+      size_t Before = Completions.size();
       offer(Completion::Variable, Name, V->Ty ? V->Ty->str() : "", V->Loc, 0);
+      if (Completions.size() == Before)
+        continue;
+      Completions.back().Mutable = V->Mutable;
+      // A value that is called.
+      Type *T = V->Ty ? withoutReferences(V->Ty) : nullptr;
+      if (auto *C = llvm::dyn_cast_or_null<StructType>(T);
+          C && C->getDecl()->ClosureOf && Name == Ctx.SignaturesOf) {
+        addSignature(C->getDecl()->ClosureOf->Fn, 0, /*Method=*/false);
+        if (!Signatures.empty())
+          Signatures.back().Label.replace(0, strlen("fn lambda"), Name.str());
+      } else if (auto *TP = llvm::dyn_cast_or_null<TypeParamType>(T);
+                 auto *F = TP ? Env.callable(TP)
+                              : llvm::dyn_cast_or_null<FunctionType>(T)) {
+        if (Name != Ctx.SignaturesOf)
+          continue;
+        sverd::Signature S;
+        S.Label = Name.str() + "(";
+        for (Type *P : F->getParams()) {
+          S.Label += (S.Params.empty() ? "" : ", ") + P->str();
+          S.Params.push_back({P->str(), P->str(), valuesOf(P)});
+        }
+        S.Label += ") -> " + F->getResult()->str();
+        S.Loc = V->Loc;
+        Signatures.push_back(std::move(S));
+      }
+    }
+}
+
+//===----------------------------------------------------------------------===//
+// What a name is
+//===----------------------------------------------------------------------===//
+
+void Sema::noteFunction(const FunctionDecl *F) {
+  Use = Completion{Completion::Function, F->Name.str(), signature(F), F->Loc};
+}
+
+void Sema::noteVariable(const VarDecl *V) {
+  // Its type may not be known yet: findDeclared() says it.
+  UseVar = V;
+  Use = Completion{Completion::Variable, V->Name.str(), "", V->Loc};
+}
+
+void Sema::noteVariant(const EnumDecl *D, const EnumDecl::Variant &V) {
+  std::string Detail = (D->origin()->Name + "::" + V.Name).str();
+  for (size_t I = 0; I != V.Payload.size(); ++I)
+    Detail += (I ? ", " : "(") + (V.Payload[I] ? V.Payload[I]->str() : "?") +
+              (I + 1 == V.Payload.size() ? ")" : "");
+  Use = Completion{Completion::Variant, V.Name.str(), Detail, V.Loc};
+}
+
+void Sema::noteModule(const ModuleInfo *M, StringRef Name) {
+  Use = Completion{Completion::Module, Name.str(), "module " + Name.str()};
+}
+
+/// `struct Point { x: f64, y: f64 }`.
+static std::string shown(const StructDecl *S) {
+  std::string T = "struct " + S->Name.str() + generics(S->Generics);
+  if (S->Loc.isPrelude() || S->Fields.empty())
+    return T;
+  T += " {\n";
+  for (const FieldDecl *F : S->Fields)
+    T += "    " + F->Name.str() + ": " + (F->Ty ? F->Ty->str() : "?") + ",\n";
+  return T + "}";
+}
+
+static std::string shown(const EnumDecl *E) {
+  std::string T = "enum " + E->Name.str() + generics(E->Generics) + " { ";
+  for (size_t I = 0; I != E->Variants.size(); ++I)
+    T += (I ? ", " : "") + E->Variants[I].Name.str();
+  return T + " }";
+}
+
+void Sema::noteType(const Type *T) {
+  if (const auto *S = dyn_cast<StructType>(T))
+    Use = Completion{Completion::Struct, S->getDecl()->Name.str(),
+                     shown(S->getDecl()), S->getDecl()->origin()->Loc};
+  else if (const auto *E = dyn_cast<EnumType>(T))
+    Use = Completion{Completion::Enum, E->getDecl()->Name.str(),
+                     shown(E->getDecl()), E->getDecl()->origin()->Loc};
+  else if (!T->isError())
+    Use = Completion{Completion::Type, T->str(), T->str()};
+}
+
+void Sema::noteTypeName(StringRef Name, SourceLoc Loc) {
+  if (const ModuleInfo *M = importedModule(Name))
+    return noteModule(M, Name);
+  if (auto It = TypeScope.find(Name); It != TypeScope.end()) {
+    std::string Detail = Name.str();
+    if (It->second->isValueParam())
+      Detail += ": isize";
+    for (const ConstraintEnv::Bound &B : Env.concepts(It->second))
+      Detail += (Detail == Name ? ": " : " + ") + B.Concept->str();
+    Use = Completion{Completion::TypeParameter, Name.str(), Detail};
+  } else if (auto S = Structs.find(nameAt(Name, Loc)); S != Structs.end())
+    Use = Completion{Completion::Struct, Name.str(), shown(S->second),
+                     S->second->Loc};
+  else if (auto E = Enums.find(Name); E != Enums.end())
+    Use = Completion{Completion::Enum, Name.str(), shown(E->second),
+                     E->second->Loc};
+  else if (Ctx.lookupBuiltin(Name) || Name == "Array" || Name == "View")
+    Use = Completion{Completion::Type, Name.str(), Name.str()};
+  if (Use && !Use->Loc.isValid())
+    Use->Doc = languageDoc(Name).str();
+}
+
+void Sema::noteUse(const Expr *E) {
+  auto Const = [&](const ConstDecl *C) {
+    Use = Completion{
+        Completion::Constant, C->Name.str(),
+        "const " + C->Name.str() + ": " + (C->Ty ? C->Ty->str() : "?"), C->Loc};
+  };
+  if (const auto *N = dyn_cast<NameExpr>(E)) {
+    if (!Ctx.isQueried(N->Loc))
+      return;
+    if (N->Var)
+      noteVariable(N->Var);
+    else if (N->Fn)
+      noteFunction(N->Fn);
+    else if (N->Const)
+      Const(N->Const);
+    else if (N->ValueParam)
+      noteTypeName(N->Name, N->Loc);
+  } else if (const auto *P = dyn_cast<PathExpr>(E)) {
+    if (Ctx.isQueried(P->Loc))
+      noteTypeName(P->Qualifier, P->Loc);
+    if (!Ctx.isQueried(P->NameLoc))
+      return;
+    if (P->Enum)
+      noteVariant(P->Enum, P->Enum->Variants[P->Variant]);
+    else if (P->Fn)
+      noteFunction(P->Fn);
+    else if (P->Const)
+      Const(P->Const);
+  } else if (const auto *F = dyn_cast<FieldExpr>(E)) {
+    if (Ctx.isQueried(F->NameLoc) && F->Field)
+      Use = Completion{Completion::Field, F->Name.str(),
+                       F->Name.str() + ": " + E->Ty->str(), F->Field->Loc};
+  } else if (const auto *L = dyn_cast<StructLitExpr>(E)) {
+    if (Ctx.isQueried(L->Loc))
+      noteTypeName(L->Qualifier.empty() ? L->Name : L->Qualifier, L->Loc);
+    if (L->Struct)
+      for (const StructLitExpr::FieldInit &I : L->Fields)
+        for (const FieldDecl *F : L->Struct->Fields)
+          if (Ctx.isQueried(I.Loc) && F->Name == I.Name)
+            Use = Completion{
+                Completion::Field, F->Name.str(),
+                F->Name.str() + ": " + (F->Ty ? F->Ty->str() : "?"), F->Loc};
+  } else if (const auto *Lam = dyn_cast<LambdaExpr>(E)) {
+    for (const LambdaExpr::Capture &C : Lam->Captures)
+      if (Ctx.isQueried(C.Loc))
+        if (const VarDecl *V = lookupVar(C.Name))
+          noteVariable(V);
+  }
+}
+
+void Sema::findDeclared() {
+  auto Function = [&](const FunctionDecl *F) {
+    if (Ctx.isQueried(F->Loc) && F->Name != "lambda")
+      noteFunction(F);
+    for (const VarDecl *P : F->Params)
+      if (Ctx.isQueried(P->Loc))
+        noteVariable(P);
+  };
+  if (!Use) {
+    for (const FunctionDecl *F : Unit->Functions)
+      Function(F);
+    for (const FunctionDecl *F : Unit->Lambdas)
+      Function(F);
+    for (const ConceptDecl *C : Unit->Concepts) {
+      if (Ctx.isQueried(C->Loc))
+        Use = Completion{Completion::Concept, C->Name.str(),
+                         "concept " + C->Name.str() + generics(C->Generics),
+                         C->Loc};
+      for (const FunctionDecl *F : C->Requirements)
+        Function(F);
+    }
+    for (const ConstDecl *C : Unit->Consts)
+      if (Ctx.isQueried(C->Loc))
+        Use = Completion{Completion::Constant, C->Name.str(),
+                         "const " + C->Name.str() + ": " +
+                             (C->Ty ? C->Ty->str() : "?"),
+                         C->Loc};
+    for (const StructDecl *S : Unit->Structs) {
+      if (Ctx.isQueried(S->Loc))
+        Use = Completion{Completion::Struct, S->Name.str(), shown(S), S->Loc};
+      for (const FieldDecl *F : S->Fields)
+        if (Ctx.isQueried(F->Loc))
+          Use = Completion{Completion::Field, F->Name.str(),
+                           F->Name.str() + ": " + (F->Ty ? F->Ty->str() : "?"),
+                           F->Loc};
+    }
+    for (const EnumDecl *E : Unit->Enums) {
+      if (Ctx.isQueried(E->Loc))
+        Use = Completion{Completion::Enum, E->Name.str(), shown(E), E->Loc};
+      for (const EnumDecl::Variant &V : E->Variants)
+        if (Ctx.isQueried(V.Loc))
+          noteVariant(E, V);
+    }
+  }
+  if (Use && Use->K == Completion::Variable && UseVar && UseVar->Ty)
+    Use->Detail = UseVar->Name.str() + ": " + UseVar->Ty->str();
 }
 
 void Sema::completeDropped(const ModuleInfo *M) {
@@ -312,10 +588,18 @@ void Sema::completeName(Type *Hint, bool IsStmt) {
   if (auto *E = llvm::dyn_cast_or_null<EnumType>(Hint))
     offerVariants(E->getDecl(), /*Qualified=*/true);
   offerVariables();
+  std::set<const FunctionDecl *> Offered;
   for (const auto &[Name, TP] : TypeScope)
-    for (const FunctionDecl *S : Env.slots(TP))
-      if (S->SlotConcept->Requirements[S->SlotIndex]->TakesSelf)
+    for (const FunctionDecl *S : Env.slots(TP)) {
+      const FunctionDecl *R = S->SlotConcept->Requirements[S->SlotIndex];
+      if (R->TakesSelf && Offered.insert(R).second)
         offerFunction(S, 1);
+    }
+  // Called on a type that has them, `solve(a, b)`.
+  for (const auto &[Name, C] : Concepts)
+    for (const FunctionDecl *R : C->Requirements)
+      if (R->TakesSelf && !Offered.count(R))
+        offerFunction(R, rankOf(C->Module, C->Loc));
   for (const auto &[Name, C] : Consts)
     offer(Completion::Constant, Name, C->Ty ? C->Ty->str() : "", C->Loc,
           rankOf(C->Module, C->Loc));
