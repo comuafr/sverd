@@ -1,0 +1,162 @@
+Read by rename.py.
+
+
+=== total
+--- a.sverd
+// A variable, and not another of the same name, nor a field.
+struct S { sum: f64 }
+fn f(sum: f64) -> f64 { return sum; }
+fn main() -> i32 {
+    let mut ⟦s@@um⟧ = 1.0;
+    let t = S { sum: ⟦sum⟧ };
+    ⟦sum⟧ += f(⟦sum⟧) + t.sum;
+    { let sum = 3; println($"{sum}"); }
+    println($"{⟦sum⟧:F3}");
+    let g = [⟦sum⟧](x: f64) -> f64 { return x * ⟦sum⟧; };
+    return (g(2.0) + ⟦sum⟧) as i32;
+}
+>>> ok
+=== area_of
+--- shapes.sverd
+pub struct Square { pub side: f64 }
+pub fn ⟦area⟧(s: &Square) -> f64 { return s.side * s.side; }
+pub fn areax(a: f64) -> f64 { return a; }
+--- other.sverd
+fn area() -> i32 { return 1; }
+fn main() -> i32 { return area(); }
+--- sub/b.sverd
+import shapes;
+fn main() -> i32 { return 0; }
+--- main.sverd
+import shapes;
+fn main() -> i32 {
+    let s = shapes::Square { side: 2.0 };
+    return (shapes::⟦a@@rea⟧(&s) + s.⟦area⟧()) as i32;
+}
+>>> ok
+=== length
+--- shapes.sverd
+// A field, seen from a module that imports another that imports it.
+pub struct Square { pub ⟦side⟧: f64 }
+--- make.sverd
+import shapes;
+pub fn unit() -> shapes::Square { return shapes::Square { ⟦side⟧: 1.0 }; }
+--- main.sverd
+import make;
+fn main() -> i32 { let s = make::unit(); return s.⟦si@@de⟧ as i32; }
+>>> ok
+=== Shape
+--- a.sverd
+struct ⟦P@@oint⟧ { x: f64 }
+impl ⟦Point⟧ { fn origin() -> ⟦Point⟧ { return ⟦Point⟧ { x: 0.0 }; } }
+impl ⟦Point⟧ { fn get(p: &⟦Point⟧) -> f64 { return p.x; } }
+enum E { A(⟦Point⟧), B }
+fn f<T>(x: T) -> T { return x; }
+fn main() -> i32 {
+    let p = ⟦Point⟧::origin();
+    let o: Option<⟦Point⟧> = Option::Some(f::<⟦Point⟧>(⟦Point⟧ { x: 1.0 }));
+    return p.get() as i32;
+}
+>>> ok
+=== size
+--- a.sverd
+// A requirement of a concept, what meets it with an impl or without, and
+// the calls in a generic.
+concept Shape<T> { fn ⟦area⟧(x: &T) -> f64; }
+struct A { r: f64 }
+struct B { r: f64 }
+impl Shape<A> for A { fn ⟦area⟧(x: &A) -> f64 { return x.r; } }
+fn ⟦area⟧(x: &B) -> f64 { return x.r; }
+fn twice<T>(x: &T) -> f64 where T: Shape { return 2.0 * ⟦ar@@ea⟧(x) + x.⟦area⟧(); }
+fn main() -> i32 { let a = A { r: 1.0 }; let b = B { r: 1.0 }; return (twice(&a) + twice(&b) + ⟦area⟧(&b)) as i32; }
+>>> ok
+=== Elem
+--- a.sverd
+concept Num<T> { type ⟦Re@@al⟧: Copy; fn abs(x: T) -> T::⟦Real⟧; }
+struct C { a: f64 }
+impl Num<C> for C { type ⟦Real⟧ = f64; fn abs(x: C) -> f64 { return x.a; } }
+fn f<T>(x: T) -> T::⟦Real⟧ where T: Num { return abs(x); }
+fn main() -> i32 { let y: C::⟦Real⟧ = f(C { a: 1.0 }); return y as i32; }
+>>> ok
+=== K
+--- a.sverd
+struct M<T, N: isize> where T: Copy { a: [N]T }
+fn first<T, ⟦N@@⟧: isize>(m: &M<T, ⟦N⟧>, b: [⟦N⟧]T) -> T where T: Copy, ⟦N⟧ > 0 {
+    for i in 0..⟦N⟧ { if i == ⟦N⟧ - 1 { return b[i]; } }
+    return m.a[0];
+}
+fn main() -> i32 { return first(&M { a: [1, 2] }, [3, 4]); }
+>>> ok
+=== Round
+--- a.sverd
+enum Shape { ⟦Cir@@cle⟧(f64), Square }
+fn f(s: Shape) -> f64 { match s { Shape::⟦Circle⟧(r) => { return r; } Shape::Square => { return 0.0; } } }
+fn main() -> i32 { let c = Shape::⟦Circle⟧(1.0); return f(c) as i32; }
+>>> ok
+=== MAX
+--- a.sverd
+const ⟦LI@@MIT⟧: isize = 4;
+fn main() -> i32 { let a: [⟦LIMIT⟧]i32 = [0; ⟦LIMIT⟧]; return a[⟦LIMIT⟧ - 1]; }
+>>> ok
+=== b
+--- a.sverd
+// Another variable already has the name.
+fn main() -> i32 { let @@a = 1; { let b = 2; return a + b; } }
+>>> would not be what it was
+=== x
+--- a.sverd
+// The same, in the other direction: a use of the parameter would change.
+fn f(x: i32) -> i32 { let @@y = 2; return x + y; }
+fn main() -> i32 { return f(1); }
+>>> is the name of something else there
+=== g
+--- a.sverd
+fn @@f(x: i32) -> i32 { return x; }
+fn g(x: i32) -> i32 { return -x; }
+fn main() -> i32 { return f(1) + g(2); }
+>>> the program would have an error, a.sverd:2:4
+=== for
+--- a.sverd
+fn main() -> i32 { let @@a = 1; return a; }
+>>> 'for' is not a name
+=== a b
+--- a.sverd
+fn main() -> i32 { let @@a = 1; return a; }
+>>> 'a b' is not a name
+=== start
+--- a.sverd
+fn @@main() -> i32 { return 0; }
+>>> 'main' is where the program starts
+=== Maybe
+--- a.sverd
+fn main() -> i32 { let a: @@Option<i32> = Option::None; return 0; }
+>>> is of the library
+=== put
+--- a.sverd
+extern "C" { fn @@puts(s: *u8) -> i32; }
+fn main() -> i32 { return 0; }
+>>> is a C or Fortran symbol
+=== free
+--- a.sverd
+struct T { a: i32 }
+fn @@drop(t: &mut T) { }
+fn main() -> i32 { return 0; }
+>>> is the destructor of its type
+=== n
+--- a.sverd
+fn main() -> i32 { let a = [1, 2]; return a.@@len() as i32; }
+>>> is of the language
+=== h
+--- a.sverd
+// What `f` is in the broken declaration is not known.
+fn @@f(x: i32) -> i32 { return x; }
+f g() -> i32 { return f(2); }
+fn main() -> i32 { return f(1); }
+>>> is not known, for the file has errors
+=== h
+--- a.sverd
+// An error elsewhere does not prevent it.
+fn ⟦f@@⟧(x: i32) -> i32 { return x; }
+fn g() -> i32 { let y = ; return 0; }
+fn main() -> i32 { return ⟦f⟧(1); }
+>>> ok

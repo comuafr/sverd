@@ -7,6 +7,7 @@
 //
 //===----------------------------------------------------------------------===//
 #include "sverd/Sema/Sema.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
 
 using namespace sverd;
@@ -405,14 +406,50 @@ void Sema::offerVariables() {
 // What a name is
 //===----------------------------------------------------------------------===//
 
+void Sema::note(Completion C) {
+  if (!Ctx.Indexing) {
+    Use = std::move(C);
+    return;
+  }
+  // What the parser made, such as the `next` of a loop, has the place of
+  // something else.
+  const SourceManager &SM = Diags.getSourceManager();
+  StringRef Text = SM.getTextFrom(Ctx.Asked);
+  if (!Text.consume_front(C.Name) ||
+      (!Text.empty() && (llvm::isAlnum(Text[0]) || Text[0] == '_')))
+    return;
+  Uses.push_back({Ctx.Asked, C.K,
+                  SM.getTextFrom(Ctx.Asked).take_front(C.Name.size()), C.Loc,
+                  C.Fixed});
+}
+
+void Sema::noteConcept(const ConceptDecl *C) {
+  note(Completion{Completion::Concept, C->Name.str(),
+                  "concept " + C->Name.str() + generics(C->Generics), C->Loc});
+}
+
+void Sema::noteTypeParam(const GenericParam &P) {
+  note(Completion{Completion::TypeParameter, P.Name.str(),
+                  P.Name.str() + (P.isValue() ? ": isize" : ""), P.Loc});
+}
+
+void Sema::noteAssoc(const ConceptDecl *C, unsigned Index) {
+  const ConceptDecl::Associated &A = C->AssocTypes[Index];
+  note(Completion{Completion::Type, A.Name.str(),
+                  "type " + A.Name.str() + " of " + C->Name.str(), A.Loc});
+}
+
 void Sema::noteFunction(const FunctionDecl *F) {
-  Use = Completion{Completion::Function, F->Name.str(), signature(F), F->Loc};
+  Completion C{Completion::Function, F->Name.str(), signature(F), F->Loc};
+  C.Fixed =
+      F->IsExternC || F->IsDestructor || (F->Name == "main" && !F->ImplOf);
+  note(std::move(C));
 }
 
 void Sema::noteVariable(const VarDecl *V) {
   // Its type may not be known yet: findDeclared() says it.
   UseVar = V;
-  Use = Completion{Completion::Variable, V->Name.str(), "", V->Loc};
+  note(Completion{Completion::Variable, V->Name.str(), "", V->Loc});
 }
 
 void Sema::noteVariant(const EnumDecl *D, const EnumDecl::Variant &V) {
@@ -420,11 +457,11 @@ void Sema::noteVariant(const EnumDecl *D, const EnumDecl::Variant &V) {
   for (size_t I = 0; I != V.Payload.size(); ++I)
     Detail += (I ? ", " : "(") + (V.Payload[I] ? V.Payload[I]->str() : "?") +
               (I + 1 == V.Payload.size() ? ")" : "");
-  Use = Completion{Completion::Variant, V.Name.str(), Detail, V.Loc};
+  note(Completion{Completion::Variant, V.Name.str(), Detail, V.Loc});
 }
 
 void Sema::noteModule(const ModuleInfo *M, StringRef Name) {
-  Use = Completion{Completion::Module, Name.str(), "module " + Name.str()};
+  note(Completion{Completion::Module, Name.str(), "module " + Name.str()});
 }
 
 /// `struct Point { x: f64, y: f64 }`.
@@ -447,13 +484,13 @@ static std::string shown(const EnumDecl *E) {
 
 void Sema::noteType(const Type *T) {
   if (const auto *S = dyn_cast<StructType>(T))
-    Use = Completion{Completion::Struct, S->getDecl()->Name.str(),
-                     shown(S->getDecl()), S->getDecl()->origin()->Loc};
+    note(Completion{Completion::Struct, S->getDecl()->Name.str(),
+                    shown(S->getDecl()), S->getDecl()->origin()->Loc});
   else if (const auto *E = dyn_cast<EnumType>(T))
-    Use = Completion{Completion::Enum, E->getDecl()->Name.str(),
-                     shown(E->getDecl()), E->getDecl()->origin()->Loc};
+    note(Completion{Completion::Enum, E->getDecl()->Name.str(),
+                    shown(E->getDecl()), E->getDecl()->origin()->Loc});
   else if (!T->isError())
-    Use = Completion{Completion::Type, T->str(), T->str()};
+    note(Completion{Completion::Type, T->str(), T->str()});
 }
 
 void Sema::noteTypeName(StringRef Name, SourceLoc Loc) {
@@ -465,24 +502,26 @@ void Sema::noteTypeName(StringRef Name, SourceLoc Loc) {
       Detail += ": isize";
     for (const ConstraintEnv::Bound &B : Env.concepts(It->second))
       Detail += (Detail == Name ? ": " : " + ") + B.Concept->str();
-    Use = Completion{Completion::TypeParameter, Name.str(), Detail};
+    note(Completion{Completion::TypeParameter, Name.str(), Detail,
+                    It->second->Loc});
   } else if (auto S = Structs.find(nameAt(Name, Loc)); S != Structs.end())
-    Use = Completion{Completion::Struct, Name.str(), shown(S->second),
-                     S->second->Loc};
+    note(Completion{Completion::Struct, Name.str(), shown(S->second),
+                    S->second->Loc});
   else if (auto E = Enums.find(Name); E != Enums.end())
-    Use = Completion{Completion::Enum, Name.str(), shown(E->second),
-                     E->second->Loc};
+    note(Completion{Completion::Enum, Name.str(), shown(E->second),
+                    E->second->Loc});
   else if (Ctx.lookupBuiltin(Name) || Name == "Array" || Name == "View")
-    Use = Completion{Completion::Type, Name.str(), Name.str()};
+    note(Completion{Completion::Type, Name.str(), Name.str()});
   if (Use && !Use->Loc.isValid())
     Use->Doc = languageDoc(Name).str();
 }
 
 void Sema::noteUse(const Expr *E) {
   auto Const = [&](const ConstDecl *C) {
-    Use = Completion{
-        Completion::Constant, C->Name.str(),
-        "const " + C->Name.str() + ": " + (C->Ty ? C->Ty->str() : "?"), C->Loc};
+    note(Completion{Completion::Constant, C->Name.str(),
+                    "const " + C->Name.str() + ": " +
+                        (C->Ty ? C->Ty->str() : "?"),
+                    C->Loc});
   };
   if (const auto *N = dyn_cast<NameExpr>(E)) {
     if (!Ctx.isQueried(N->Loc))
@@ -508,8 +547,8 @@ void Sema::noteUse(const Expr *E) {
       Const(P->Const);
   } else if (const auto *F = dyn_cast<FieldExpr>(E)) {
     if (Ctx.isQueried(F->NameLoc) && F->Field)
-      Use = Completion{Completion::Field, F->Name.str(),
-                       F->Name.str() + ": " + E->Ty->str(), F->Field->Loc};
+      note(Completion{Completion::Field, F->Name.str(),
+                      F->Name.str() + ": " + E->Ty->str(), F->Field->Loc});
   } else if (const auto *L = dyn_cast<StructLitExpr>(E)) {
     if (Ctx.isQueried(L->Loc))
       noteTypeName(L->Qualifier.empty() ? L->Name : L->Qualifier, L->Loc);
@@ -517,21 +556,43 @@ void Sema::noteUse(const Expr *E) {
       for (const StructLitExpr::FieldInit &I : L->Fields)
         for (const FieldDecl *F : L->Struct->Fields)
           if (Ctx.isQueried(I.Loc) && F->Name == I.Name)
-            Use = Completion{
-                Completion::Field, F->Name.str(),
-                F->Name.str() + ": " + (F->Ty ? F->Ty->str() : "?"), F->Loc};
+            note(Completion{Completion::Field, F->Name.str(),
+                            F->Name.str() + ": " + (F->Ty ? F->Ty->str() : "?"),
+                            F->Loc});
   } else if (const auto *Lam = dyn_cast<LambdaExpr>(E)) {
     for (const LambdaExpr::Capture &C : Lam->Captures)
       if (Ctx.isQueried(C.Loc))
-        if (const VarDecl *V = lookupVar(C.Name))
+        if (const VarDecl *V = lookupVar(C.Name)) {
           noteVariable(V);
+          if (Ctx.Indexing && C.Inner)
+            SameName.push_back({C.Inner->Loc, V->Loc});
+        }
   }
 }
 
 void Sema::findDeclared() {
+  auto Params = [&](const std::vector<GenericParam> &Of) {
+    for (const GenericParam &P : Of)
+      if (Ctx.isQueried(P.Loc))
+        noteTypeParam(P);
+  };
+  auto Named = [&](const std::vector<GenericParam> &Of, StringRef Name,
+                   SourceLoc At) {
+    for (const GenericParam &P : Of)
+      if (P.Name == Name && Ctx.isQueried(At))
+        noteTypeParam(P);
+  };
+  auto Where = [&](const std::vector<GenericParam> &Of,
+                   const std::vector<WherePredicate> &Preds) {
+    for (const WherePredicate &W : Preds)
+      if (!W.Cond)
+        Named(Of, W.Param, W.Loc);
+  };
   auto Function = [&](const FunctionDecl *F) {
     if (Ctx.isQueried(F->Loc) && F->Name != "lambda")
       noteFunction(F);
+    Params(F->Generics);
+    Where(F->Generics, F->Where);
     for (const VarDecl *P : F->Params)
       if (Ctx.isQueried(P->Loc))
         noteVariable(P);
@@ -543,30 +604,69 @@ void Sema::findDeclared() {
       Function(F);
     for (const ConceptDecl *C : Unit->Concepts) {
       if (Ctx.isQueried(C->Loc))
-        Use = Completion{Completion::Concept, C->Name.str(),
-                         "concept " + C->Name.str() + generics(C->Generics),
-                         C->Loc};
+        noteConcept(C);
+      Params(C->Generics);
+      for (const ConceptDecl::Required &R : C->Requires) {
+        if (R.Concept && Ctx.isQueried(R.Loc))
+          noteConcept(R.Concept);
+        for (const TypeRepr *A : R.Args)
+          if (A->K == TypeRepr::Named)
+            Named(C->Generics, A->Name, A->Loc);
+      }
+      for (size_t I = 0; I != C->AssocTypes.size(); ++I) {
+        if (Ctx.isQueried(C->AssocTypes[I].Loc))
+          noteAssoc(C, I);
+        for (const ConceptDecl::Associated::Bound &B : C->AssocTypes[I].Bounds)
+          if (B.Concept && Ctx.isQueried(B.Loc))
+            noteConcept(B.Concept);
+      }
       for (const FunctionDecl *F : C->Requirements)
         Function(F);
     }
+    for (const ConceptImplDecl *I : Unit->ConceptImpls) {
+      Params(I->Generics);
+      Where(I->Generics, I->Where);
+      if (I->Concept && Ctx.isQueried(I->ConceptRepr->Loc))
+        noteConcept(I->Concept);
+      if (I->Concept)
+        for (const ConceptImplDecl::Associated &A : I->AssocTypes)
+          for (size_t K = 0; K != I->Concept->AssocTypes.size(); ++K)
+            if (I->Concept->AssocTypes[K].Name == A.Name &&
+                Ctx.isQueried(A.Loc))
+              noteAssoc(I->Concept, K);
+      if (Ctx.Indexing && I->Concept)
+        for (size_t K = 0; K != I->Given.size(); ++K)
+          if (I->Given[K])
+            SameName.push_back(
+                {I->Given[K]->Loc, I->Concept->Requirements[K]->Loc});
+    }
+    if (Ctx.Indexing)
+      for (const ModuleInfo *M : Unit->Modules)
+        for (const ModuleInfo::Import &I : M->Imports)
+          if (!I.IsC && Ctx.isQueried(I.Loc))
+            noteModule(I.Module, I.Name);
     for (const ConstDecl *C : Unit->Consts)
       if (Ctx.isQueried(C->Loc))
-        Use = Completion{Completion::Constant, C->Name.str(),
-                         "const " + C->Name.str() + ": " +
-                             (C->Ty ? C->Ty->str() : "?"),
-                         C->Loc};
+        note(Completion{Completion::Constant, C->Name.str(),
+                        "const " + C->Name.str() + ": " +
+                            (C->Ty ? C->Ty->str() : "?"),
+                        C->Loc});
     for (const StructDecl *S : Unit->Structs) {
       if (Ctx.isQueried(S->Loc))
-        Use = Completion{Completion::Struct, S->Name.str(), shown(S), S->Loc};
+        note(Completion{Completion::Struct, S->Name.str(), shown(S), S->Loc});
+      Params(S->Generics);
+      Where(S->Generics, S->Where);
       for (const FieldDecl *F : S->Fields)
         if (Ctx.isQueried(F->Loc))
-          Use = Completion{Completion::Field, F->Name.str(),
-                           F->Name.str() + ": " + (F->Ty ? F->Ty->str() : "?"),
-                           F->Loc};
+          note(Completion{Completion::Field, F->Name.str(),
+                          F->Name.str() + ": " + (F->Ty ? F->Ty->str() : "?"),
+                          F->Loc});
     }
     for (const EnumDecl *E : Unit->Enums) {
       if (Ctx.isQueried(E->Loc))
-        Use = Completion{Completion::Enum, E->Name.str(), shown(E), E->Loc};
+        note(Completion{Completion::Enum, E->Name.str(), shown(E), E->Loc});
+      Params(E->Generics);
+      Where(E->Generics, E->Where);
       for (const EnumDecl::Variant &V : E->Variants)
         if (Ctx.isQueried(V.Loc))
           noteVariant(E, V);

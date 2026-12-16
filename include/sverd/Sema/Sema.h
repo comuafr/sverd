@@ -539,6 +539,10 @@ class Sema {
   void offerTypes(bool Values);
   void offerVariables();
   /// What the name at the cursor is: see Use.
+  void note(Completion C);
+  void noteConcept(const ConceptDecl *C);
+  void noteTypeParam(const GenericParam &P);
+  void noteAssoc(const ConceptDecl *C, unsigned Index);
   void noteFunction(const FunctionDecl *F);
   void noteVariable(const VarDecl *V);
   void noteVariant(const EnumDecl *D, const EnumDecl::Variant &V);
@@ -571,6 +575,22 @@ public:
   /// What the name at the cursor is (ASTContext::Querying), after check()
   /// and findDeclared().
   std::optional<Completion> Use;
+  /// With ASTContext::Indexing: each name of the program, the declarations
+  /// included, and what it is. A name may come several times.
+  struct NameUse {
+    SourceLoc At;
+    Completion::Kind K;
+    llvm::StringRef Name;
+    /// Of the declaration; not valid for a module, for what is of the
+    /// language.
+    SourceLoc Decl;
+    bool Fixed = false; // as in Completion
+  };
+  std::vector<NameUse> Uses;
+  const DiagnosticEngine &getDiags() const { return Diags; }
+  /// Two declarations that have one name or none: a requirement of a
+  /// concept and the function that meets it, a variable and its capture.
+  std::vector<std::pair<SourceLoc, SourceLoc>> SameName;
   /// When no use was met at the cursor: the declaration that is there.
   void findDeclared();
   /// When check() did not meet the name, the parser having dropped what

@@ -283,6 +283,89 @@ void describe(const SourceManager &SM, const std::vector<Completion> &Found,
                                  {"places", std::move(Places)}});
 }
 
+/// The texts of the files an answer is about.
+class Texts {
+  const CheckRequest &R;
+  std::map<std::string, std::string> Read;
+
+public:
+  explicit Texts(const CheckRequest &R) : R(R) {}
+  StringRef of(const std::string &Path) {
+    if (auto It = R.Open.find(Path); It != R.Open.end())
+      return It->second;
+    auto [It, New] = Read.try_emplace(Path);
+    if (New)
+      if (auto Buffer = llvm::MemoryBuffer::getFile(Path, /*IsText=*/true))
+        It->second = (*Buffer)->getBuffer().str();
+    return It->second;
+  }
+  lsp::Position position(const std::string &Path, size_t Offset) {
+    StringRef Before = of(Path).take_front(Offset);
+    size_t Line = Before.rfind('\n');
+    Line = Line == StringRef::npos ? 0 : Line + 1;
+    return lsp::Position(Before.count('\n'),
+                         utf16Length(Before.drop_front(Line)));
+  }
+  json::Value range(const PlaceInFile &P, size_t Length) {
+    return lsp::toJSON(lsp::Range(position(P.Path, P.Offset),
+                                  position(P.Path, P.Offset + Length)));
+  }
+};
+
+std::optional<std::string> uriOf(StringRef Path) {
+  auto URI = lsp::URIForFile::fromFile(Path);
+  if (!URI) {
+    llvm::consumeError(URI.takeError());
+    return std::nullopt;
+  }
+  return URI->uri().str();
+}
+
+/// A `WorkspaceEdit`.
+json::Value changesOf(const std::vector<TextChange> &Changes, Texts &T) {
+  json::Object Files;
+  for (const TextChange &C : Changes)
+    if (std::optional<std::string> URI = uriOf(C.At.Path)) {
+      json::Value &Edits = Files.try_emplace(*URI, json::Array()).first->second;
+      Edits.getAsArray()->push_back(
+          json::Object{{"range", T.range(C.At, C.Length)},
+                       {"newText", json::fixUTF8(C.Text)}});
+    }
+  return json::Object{{"changes", std::move(Files)}};
+}
+
+/// `textDocument/references`, `documentHighlight`, `prepareRename`.
+void describe(const Occurrences &Found, StringRef Ask, bool Declarations,
+              const PlaceInFile &Cursor, Texts &T, llvm::raw_ostream &OS) {
+  if (Ask == "prepareRename") {
+    if (Found.Name.empty())
+      OS << json::Value(json::Object{{"error", "there is no name here"}});
+    else if (!Found.Fixed.empty())
+      OS << json::Value(json::Object{{"error", Found.Fixed}});
+    else
+      for (const PlaceInFile &U : Found.Uses)
+        if (U.Path == Cursor.Path && U.Offset <= Cursor.Offset &&
+            Cursor.Offset <= U.Offset + Found.Name.size()) {
+          OS << json::Value(
+              json::Object{{"range", T.range(U, Found.Name.size())},
+                           {"placeholder", Found.Name}});
+          return;
+        }
+    return;
+  }
+  json::Array Places;
+  for (const PlaceInFile &U : Found.Uses) {
+    if (!Declarations && llvm::is_contained(Found.Declarations, U))
+      continue;
+    json::Object O{{"range", T.range(U, Found.Name.size())}};
+    if (Ask == "references")
+      if (std::optional<std::string> URI = uriOf(U.Path))
+        O["uri"] = *URI;
+    Places.push_back(std::move(O));
+  }
+  OS << json::Value(std::move(Places));
+}
+
 /// Reads a request on the standard input, writes the diagnostics, or what
 /// it asks of a place.
 int runCheck(const char *Argv0) {
@@ -306,6 +389,10 @@ int runCheck(const char *Argv0) {
   if (const json::Array *Dirs = Request->getArray("dirs"))
     for (const json::Value &Dir : *Dirs)
       R.ImportDirs.push_back(Dir.getAsString().value_or("").str());
+  std::vector<std::string> Roots;
+  if (const json::Array *Dirs = Request->getArray("roots"))
+    for (const json::Value &Dir : *Dirs)
+      Roots.push_back(Dir.getAsString().value_or("").str());
   std::string Error;
   bool Ok = true;
   size_t Offset = 0;
@@ -343,6 +430,26 @@ int runCheck(const char *Argv0) {
         [&](const SourceManager &SM, const std::vector<Completion> &Found) {
           describe(SM, Found, preludeFile(Argv0), llvm::outs());
         });
+  } else if (Ask == "references" || Ask == "documentHighlight" ||
+             Ask == "prepareRename") {
+    Occurrences Occ;
+    Ok = findOccurrences(R, Offset, Roots, /*Here=*/Ask != "references", Argv0,
+                         Error, Occ);
+    Texts T(R);
+    if (Ok)
+      describe(Occ, Ask, Request->getBoolean("declaration").value_or(true),
+               {realPath(R.Path), Offset}, T, llvm::outs());
+  } else if (Ask == "rename") {
+    std::vector<TextChange> Changes;
+    std::string Refused;
+    Ok = renameAt(R, Offset, Request->getString("newName").value_or(""), Roots,
+                  Argv0, Error, Changes, Refused);
+    Texts T(R);
+    if (Ok)
+      llvm::outs() << (Refused.empty()
+                           ? changesOf(Changes, T)
+                           : json::Value(json::Object{
+                                 {"error", json::fixUTF8(Refused)}}));
   } else if (std::string Prelude = preludeFile(Argv0);
              !Prelude.empty() && realPath(R.Path) == realPath(Prelude)) {
     // Read with every program, it is not one.
@@ -377,7 +484,39 @@ struct PlaceParams : lsp::TextDocumentPositionParams {
   std::string Trigger;
   /// Asked by the user, not by a character that was typed.
   bool Invoked = false;
+  /// `textDocument/references`: with the declarations.
+  bool Declaration = true;
+  /// `textDocument/rename`.
+  std::string NewName;
 };
+
+/// What the server needs of `initialize`.
+struct Opening {
+  std::vector<std::string> Roots;
+};
+
+bool fromJSON(const json::Value &Value, Opening &P, json::Path) {
+  const json::Object *O = Value.getAsObject();
+  if (!O)
+    return false;
+  auto Add = [&](StringRef URI) {
+    auto File = lsp::URIForFile::fromURI(URI);
+    if (!File)
+      return llvm::consumeError(File.takeError());
+    std::string Path = realPath(File->file());
+    // That of an editor started anywhere is not a program.
+    if (Path != llvm::sys::path::root_path(Path) &&
+        llvm::sys::fs::is_directory(Path) && !llvm::is_contained(P.Roots, Path))
+      P.Roots.push_back(Path);
+  };
+  if (const json::Array *Folders = O->getArray("workspaceFolders"))
+    for (const json::Value &F : *Folders)
+      if (const json::Object *Folder = F.getAsObject())
+        Add(Folder->getString("uri").value_or(""));
+  if (auto Root = O->getString("rootUri"); Root && P.Roots.empty())
+    Add(*Root);
+  return true;
+}
 
 bool fromJSON(const json::Value &Value, PlaceParams &P, json::Path Path) {
   if (!lsp::fromJSON(Value, static_cast<lsp::TextDocumentPositionParams &>(P),
@@ -386,7 +525,9 @@ bool fromJSON(const json::Value &Value, PlaceParams &P, json::Path Path) {
   if (const json::Object *Context = Value.getAsObject()->getObject("context")) {
     P.Trigger = Context->getString("triggerCharacter").value_or("").str();
     P.Invoked = Context->getInteger("triggerKind").value_or(0) == 1;
+    P.Declaration = Context->getBoolean("includeDeclaration").value_or(true);
   }
+  P.NewName = Value.getAsObject()->getString("newName").value_or("").str();
   return true;
 }
 
@@ -418,6 +559,7 @@ class Server {
     llvm::unique_function<void(std::optional<json::Value>)> Answer;
   };
   std::map<std::string, Asked> Pending;
+  std::vector<std::string> Roots;
   bool Completing = false;
   std::thread Worker, Completer;
 
@@ -504,6 +646,26 @@ class Server {
                         {"items", std::move(Items)}};
   }
 
+  using Answer = llvm::unique_function<void(std::optional<json::Value>)>;
+  static Answer orNull(lsp::Callback<json::Value> Reply) {
+    return
+        [Reply = std::move(Reply)](std::optional<json::Value> Found) mutable {
+          Reply(Found ? std::move(*Found) : json::Value(nullptr));
+        };
+  }
+  /// What the user asked for is done, or they are told why it is not.
+  static Answer orWhyNot(lsp::Callback<json::Value> Reply) {
+    return
+        [Reply = std::move(Reply)](std::optional<json::Value> Found) mutable {
+          const json::Object *O = Found ? Found->getAsObject() : nullptr;
+          if (O && !O->getString("error"))
+            return Reply(std::move(*Found));
+          Reply(llvm::make_error<lsp::LSPError>(O ? O->getString("error")->str()
+                                                  : "the analysis failed",
+                                                lsp::ErrorCode::RequestFailed));
+        };
+  }
+
   /// Asks \p Ask of the place \p P; \p Answer is called later.
   void ask(const char *Ask, const PlaceParams &P,
            llvm::unique_function<void(std::optional<json::Value>)> Answer) {
@@ -516,6 +678,9 @@ class Server {
     Request["at"] = json::Object{{"line", P.position.line},
                                  {"character", P.position.character}};
     Request["invoked"] = P.Invoked;
+    Request["declaration"] = P.Declaration;
+    Request["newName"] = json::fixUTF8(P.NewName);
+    Request["roots"] = json::Array(Roots);
     Asked Now;
     llvm::raw_string_ostream(Now.Request) << json::Value(std::move(Request));
     Now.Answer = std::move(Answer);
@@ -661,6 +826,12 @@ public:
                    &Server::onSignatureHelp);
     Handler.method("textDocument/hover", this, &Server::onHover);
     Handler.method("textDocument/definition", this, &Server::onDefinition);
+    Handler.method("textDocument/references", this, &Server::onReferences);
+    Handler.method("textDocument/documentHighlight", this,
+                   &Server::onHighlight);
+    Handler.method("textDocument/prepareRename", this,
+                   &Server::onPrepareRename);
+    Handler.method("textDocument/rename", this, &Server::onRename);
   }
   ~Server() {
     {
@@ -672,8 +843,11 @@ public:
     Completer.join();
   }
 
-  void onInitialize(const lsp::InitializeParams &,
-                    lsp::Callback<json::Value> Reply) {
+  void onInitialize(const Opening &P, lsp::Callback<json::Value> Reply) {
+    {
+      std::lock_guard<std::mutex> Guard(Lock);
+      Roots = P.Roots;
+    }
     Reply(json::Object{
         {"capabilities",
          json::Object{
@@ -686,7 +860,10 @@ public:
              {"signatureHelpProvider",
               json::Object{{"triggerCharacters", json::Array{"(", ","}}}},
              {"hoverProvider", true},
-             {"definitionProvider", true}}},
+             {"definitionProvider", true},
+             {"referencesProvider", true},
+             {"documentHighlightProvider", true},
+             {"renameProvider", json::Object{{"prepareProvider", true}}}}},
         {"serverInfo", json::Object{{"name", "sverd-lsp"}}}});
   }
   void onInitialized(const lsp::NoParams &) {}
@@ -771,6 +948,18 @@ public:
             return Reply(json::Value(nullptr));
           Reply(json::Value(std::move(*Places)));
         });
+  }
+  void onReferences(const PlaceParams &P, lsp::Callback<json::Value> Reply) {
+    ask("references", P, orNull(std::move(Reply)));
+  }
+  void onHighlight(const PlaceParams &P, lsp::Callback<json::Value> Reply) {
+    ask("documentHighlight", P, orNull(std::move(Reply)));
+  }
+  void onPrepareRename(const PlaceParams &P, lsp::Callback<json::Value> Reply) {
+    ask("prepareRename", P, orWhyNot(std::move(Reply)));
+  }
+  void onRename(const PlaceParams &P, lsp::Callback<json::Value> Reply) {
+    ask("rename", P, orWhyNot(std::move(Reply)));
   }
   void onClose(const lsp::DidCloseTextDocumentParams &P) {
     std::unique_lock<std::mutex> L(Lock);

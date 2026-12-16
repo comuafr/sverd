@@ -45,7 +45,11 @@ class Client {
     this.process.stderr.on('data', d => log.append(d.toString()));
     this.process.stdout.on('data', d => this.receive(d));
     this.ready = this.request('initialize', {
-      processId: process.pid, rootUri: null, capabilities: {}
+      processId: process.pid,
+      rootUri: null,
+      workspaceFolders: (vscode.workspace.workspaceFolders || []).map(
+          f => ({ uri: f.uri.toString(), name: f.name })),
+      capabilities: {}
     }).then(() => this.notify('initialized', {}));
   }
 
@@ -57,8 +61,8 @@ class Client {
     this.process.stdin.write(body);
   }
   notify(method, params) { this.send({ method, params }); }
-  /// The result, or null when the server has none to give.
-  request(method, params) {
+  /// The whole answer, or null when there is none.
+  exchange(method, params) {
     return new Promise(resolve => {
       if (this.ended)
         return resolve(null);
@@ -66,6 +70,21 @@ class Client {
       this.waiting.set(id, resolve);
       this.send({ id, method, params });
     });
+  }
+  /// The result, or null when the server has none to give.
+  async request(method, params) {
+    const answer = await this.exchange(method, params);
+    if (answer && answer.error)
+      this.log.appendLine(`sverd-lsp: ${answer.error.message}`);
+    return answer && !answer.error ? answer.result : null;
+  }
+  /// The result; what prevents it is for the user.
+  async require(method, params) {
+    const answer = await this.exchange(method, params);
+    if (!answer || answer.error)
+      throw new Error(answer ? answer.error.message
+                             : 'the language server has stopped');
+    return answer.result;
   }
 
   receive(data) {
@@ -94,9 +113,7 @@ class Client {
     if (message.method || !resolve)
       return;
     this.waiting.delete(message.id);
-    if (message.error)
-      this.log.appendLine(`sverd-lsp: ${message.error.message}`);
-    resolve(message.error ? null : message.result);
+    resolve(message);
   }
 
   publish({ uri, diagnostics }) {
@@ -172,14 +189,25 @@ function activate(context) {
   };
 
   /// The answer of the server about a place.
+  const place = (document, position) => ({
+    textDocument: id(document),
+    position: { line: position.line, character: position.character }
+  });
   const ask = async (method, document, position, context) => {
     const asked = client;
     await asked.ready;
-    return asked.request(`textDocument/${method}`, {
-      textDocument: id(document),
-      position: { line: position.line, character: position.character },
-      context
-    });
+    return asked.request(`textDocument/${method}`,
+                         { ...place(document, position), context });
+  };
+  const locations = found => found && found.map(
+      l => new vscode.Location(vscode.Uri.parse(l.uri), range(l.range)));
+  /// A `WorkspaceEdit`.
+  const edit = ({ changes }) => {
+    const all = new vscode.WorkspaceEdit();
+    for (const [uri, edits] of Object.entries(changes))
+      for (const e of edits)
+        all.replace(vscode.Uri.parse(uri), range(e.range), e.newText);
+    return all;
   };
   const markdown = text => text && new vscode.MarkdownString(text.value);
 
@@ -230,9 +258,30 @@ function activate(context) {
   };
   const definition = {
     async provideDefinition(document, position) {
-      const found = await ask('definition', document, position);
-      return found && found.map(l => new vscode.Location(
-                                    vscode.Uri.parse(l.uri), range(l.range)));
+      return locations(await ask('definition', document, position));
+    }
+  };
+  const references = {
+    async provideReferences(document, position, context) {
+      return locations(await ask('references', document, position, context));
+    }
+  };
+  const highlights = {
+    async provideDocumentHighlights(document, position) {
+      const found = await ask('documentHighlight', document, position);
+      return found &&
+             found.map(h => new vscode.DocumentHighlight(range(h.range)));
+    }
+  };
+  const renaming = {
+    async prepareRename(document, position) {
+      const found = await client.require('textDocument/prepareRename',
+                                         place(document, position));
+      return { range: range(found.range), placeholder: found.placeholder };
+    },
+    async provideRenameEdits(document, position, newName) {
+      return edit(await client.require(
+          'textDocument/rename', { ...place(document, position), newName }));
     }
   };
   const ours = { language: 'sverd', scheme: 'file' };
@@ -266,7 +315,10 @@ function activate(context) {
       vscode.languages.registerSignatureHelpProvider(ours, signatures, '(',
                                                      ','),
       vscode.languages.registerHoverProvider(ours, hover),
-      vscode.languages.registerDefinitionProvider(ours, definition));
+      vscode.languages.registerDefinitionProvider(ours, definition),
+      vscode.languages.registerReferenceProvider(ours, references),
+      vscode.languages.registerDocumentHighlightProvider(ours, highlights),
+      vscode.languages.registerRenameProvider(ours, renaming));
   return start();
 }
 

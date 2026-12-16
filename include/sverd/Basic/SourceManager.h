@@ -83,6 +83,8 @@ public:
   llvm::StringRef getLineText(unsigned Line) const;
   /// Text of the line \p Loc is on.
   llvm::StringRef getLineText(SourceLoc Loc) const;
+  /// The byte of its file \p Loc is at.
+  uint32_t getOffset(SourceLoc Loc) const;
   /// The text of the file of \p Loc, from there on.
   llvm::StringRef getTextFrom(SourceLoc Loc) const;
 };

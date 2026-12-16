@@ -1,0 +1,4 @@
+// The uses of a name, in the file and in those that see its declaration, and
+// its renaming: refused when the program would not be what it was.
+// RUN: rm -rf %t.d && mkdir -p %t.d
+// RUN: %python %S/Inputs/rename.py %sverd-lsp %S/Inputs/rename.txt %t.d

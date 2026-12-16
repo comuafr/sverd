@@ -110,8 +110,16 @@ public:
   /// A name is there already, at CompletionLoc, and the question is what it
   /// is: Sema keeps the answer (Sema::Use).
   bool Querying = false;
+  /// Every name is asked (Sema::Uses), but those of the prelude.
+  bool Indexing = false;
+  /// The last one isQueried() was true for.
+  mutable SourceLoc Asked;
   bool isQueried(SourceLoc Loc) const {
-    return Querying && Loc.isValid() && Loc.Offset == CompletionLoc.Offset;
+    if (!Querying || !Loc.isValid() ||
+        (Indexing ? Loc.isPrelude() : Loc.Offset != CompletionLoc.Offset))
+      return false;
+    Asked = Loc;
+    return true;
   }
   /// The function whose signatures are asked for, the name at the cursor
   /// being where a call names it.

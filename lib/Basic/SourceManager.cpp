@@ -97,3 +97,9 @@ llvm::StringRef SourceManager::getTextFrom(SourceLoc Loc) const {
                                Loc.Offset - SourceLoc::PreludeBase)
                          : llvm::StringRef(Buffer).substr(Loc.Offset);
 }
+
+uint32_t SourceManager::getOffset(SourceLoc Loc) const {
+  if (const File *F = fileOf(Loc))
+    return Loc.Offset - F->Base;
+  return Loc.isPrelude() ? Loc.Offset - SourceLoc::PreludeBase : Loc.Offset;
+}

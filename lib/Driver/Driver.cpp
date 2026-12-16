@@ -1,4 +1,5 @@
 #include "sverd/Driver/Driver.h"
+#include "Analysis.h"
 #include "sverd/AST/ASTContext.h"
 #include "sverd/CodeGen/CodeGen.h"
 #include "sverd/Driver/CImport.h"
@@ -45,51 +46,6 @@ using namespace sverd;
 using llvm::StringRef;
 
 namespace {
-
-enum class Action { EmitAST, EmitHIR, EmitLLVM, EmitAsm, EmitObject, Link };
-
-struct Options {
-  std::string Input;
-  std::string Output;
-  Action Act = Action::Link;
-  unsigned OptLevel = 2;
-  std::string March;
-  bool Verify = false;
-  bool Prelude = true;
-  bool WarnTemporary = false;
-  bool WarnArrayCopy = false;
-  /// `-I dir`: where an imported module is looked for, after the
-  /// directory of the file that imports it.
-  std::vector<std::string> ImportDirs;
-  /// The modules of the library, next to the compiler: looked in last.
-  std::string StdDir;
-  /// `--build-dir dir`: one object and one interface per module, kept
-  /// there and made again only when what they depend on changed.
-  std::string BuildDir;
-  /// `--interfaces dir`: an imported module is its interface `dir/foo.sverdi`
-  /// and its code is in another object.
-  std::string Interfaces;
-  /// `--emit-interface file`: write what the modules that import this one
-  /// need to know of it.
-  std::string EmitInterface;
-  bool Verbose = false;
-  /// `-fveclib=`: where the vector variants of `exp`, `log`, `sin`... are
-  /// (plan §6.2).
-  llvm::VectorLibrary VecLib = llvm::VectorLibrary::NoLibrary;
-  /// -1: follow the optimisation level (on at -O0).
-  int Checks = -1;
-  /// `-f[no-]unroll-and-jam`: -1 follows the optimisation level.
-  int UnrollAndJam = -1;
-  /// `-ftile`: cache blocking of loop nests (lib/HIR/Tile.cpp).
-  bool Tile = false;
-  /// `-l`, `-L` and the objects and archives named on the command line:
-  /// given to the linker after the objects of the program, in this order.
-  std::vector<std::string> LinkArgs;
-  /// The texts of the files open in an editor (checkFile), by real path.
-  const std::map<std::string, std::string> *Open = nullptr;
-  LowerOptions Lower;
-  CodeGenOptions CG;
-};
 
 /// What the language declares in every unit (plan §3.12): the two enums a
 /// function that can fail returns, and the least to use them.
@@ -590,15 +546,16 @@ std::vector<std::string> moduleDirs(StringRef From, const Options &O) {
   return Dirs;
 }
 
-std::string realPath(StringRef Path) {
+} // namespace
+
+std::string sverd::realPath(StringRef Path) {
   llvm::SmallString<256> Real;
   if (llvm::sys::fs::real_path(Path, Real))
     return Path.str();
   return std::string(Real);
 }
 
-/// The text of a source file: that of the editor when it is open there.
-llvm::ErrorOr<std::string> readSource(StringRef Path, const Options &O) {
+llvm::ErrorOr<std::string> sverd::readSource(StringRef Path, const Options &O) {
   if (O.Open) {
     auto It = O.Open->find(realPath(Path));
     if (It != O.Open->end())
@@ -609,6 +566,8 @@ llvm::ErrorOr<std::string> readSource(StringRef Path, const Options &O) {
     return Buffer.getError();
   return (*Buffer)->getBuffer().str();
 }
+
+namespace {
 
 /// Reads the modules \p M imports, and those they import (plan §3.14): a
 /// module `foo` is the file `foo.sverd`, next to the file that imports it
@@ -1827,9 +1786,11 @@ bool sverd::checkFile(
   return true;
 }
 
-namespace {
+namespace {} // namespace
 
-bool isNameChar(char C) { return llvm::isAlnum(C) || C == '_'; }
+bool sverd::isNameChar(char C) { return llvm::isAlnum(C) || C == '_'; }
+
+namespace {
 
 /// The `///` lines before the declaration at \p Loc.
 std::string commentBefore(const SourceManager &SM, SourceLoc Loc) {
@@ -1883,15 +1844,13 @@ void completeModules(const std::vector<std::string> &Dirs, StringRef Sub,
 
 } // namespace
 
-namespace {
+namespace {} // namespace
 
-/// The analysis of \p Text in place of the file of \p O, for what is at
-/// the cursor: \p Ask says what is asked, \p Done gets the result.
-void analyse(const Options &O, std::string Text, SourceLoc Cursor,
-             llvm::function_ref<void(ASTContext &)> Ask,
-             llvm::function_ref<void(SourceManager &, Sema &, ASTContext &,
-                                     ModuleInfo *)>
-                 Done) {
+void sverd::analyse(const Options &O, std::string Text, SourceLoc Cursor,
+                    llvm::function_ref<void(ASTContext &)> Ask,
+                    llvm::function_ref<void(SourceManager &, Sema &,
+                                            ASTContext &, ModuleInfo *)>
+                        Done) {
   SourceManager SM(O.Input, std::move(Text));
   DiagnosticEngine Diags(SM, llvm::nulls());
   Diags.setQuiet(true);
@@ -1909,9 +1868,9 @@ void analyse(const Options &O, std::string Text, SourceLoc Cursor,
   Done(SM, S, Ctx, Root);
 }
 
-/// The options and the text of the file \p R names.
-std::optional<std::string> readFor(const CheckRequest &R, const char *Argv0,
-                                   Options &O, std::string &Error) {
+std::optional<std::string> sverd::readFor(const CheckRequest &R,
+                                          const char *Argv0, Options &O,
+                                          std::string &Error) {
   O.Input = R.Path;
   O.ImportDirs = R.ImportDirs;
   O.StdDir = findStdDir(Argv0);
@@ -1923,6 +1882,8 @@ std::optional<std::string> readFor(const CheckRequest &R, const char *Argv0,
   }
   return std::move(*Source);
 }
+
+namespace {
 
 /// Where a call is written.
 struct CallSite {

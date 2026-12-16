@@ -10,7 +10,7 @@ const [extension, server] = process.argv.slice(2);
 const on = {};
 const event = name => f => { on[name] = f; return { dispose() {} }; };
 const shown = new Map();
-let provider, signatures, hover, definition;
+let provider, signatures, hover, definition, references, highlights, renaming;
 class Range { constructor(...at) { this.at = at; } }
 const vscode = {
   Range,
@@ -33,6 +33,13 @@ const vscode = {
   ParameterInformation: class {
     constructor(label, documentation) {
       Object.assign(this, { label, documentation });
+    }
+  },
+  DocumentHighlight: class { constructor(range) { this.range = range; } },
+  WorkspaceEdit: class {
+    constructor() { this.edits = []; }
+    replace(uri, range, text) {
+      this.edits.push([uri.toString(), range.at, text]);
     }
   },
   Hover: class { constructor(contents) { this.contents = contents; } },
@@ -60,7 +67,10 @@ const vscode = {
     registerCompletionItemProvider: (_selector, p) => { provider = p; },
     registerSignatureHelpProvider: (_selector, p) => { signatures = p; },
     registerHoverProvider: (_selector, p) => { hover = p; },
-    registerDefinitionProvider: (_selector, p) => { definition = p; }
+    registerDefinitionProvider: (_selector, p) => { definition = p; },
+    registerReferenceProvider: (_selector, p) => { references = p; },
+    registerDocumentHighlightProvider: (_selector, p) => { highlights = p; },
+    registerRenameProvider: (_selector, p) => { renaming = p; }
   },
   commands: { registerCommand: (_name, f) => event('restart')(f) },
   workspace: {
@@ -132,6 +142,21 @@ const change = text => {
   assert.strictEqual(await hover.provideHover(document, nothing), null);
   assert.strictEqual(await definition.provideDefinition(document, nothing),
                      null);
+
+  const used = await references.provideReferences(
+      document, name, { includeDeclaration: false });
+  assert.deepStrictEqual(used.map(l => l.range.at), [[2, 17, 2, 20]]);
+  const marked = await highlights.provideDocumentHighlights(document, name);
+  assert.strictEqual(marked.length, 2);
+  const old = await renaming.prepareRename(document, name);
+  assert.strictEqual(old.placeholder, 'two');
+  const renamed = await renaming.provideRenameEdits(document, name, 'twice');
+  assert.deepStrictEqual(renamed.edits, [
+    [uri.toString(), [1, 3, 1, 6], 'twice'],
+    [uri.toString(), [2, 17, 2, 20], 'twice']
+  ]);
+  await assert.rejects(renaming.provideRenameEdits(document, name, 'if'),
+                       /'if' is not a name/);
 
   change('fn main() -> i32 { return 0; }\n');
   await until(() => errors().length === 0);

@@ -7,6 +7,7 @@
 #ifndef SVERD_AST_TYPE_H
 #define SVERD_AST_TYPE_H
 
+#include "sverd/Basic/SourceManager.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Casting.h"
@@ -319,6 +320,8 @@ public:
   void setHasConcept() { Concept = true; }
   /// Position among the parameters of the declaration.
   unsigned getIndex() const { return Index; }
+  /// Where it is declared.
+  SourceLoc Loc;
   static bool classof(const Type *T) { return T->getKind() == TK_TypeParam; }
 };
 

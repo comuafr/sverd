@@ -56,6 +56,7 @@ add_library(sverd STATIC
   lib/CodeGen/CodeGen.cpp
   lib/Driver/Driver.cpp
   lib/Driver/CImport.cpp
+  lib/Driver/Refactor.cpp
 )
 target_link_libraries(sverd PUBLIC sverd_options)
 # `import c` reads C headers with the Clang libraries of the same LLVM

@@ -20,6 +20,8 @@ git clone https://github.com/prabirshrestha/vim-lsp ~/.vim/pack/lsp/start/vim-ls
 
 Après `f(`, `x.f(` et chaque virgule, une fenêtre au-dessus du curseur donne la signature, l'argument en cours et la documentation ; la liste au-dessous propose ce qui est du type attendu, écrit comme il se passe (`&p`, `a.view()`, `Trans::None`). Elle se ferme dès qu'on écrit l'argument, et revient à la virgule. En mode normal, sauf si ces touches ont déjà un usage : `K` montre ce qu'est le nom sous le curseur, `gd` va où il est déclaré, `Ctrl-]` aussi, et `Ctrl-T` en revient. La déclaration d'un nom du prélude s'ouvre dans `build/prelude.sverd`, une copie que le compilateur écrit : la modifier ne change rien.
 
+`gr` donne les usages du nom, dans tous les fichiers du dépôt qui voient sa déclaration, et `<leader>rn` (`\rn` par défaut) le renomme partout (`:LspReferences`, `:LspRename`). Le programme renommé est analysé avant d'être écrit : si un nom devait en désigner un autre, ou une erreur apparaître, rien n'est changé et la raison est dite. Les autres fichiers changés sont ouverts sans être enregistrés : `:wa`.
+
 Réglages, dans `~/.vimrc` :
 
 ```vim

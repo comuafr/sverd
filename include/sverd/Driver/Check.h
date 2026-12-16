@@ -70,6 +70,49 @@ bool lookupFile(const CheckRequest &R, size_t Offset, const char *Argv0,
                                         const std::vector<Completion> &)>
                     Done);
 
+/// A name in a file.
+struct PlaceInFile {
+  std::string Path; ///< absolute, without links
+  size_t Offset = 0;
+  bool operator==(const PlaceInFile &O) const {
+    return Path == O.Path && Offset == O.Offset;
+  }
+  bool operator<(const PlaceInFile &O) const {
+    return Path != O.Path ? Path < O.Path : Offset < O.Offset;
+  }
+};
+
+/// Where the name at a place is used.
+struct Occurrences {
+  std::string Name;
+  /// Empty when it is not known what the name is.
+  std::vector<PlaceInFile> Uses;
+  std::vector<PlaceInFile> Declarations;
+  /// Why it cannot be renamed, when it cannot.
+  std::string Fixed;
+};
+/// Looks for the uses of the name at the byte \p Offset of \p R.Path, in
+/// that file and in those that can see its declaration: near it, near the
+/// declaration, and under the directories \p Roots; or with \p Here only
+/// in that file.
+bool findOccurrences(const CheckRequest &R, size_t Offset,
+                     const std::vector<std::string> &Roots, bool Here,
+                     const char *Argv0, std::string &Error, Occurrences &Found);
+
+/// A change of the text of a file.
+struct TextChange {
+  PlaceInFile At;
+  size_t Length;
+  std::string Text;
+};
+/// Gives the name \p Name to what is at the byte \p Offset. The program is
+/// analysed again once changed: \p Refused says why nothing is to be
+/// changed, when it would not be what it was.
+bool renameAt(const CheckRequest &R, size_t Offset, llvm::StringRef Name,
+              const std::vector<std::string> &Roots, const char *Argv0,
+              std::string &Error, std::vector<TextChange> &Changes,
+              std::string &Refused);
+
 /// The text of the prelude as a file an editor can open, next to the
 /// compiler; empty when there is none.
 std::string preludeFile(const char *Argv0);

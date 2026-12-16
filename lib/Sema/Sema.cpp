@@ -123,9 +123,20 @@ static LitClass literalClass(const Expr *E) {
 Type *Sema::resolveType(const TypeRepr *T, bool AllowVoid) {
   Type *R = refined(resolveTypeImpl(T, AllowVoid));
   if (Ctx.Querying) {
-    if (T->K == TypeRepr::Assoc && Ctx.isQueried(T->MemberLoc))
+    if (T->K == TypeRepr::Assoc && Ctx.isQueried(T->MemberLoc)) {
       noteType(R);
-    else if (Ctx.isQueried(T->Loc) && !T->Name.empty())
+      // The associated type itself, whatever it is here.
+      if (Ctx.Indexing && !importedModule(T->Name)) {
+        const auto *A = dyn_cast<AssocType>(R);
+        for (const ConceptDecl *C : Unit->Concepts)
+          for (size_t I = 0; I != C->AssocTypes.size(); ++I)
+            if (C->AssocTypes[I].Name == T->Member &&
+                (!A || A->getConcept()->Loc.Offset == C->Loc.Offset))
+              noteAssoc(C, I);
+      }
+    }
+    if (!T->Name.empty() && !(T->K == TypeRepr::Assoc && T->Inner) &&
+        Ctx.isQueried(T->Loc))
       noteTypeName(T->Name, T->Loc);
   }
   return R;
@@ -2064,7 +2075,8 @@ bool Sema::check(TranslationUnit &TU) {
     if (!E->Where.empty())
       preparePredicates(E);
   for (FunctionDecl *F : TU.Functions)
-    if (Ctx.CompletionName.empty() || holdsCursor(F))
+    if (Ctx.Indexing ? !F->Loc.isPrelude()
+                     : Ctx.CompletionName.empty() || holdsCursor(F))
       checkFunction(F);
   // For the instances of the generics: `Pair<i32>` where the definition
   // only knew that `Pair<U>` has the functions.
@@ -2621,8 +2633,7 @@ ConceptDecl *Sema::conceptNamed(const TypeRepr *R, size_t First, bool Quiet) {
     completeConcept();
   if (Ctx.isQueried(R->Loc))
     if (const ConceptDecl *C = findConcept(R->Name, R->Loc))
-      Use = Completion{Completion::Concept, C->Name.str(),
-                       "concept " + C->Name.str(), C->Loc};
+      noteConcept(C);
   auto Error = [&](SourceLoc Loc, const Twine &Msg) {
     if (!Quiet)
       Diags.error(Loc, Msg);
@@ -3927,6 +3938,8 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
           continue;
         }
         R.Var = V;
+        if (Ctx.isQueried(R.Loc))
+          noteVariable(V);
         Type *T = V->Ty;
         if (T->isError())
           continue;
@@ -7853,6 +7866,10 @@ bool Sema::satisfies(Type *X, ConceptDecl *C, std::string &Why,
                   Fn->Loc);
     Found.push_back({Fn, Witness::Operator, FnArgs});
   }
+  if (Ctx.Indexing)
+    for (size_t I = 0; I != Found.size() && I != C->Requirements.size(); ++I)
+      if (Found[I].Fn && Found[I].Fn->Name == C->Requirements[I]->Name)
+        SameName.push_back({Found[I].Fn->Loc, C->Requirements[I]->Loc});
   // The witnesses are those of each instance.
   if (X->isDependent())
     return true;
@@ -7883,6 +7900,7 @@ void Sema::declareGenerics(std::vector<GenericParam> &Params,
       }
     }
     P.Ty = Ctx.make<TypeParamType>(P.Name, Index++, P.isValue());
+    P.Ty->Loc = P.Loc;
     if (ValueTy && ValueTy != Ctx.getISize())
       P.Ty->setValueTy(ValueTy);
   }
@@ -7998,8 +8016,11 @@ Type *Sema::resolveGenericArg(const TypeRepr *A) {
   if (A->K == TypeRepr::Value) {
     V = Value(A->Size);
   } else if (A->K == TypeRepr::Named) {
-    if (auto It = TypeScope.find(A->Name); It != TypeScope.end())
+    if (auto It = TypeScope.find(A->Name); It != TypeScope.end()) {
+      if (Ctx.isQueried(A->Loc))
+        noteTypeName(A->Name, A->Loc);
       return refined(It->second);
+    }
     if (lookupNamedType(A->Name) || !Consts.count(A->Name))
       return resolveType(A);
     V = Value(Ctx.make<NameExpr>(A->Loc, A->Name));

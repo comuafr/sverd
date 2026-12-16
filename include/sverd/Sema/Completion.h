@@ -47,6 +47,9 @@ struct Completion {
   bool Mutable = false;
   /// For a module, its file.
   std::string File = {};
+  /// A function whose name is known outside of the program: a C or Fortran
+  /// symbol, `main`, a destructor.
+  bool Fixed = false;
 };
 
 /// A function that the call at the cursor may be of.

@@ -5,6 +5,8 @@
 " In a Sverd file, unless they are mapped already:
 "   K       what the name under the cursor is
 "   gd      where it is declared (CTRL-] too, and CTRL-T comes back)
+"   gr      where it is used
+"   <leader>rn  gives it another name, in every file of the program
 "
 "   g:sverd_lsp       the server (default: the one built in the repository
 "                     this directory belongs to, else the one in $PATH)
@@ -26,6 +28,14 @@ function! SverdServer() abort
   return executable(l:built) ? l:built : exepath('sverd-lsp')
 endfunction
 
+" The files that may use what the current one declares: the repository it is
+" in, else its directory.
+function! s:program() abort
+  let l:file = expand('%:p:h')
+  let l:git = finddir('.git', l:file . ';')
+  return empty(l:git) ? l:file : fnamemodify(l:git, ':p:h:h')
+endfunction
+
 function! s:register() abort
   let l:server = SverdServer()
   if empty(l:server)
@@ -35,6 +45,7 @@ function! s:register() abort
         \ 'name': 'sverd-lsp',
         \ 'cmd': [l:server] + get(g:, 'sverd_lsp_args', []),
         \ 'allowlist': ['sverd'],
+        \ 'root_uri': {_ -> lsp#utils#path_to_uri(s:program())},
         \ })
 endfunction
 
@@ -52,6 +63,12 @@ function! s:enabled() abort
   endif
   if empty(maparg('gd', 'n'))
     nmap <buffer> gd <plug>(lsp-definition)
+  endif
+  if empty(maparg('gr', 'n'))
+    nmap <buffer> gr <plug>(lsp-references)
+  endif
+  if empty(maparg('<leader>rn', 'n'))
+    nmap <buffer> <leader>rn <plug>(lsp-rename)
   endif
 endfunction
 
