@@ -1,0 +1,201 @@
+// The module `sort`: every size up to 100 and some larger ones, arrays that
+// are random, in order, reversed, all equal..., several types, orders that
+// are not orders, and one made to slow a quick sort down.
+import sort;
+import random;
+
+// How the elements are laid out before the sort.
+fn pattern(kind: isize, i: isize, n: isize, r: &mut random::Rng) -> i64 {
+    if kind == 0 { return r.below(1000000) as i64 - 500000; }
+    if kind == 1 { return i as i64; }                          // in order
+    if kind == 2 { return (n - i) as i64; }                    // reversed
+    if kind == 3 { return 7; }                                 // all equal
+    if kind == 4 { return r.below(3) as i64; }                 // few values
+    if kind == 5 { return (i < n / 2 ? i : n - i) as i64; }    // up, then down
+    if kind == 6 { return (i % 17) as i64; }                   // a saw
+    if kind == 7 { return i == n - 1 ? -1 : i as i64; }        // one at the end
+    return (i ^ 1) as i64;                                     // pairs exchanged
+}
+
+// Sorted, and the same elements: each is counted in both arrays.
+fn right<T>(a: View<T, 1>, b: View<T, 1>) -> bool where T: Ordered {
+    for i in 1..a.len() { if a[i] < a[i - 1] { return false; } }
+    // `b` is not sorted: what is below and above each is counted.
+    for i in 0..a.len() {
+        let mut below: isize = 0;
+        let mut above: isize = 0;
+        for x in b { if x < a[i] { below += 1; } if a[i] < x { above += 1; } }
+        if below > i || a.len() - above <= i { return false; }
+    }
+    return true;
+}
+
+fn all_sizes<T, F>(make: F) -> i32 where T: Ordered, F: fn(i64) -> T {
+    let mut r = random::Rng::seeded(3u64);
+    for kind in 0..9 {
+        for m in 0..104 {
+            // Around 400 elements too, where the choice of the pivot changes.
+            let n = m < 101 ? m : 397 + 3 * (m - 101);
+            let mut a = Array::<T, 1>::new(n);
+            let mut b = Array::<T, 1>::new(n);
+            for i in 0..n { let x = make(pattern(kind, i, n, &mut r)); a[i] = x; b[i] = x; }
+            let p = sort::argsort(b);
+            sort::sort(a);
+            if !right(a, b) || !sort::is_sorted(a) { return 1; }
+            for i in 0..n { if b[p[i]] < a[i] || a[i] < b[p[i]] { return 2; } }
+            // Equal elements in the order they were in: so each index is
+            // there once.
+            for i in 1..n { if !(b[p[i - 1]] < b[p[i]]) && p[i - 1] >= p[i] { return 3; } }
+        }
+    }
+    return 0;
+}
+
+// A type of the program, ordered by its own `<`.
+struct Date { y: i32, m: i32, tag: i64 }
+fn operator<(a: Date, b: Date) -> bool { return a.y < b.y || (a.y == b.y && a.m < b.m); }
+
+// What McIlroy's adversary knows (A Killer Adversary for Quicksort, 1999):
+// an element is `gas`, larger than all others, until the sort compares it
+// with another one that is.
+struct Foe { val: Array<isize, 1>, solid: isize, candidate: isize, gas: isize, asked: isize }
+fn answer(f: &mut Foe, x: isize, y: isize) -> bool {
+    f.asked += 1;
+    if f.val[x] == f.gas && f.val[y] == f.gas {
+        if x == f.candidate { f.val[x] = f.solid; } else { f.val[y] = f.solid; }
+        f.solid += 1;
+    }
+    if f.val[x] == f.gas { f.candidate = x; } else if f.val[y] == f.gas { f.candidate = y; }
+    return f.val[x] < f.val[y];
+}
+fn killer(n: isize) -> isize {
+    let mut f = Foe { val: Array::<isize, 1>::new(n), solid: 0, candidate: 0, gas: n, asked: 0 };
+    for i in 0..n { f.val[i] = n; }
+    let mut p = Array::<isize, 1>::new(n);
+    for i in 0..n { p[i] = i; }
+    let foe = &mut f;
+    sort::sort_by(p, [foe](x: isize, y: isize) -> bool { return answer(foe, x, y); });
+    return f.asked;
+}
+
+// n log2 n, rounded up.
+fn nlogn(n: isize) -> isize {
+    let mut d: isize = 0;
+    while (1 << d) < n { d += 1; }
+    return n * d;
+}
+
+// An order that is not one: the sort ends, and loses no element.
+fn nonsense<F>(n: isize, less: F) -> bool where F: fn(i64, i64) -> bool {
+    let mut a = Array::<i64, 1>::new(n);
+    for i in 0..n { a[i] = i as i64; }
+    sort::sort_by(a, less);
+    let mut seen = Array::<bool, 1>::new(n);
+    for x in a { if x < 0 || x >= n as i64 || seen[x as isize] { return false; } seen[x as isize] = true; }
+    return true;
+}
+
+fn main() -> i32 {
+    let mut e = all_sizes::<i64>([](x: i64) -> i64 { return x; });
+    if e != 0 { return e; }
+    e = all_sizes::<i32>([](x: i64) -> i32 { return x as i32; });
+    if e != 0 { return 10 + e; }
+    e = all_sizes::<u8>([](x: i64) -> u8 { return (x & 255) as u8; });
+    if e != 0 { return 20 + e; }
+    e = all_sizes::<f64>([](x: i64) -> f64 { return x as f64 * 0.25; });
+    if e != 0 { return 30 + e; }
+    e = all_sizes::<f32>([](x: i64) -> f32 { return x as f32 * -0.5f32; });
+    if e != 0 { return 40 + e; }
+    e = all_sizes::<Date>([](x: i64) -> Date { return Date { y: (x / 7) as i32, m: (x % 7) as i32, tag: x }; });
+    if e != 0 { return 50 + e; }
+
+    // How many comparisons: within what a sort may ask, whatever the array.
+    let mut r = random::Rng::seeded(4u64);
+    let n = 20000;
+    for kind in 0..9 {
+        let mut a = Array::<i64, 1>::new(n);
+        for i in 0..n { a[i] = pattern(kind, i, n, &mut r); }
+        let mut asked: isize = 0;
+        let c = &mut asked;
+        sort::sort_by(a, [c](x: i64, y: i64) -> bool { *c += 1; return x < y; });
+        if !sort::is_sorted(a) { return 60; }
+        if asked > 2 * nlogn(n) { return 61; }
+    }
+    if killer(n) > 5 * nlogn(n) { return 62; }
+    if killer(1000) > 5 * nlogn(1000) { return 63; }
+
+    let sizes = [0, 1, 2, 3, 25, 100, 401, 5000];
+    for k in 0..8 {
+        if !nonsense(sizes[k], [](x: i64, y: i64) -> bool { return true; }) { return 70; }
+        if !nonsense(sizes[k], [](x: i64, y: i64) -> bool { return false; }) { return 71; }
+        if !nonsense(sizes[k], [](x: i64, y: i64) -> bool { return (x * 7919 + y * 104729) % 3 == 0; }) { return 72; }
+        if !nonsense(sizes[k], [](x: i64, y: i64) -> bool { return x <= y; }) { return 73; }
+        if !nonsense(sizes[k], [](x: i64, y: i64) -> bool { return x > y; }) { return 74; }
+    }
+
+    // The NaN at the end, the infinities in their place.
+    let nan = sqrt(-1.0);
+    let inf = 1.0 / 0.0;
+    for m in 0..60 {
+        let mut a = Array::<f64, 1>::new(m);
+        let mut nans: isize = 0;
+        for i in 0..m {
+            let k = r.below(6);
+            a[i] = k == 0 ? nan : k == 1 ? inf : k == 2 ? -inf : r.normal();
+            if k == 0 { nans += 1; }
+        }
+        let p = sort::argsort(a);
+        let mut b = Array::<f64, 1>::new(m);
+        for i in 0..m { b[i] = a[p[i]]; }
+        if !sort::is_sorted(b) { return 80; }
+        for i in 1..m {
+            let same = b[i - 1] == b[i] || (b[i - 1] != b[i - 1] && b[i] != b[i]);
+            if same && p[i - 1] >= p[i] { return 81; }
+        }
+        sort::sort(a);
+        if !sort::is_sorted(a) { return 82; }
+        for i in 0..m - nans { if a[i] != b[i] { return 83; } }
+        for i in m - nans..m { if a[i] == a[i] || b[i] == b[i] { return 84; } }
+        if sort::search(a, nan) != m - nans || sort::search_after(a, nan) != m { return 85; }
+    }
+    let mut mixed = Array::<f64, 1>::new(3);
+    mixed[0] = nan; mixed[1] = 2.0; mixed[2] = 1.0;
+    if sort::is_sorted(mixed) { return 86; }
+
+    // Searches, against a count.
+    for m in 0..40 {
+        let mut a = Array::<i32, 1>::new(m);
+        for i in 0..m { a[i] = r.below(12) as i32; }
+        sort::sort(a);
+        for v in -1..13 {
+            let w = v as i32;
+            if sort::search(a, w) != count(a < w) { return 90; }
+            if sort::search_after(a, w) != count(a <= w) { return 91; }
+        }
+    }
+
+    // The row of a matrix, and nothing around it; a block; by a key.
+    let mut m = Array::<f64, 2>::new(3, 60);
+    r.fill_uniform(m);
+    let before = clone(&m);
+    let q = sort::argsort(m[1, ..]);
+    sort::sort(m[1, ..]);
+    for j in 0..60 {
+        if m[0, j] != before[0, j] || m[2, j] != before[2, j] { return 100; }
+        if m[1, j] != before[1, q[j]] { return 101; }
+    }
+    if !sort::is_sorted(m[1, ..]) || sort::is_sorted(m[0, ..]) { return 102; }
+    if sort::search(m[1, ..], m[1, 30]) != 30 { return 103; }
+    let mut dates = Array::<Date, 1>::new(50);
+    for i in 0..50 { dates[i] = Date { y: (i % 5) as i32, m: 0, tag: i as i64 }; }
+    sort::sort_by(dates, [](x: Date, y: Date) -> bool { return x.tag > y.tag; });
+    for i in 0..50 { if dates[i].tag != 49 - i as i64 { return 104; } }
+    let o = sort::argsort_by(dates, [](x: Date, y: Date) -> bool { return x.y < y.y; });
+    for i in 1..50 {
+        let x = dates[o[i - 1]];
+        let y = dates[o[i]];
+        if x.y > y.y || (x.y == y.y && x.tag < y.tag) { return 105; }
+    }
+    if !sort::is_sorted_by(dates, [](x: Date, y: Date) -> bool { return x.tag > y.tag; }) { return 106; }
+    return 0;
+}

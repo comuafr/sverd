@@ -1,0 +1,286 @@
+// Sorting and searching (plan §11). The elements are ordered by `<`, or by
+// a function given with them. A view with a stride, as the row of a matrix,
+// is taken too.
+//
+// The NaN of an array of floats are after the numbers, as NumPy puts them.
+//
+// An order that is not one (`a < b` and `b < a`, or the NaN of a struct)
+// gives the elements in an order that is not told: nothing else goes wrong,
+// no element is lost, and no index is out of bounds.
+module sort;
+
+// Below this many elements, the insertion sort.
+const FEW: isize = 24;
+
+// The elements `lo..hi`, few of them or almost in order.
+fn insertion<T, F>(a: View<mut T, 1>, lo: isize, hi: isize, less: &F) where T: Copy, F: fn(T, T) -> bool {
+    for i in lo + 1..hi {
+        let x = a[i];
+        let mut j = i;
+        // SAFETY of the calls of `less`, here and below: an element is a
+        // value, `less` cannot change the array through it.
+        unsafe { while j > lo && (*less)(x, a[j - 1]) { a[j] = a[j - 1]; j -= 1; } }
+        a[j] = x;
+    }
+}
+
+// The heap sort of `lo..hi`: n log n whatever the elements.
+fn heap<T, F>(a: View<mut T, 1>, lo: isize, hi: isize, less: &F) where T: Copy, F: fn(T, T) -> bool {
+    let n = hi - lo;
+    let mut start = n / 2;
+    let mut end = n;
+    while end > 1 {
+        let mut x = a[lo];
+        if start > 0 {
+            start -= 1;
+            x = a[lo + start];
+        } else {
+            end -= 1;
+            x = a[lo + end];
+            a[lo + end] = a[lo];
+        }
+        // `x` goes down from `start`.
+        let mut at = start;
+        while 2 * at + 1 < end {
+            let mut child = 2 * at + 1;
+            unsafe {
+                if child + 1 < end && (*less)(a[lo + child], a[lo + child + 1]) { child += 1; }
+                if !(*less)(x, a[lo + child]) { break; }
+            }
+            a[lo + at] = a[lo + child];
+            at = child;
+        }
+        a[lo + at] = x;
+    }
+}
+
+// The index of the median of three elements.
+fn median3<T, F>(a: View<T, 1>, i: isize, j: isize, k: isize, less: &F) -> isize where T: Copy, F: fn(T, T) -> bool {
+    unsafe {
+        if (*less)(a[j], a[i]) {
+            if (*less)(a[k], a[j]) { return j; }
+            return (*less)(a[k], a[i]) ? k : i;
+        }
+        if (*less)(a[k], a[i]) { return i; }
+        return (*less)(a[k], a[j]) ? k : j;
+    }
+}
+
+// The quick sort of `lo..hi`, in which `depth` unlucky choices are left
+// before the heap sort takes over.
+fn quick<T, F>(a: View<mut T, 1>, first: isize, last: isize, limit: isize, less: &F) where T: Copy, F: fn(T, T) -> bool {
+    let mut lo = first;
+    let mut hi = last;
+    let mut depth = limit;
+    while hi - lo > FEW {
+        if depth == 0 { heap(a, lo, hi, less); return; }
+        depth -= 1;
+        // The pivot: the median of three elements, or of three medians.
+        let n = hi - lo;
+        let mid = lo + n / 2;
+        let mut p = median3(a, lo, mid, hi - 1, less);
+        if n > 40 {
+            let e = n / 8;
+            p = median3(a, median3(a, lo, lo + e, lo + 2 * e, less), median3(a, mid - e, mid, mid + e, less),
+                        median3(a, hi - 1 - 2 * e, hi - 1 - e, hi - 1, less), less);
+        }
+        // Hoare, the pivot left where it is: an array in order stays so, and
+        // a reversed one is put in order. Both sides stop at what equals the
+        // pivot, which cuts an array of equal elements in two halves. The
+        // bounds are tested: an order that is not one could go past the ends.
+        let x = a[p];
+        let mut i = lo - 1;
+        let mut j = hi;
+        while true {
+            i += 1;
+            j -= 1;
+            unsafe {
+                while i < hi - 1 && (*less)(a[i], x) { i += 1; }
+                while j > lo && (*less)(x, a[j]) { j -= 1; }
+            }
+            if i >= j { break; }
+            let t = a[i];
+            a[i] = a[j];
+            a[j] = t;
+        }
+        // `lo..cut` and `cut..hi`. The median of several elements is not
+        // alone to be as large as it is: neither part is empty, unless the
+        // order is not one.
+        let cut = j + 1;
+        if cut >= hi { heap(a, lo, hi, less); return; }
+        // The smaller side first: the depth of the calls is at most log n.
+        if cut - lo < hi - cut {
+            quick(a, lo, cut, depth, less);
+            lo = cut;
+        } else {
+            quick(a, cut, hi, depth, less);
+            hi = cut;
+        }
+    }
+    insertion(a, lo, hi, less);
+}
+
+// Twice the number of bits of `n`.
+fn depth_of(n: isize) -> isize {
+    let mut d: isize = 0;
+    let mut k = n;
+    while k > 0 { d += 2; k = k / 2; }
+    return d;
+}
+
+// The elements of a view that are next to one another.
+fn dense<T>(a: View<mut T, 1, Strided>) -> View<mut T, 1> where T: Copy {
+    unsafe { return View::<mut T, 1>::from_raw(a.as_mut_ptr(), a.len()); }
+}
+
+/// The elements of `a` in the order of `less`. Two elements that are equal
+/// for it may change places: `argsort_by` keeps their order.
+/// - `a`: The elements.
+/// - `less`: Whether its first argument goes before the second: a lambda, as
+///   `[](x: f64, y: f64) -> bool { return x > y; }`.
+pub fn sort_by<T, F>(a: View<mut T, 1, Strided>, less: F) where T: Copy, F: fn(T, T) -> bool {
+    let n = a.len();
+    if a.stride(0) == 1 || n < 2 {
+        // `less` is not kept in the elements.
+        unsafe { quick(dense(a), 0, n, depth_of(n), &less); }
+        return;
+    }
+    let mut t = Array::<T, 1>::new(n);
+    t = a;
+    unsafe { quick(View::<mut T, 1>::from_raw(t.as_mut_ptr(), n), 0, n, depth_of(n), &less); }
+    for i in 0..n { a[i] = t[i]; }
+}
+
+/// The elements of `a` in increasing order, the NaN at the end. Two elements
+/// that are equal may change places.
+/// - `a`: The elements.
+pub fn sort<T>(a: View<mut T, 1, Strided>) where T: Ordered {
+    sort_by(a, [](x: T, y: T) -> bool { return x < y; });
+}
+// The floats: `<` says nothing of a NaN, which is put aside first.
+pub fn sort<T>(a: View<mut T, 1, Strided>) where T: Ordered, T: Float {
+    let mut n = a.len();
+    let mut i: isize = 0;
+    while i < n {
+        let x = a[i];
+        if x == x { i += 1; continue; }
+        n -= 1;
+        a[i] = a[n];
+        a[n] = x;
+    }
+    sort_by(a[0..n], [](x: T, y: T) -> bool { return x < y; });
+}
+
+// What `<` is for the floats, a NaN being after the numbers.
+[[pure]] fn before<T>(x: T, y: T) -> bool where T: Ordered, T: Float { return x < y || (!(y == y) && x == x); }
+
+/// Whether no element of `a` goes before the one that precedes it.
+/// - `a`: The elements.
+/// - `less`: Whether its first argument goes before the second.
+pub fn is_sorted_by<T, F>(a: View<T, 1, Strided>, less: F) -> bool where T: Copy, F: fn(T, T) -> bool {
+    unsafe { for i in 1..a.len() { if less(a[i], a[i - 1]) { return false; } } }
+    return true;
+}
+/// Whether `a` is in increasing order, the NaN at the end: what `sort`
+/// gives.
+/// - `a`: The elements.
+pub fn is_sorted<T>(a: View<T, 1, Strided>) -> bool where T: Ordered {
+    return is_sorted_by(a, [](x: T, y: T) -> bool { return x < y; });
+}
+pub fn is_sorted<T>(a: View<T, 1, Strided>) -> bool where T: Ordered, T: Float {
+    return is_sorted_by(a, [](x: T, y: T) -> bool { return before(x, y); });
+}
+
+/// The indices of the elements of `a` in the order of `less`: `a[p[0]]`,
+/// `a[p[1]]`... are sorted, and those that are equal for it are in the
+/// order they have in `a`.
+/// - `a`: The elements, which do not change.
+/// - `less`: Whether its first argument goes before the second.
+pub fn argsort_by<T, F>(a: View<T, 1, Strided>, less: F) -> Array<isize, 1> where T: Copy, F: fn(T, T) -> bool {
+    let n = a.len();
+    let mut p = Array::<isize, 1>::new(n);
+    for i in 0..n { p[i] = i; }
+    // Short pieces by insertion, then merged two by two, from one array to
+    // the other.
+    let mut lo: isize = 0;
+    while lo < n {
+        for i in lo + 1..min(lo + 16, n) {
+            let mut j = i;
+            unsafe { while j > lo && less(a[i], a[p[j - 1]]) { p[j] = p[j - 1]; j -= 1; } }
+            p[j] = i;
+        }
+        lo += 16;
+    }
+    if n <= 16 { return p; }
+    let mut q = Array::<isize, 1>::new(n);
+    let mut from = p.view_mut();
+    let mut to = q.view_mut();
+    let mut in_p = true;
+    let mut width: isize = 16;
+    while width < n {
+        let mut at: isize = 0;
+        while at < n {
+            let mid = min(at + width, n);
+            let end = min(mid + width, n);
+            let mut i = at;
+            let mut j = mid;
+            for k in at..end {
+                // The left one, unless the right one is before it.
+                let mut right = i == mid;
+                unsafe { if !right && j < end { right = less(a[from[j]], a[from[i]]); } }
+                if right { to[k] = from[j]; j += 1; } else { to[k] = from[i]; i += 1; }
+            }
+            at = end;
+        }
+        // They are the views of two arrays.
+        unsafe { swap(&mut from, &mut to); }
+        in_p = !in_p;
+        width *= 2;
+    }
+    if in_p { return p; }
+    return q;
+}
+/// The indices of the elements of `a` in increasing order, the NaN at the
+/// end: `a[p[0]]`, `a[p[1]]`... are sorted, and those that are equal are in
+/// the order they have in `a`.
+/// - `a`: The elements, which do not change.
+pub fn argsort<T>(a: View<T, 1, Strided>) -> Array<isize, 1> where T: Ordered {
+    return argsort_by(a, [](x: T, y: T) -> bool { return x < y; });
+}
+pub fn argsort<T>(a: View<T, 1, Strided>) -> Array<isize, 1> where T: Ordered, T: Float {
+    return argsort_by(a, [](x: T, y: T) -> bool { return before(x, y); });
+}
+
+/// How many elements of `a`, which is sorted, go before `v`: the index of
+/// the first one equal to `v` when there is one, and where to put `v`
+/// otherwise.
+/// - `a`: The elements, in increasing order, the NaN at the end.
+/// - `v`: The value to look for.
+pub fn search<T>(a: View<T, 1, Strided>, v: T) -> isize where T: Ordered {
+    return cut(a, [v](x: T) -> bool { return x < v; });
+}
+pub fn search<T>(a: View<T, 1, Strided>, v: T) -> isize where T: Ordered, T: Float {
+    return cut(a, [v](x: T) -> bool { return before(x, v); });
+}
+/// How many elements of `a`, which is sorted, do not go after `v`: the
+/// index after the last one equal to `v`. `a[search(a, v)..search_after(a, v)]`
+/// are those equal to `v`.
+/// - `a`: The elements, in increasing order, the NaN at the end.
+/// - `v`: The value to look for.
+pub fn search_after<T>(a: View<T, 1, Strided>, v: T) -> isize where T: Ordered {
+    return cut(a, [v](x: T) -> bool { return !(v < x); });
+}
+pub fn search_after<T>(a: View<T, 1, Strided>, v: T) -> isize where T: Ordered, T: Float {
+    return cut(a, [v](x: T) -> bool { return !before(v, x); });
+}
+
+// How many elements at the start satisfy `first`, when no other does.
+fn cut<T, F>(a: View<T, 1, Strided>, first: F) -> isize where T: Copy, F: fn(T) -> bool {
+    let mut lo: isize = 0;
+    let mut hi = a.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        unsafe { if first(a[mid]) { lo = mid + 1; } else { hi = mid; } }
+    }
+    return lo;
+}

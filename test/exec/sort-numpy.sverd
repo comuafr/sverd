@@ -1,0 +1,47 @@
+// The module `sort` against NumPy, on arrays that NumPy wrote: repeated
+// values, NaN, infinities, zeros of both signs.
+// REQUIRES: numpy
+// RUN: rm -rf %t.d && mkdir %t.d && cd %t.d && %python %S/Inputs/sort_check.py write
+// RUN: %sverdc -O0 %s -o %t && cd %t.d && %t && %python %S/Inputs/sort_check.py read
+// RUN: %sverdc -O3 %s -o %t && cd %t.d && %t && %python %S/Inputs/sort_check.py read
+import io;
+import sort;
+
+fn one<T>(name: str) -> Result<Unit, IoError> where T: Plain, T: Ordered {
+  let mut a = try read_npy::<T, 1>($"{name}.npy");
+  let v = try read_npy::<T, 1>($"{name}_v.npy");
+  try write_npy($"{name}_arg.npy", sort::argsort(a).view());
+  sort::sort(a);
+  let mut left = Array::<isize, 1>::new(v.len());
+  let mut right = Array::<isize, 1>::new(v.len());
+  for i in 0..v.len() { left[i] = sort::search(a, v[i]); right[i] = sort::search_after(a, v[i]); }
+  try write_npy($"{name}_sorted.npy", a.view());
+  try write_npy($"{name}_left.npy", left.view());
+  try write_npy($"{name}_right.npy", right.view());
+  return Result::Ok(Unit { });
+}
+fn floats<T>(name: str) -> Result<Unit, IoError> where T: Plain, T: Ordered, T: Float {
+  let mut a = try read_npy::<T, 1>($"{name}.npy");
+  let v = try read_npy::<T, 1>($"{name}_v.npy");
+  try write_npy($"{name}_arg.npy", sort::argsort(a).view());
+  sort::sort(a);
+  let mut left = Array::<isize, 1>::new(v.len());
+  let mut right = Array::<isize, 1>::new(v.len());
+  for i in 0..v.len() { left[i] = sort::search(a, v[i]); right[i] = sort::search_after(a, v[i]); }
+  try write_npy($"{name}_sorted.npy", a.view());
+  try write_npy($"{name}_left.npy", left.view());
+  try write_npy($"{name}_right.npy", right.view());
+  return Result::Ok(Unit { });
+}
+fn run() -> Result<Unit, IoError> {
+  try one::<i32>("i4");
+  try one::<u64>("u8");
+  try one::<i8>("i1");
+  try floats::<f32>("f4");
+  try floats::<f64>("f8");
+  try floats::<f64>("random");
+  return Result::Ok(Unit { });
+}
+fn main() -> i32 {
+  match run() { Result::Ok(u) => { return 0; } Result::Err(e) => { println($"error: {e}"); return 1; } }
+}
