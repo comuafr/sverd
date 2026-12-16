@@ -6,6 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 #include "sverd/CodeGen/CodeGen.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/Frontend/OpenMP/OMPIRBuilder.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/DIBuilder.h"
@@ -61,8 +62,7 @@ public:
   const hir::Module &HIR;
 
 private:
-  llvm::Value *FileName = nullptr;
-  llvm::Value *PreludeName = nullptr;
+  llvm::StringMap<llvm::Value *> FileNames;
   std::map<const StructDecl *, llvm::StructType *> StructTypes;
   std::map<const EnumDecl *, llvm::StructType *> SumTypes;
   std::map<const hir::Function *, FunctionInfo> Functions;
@@ -110,9 +110,11 @@ public:
 
   /// The source file name, as the runtime prints it in a panic.
   llvm::Value *getFileName(llvm::IRBuilder<> &B, SourceLoc Loc) {
-    llvm::Value *&Name = Loc.isPrelude() ? PreludeName : FileName;
+    // One string per file: a module imported has its own.
+    llvm::StringRef File = SM.getFilename(Loc);
+    llvm::Value *&Name = FileNames[File];
     if (!Name)
-      Name = B.CreateGlobalString(SM.getFilename(Loc), "file");
+      Name = B.CreateGlobalString(File, "file");
     return Name;
   }
 

@@ -1,0 +1,10 @@
+// A panic names the file it is in, for each of the modules of a program:
+// it was the first file that had one, for all.
+// RUN: %sverdc -O0 --emit-llvm %s -I %S/Inputs -o - | %FileCheck %s
+// RUN: %sverdc %s -I %S/Inputs -o %t && %not --crash %t 2>&1 | %FileCheck --check-prefix=STOP %s
+// CHECK-DAG: c"{{.*}}panic-file.sverd\00"
+// CHECK-DAG: c"{{.*}}panics.sverd\00"
+// STOP: {{.*}}Inputs/panics.sverd:3:{{[0-9]+}}: panic: negative
+import panics;
+[[noinline]] fn here(n: isize) { if n > 5 { panic("large"); } }
+fn main() -> i32 { here(2); panics::check(-1); return 0; }

@@ -1,0 +1,4 @@
+module panics;
+pub fn check(n: isize) {
+    if n < 0 { panic("negative"); }
+}
