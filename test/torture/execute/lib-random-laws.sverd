@@ -1,0 +1,145 @@
+// The module `random`: what is drawn follows the law it is said to follow.
+// The seeds are fixed: these are not tests that fail now and then. Each
+// bound is five standard deviations or more of what it bounds.
+import random;
+
+// The chi-square of counts that should all be the same.
+fn chi2(c: View<i64, 1>) -> f64 {
+    let n = sum(c) as f64 / c.len() as f64;
+    let mut s = 0.0;
+    for x in c { s += (x as f64 - n) * (x as f64 - n) / n; }
+    return s;
+}
+// Around its mean k = len - 1, of standard deviation sqrt(2 k): neither too
+// far from the law, nor too close to it.
+fn even(c: View<i64, 1>) -> bool {
+    let k = (c.len() - 1) as f64;
+    return abs(chi2(c) - k) < 5.0 * sqrt(2.0 * k);
+}
+
+fn main() -> i32 {
+    let mut r = random::Rng::seeded(2026u64);
+    let n = 200000;
+
+    // Uniform: bounds, moments, the same number in each of 64 parts, and
+    // pairs of draws that follow one another in each of 16 x 16 squares.
+    let mut cells = Array::<i64, 1>::new(64);
+    let mut pairs = Array::<i64, 1>::new(256);
+    let mut m1 = 0.0;
+    let mut m2 = 0.0;
+    let mut last = 0.5;
+    for i in 0..n {
+        let u = r.uniform();
+        if u < 0.0 || u >= 1.0 { return 1; }
+        cells[(u * 64.0) as isize] += 1;
+        pairs[16 * ((last * 16.0) as isize) + (u * 16.0) as isize] += 1;
+        m1 += u;
+        m2 += u * u;
+        last = u;
+    }
+    let nf = n as f64;
+    if abs(m1 / nf - 0.5) > 5.0 * sqrt(1.0 / 12.0 / nf) { return 2; }
+    if abs(m2 / nf - 1.0 / 3.0) > 5.0 * sqrt(4.0 / 45.0 / nf) { return 3; }
+    if !even(cells) { return 4; }
+    if !even(pairs) { return 5; }
+
+    // Each of the 64 bits is set half of the time.
+    let mut bits = Array::<i64, 1>::new(64);
+    for i in 0..20000 {
+        let x = r.next_u64();
+        for b in 0..64 { if ((x >> (b as u64)) & 1u64) == 1u64 { bits[b] += 1; } }
+    }
+    for c in bits { if abs(c - 10000) > 354 { return 6; } }
+
+    // Normal: the first four moments, and how many are beyond 1, 2 and 3.
+    let mut s1 = 0.0; let mut s2 = 0.0; let mut s3 = 0.0; let mut s4 = 0.0;
+    let mut out = [0, 0, 0];
+    for i in 0..n {
+        let x = r.normal();
+        s1 += x; s2 += x * x; s3 += x * x * x; s4 += x * x * x * x;
+        for k in 0..3 { if abs(x) > (k + 1) as f64 { out[k] += 1; } }
+    }
+    let e = 5.0 / sqrt(nf);
+    if abs(s1 / nf) > e { return 10; }
+    if abs(s2 / nf - 1.0) > e * sqrt(2.0) { return 11; }
+    if abs(s3 / nf) > e * sqrt(15.0) { return 12; }
+    if abs(s4 / nf - 3.0) > e * sqrt(96.0) { return 13; }
+    let beyond = [0.31731050786291415, 0.04550026389635842, 0.0026997960632601866];
+    for k in 0..3 {
+        let p = beyond[k];
+        if abs(out[k] as f64 / nf - p) > e * sqrt(p * (1.0 - p)) { return 14; }
+    }
+
+    // Exponential: mean, variance, and the part beyond 1 and beyond 3.
+    let mut e1 = 0.0; let mut e2 = 0.0;
+    let mut far = [0, 0];
+    for i in 0..n {
+        let x = r.exponential();
+        if !(x >= 0.0) { return 20; }
+        e1 += x; e2 += x * x;
+        if x > 1.0 { far[0] += 1; }
+        if x > 3.0 { far[1] += 1; }
+    }
+    if abs(e1 / nf - 1.0) > e { return 21; }
+    if abs(e2 / nf - 2.0) > e * sqrt(20.0) { return 22; }
+    let p1 = exp(-1.0);
+    let p3 = exp(-3.0);
+    if abs(far[0] as f64 / nf - p1) > e * sqrt(p1 * (1.0 - p1)) { return 23; }
+    if abs(far[1] as f64 / nf - p3) > e * sqrt(p3 * (1.0 - p3)) { return 24; }
+
+    // Integers below n, as likely one as another.
+    for k in 1..20 {
+        let mut c = Array::<i64, 1>::new(k);
+        for i in 0..2000 * k { c[r.below(k)] += 1; }
+        if k > 1 && !even(c) { return 30; }
+        if k == 1 && c[0] != 2000 { return 31; }
+    }
+
+    // Each of the 24 orders of four elements.
+    let mut orders = Array::<i64, 1>::new(256);
+    for i in 0..48000 {
+        let mut p = Array::<isize, 1>::new(4);
+        for j in 0..4 { p[j] = j; }
+        r.shuffle(p);
+        if p[0] + p[1] + p[2] + p[3] != 6 { return 40; }
+        orders[64 * p[0] + 16 * p[1] + 4 * p[2] + p[3]] += 1;
+    }
+    let mut seen = Array::<i64, 1>::new(24);
+    let mut k = 0;
+    for c in orders { if c != 0 { if k == 24 { return 41; } seen[k] = c; k += 1; } }
+    if k != 24 || !even(seen) { return 42; }
+
+    // The first draw of each stream is uniform too, and two streams that
+    // follow one another are not tied.
+    let root = random::Rng::seeded(5u64);
+    let mut first = Array::<i64, 1>::new(64);
+    let mut tied = 0.0;
+    for i in 0..n {
+        let mut a = root.stream(i);
+        let mut b = root.stream(i + 1);
+        let u = a.uniform();
+        first[(u * 64.0) as isize] += 1;
+        tied += (u - 0.5) * (b.uniform() - 0.5);
+    }
+    if !even(first) { return 50; }
+    if abs(tied / nf) > e / 12.0 { return 51; }
+
+    // Arrays: the laws, every element drawn, `f32` below 1, an empty array.
+    let mut f = Array::<f32, 2>::new(300, 100);
+    r.fill_uniform(f);
+    for j in 0..100, i in 0..300 { if !(f[i, j] >= 0.0f32 && f[i, j] < 1.0f32) { return 60; } }
+    if abs(sum(f) as f64 / 30000.0 - 0.5) > 5.0 * sqrt(1.0 / 12.0 / 30000.0) { return 61; }
+    let mut g = Array::<f32, 3>::new(20, 30, 50);
+    r.fill_normal(g);
+    if count(g == 0.0f32) != 0 || abs(sum(g) as f64 / 30000.0) > 5.0 / sqrt(30000.0) { return 62; }
+    let mut h = Array::<f64, 2>::new(5, 5);
+    r.fill_normal(h[1..4, 1..4]);
+    if count(h != 0.0) != 9 || sum(h[0, ..]) != 0.0 || sum(h[.., 4]) != 0.0 { return 63; }
+    let mut none = Array::<f64, 1>::new(0);
+    let before = random::state(&r);
+    r.fill_uniform(none);
+    r.shuffle(none);
+    let after = random::state(&r);
+    for i in 0..4 { if before[i] != after[i] { return 64; } }
+    return 0;
+}

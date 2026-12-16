@@ -993,14 +993,20 @@ pub concept Float<T> requires Copy<T>, Zero<T>, One<T> {
     fn operator==(a: T, b: T) -> bool;
     fn float_sqrt(x: T) -> T;
     fn float_neg(x: T) -> T;
+    fn float_from(x: f64) -> T;
+    fn float_to(x: T) -> f64;
 }
 impl Float<f64> for f64 {
     [[pure]] fn float_sqrt(x: f64) -> f64 { return sqrt(x); }
     [[pure]] fn float_neg(x: f64) -> f64 { return -x; }
+    [[pure]] fn float_from(x: f64) -> f64 { return x; }
+    [[pure]] fn float_to(x: f64) -> f64 { return x; }
 }
 impl Float<f32> for f32 {
     [[pure]] fn float_sqrt(x: f32) -> f32 { return sqrt(x); }
     [[pure]] fn float_neg(x: f32) -> f32 { return -x; }
+    [[pure]] fn float_from(x: f64) -> f32 { return x as f32; }
+    [[pure]] fn float_to(x: f32) -> f64 { return x as f64; }
 }
 
 /// A complex number, `complex<f32>` or `complex<f64>`: its real and

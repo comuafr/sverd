@@ -1,0 +1,173 @@
+// Random numbers (plan §11): the generator xoshiro256** of Blackman and
+// Vigna, seeded by splitmix64, and what is drawn from it. The same seed
+// gives the same values on every machine, and on any number of threads
+// when each iteration draws from its own `stream`.
+//
+// This is for simulations, not for secrets: the values that follow can be
+// computed from a few of them.
+module random;
+
+/// A generator of random numbers: its state, which each draw changes. It
+/// is copied as a number is: a copy draws the same values again.
+pub struct Rng { s0: u64, s1: u64, s2: u64, s3: u64 }
+
+// The increment of splitmix64, the odd number nearest to 2^64 / phi.
+const GOLDEN: u64 = 0x9e3779b97f4a7c15u64;
+
+[[pure]] fn rotl(x: u64, k: u64) -> u64 { return (x << k) | (x >> (64u64 - k)); }
+
+// The output function of splitmix64: two different numbers never have the
+// same image.
+[[pure]] fn scramble(x: u64) -> u64 {
+    let mut z = x;
+    z = (z ^ (z >> 30u64)) * 0xbf58476d1ce4e5b9u64;
+    z = (z ^ (z >> 27u64)) * 0x94d049bb133111ebu64;
+    return z ^ (z >> 31u64);
+}
+
+impl Rng {
+    /// The generator of a seed: any number, 0 too.
+    /// - `seed`: What the values depend on.
+    pub fn seeded(seed: u64) -> Rng {
+        return Rng {
+            s0: scramble(seed + GOLDEN),
+            s1: scramble(seed + 2u64 * GOLDEN),
+            s2: scramble(seed + 3u64 * GOLDEN),
+            s3: scramble(seed + 4u64 * GOLDEN),
+        };
+    }
+    /// The generator in a state that `state` gave, to go on with a
+    /// computation. A panic when the four numbers are 0, which is not one.
+    /// - `s`: The state.
+    pub fn from_state(s: [4]u64) -> Rng {
+        if (s[0] | s[1] | s[2] | s[3]) == 0u64 { panic("random: the state of a generator is not zero"); }
+        return Rng { s0: s[0], s1: s[1], s2: s[2], s3: s[3] };
+    }
+}
+
+/// The state of the generator, to be saved: see `Rng::from_state`.
+pub fn state(r: &Rng) -> [4]u64 { return [r.s0, r.s1, r.s2, r.s3]; }
+
+/// The next 64 random bits.
+pub fn next_u64(r: &mut Rng) -> u64 {
+    let drawn = rotl(r.s1 * 5u64, 7u64) * 9u64;
+    let t = r.s1 << 17u64;
+    r.s2 ^= r.s0;
+    r.s3 ^= r.s1;
+    r.s1 ^= r.s2;
+    r.s0 ^= r.s3;
+    r.s2 ^= t;
+    r.s3 = rotl(r.s3, 45u64);
+    return drawn;
+}
+
+/// The generator moved as 2^128 draws would: what it draws then does not
+/// meet what a copy made before draws.
+pub fn jump(r: &mut Rng) {
+    let bits = [0x180ec6d33cfd0abau64, 0xd5a61266f0c9392cu64, 0xa9582618e03fc9aau64, 0x39abdc4529b1661cu64];
+    let mut t = Rng { s0: 0, s1: 0, s2: 0, s3: 0 };
+    for i in 0..4 {
+        for b in 0..64 {
+            if ((bits[i] >> (b as u64)) & 1u64) != 0u64 {
+                t.s0 ^= r.s0;
+                t.s1 ^= r.s1;
+                t.s2 ^= r.s2;
+                t.s3 ^= r.s3;
+            }
+            next_u64(r);
+        }
+    }
+    *r = t;
+}
+
+/// The generator number `k` made from `r`, which does not change: one for
+/// each iteration of a `parallel for`, whose result then does not depend
+/// on the threads. It costs the same for any `k`. Two of them are in states
+/// taken at random among 2^256, so that they do not meet in practice; `jump`
+/// gives generators that cannot.
+/// - `k`: The number of the stream.
+pub fn stream(r: &Rng, k: isize) -> Rng {
+    // A different `k` gives a different seed, for `scramble` is one to one.
+    let from = scramble(r.s0 ^ rotl(r.s1, 16u64) ^ rotl(r.s2, 32u64) ^ rotl(r.s3, 48u64));
+    return Rng::seeded(from ^ scramble(k as u64 + GOLDEN));
+}
+
+/// A number of [0, 1[, uniformly: one of the 2^53 multiples of 2^-53.
+pub fn uniform(r: &mut Rng) -> f64 {
+    return (next_u64(r) >> 11u64) as f64 * (1.0 / 9007199254740992.0);
+}
+
+/// An integer of 0 to `n - 1`, each as likely as another. A panic when `n`
+/// is not positive.
+/// - `n`: How many values there are.
+pub fn below(r: &mut Rng, n: isize) -> isize {
+    if n <= 0 { panic("random: below takes a positive number"); }
+    // The first 2^64 mod n values are left out: what remains is a multiple
+    // of n.
+    let m = n as u64;
+    let least = (0u64 - m) % m;
+    let mut x = next_u64(r);
+    while x < least { x = next_u64(r); }
+    return (x % m) as isize;
+}
+
+/// A number of the normal law of mean 0 and of standard deviation 1.
+pub fn normal(r: &mut Rng) -> f64 {
+    // Box and Muller. 1 - u is of ]0, 1]: it has a logarithm.
+    let u = 1.0 - uniform(r);
+    let v = uniform(r);
+    return sqrt(-2.0 * log(u)) * cos(6.283185307179586 * v);
+}
+
+/// A number of the exponential law of mean 1.
+pub fn exponential(r: &mut Rng) -> f64 { return -log(1.0 - uniform(r)); }
+
+// The elements of an array that follow one another, whatever its rank.
+fn flat<T, R: isize>(a: View<mut T, R>) -> View<mut T, 1> where T: Copy {
+    unsafe { return View::<mut T, 1>::from_raw(a.as_mut_ptr(), a.len()); }
+}
+
+/// Every element of `a` drawn by `uniform`, the first index fastest. An
+/// `f32` is one of the 2^24 multiples of 2^-24: it is never 1.
+/// - `a`: The array or the block to fill.
+pub fn fill_uniform<T, R: isize>(r: &mut Rng, a: View<mut T, R>) where T: Float {
+    if !is_contiguous(a) {
+        let mut whole = Array::<T, R>::like(a);
+        fill_uniform(r, whole.view_mut());
+        a = whole;
+        return;
+    }
+    let v = flat(a);
+    if sizeof(T) == 4 {
+        for i in 0..v.len() { v[i] = T::float_from((next_u64(r) >> 40u64) as f64 * (1.0 / 16777216.0)); }
+    } else {
+        for i in 0..v.len() { v[i] = T::float_from(uniform(r)); }
+    }
+}
+
+/// Every element of `a` drawn by `normal`, the first index fastest.
+/// - `a`: The array or the block to fill.
+pub fn fill_normal<T, R: isize>(r: &mut Rng, a: View<mut T, R>) where T: Float {
+    if !is_contiguous(a) {
+        let mut whole = Array::<T, R>::like(a);
+        fill_normal(r, whole.view_mut());
+        a = whole;
+        return;
+    }
+    let v = flat(a);
+    for i in 0..v.len() { v[i] = T::float_from(normal(r)); }
+}
+
+/// The elements of `a` put in an order drawn at random, each as likely as
+/// another.
+/// - `a`: The elements.
+pub fn shuffle<T>(r: &mut Rng, a: View<mut T, 1, Strided>) where T: Copy {
+    let mut left = a.len();
+    while left > 1 {
+        let j = below(r, left);
+        left -= 1;
+        let t = a[left];
+        a[left] = a[j];
+        a[j] = t;
+    }
+}

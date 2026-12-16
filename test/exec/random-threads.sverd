@@ -1,0 +1,35 @@
+// One stream for each iteration: the same values on any number of threads.
+// RUN: %sverdc -O2 %s -o %t.seq && %t.seq > %t.out
+// RUN: %sverdc -O2 -fthreads %s -o %t.par
+// RUN: env OMP_NUM_THREADS=1 %t.par | diff %t.out -
+// RUN: env OMP_NUM_THREADS=3 %t.par | diff %t.out -
+// RUN: env OMP_NUM_THREADS=8 %t.par | diff %t.out -
+// RUN: %FileCheck %s < %t.out
+// CHECK: pi is near: true
+// CHECK-NEXT: different: true
+import random;
+
+fn main() -> i32 {
+  let root = random::Rng::seeded(11u64);
+  let n = 2000;
+  let mut hits = Array::<i64, 1>::new(n);
+  let mut xs = Array::<f64, 1>::new(n);
+  let mut all: i64 = 0;
+  parallel reduce(+: all) for k in 0..n {
+    let mut r = root.stream(k);
+    let mut h: i64 = 0;
+    for i in 0..100 {
+      let x = r.uniform();
+      let y = r.uniform();
+      if x * x + y * y < 1.0 { h += 1; }
+    }
+    hits[k] = h;
+    xs[k] = r.normal();
+    all += h;
+  }
+  println($"pi is near: {abs(4.0 * all as f64 / (100 * n) as f64 - 3.141592653589793) < 0.02}");
+  println($"different: {xs[0] != xs[1]}");
+  println($"{all} {sum(hits)}");
+  for i in 0..n { println($"{hits[i]} {xs[i]}"); }
+  return 0;
+}

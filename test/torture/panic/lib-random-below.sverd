@@ -1,0 +1,4 @@
+// `below` takes a positive number.
+import random;
+fn main() -> i32 { let mut r = random::Rng::seeded(1u64); return r.below(0) as i32; }
+// panic: random: below takes a positive number

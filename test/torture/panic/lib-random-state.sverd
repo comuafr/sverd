@@ -1,0 +1,4 @@
+// Four zeros are not a state: the generator would only draw zeros.
+import random;
+fn main() -> i32 { let r = random::Rng::from_state([0u64, 0u64, 0u64, 0u64]); return 0; }
+// panic: random: the state of a generator is not zero
