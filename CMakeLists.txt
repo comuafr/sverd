@@ -88,6 +88,13 @@ endif()
 add_executable(sverdc tools/sverdc/main.cpp)
 target_link_libraries(sverdc PRIVATE sverd)
 
+# The language server of the editors (plan §9, M9).
+add_executable(sverd-lsp tools/sverd-lsp/main.cpp)
+target_link_libraries(sverd-lsp PRIVATE sverd)
+if(NOT LLVM_LINK_LLVM_DYLIB)
+  target_link_libraries(sverd-lsp PRIVATE LLVMSupportLSP)
+endif()
+
 # The runtime linked into compiled programs. sverdc looks for it next to
 # itself.
 add_library(sverd_rt STATIC runtime/sverd_rt.c runtime/sverd_io.c)
@@ -107,6 +114,7 @@ add_custom_target(sverd_std ALL
   DEPENDS ${SVERD_STD_SOURCES}
   COMMENT "Copying the modules of the library")
 add_dependencies(sverdc sverd_std)
+add_dependencies(sverd-lsp sverd_std)
 
 # Tests: lit + FileCheck from the same LLVM.
 find_program(SVERD_LIT NAMES lit-${SVERD_LLVM_VERSION} llvm-lit lit

@@ -1,6 +1,6 @@
 # Sverd dans les éditeurs
 
-Coloration syntaxique et indentation (M9 du plan). Le serveur de langage (erreurs à la frappe, navigation, autocomplétion) viendra ensuite. Dans les commandes, `<sverd>` est le chemin de ce dépôt.
+Coloration syntaxique et indentation (M9 du plan). Le serveur de langage, `build/sverd-lsp`, donne déjà les erreurs de `sverdc` à un client LSP (`-I <répertoire>` comme `sverdc`) ; aucun éditeur n'est encore configuré ici pour le lancer. La navigation et l'autocomplétion viendront ensuite. Dans les commandes, `<sverd>` est le chemin de ce dépôt.
 
 ## Vim
 

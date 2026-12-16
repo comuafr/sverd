@@ -1,0 +1,47 @@
+// The errors of sverdc in an editor: on opening, after a change, nothing
+// once the program is right, and cleared on closing. The file is not on
+// disk: what is checked is the text the editor sends.
+// RUN: sed -e 's#DIR#%S#g' %s | %sverd-lsp --lit-test | %FileCheck %s --strict-whitespace
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":1,"rootUri":null,"capabilities":{}}}
+// CHECK: "id": 0
+// CHECK: "change": 1
+// CHECK: "name": "sverd-lsp"
+// -----
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://DIR/a.sverd","languageId":"sverd","version":1,"text":"fn main() -> i32 {\n  let s = \"é😀\"; let t = total;\n  return 0;\n}\n"}}}
+// An unknown name, its range in UTF-16 units: `é` is one, the emoji two.
+// CHECK: "method": "textDocument/publishDiagnostics"
+// CHECK: "message": "{{.*}}total
+// CHECK: "character": 30
+// CHECK: "line": 1
+// CHECK: "character": 25
+// CHECK: "line": 1
+// CHECK: "severity": 1
+// CHECK: "source": "sverd"
+// CHECK: "uri": "file://{{.*}}/a.sverd"
+// CHECK: "version": 1
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://DIR/a.sverd","version":2},"contentChanges":[{"text":"fn main() -> i32 { return 0; }\n"}]}}
+// CHECK: "diagnostics": []
+// CHECK: "version": 2
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://DIR/a.sverd","version":3},"contentChanges":[{"text":"fn main() -> i32 { let a = Array::<f64, 1>::new(3); let b = a; return a.len() as i32; }\n"}]}}
+// The moves are checked too.
+// CHECK: "message": "{{.*}}'a'{{.*}}moved
+// CHECK: "relatedInformation"
+// CHECK: "version": 3
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://DIR/a.sverd","version":4},"contentChanges":[{"text":"fn main() -> i32 { return (; "}]}}
+// A program half written.
+// CHECK: "message": "expected an expression, found ';'"
+// CHECK: "version": 4
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://DIR/a.sverd"}}}
+// CHECK: "diagnostics": []
+// -----
+{"jsonrpc":"2.0","id":1,"method":"shutdown"}
+// CHECK: "id": 1
+// CHECK: "result": null
+// -----
+{"jsonrpc":"2.0","method":"exit"}

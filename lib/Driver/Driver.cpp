@@ -2,6 +2,7 @@
 #include "sverd/AST/ASTContext.h"
 #include "sverd/CodeGen/CodeGen.h"
 #include "sverd/Driver/CImport.h"
+#include "sverd/Driver/Check.h"
 #include "sverd/HIR/HIR.h"
 #include "sverd/Lex/Lexer.h"
 #include "sverd/Lower/ASTToHIR.h"
@@ -82,6 +83,8 @@ struct Options {
   /// `-l`, `-L` and the objects and archives named on the command line:
   /// given to the linker after the objects of the program, in this order.
   std::vector<std::string> LinkArgs;
+  /// The texts of the files open in an editor (checkFile), by real path.
+  const std::map<std::string, std::string> *Open = nullptr;
   LowerOptions Lower;
   CodeGenOptions CG;
 };
@@ -555,6 +558,19 @@ std::string realPath(StringRef Path) {
   return std::string(Real);
 }
 
+/// The text of a source file: that of the editor when it is open there.
+llvm::ErrorOr<std::string> readSource(StringRef Path, const Options &O) {
+  if (O.Open) {
+    auto It = O.Open->find(realPath(Path));
+    if (It != O.Open->end())
+      return It->second;
+  }
+  auto Buffer = llvm::MemoryBuffer::getFile(Path, /*IsText=*/true);
+  if (!Buffer)
+    return Buffer.getError();
+  return (*Buffer)->getBuffer().str();
+}
+
 /// Reads the modules \p M imports, and those they import (plan §3.14): a
 /// module `foo` is the file `foo.sverd`, next to the file that imports it
 /// or in a directory given with `-I`. Their declarations join the unit.
@@ -672,13 +688,13 @@ public:
       }
       if (Known)
         continue;
-      auto Buffer = llvm::MemoryBuffer::getFile(Found, /*IsText=*/true);
-      if (!Buffer) {
+      auto Text = readSource(Found, O);
+      if (!Text) {
         Diags.error(I.Loc, "cannot read '" + Found +
-                               "': " + Buffer.getError().message());
+                               "': " + Text.getError().message());
         continue;
       }
-      uint32_t Base = SM.addFile(Found, (*Buffer)->getBuffer().str());
+      uint32_t Base = SM.addFile(Found, *Text);
       UnitMark Mark(TU);
       StringRef Saved = TU.ModuleName;
       TU.ModuleName = Ctx.intern(defaultModuleName(Found));
@@ -1077,6 +1093,24 @@ bool writeInterface(const TranslationUnit &TU, const ModuleInfo *Root,
   return true;
 }
 
+/// Reads the prelude and the main file into \p TU; returns its module.
+ModuleInfo *parseMainFile(SourceManager &SM, DiagnosticEngine &Diags,
+                          ASTContext &Ctx, TranslationUnit &TU, bool Prelude) {
+  if (Prelude) {
+    SM.setPrelude(PreludeSource);
+    Lexer PreludeLex(SM, Diags, Lexer::PreludeTag());
+    Parser(PreludeLex, Ctx, Diags).parseItems(TU);
+  }
+  UnitMark Mark(TU);
+  Lexer Lex(SM, Diags);
+  Parser P(Lex, Ctx, Diags);
+  P.parseInto(TU);
+  auto *Root = Ctx.make<ModuleInfo>();
+  Root->Name = TU.ModuleName;
+  Mark.tag(TU, Root);
+  return Root;
+}
+
 /// Compiles one file: the whole program with the modules it imports read
 /// from their sources, or one module when they are read from interfaces.
 int compile(Options O, const char *Argv0) {
@@ -1096,18 +1130,7 @@ int compile(Options O, const char *Argv0) {
   std::string ModuleName = defaultModuleName(O.Input);
   TranslationUnit TU;
   TU.ModuleName = ModuleName;
-  if (O.Prelude) {
-    SM.setPrelude(PreludeSource);
-    Lexer PreludeLex(SM, Diags, Lexer::PreludeTag());
-    Parser(PreludeLex, Ctx, Diags).parseItems(TU);
-  }
-  UnitMark Mark(TU);
-  Lexer Lex(SM, Diags);
-  Parser P(Lex, Ctx, Diags);
-  P.parseInto(TU);
-  auto *Root = Ctx.make<ModuleInfo>();
-  Root->Name = TU.ModuleName;
-  Mark.tag(TU, Root);
+  ModuleInfo *Root = parseMainFile(SM, Diags, Ctx, TU, O.Prelude);
 
   if (O.Act == Action::EmitAST && !O.Verify) {
     if (Diags.hasErrors())
@@ -1580,6 +1603,48 @@ public:
 };
 
 } // namespace
+
+bool sverd::checkFile(
+    const CheckRequest &R, const char *Argv0, std::string &Error,
+    llvm::function_ref<void(const DiagnosticEngine &,
+                            const std::vector<CheckedImport> &)>
+        Done) {
+  Options O;
+  O.Input = R.Path;
+  O.ImportDirs = R.ImportDirs;
+  O.StdDir = findStdDir(Argv0);
+  O.Open = &R.Open;
+  auto Text = readSource(O.Input, O);
+  if (!Text) {
+    Error = Text.getError().message();
+    return false;
+  }
+  SourceManager SM(O.Input, *Text);
+  DiagnosticEngine Diags(SM, llvm::nulls());
+  Diags.setQuiet(true);
+  ASTContext Ctx;
+  std::string ModuleName = defaultModuleName(O.Input);
+  TranslationUnit TU;
+  TU.ModuleName = ModuleName;
+  ModuleInfo *Root = parseMainFile(SM, Diags, Ctx, TU, O.Prelude);
+  ModuleLoader(SM, Diags, Ctx, TU, O).load(Root, O.Input);
+  // The phases of compile(): it lives until the instances are made.
+  std::optional<Sema> S;
+  if (!Diags.hasErrors()) {
+    S.emplace(Ctx, Diags);
+    S->check(TU);
+  }
+  if (!Diags.hasErrors()) {
+    hir::Module HIR = lowerToHIR(TU, Ctx, O.Lower);
+    if (monomorphize(HIR, Ctx, Diags) && hir::elaborate(HIR, Ctx, Diags))
+      hir::analyzeEffects(HIR, Diags);
+  }
+  std::vector<CheckedImport> Imports;
+  for (const ModuleInfo::Import &I : Root->Imports)
+    Imports.push_back({I.Loc, I.Name.str()});
+  Done(Diags, Imports);
+  return true;
+}
 
 int sverd::runDriver(int Argc, const char *const *Argv) {
   Options O;

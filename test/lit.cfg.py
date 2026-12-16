@@ -19,6 +19,8 @@ config.test_exec_root = os.path.join(os.path.dirname(sverdc), "test")
 if not os.path.exists(sverdc):
     lit_config.fatal("sverdc not found at %s; build it first" % sverdc)
 
+# Before `%sverdc`, of which nothing is a prefix.
+config.substitutions.append(("%sverd-lsp", os.path.join(os.path.dirname(sverdc), "sverd-lsp")))
 config.substitutions.append(("%sverdc", sverdc))
 config.substitutions.append(("%rt", os.path.join(os.path.dirname(sverdc), "libsverd_rt.a")))
 for tool in ["FileCheck", "not", "opt", "clang"]:

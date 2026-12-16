@@ -1,0 +1,22 @@
+// An error of an imported module is shown at its import, with its place;
+// the text of a module open in the editor replaces the one on disk, and
+// what imports it is checked again when it changes.
+// RUN: sed -e 's#DIR#%S#g' %s | %sverd-lsp --lit-test -I %S/Inputs | %FileCheck %s
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":1,"rootUri":null,"capabilities":{}}}
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://DIR/b.sverd","languageId":"sverd","version":1,"text":"import io;\nimport shapes;\nfn main() -> i32 { return shapes::area(1.0) as i32; }\n"}}}
+// CHECK: "message": "in shapes.sverd:1:47: {{.*}}missing
+// CHECK: "start": {
+// CHECK-NEXT: "character": 0
+// CHECK-NEXT: "line": 1
+// CHECK: "uri": "file://{{.*}}/Inputs/shapes.sverd"
+// CHECK: "message": "the error is here"
+// CHECK: "uri": "file://{{.*}}/b.sverd"
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://DIR/Inputs/shapes.sverd","languageId":"sverd","version":7,"text":"pub fn area(r: f64) -> f64 { return 3.0 * r; }\n"}}}
+// CHECK: "diagnostics": []
+// CHECK: "diagnostics": []
+// -----
+{"jsonrpc":"2.0","id":1,"method":"shutdown"}
+// -----
+{"jsonrpc":"2.0","method":"exit"}

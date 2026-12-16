@@ -25,7 +25,7 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 | M6, Fortran | Terminé. `extern "fortran"` (symbole, arguments par référence, longueurs cachées des chaînes), bibliothèques et objets à lier ; `as_ptr`, `as_mut_ptr`, `stride` : `dgemm` et `dgemv` appelés avec des vues et des sous-blocs (critère du jalon) ; `complex<f32>` et `complex<f64>`, passés à C et à Fortran par valeur ou en résultat (thunk compilé par Clang), `_Complex` importé des headers ; `View::from_raw_strides` (une vue avec son `lda`) ; module `linalg` : BLAS et LAPACK derrière des vues, pour les quatre types d'élément (`gemm`, `solve`, `cholesky`, `lstsq`, `eigh`, `svd`...) |
 | M7, parallélisme | Commencé : `-fthreads` partage un `parallel for` entre les threads du runtime OpenMP, réductions comprises, celles par un opérateur du programme aussi, au-dessus d'un seuil d'itérations qui suit le coût du corps, calculé à l'exécution quand une boucle interne a une longueur qui n'est connue que là ; `-ftile` (expérimental) coupe en tuiles le nid d'un produit de matrices ; *unroll-and-jam* à `-O3`. Reste : MLIR |
 | M8 | À faire |
-| M9, outils d'édition | En cours : coloration syntaxique et indentation pour Vim, Neovim, Emacs et VS Code faites ([`editors/`](editors/README.md)) ; reste le serveur de langage (diagnostics, navigation, autocomplétion) |
+| M9, outils d'édition | En cours : coloration syntaxique et indentation pour Vim, Neovim, Emacs et VS Code faites ([`editors/`](editors/README.md)) ; le serveur de langage `sverd-lsp` donne les erreurs ; restent son branchement dans les éditeurs, la navigation et l'autocomplétion |
 
 ## Exemples
 

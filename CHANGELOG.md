@@ -2555,7 +2555,7 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** : aucun temps mesuré ; les gains attendus par architecture sont des connaissances générales, pas des mesures.
 
-### Tour 159 : M9, coloration syntaxique
+### Tour 159 : M9, coloration syntaxique et erreurs à la frappe
 
 **Demandé** : plus de détails sur D92 ; « oui » aux deux propositions de M9 (serveur dans ce dépôt, en C++ ; Tree-sitter comme grammaire de référence, TextMate pour VS Code, fichier de syntaxe pour Vim), donc commencer par la coloration.
 
@@ -2564,8 +2564,9 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - `editors/tree-sitter-sverd` : grammaire complète du langage. Les 2 829 fichiers `.sverd` du dépôt que `sverdc --emit-ast` lit passent sans erreur, le prélude aussi.
 - `editors/vim`, `editors/emacs`, `editors/vscode` : couleurs et indentation. Dans un conteneur, Emacs 30 et Neovim 0.10 chargent la grammaire et colorent le fichier d'essai ; Vim et Emacs réindentent les six exemples sans déplacer une ligne.
 - `editors/check.py` : mots-clés de `Token.h` présents partout, parseur versionné à jour, couleurs de 22 endroits dans Vim, VS Code (par `vscode-textmate`) et Tree-sitter. Lancé par la CI, et en partie par `test/driver/editors.sverd`.
+- `sverd-lsp` (`tools/sverd-lsp`), première étape du serveur de langage : les erreurs et avertissements de `sverdc`, moves compris, à l'ouverture et à chaque modification ; une erreur d'un module importé est montrée sur son `import` ; un module ouvert dans l'éditeur remplace celui du disque. Tests `test/lsp`, sur des échanges enregistrés. 4 000 programmes abîmés au hasard : aucun plantage de l'analyse.
 
 **Écarts** :
-- Le serveur de langage n'est pas commencé.
+- Serveur : pas encore de branchement dans les éditeurs (extension VS Code, `eglot`, Neovim), ni d'essai avec un vrai éditeur : la commande qui le faisait, avec un Neovim téléchargé, a été refusée par les permissions de la session. Pas de navigation ni d'autocomplétion. Une erreur de syntaxe cache les erreurs de types du fichier.
 - L'extension n'a pas été essayée dans VS Code lui-même, seulement avec le moteur de coloration qu'il utilise. Rien n'est publié (Marketplace, `nvim-treesitter`, MELPA).
 - D92 reste à confirmer : l'auteur a demandé des détails.
