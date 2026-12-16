@@ -111,77 +111,156 @@ pub concept Blas<T> requires Copy<T> {
     type Real;
 
     /// The sum of `conj(x[i]) * y[i]`.
+    /// - `x`: The vector that is conjugated.
+    /// - `y`: The other, of the same length.
     fn dot(x: View<T, 1>, y: View<T, 1>) -> T;
     /// The sum of `x[i] * y[i]`, nothing conjugated.
+    /// - `x`: A vector.
+    /// - `y`: The other, of the same length.
     fn dotu(x: View<T, 1>, y: View<T, 1>) -> T;
     /// The Euclidean norm.
+    /// - `x`: The vector.
     fn nrm2(x: View<T, 1>) -> T::Real;
     /// The sum of the absolute values (of both parts of a complex).
+    /// - `x`: The vector.
     fn asum(x: View<T, 1>) -> T::Real;
     /// The index of the first element of largest absolute value; -1 for
     /// no element.
+    /// - `x`: The vector.
     fn iamax(x: View<T, 1>) -> isize;
     /// `y = alpha * x + y`.
+    /// - `alpha`: What `x` is multiplied by.
+    /// - `x`: The vector that is added.
+    /// - `y`: The vector that is changed, of the same length.
     fn axpy(alpha: T, x: View<T, 1>, y: View<mut T, 1>);
     /// `x = alpha * x`.
+    /// - `alpha`: What `x` is multiplied by.
+    /// - `x`: The vector that is changed.
     fn scal(alpha: T, x: View<mut T, 1>);
 
     /// `y = alpha * op(a) * x + beta * y`.
+    /// - `t`: What `op` is: nothing, the transpose or the adjoint.
+    /// - `alpha`: What the product is multiplied by.
+    /// - `a`: The matrix.
+    /// - `x`: A vector, as long as `op(a)` has columns.
+    /// - `beta`: What `y` is multiplied by first.
+    /// - `y`: The result, as long as `op(a)` has rows.
     fn gemv(t: Trans, alpha: T, a: View<T, 2>, x: View<T, 1>, beta: T, y: View<mut T, 1>);
     /// `a = alpha * x * transpose(y) + a`.
+    /// - `alpha`: What the product is multiplied by.
+    /// - `x`: The column, as long as `a` has rows.
+    /// - `y`: The row, as long as `a` has columns.
+    /// - `a`: The matrix that is changed.
     fn ger(alpha: T, x: View<T, 1>, y: View<T, 1>, a: View<mut T, 2>);
     /// `a = alpha * x * adjoint(y) + a`.
+    /// - `alpha`: What the product is multiplied by.
+    /// - `x`: The column, as long as `a` has rows.
+    /// - `y`: The row, as long as `a` has columns; it is conjugated.
+    /// - `a`: The matrix that is changed.
     fn gerc(alpha: T, x: View<T, 1>, y: View<T, 1>, a: View<mut T, 2>);
     /// Solves `op(a) * x = b` for a triangular `a`; `x` holds `b`, then
     /// the solution.
+    /// - `u`: Which triangle of `a` is read.
+    /// - `t`: What `op` is: nothing, the transpose or the adjoint.
+    /// - `d`: Whether the diagonal of `a` is read or taken for ones.
+    /// - `a`: The triangular matrix, square.
+    /// - `x`: The right-hand side, then the solution.
     fn trsv(u: Uplo, t: Trans, d: Diag, a: View<T, 2>, x: View<mut T, 1>);
 
     /// `c = alpha * op(a) * op(b) + beta * c`.
+    /// - `ta`: What `op(a)` is: `a`, its transpose or its adjoint.
+    /// - `tb`: What `op(b)` is: `b`, its transpose or its adjoint.
+    /// - `alpha`: What the product is multiplied by.
+    /// - `a`: The left matrix.
+    /// - `b`: The right matrix: `op(b)` has as many rows as `op(a)` has
+    ///   columns.
+    /// - `beta`: What `c` is multiplied by first.
+    /// - `c`: The result: the rows of `op(a)`, the columns of `op(b)`.
     fn gemm(ta: Trans, tb: Trans, alpha: T, a: View<T, 2>, b: View<T, 2>, beta: T, c: View<mut T, 2>);
     /// Solves `op(a) * X = alpha * b`, or `X * op(a) = alpha * b`, for a
     /// triangular `a`; `b` holds the solution.
+    /// - `s`: The side of `X` that `op(a)` is on.
+    /// - `u`: Which triangle of `a` is read.
+    /// - `t`: What `op` is: nothing, the transpose or the adjoint.
+    /// - `d`: Whether the diagonal of `a` is read or taken for ones.
+    /// - `alpha`: What `b` is multiplied by first.
+    /// - `a`: The triangular matrix, square.
+    /// - `b`: The right-hand sides, then the solution.
     fn trsm(s: Side, u: Uplo, t: Trans, d: Diag, alpha: T, a: View<T, 2>, b: View<mut T, 2>);
 
     /// `a = P * L * U` in place, with the rows exchanged in `piv` (one for
     /// each row or column, whichever are fewer). `Singular`: the
     /// factorization is there, but `U` has a zero on its diagonal.
+    /// - `a`: The matrix, then `L` (its diagonal of ones left out) and `U`.
+    /// - `piv`: The pivots, as long as the smaller extent of `a`.
     fn lu(a: View<mut T, 2>, piv: View<mut i32, 1>) -> Result<Unit, LinalgError>;
     /// Solves `op(A) * X = b` from the `lu` of `A`; `b` holds the solution.
+    /// - `t`: What `op` is: nothing, the transpose or the adjoint.
+    /// - `lu`: What `lu` left in the matrix, square.
+    /// - `piv`: The pivots `lu` gave.
+    /// - `b`: The right-hand sides, one per column, then the solution.
     fn lu_solve(t: Trans, lu: View<T, 2>, piv: View<i32, 1>, b: View<mut T, 2>);
     /// Solves `a * X = b`; `a` holds its factorization, `b` the solution.
+    /// - `a`: The matrix, square; it is overwritten.
+    /// - `b`: The right-hand sides, one per column, then the solution.
     fn solve(a: View<mut T, 2>, b: View<mut T, 2>) -> Result<Unit, LinalgError>;
     /// Solves `a * x = b` for one right-hand side.
+    /// - `a`: The matrix, square; it is overwritten.
+    /// - `b`: The right-hand side, then the solution.
     fn solve_vec(a: View<mut T, 2>, b: View<mut T, 1>) -> Result<Unit, LinalgError>;
     /// The inverse, in place.
+    /// - `a`: The matrix, square, then its inverse.
     fn inverse(a: View<mut T, 2>) -> Result<Unit, LinalgError>;
     /// The Cholesky factor of a symmetric (Hermitian) positive definite
     /// matrix, in the triangle `u` of `a`; the other triangle is left.
+    /// - `u`: The triangle that is read, and that gets the factor.
+    /// - `a`: The matrix, square, then its factor.
     fn cholesky(u: Uplo, a: View<mut T, 2>) -> Result<Unit, LinalgError>;
     /// Solves `A * X = b` from the `cholesky` of `A`.
+    /// - `u`: The triangle given to `cholesky`.
+    /// - `l`: What `cholesky` left in the matrix.
+    /// - `b`: The right-hand sides, one per column, then the solution.
     fn cholesky_solve(u: Uplo, l: View<T, 2>, b: View<mut T, 2>);
     /// The `X` that makes `a * X - b` smallest, for an `a` of full rank
     /// with more rows than columns; the one of smallest norm that solves
     /// `a * X = b` with fewer. `b` has as many rows as the larger extent of
     /// `a`, and holds `X` in its first rows. `a` is overwritten.
+    /// - `a`: The matrix; it is overwritten.
+    /// - `b`: The right-hand sides, one per column, then the solution in the
+    ///   first rows.
     fn lstsq(a: View<mut T, 2>, b: View<mut T, 2>) -> Result<Unit, LinalgError>;
     /// The eigenvalues of a symmetric (Hermitian) matrix, ascending in
     /// `w`; with `vectors`, the eigenvectors in the columns of `a`, which
     /// is overwritten either way.
+    /// - `u`: The triangle of `a` that is read.
+    /// - `vectors`: Whether the eigenvectors are computed.
+    /// - `a`: The matrix, square, then the eigenvectors.
+    /// - `w`: The eigenvalues, as many as `a` has rows.
     fn eigh(u: Uplo, vectors: bool, a: View<mut T, 2>, w: View<mut T::Real, 1>) -> Result<Unit, LinalgError>;
     /// The singular values, descending in `s`. `a` is overwritten.
+    /// - `a`: The matrix; it is overwritten.
+    /// - `s`: The singular values, as many as the smaller extent of `a`.
     fn singular_values(a: View<mut T, 2>, s: View<mut T::Real, 1>) -> Result<Unit, LinalgError>;
     /// `a = u * diag(s) * vt`, with `k`, the smaller extent of `a`, values
     /// in `s`, columns in `u` and rows in `vt`. `a` is overwritten.
+    /// - `a`: The matrix, `m` by `n`; it is overwritten.
+    /// - `s`: The `k` singular values, descending.
+    /// - `u`: The left vectors, `m` by `k`.
+    /// - `vt`: The right vectors, conjugated, `k` by `n`.
     fn svd(a: View<mut T, 2>, s: View<mut T::Real, 1>, u: View<mut T, 2>, vt: View<mut T, 2>) -> Result<Unit, LinalgError>;
 }
 
 /// `a * b`, in a new matrix.
+/// - `a`: The left matrix.
+/// - `b`: The right one, with as many rows as `a` has columns.
 pub fn matmul<T>(a: View<T, 2>, b: View<T, 2>) -> Array<T, 2> where T: Blas, T: Zero, T: One {
     let mut c = Array::<T, 2>::new(a.extent(0), b.extent(1));
     gemm(Trans::None, Trans::None, T::one(), a, b, T::zero(), c.view_mut());
     return c;
 }
 /// `a * x`, in a new vector.
+/// - `a`: The matrix.
+/// - `x`: The vector, as long as `a` has columns.
 pub fn matvec<T>(a: View<T, 2>, x: View<T, 1>) -> Array<T, 1> where T: Blas, T: Zero, T: One {
     let mut y = Array::<T, 1>::new(a.extent(0));
     gemv(Trans::None, T::one(), a, x, T::zero(), y.view_mut());

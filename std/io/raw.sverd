@@ -37,6 +37,8 @@ fn drop(f: &mut Fd) {
 
 /// Opens a file. `flags` is made of `READ`, `WRITE`, `CREATE`,
 /// `TRUNCATE`, `APPEND` and `EXCLUSIVE`, joined by `|`.
+/// - `path`: The path of the file.
+/// - `flags`: How it is opened, as `WRITE | CREATE | TRUNCATE`.
 pub fn open(path: str, flags: i32) -> Result<Fd, IoError> {
     let b = path.bytes();
     let mut r: i32 = 0;
@@ -55,6 +57,7 @@ pub fn stderr() -> Fd { return Fd { fd: 2i32, owned: false }; }
 /// Reads at most `buf.len()` bytes into `buf`: how many, 0 at the end of
 /// the file. A `View<u8, 1>` is contiguous by its type: a strided view is
 /// another type, which these functions do not take.
+/// - `buf`: Where the bytes go; its length is the most that is read.
 pub fn read(f: &Fd, buf: View<mut u8, 1>) -> Result<isize, IoError> {
     let mut n = 0;
     unsafe { n = sverd_io_read(f.fd, buf.as_mut_ptr(), buf.len()); }
@@ -64,6 +67,7 @@ pub fn read(f: &Fd, buf: View<mut u8, 1>) -> Result<isize, IoError> {
 
 /// Writes at most `buf.len()` bytes of `buf`: how many, which may be
 /// fewer.
+/// - `buf`: What to write.
 pub fn write(f: &Fd, buf: View<u8, 1>) -> Result<isize, IoError> {
     let mut n = 0;
     unsafe { n = sverd_io_write(f.fd, buf.as_ptr(), buf.len()); }
@@ -72,6 +76,7 @@ pub fn write(f: &Fd, buf: View<u8, 1>) -> Result<isize, IoError> {
 }
 
 /// Writes all of `buf`.
+/// - `buf`: What to write.
 pub fn write_all(f: &Fd, buf: View<u8, 1>) -> Result<Unit, IoError> {
     let mut done = 0;
     while done < buf.len() {
@@ -81,6 +86,9 @@ pub fn write_all(f: &Fd, buf: View<u8, 1>) -> Result<Unit, IoError> {
 }
 
 /// Moves the position in the file: where it is then, from the start.
+/// - `offset`: How many bytes to move by; it may be negative.
+/// - `whence`: What the offset counts from: the start, where the file is, its
+///   end.
 pub fn seek(f: &Fd, offset: i64, whence: Whence) -> Result<i64, IoError> {
     let mut w: i32 = 0;
     match whence {

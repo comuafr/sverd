@@ -2646,3 +2646,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Pas essayé ici avec le vrai vim-lsp, dont le code est seulement lu : sa fenêtre d'aide se ferme quand le curseur bouge et ne revient qu'à la virgule suivante ; elle montre une signature à la fois, les autres étant listées dessous.
 - Un seul commit pour les deux demandes : elles partagent la même analyse et les mêmes tests.
 - Rien n'est montré sur un paramètre de type à l'endroit où il est déclaré, ni sur le nom d'un type associé dans un `impl`.
+
+### Tour 166 : documentation des arguments de la bibliothèque
+
+**Demandé** : pousser le commit du tour 165 ; « tu as rajouté la doc des arguments partout ? »
+
+**Fait** :
+- Poussé.
+- Non, aucun argument n'était documenté : le tour 165 n'avait fait que l'affichage. Écrit pour tout le prélude, `io`, `io::raw`, `linalg` (par son générateur) et les fonctions du langage (`languageDoc`).
+- `test/lsp/arguments.sverd` refuse une fonction publique de la bibliothèque dont un argument n'a pas sa ligne.
+
+**Écarts** :
+- Le premier argument d'une fonction libre (ce sur quoi elle porte : la liste de `push`, le fichier de `read`) n'est pas exigé : la phrase de la fonction le dit.
+- Les opérateurs et les fonctions internes n'en ont pas.

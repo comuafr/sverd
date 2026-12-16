@@ -54,6 +54,7 @@ impl<T> List<T> {
         unsafe { return List { p: 0 as usize as *mut T, n: 0, cap: 0 }; }
     }
     /// An empty list with room for `n` values.
+    /// - `n`: How many values it can have before its block moves.
     fn with_capacity(n: isize) -> List<T> {
         let mut l = List::<T>::new();
         reserve(&mut l, n);
@@ -69,6 +70,7 @@ fn is_empty<T>(l: &List<T>) -> bool { return l.n == 0; }
 fn capacity<T>(l: &List<T>) -> isize { return l.cap; }
 
 /// Room for `more` values beyond those the list has.
+/// - `more`: How many values will be added.
 fn reserve<T>([[replaces]] l: &mut List<T>, more: isize) {
     if more < 0 || more > 0x7fffffffffffffff - l.n {
         panic("the size of a list overflows");
@@ -81,6 +83,7 @@ fn reserve<T>([[replaces]] l: &mut List<T>, more: isize) {
 }
 
 /// `v` added at the end.
+/// - `v`: The value, moved into the list.
 fn push<T>([[replaces]] l: &mut List<T>, v: T) {
     if l.n == l.cap { reserve(l, 1); }
     unsafe { l.p.offset(l.n).write(v); }
@@ -95,17 +98,21 @@ fn pop<T>([[replaces]] l: &mut List<T>) -> Option<T> {
 }
 
 /// The value at `i`; a panic when there is none.
+/// - `i`: Its index, from 0.
 fn get<T>(l: &List<T>, i: isize) -> &T {
     if i < 0 || i >= l.n { panic("index out of the range of a list"); }
     unsafe { return &*l.p.offset(i); }
 }
 /// The value at `i`, to be changed in place; a panic when there is none.
+/// - `i`: Its index, from 0.
 fn get_mut<T>(l: &mut List<T>, i: isize) -> &mut T {
     if i < 0 || i >= l.n { panic("index out of the range of a list"); }
     unsafe { return &mut *l.p.offset(i); }
 }
 
 /// The value at `i` replaced by `v`; the one that was there is returned.
+/// - `i`: Its index, from 0.
+/// - `v`: The new value, moved into the list.
 fn set<T>([[replaces]] l: &mut List<T>, i: isize, v: T) -> T {
     if i < 0 || i >= l.n { panic("index out of the range of a list"); }
     unsafe {
@@ -116,6 +123,8 @@ fn set<T>([[replaces]] l: &mut List<T>, i: isize, v: T) -> T {
 }
 
 /// `v` put at `i`, the values from there on moving up.
+/// - `i`: The index it will have, from 0 to the number of values.
+/// - `v`: The value, moved into the list.
 fn insert<T>([[replaces]] l: &mut List<T>, i: isize, v: T) {
     if i < 0 || i > l.n { panic("index out of the range of a list"); }
     if l.n == l.cap { reserve(l, 1); }
@@ -127,6 +136,7 @@ fn insert<T>([[replaces]] l: &mut List<T>, i: isize, v: T) {
 }
 
 /// The value at `i` taken out, the values after it moving down.
+/// - `i`: Its index, from 0; a panic when there is none.
 fn remove<T>([[replaces]] l: &mut List<T>, i: isize) -> T {
     if i < 0 || i >= l.n { panic("index out of the range of a list"); }
     unsafe {
@@ -138,6 +148,7 @@ fn remove<T>([[replaces]] l: &mut List<T>, i: isize) -> T {
 }
 
 /// The values from `n` on destroyed.
+/// - `n`: How many values are kept.
 fn truncate<T>([[replaces]] l: &mut List<T>, n: isize) {
     if n < 0 { panic("index out of the range of a list"); }
     while l.n > n {
@@ -159,6 +170,7 @@ fn view_mut<T>(l: &mut List<T>) -> View<mut T, 1> where T: Copy {
 }
 
 /// The values of `v` added at the end.
+/// - `v`: The values, which are copied.
 fn extend<T>([[replaces]] l: &mut List<T>, v: View<T, 1>) where T: Copy {
     reserve(l, v.len());
     for i in 0..v.len() {
@@ -210,6 +222,7 @@ fn clone<T>(l: &List<T>) -> List<T> where T: Clone {
 
 impl str {
     /// The bytes of `v` as a string, when they are UTF-8.
+    /// - `v`: The bytes, which the string reads without a copy.
     fn from_utf8(v: View<u8, 1>) -> Result<str, Utf8Error> {
         let at = utf8_error_at(v);
         if at >= 0 { return Result::Err(Utf8Error { at: at }); }
@@ -218,6 +231,7 @@ impl str {
 }
 
 /// Whether a character starts at the byte `i` of `s`, or `s` ends there.
+/// - `i`: An index of byte, from 0.
 [[pure]] fn is_char_boundary(s: str, i: isize) -> bool {
     if i < 0 || i > s.v.len() { return false; }
     if i == s.v.len() { return true; }
@@ -226,6 +240,8 @@ impl str {
 
 /// The bytes `a..b` of `s`; a panic when they are not whole characters of
 /// it.
+/// - `a`: The first byte, counted from 0.
+/// - `b`: The byte after the last one.
 fn slice(s: str, a: isize, b: isize) -> str {
     if a > b || !is_char_boundary(s, a) || !is_char_boundary(s, b) {
         panic("the slice of a string is not on characters of it");
@@ -234,6 +250,7 @@ fn slice(s: str, a: isize, b: isize) -> str {
 }
 
 /// Whether the text begins with `p`.
+/// - `p`: The text looked for.
 [[pure]] fn starts_with(s: str, p: str) -> bool {
     if p.v.len() > s.v.len() { return false; }
     for i in 0..p.v.len() {
@@ -242,6 +259,7 @@ fn slice(s: str, a: isize, b: isize) -> str {
     return true;
 }
 /// Whether the text ends with `p`.
+/// - `p`: The text looked for.
 [[pure]] fn ends_with(s: str, p: str) -> bool {
     let d = s.v.len() - p.v.len();
     if d < 0 { return false; }
@@ -252,6 +270,7 @@ fn slice(s: str, a: isize, b: isize) -> str {
 }
 
 /// Where `p` first is in `s`, in bytes.
+/// - `p`: The text looked for.
 [[pure]] fn find(s: str, p: str) -> Option<isize> {
     let n = s.v.len();
     let m = p.v.len();
@@ -267,6 +286,7 @@ fn slice(s: str, a: isize, b: isize) -> str {
     return Option::None;
 }
 /// Whether `p` is somewhere in the text.
+/// - `p`: The text looked for.
 [[pure]] fn contains(s: str, p: str) -> bool {
     match find(s, p) {
         Option::Some(_) => { return true; }
@@ -308,16 +328,19 @@ impl String {
     /// An empty string; nothing is allocated before the first character.
     fn new() -> String { return String { b: List::<u8>::new() }; }
     /// An empty string with room for `n` bytes.
+    /// - `n`: How many bytes it can have before its block moves.
     fn with_capacity(n: isize) -> String {
         return String { b: List::<u8>::with_capacity(n) };
     }
     /// A string of its own, with the text of `s`.
+    /// - `s`: The text, which is copied.
     fn from(s: str) -> String {
         let mut r = String::new();
         push_str(&mut r, s);
         return r;
     }
     /// A string of the bytes of `v`, when they are UTF-8.
+    /// - `v`: The bytes, which are copied.
     fn from_utf8(v: View<u8, 1>) -> Result<String, Utf8Error> {
         let at = utf8_error_at(v);
         if at >= 0 { return Result::Err(Utf8Error { at: at }); }
@@ -341,11 +364,13 @@ fn to_string(s: str) -> String { return String::from(s); }
 fn clone(s: &String) -> String { return String::from(as_str(s)); }
 
 /// The text of `t` added at the end.
+/// - `t`: The text to add, which is copied.
 fn push_str([[replaces]] s: &mut String, t: str) { extend(&mut s.b, t.v); }
 fn push_str([[replaces]] s: &mut String, t: &String) { extend(&mut s.b, view(&t.b)); }
 fn push_str([[replaces]] s: &mut String, t: String) { extend(&mut s.b, view(&t.b)); }
 
 /// The character of code point `c` added; a panic when `c` is none.
+/// - `c`: The code point, as `0xE9u32`.
 fn push_char([[replaces]] s: &mut String, c: u32) {
     if c > 0x10FFFFu32 || (c >= 0xD800u32 && c <= 0xDFFFu32) {
         panic("not the code point of a character");
@@ -394,6 +419,9 @@ extern "C" {
 /// `{x:F3}`, empty when there is none.
 pub concept Format<T> {
     /// The text of `x` added to `out`, in the format `spec`.
+    /// - `x`: The value to write.
+    /// - `out`: The string the text is added to.
+    /// - `spec`: What follows the colon of the hole, empty when there is none.
     fn fmt(x: &T, [[replaces]] out: &mut String, spec: str);
 }
 
@@ -597,6 +625,7 @@ fn eprintln(s: String) { print_bytes(as_str(&s), 1i32, 1i32); }
 pub concept Iterator<I> {
     type Item;
     /// The next value; `None` when there is none left.
+    /// - `it`: The iterator, which moves to the next value.
     fn next(it: &mut I) -> Option<I::Item>;
 }
 
@@ -664,6 +693,7 @@ fn next(c: &mut StrChars) -> Option<u32> {
 /// empty ones included: `"a,,b"` gives `a`, an empty piece and `b`.
 pub struct StrSplit { rest: str, sep: str, done: bool }
 /// The pieces of the text between the `sep`.
+/// - `sep`: What separates the pieces; a panic when it is empty.
 fn split(s: str, sep: str) -> StrSplit {
     if sep.v.len() == 0 { panic("the separator of 'split' is empty"); }
     return StrSplit { rest: s, sep: sep, done: false };
@@ -733,8 +763,10 @@ pub struct IoError { pub kind: IoErrorKind, pub code: i32 }
 
 impl IoError {
     /// An error of this kind, with no code of the system.
+    /// - `kind`: What went wrong.
     fn new(kind: IoErrorKind) -> IoError { return IoError { kind: kind, code: 0i32 }; }
     /// The error that the system numbers `code`.
+    /// - `code`: The number of the error, positive (`errno`).
     fn from_os(code: i32) -> IoError {
         let mut k: i32 = 10;
         unsafe { k = sverd_io_error_kind(code); }
@@ -799,6 +831,7 @@ extern "C" {
 
 /// `Some(v)` as `Ok(v)`, `None` as the error `e`: what lets `try` go on
 /// with an `Option` in a function that returns a `Result`.
+/// - `e`: The error that stands for `None`.
 fn ok_or<T, E>(o: Option<T>, e: E) -> Result<T, E> {
     match o {
         Option::Some(v) => { return Result::Ok(v); }
@@ -810,6 +843,7 @@ fn ok_or<T, E>(o: Option<T>, e: E) -> Result<T, E> {
 /// value, with nothing around it; `None` otherwise.
 pub concept Parse<T> {
     /// The value that the text is; `None` when it is none.
+    /// - `s`: The text, without spaces around the value.
     fn parse(s: str) -> Option<T>;
 }
 
@@ -889,6 +923,7 @@ impl Parse<bool> for bool {
 impl String {
     /// The string that owns these bytes, when they are UTF-8: nothing is
     /// copied.
+    /// - `bytes`: The bytes, which the string takes.
     fn from_bytes(bytes: List<u8>) -> Result<String, Utf8Error> {
         let at = utf8_error_at(view(&bytes));
         if at >= 0 { return Result::Err(Utf8Error { at: at }); }
@@ -896,6 +931,7 @@ impl String {
     }
     /// A string of the bytes of `v`, each byte that is not of a character
     /// replaced by U+FFFD.
+    /// - `v`: The bytes, which are copied.
     fn from_utf8_lossy(v: View<u8, 1>) -> String {
         let mut r = String::new();
         let mut rest = v;
@@ -918,6 +954,8 @@ impl String {
 /// file. `bool`, enums and structs are not: a program has no impl of this
 /// concept. `npy_descr` is the name NumPy gives the type.
 pub concept Plain<T> requires Copy<T> {
+    /// The name NumPy gives the type: `<f8` for `f64`.
+    /// - `x`: Any value of the type: it is not read.
     fn npy_descr(x: T) -> str;
 }
 impl Plain<i8> for i8 { fn npy_descr(x: i8) -> str { return "|i1"; } }
@@ -958,6 +996,8 @@ impl Float<f32> for f32 {
 pub struct complex<T> where T: Float { pub re: T, pub im: T }
 
 /// `complex(re, im)`.
+/// - `re`: The real part.
+/// - `im`: The imaginary part.
 [[pure]] fn complex<T>(re: T, im: T) -> complex<T> where T: Float { return complex::<T> { re: re, im: im }; }
 
 [[pure]] fn operator+<T>(a: complex<T>, b: complex<T>) -> complex<T> where T: Float {

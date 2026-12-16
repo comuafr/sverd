@@ -130,6 +130,7 @@ fn unwrap<T>(o: Option<T>) -> T {
     }
 }
 /// The value, or `other` when there is none.
+/// - `other`: What to return when there is none.
 fn unwrap_or<T>(o: Option<T>, other: T) -> T {
     match o {
         Option::Some(x) => { return x; }
@@ -137,6 +138,8 @@ fn unwrap_or<T>(o: Option<T>, other: T) -> T {
     }
 }
 /// What `a` and `b` refer to, exchanged.
+/// - `a`: One of the two.
+/// - `b`: The other.
 fn swap<T>(a: &mut T, b: &mut T) where T: Copy {
     let t = *a;
     *a = *b;

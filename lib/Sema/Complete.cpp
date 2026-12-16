@@ -40,7 +40,8 @@ static bool isInternal(StringRef Name, SourceLoc Loc) {
           (Name.starts_with("fmt_") || Name.starts_with("float_") ||
            Name == "format_spec" || Name == "print_bytes" ||
            Name == "is_space_byte" || Name == "parse_signed" ||
-           Name == "parse_unsigned"));
+           Name == "parse_unsigned" || Name == "parse_digits" ||
+           Name == "utf8_error_at"));
 }
 
 static std::string generics(const std::vector<GenericParam> &Params,
@@ -126,10 +127,11 @@ void Sema::addSignature(StringRef Label) {
 StringRef sverd::languageDoc(StringRef Name) {
   return llvm::StringSwitch<StringRef>(Name)
       .Case("len", "The number of elements, over all the dimensions.")
-      .Case("extent",
-            "The number of elements along the dimension `d`, counted from 0.")
+      .Case("extent", "The number of elements along the dimension `d`, counted "
+                      "from 0.\n- `d`: The dimension, from 0.")
       .Case("stride", "How many elements apart two neighbours along the "
-                      "dimension `d` are in memory, as the `lda` of a matrix.")
+                      "dimension `d` are in memory, as the `lda` of a "
+                      "matrix.\n- `d`: The dimension, from 0.")
       .Case("as_ptr",
             "A pointer to the first element, for a function of C or Fortran.")
       .Case("as_mut_ptr", "A pointer to the first element, to write through, "
@@ -140,56 +142,87 @@ StringRef sverd::languageDoc(StringRef Name) {
       .Case("split_at",
             "Two views that share nothing: `left`, the first `k` indices of "
             "the last dimension, and `right`, the others. `split_at(k, d)` "
-            "cuts along the dimension `d`.")
-      .Case("offset", "The pointer `n` elements further; `unsafe`.")
+            "cuts along the dimension `d`.\n- `k`: How many indices the left "
+            "part has.")
+      .Case("offset", "The pointer `n` elements further; `unsafe`.\n- `n`: How "
+                      "many elements to move by; it may be negative.")
       .Case("read",
             "The value pointed to, read without taking it away; `unsafe`.")
-      .Case("write",
-            "`v` written there, without destroying what was; `unsafe`.")
+      .Case("write", "`v` written there, without destroying what was; "
+                     "`unsafe`.\n- `v`: The value, moved there.")
       .Case("new", "An array of zeros with these extents, one per dimension: "
-                   "`Array::<f64, 2>::new(nx, ny)`.")
+                   "`Array::<f64, 2>::new(nx, ny)`.\n- `extents...`: The "
+                   "number of elements along each dimension.")
       .Case("like", "An array of zeros with the extents of `v`, an array or a "
-                    "view of the same rank.")
+                    "view of the same rank.\n- `v`: The array or the view "
+                    "whose extents it has.")
       .Case("from_raw", "A view of the memory at `p`, with these extents. "
-                        "`unsafe`: nothing says what the memory is.")
+                        "`unsafe`: nothing says what the memory is.\n- `p`: "
+                        "The first element.\n- `extents...`: The number of "
+                        "elements along each dimension.")
       .Case("from_raw_strides",
             "A view of the memory at `p`, with these extents, then the strides "
-            "its layout keeps (the `lda` of a matrix). `unsafe`.")
-      .Case("from_raw_like",
-            "A view of the memory at `p`, with the extents of `v`. `unsafe`.")
-      .Case("drop", "Destroys `x` now instead of at the end of its block.")
-      .Case("sqrt", "The square root.")
-      .Case("exp", "`e` to the power `x`.")
-      .Case("log", "The natural logarithm.")
-      .Case("sin", "The sine; `x` in radians.")
-      .Case("cos", "The cosine; `x` in radians.")
-      .Case("tan", "The tangent; `x` in radians.")
-      .Case("floor", "The greatest whole number not above `x`.")
-      .Case("ceil", "The least whole number not below `x`.")
-      .Case("pow", "`x` to the power `y`.")
-      .Case("hypot", "`sqrt(x * x + y * y)`, without overflow on the way.")
-      .Case("fma", "`x * y + z`, rounded once.")
-      .Case("abs", "The absolute value.")
-      .Case("min", "The smaller of the two.")
-      .Case("max", "The greater of the two.")
+            "its layout keeps (the `lda` of a matrix). `unsafe`.\n- `p`: The "
+            "first element.\n- `extents...`: The number of elements along each "
+            "dimension.\n- `strides...`: The strides the layout keeps, in "
+            "elements.")
+      .Case("from_raw_like", "A view of the memory at `p`, with the extents of "
+                             "`v`. `unsafe`.\n- `p`: The first element.\n- "
+                             "`v`: The array or the view whose extents it has.")
+      .Case("drop", "Destroys `x` now instead of at the end of its block.\n- "
+                    "`x`: The value, which is consumed.")
+      .Case("sqrt",
+            "The square root.\n- `x`: A number; NaN when it is negative.")
+      .Case("exp", "`e` to the power `x`.\n- `x`: The exponent.")
+      .Case("log",
+            "The natural logarithm.\n- `x`: A number; NaN when it is negative.")
+      .Case("sin", "The sine; `x` in radians.\n- `x`: An angle in radians.")
+      .Case("cos", "The cosine; `x` in radians.\n- `x`: An angle in radians.")
+      .Case("tan", "The tangent; `x` in radians.\n- `x`: An angle in radians.")
+      .Case("floor",
+            "The greatest whole number not above `x`.\n- `x`: A number.")
+      .Case("ceil", "The least whole number not below `x`.\n- `x`: A number.")
+      .Case("pow",
+            "`x` to the power `y`.\n- `x`: The base.\n- `y`: The exponent.")
+      .Case("hypot", "`sqrt(x * x + y * y)`, without overflow on the way.\n- "
+                     "`x`: One side.\n- `y`: The other.")
+      .Case("fma", "`x * y + z`, rounded once.\n- `x`: A factor.\n- `y`: The "
+                   "other.\n- `z`: What is added to the product.")
+      .Case("abs", "The absolute value.\n- `x`: A number.")
+      .Case("min", "The smaller of the two.\n- `x`: A number; the other is "
+                   "returned when it is NaN.\n- `y`: The same.")
+      .Case("max", "The greater of the two.\n- `x`: A number; the other is "
+                   "returned when it is NaN.\n- `y`: The same.")
       .Case("sum", "The sum of the elements of an array or of an expression of "
                    "arrays, without a temporary: `sum(a * b)`. The order is "
-                   "not said; 0 when there is no element.")
+                   "not said; 0 when there is no element.\n- `array`: An "
+                   "array, a view, or an expression of them.")
       .Case("product",
             "The product of the elements of an array or of an expression of "
-            "arrays. The order is not said; 1 when there is no element.")
+            "arrays. The order is not said; 1 when there is no element.\n- "
+            "`array`: An array, a view, or an expression of them.")
       .Case("minval", "The smallest element of an array or of an expression of "
-                      "arrays. A NaN is ignored.")
+                      "arrays. A NaN is ignored.\n- `array`: An array, a view, "
+                      "or an expression of them.")
       .Case("maxval", "The greatest element of an array or of an expression of "
-                      "arrays: `maxval(abs(a))`. A NaN is ignored.")
-      .Case("any", "Whether an element of a mask is true: `any(a > 1.0)`.")
-      .Case("all", "Whether every element of a mask is true: `all(a == b)`.")
-      .Case("count", "How many elements of a mask are true: `count(a > 1.0)`.")
-      .Case("panic",
-            "Stops the program with this message and the place of the call.")
-      .Case("assert", "Stops the program when the condition is false. "
-                      "`-fno-assert` removes it.")
-      .Case("sizeof", "The size of a value of the type, in bytes.")
+                      "arrays: `maxval(abs(a))`. A NaN is ignored.\n- `array`: "
+                      "An array, a view, or an expression of them.")
+      .Case("any",
+            "Whether an element of a mask is true: `any(a > 1.0)`.\n- `array`: "
+            "A mask: an array of `bool`, or a condition on arrays.")
+      .Case("all",
+            "Whether every element of a mask is true: `all(a == b)`.\n- "
+            "`array`: A mask: an array of `bool`, or a condition on arrays.")
+      .Case("count",
+            "How many elements of a mask are true: `count(a > 1.0)`.\n- "
+            "`array`: A mask: an array of `bool`, or a condition on arrays.")
+      .Case("panic", "Stops the program with this message and the place of the "
+                     "call.\n- `message`: The text that is written.")
+      .Case("assert",
+            "Stops the program when the condition is false. "
+            "`-fno-assert` removes it.\n- `condition`: What must be true.")
+      .Case("sizeof",
+            "The size of a value of the type, in bytes.\n- `T`: The type.")
       .Case("is_copy", "Whether the values of the type are copied, not moved.")
       .Case("Array", "An array on the heap: elements of type `T`, `R` "
                      "dimensions, the first varying fastest. It is moved, not "

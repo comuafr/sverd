@@ -16,6 +16,7 @@ struct Pair<T> { a: T, b: T }
 fn f() { let a = norm(@@ }
 //( fn norm(p: &Point, scale: f64) -> f64
 //^ p: &Point
+//* the point.
 // ---- its second argument, the call complete
 fn f(q: Point) { let a = norm(&q, 1.0@@); let b = 1; }
 //^ scale: f64
@@ -29,6 +30,7 @@ fn f(q: Point) { let a = q.norm(@@
 fn f() { let mut l = List::<i32>::new(); l.insert(0, @@); }
 //( fn insert(i: isize, v: T)
 //^ v: T
+//* The value, moved into the list.
 // ---- inside an argument, the innermost call
 fn f(q: Point) { put(norm(&q, (1.0 + @@)), 3); }
 //^ scale: f64
@@ -43,12 +45,18 @@ fn f(q: Point) { norm(g::<i32, f64>([1, 2, 3]), @@); }
 fn f() { let a = pow(2.0, @@); }
 //( fn pow(x, y)
 //^ y
+//* The exponent.
 // ---- a builtin method
 fn f(v: View<f64, 2>) { let a = v.split_at(@@); }
 //( fn split_at(k: isize) -> Split
 // ---- a function of a module
 fn f() { let a = raw::open("a", @@); }
 //^ flags: i32
+//* How it is opened, as `WRITE | CREATE | TRUNCATE`.
+// ---- what is said in two lines
+import linalg;
+fn f(a: View<f64, 2>) { gemm(Trans::None, Trans::None, 1.0, a, @@); }
+//* The right matrix: `op(b)` has as many rows as `op(a)` has columns.
 // ---- a function of a type
 fn f() { let a = String::from(@@); }
 //^ s: str
