@@ -92,50 +92,71 @@ struct Options {
 /// What the language declares in every unit (plan §3.12): the two enums a
 /// function that can fail returns, and the least to use them.
 const char *const PreludeSource = R"sverd(
-pub enum Option<T> { None, Some(T) }
-pub enum Result<T, E> { Ok(T), Err(E) }
+/// A value that may be absent.
+pub enum Option<T> {
+    /// No value.
+    None,
+    /// The value.
+    Some(T)
+}
+/// The value a function computed, or why it could not. `try` takes the
+/// value, or returns the error.
+pub enum Result<T, E> {
+    /// The value.
+    Ok(T),
+    /// Why there is none.
+    Err(E)
+}
 
+/// Whether there is a value.
 [[pure]] fn is_some<T>(o: &Option<T>) -> bool {
     match o {
         Option::Some(_) => { return true; }
         Option::None => { return false; }
     }
 }
+/// Whether there is no value.
 [[pure]] fn is_none<T>(o: &Option<T>) -> bool {
     match o {
         Option::Some(_) => { return false; }
         Option::None => { return true; }
     }
 }
+/// The value; a panic when there is none.
 fn unwrap<T>(o: Option<T>) -> T {
     match o {
         Option::Some(x) => { return x; }
         Option::None => { panic("unwrap of an Option that is None"); }
     }
 }
+/// The value, or `other` when there is none.
 fn unwrap_or<T>(o: Option<T>, other: T) -> T {
     match o {
         Option::Some(x) => { return x; }
         Option::None => { return other; }
     }
 }
+/// What `a` and `b` refer to, exchanged.
 fn swap<T>(a: &mut T, b: &mut T) where T: Copy {
     let t = *a;
     *a = *b;
     *b = t;
 }
+/// Whether it is a value, not an error.
 [[pure]] fn is_ok<T, E>(r: &Result<T, E>) -> bool {
     match r {
         Result::Ok(_) => { return true; }
         Result::Err(_) => { return false; }
     }
 }
+/// Whether it is an error.
 [[pure]] fn is_err<T, E>(r: &Result<T, E>) -> bool {
     match r {
         Result::Ok(_) => { return false; }
         Result::Err(_) => { return true; }
     }
 }
+/// The value; a panic when it is an error.
 fn unwrap<T, E>(r: Result<T, E>) -> T {
     match r {
         Result::Ok(x) => { return x; }
@@ -143,7 +164,9 @@ fn unwrap<T, E>(r: Result<T, E>) -> T {
     }
 }
 
+/// A type with a neutral value for `+`.
 pub concept Zero<T> { fn zero() -> T; }
+/// A number: it is copied, has a zero, `+` and `*`.
 pub concept Numeric<T> requires Copy<T>, Zero<T> {
     fn operator+(a: T, b: T) -> T;
     fn operator*(a: T, b: T) -> T;
@@ -160,7 +183,9 @@ impl Zero<u16> for u16 { [[pure]] fn zero() -> u16 { return 0; } }
 impl Zero<u32> for u32 { [[pure]] fn zero() -> u32 { return 0; } }
 impl Zero<u64> for u64 { [[pure]] fn zero() -> u64 { return 0; } }
 impl Zero<usize> for usize { [[pure]] fn zero() -> usize { return 0; } }
+/// A type with a neutral value for `*`.
 pub concept One<T> { fn one() -> T; }
+/// A type whose values are ordered by `<`.
 pub concept Ordered<T> requires Copy<T> { fn operator<(a: T, b: T) -> bool; }
 impl One<f64> for f64 { [[pure]] fn one() -> f64 { return 1.0; } }
 impl One<f32> for f32 { [[pure]] fn one() -> f32 { return 1.0; } }
@@ -174,7 +199,9 @@ impl One<u16> for u16 { [[pure]] fn one() -> u16 { return 1; } }
 impl One<u32> for u32 { [[pure]] fn one() -> u32 { return 1; } }
 impl One<u64> for u64 { [[pure]] fn one() -> u64 { return 1; } }
 impl One<usize> for usize { [[pure]] fn one() -> usize { return 1; } }
+/// `Zero`, with a `zero()` that a constant can use.
 pub concept ConstZero<T> { const fn zero() -> T; }
+/// `Numeric`, with operations that a constant can use.
 pub concept ConstNumeric<T> requires Copy<T>, ConstZero<T> {
     const fn operator+(a: T, b: T) -> T;
     const fn operator*(a: T, b: T) -> T;
@@ -1666,7 +1693,10 @@ std::string commentBefore(const SourceManager &SM, SourceLoc Loc) {
     StringRef Line = SM.getLineText(Loc).trim();
     if (Line.starts_with("[[") && Lines.empty())
       continue;
-    if (!Line.consume_front("///"))
+    // `//` too in a program, whose comments may all be so; not a ruler.
+    if (!Line.consume_front("///") &&
+        (Loc.isPrelude() || !SM.isInMainFile(Loc) || Line.starts_with("//--") ||
+         Line.starts_with("//=") || !Line.consume_front("//")))
       break;
     Line.consume_front(" ");
     Lines.push_back(Line);
@@ -1761,7 +1791,13 @@ bool sverd::completeFile(const CheckRequest &R, size_t Offset,
       })) {
     for (const char *Name : {"inline", "noinline", "cold", "pure", "elemental",
                              "may_alias", "replaces", "export_name"})
-      Found.push_back({Completion::Keyword, Name, "attribute"});
+      Found.push_back({Completion::Keyword,
+                       Name,
+                       "attribute",
+                       SourceLoc(),
+                       0,
+                       {},
+                       languageDoc(Name).str()});
     return true;
   }
 
@@ -1782,7 +1818,13 @@ bool sverd::completeFile(const CheckRequest &R, size_t Offset,
   S.completeDropped(Root);
   Found = std::move(S.Completions);
   for (Completion &C : Found)
-    C.Doc = commentBefore(SM, C.Loc);
+    if (C.Doc.empty()) {
+      C.Doc = commentBefore(SM, C.Loc);
+      // That of another overload, when the first has none.
+      for (SourceLoc Loc : C.Overloads)
+        if (C.Doc.empty())
+          C.Doc = commentBefore(SM, Loc);
+    }
   if (Found.empty() && Ctx.CompletionAt == ASTContext::CP_Item)
     for (const char *Name : {"fn", "struct", "enum", "impl", "concept", "const",
                              "import", "pub", "extern", "module"})

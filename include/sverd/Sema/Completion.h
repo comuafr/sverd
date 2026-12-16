@@ -3,7 +3,9 @@
 #define SVERD_SEMA_COMPLETION_H
 
 #include "sverd/Basic/SourceManager.h"
+#include "llvm/ADT/StringRef.h"
 #include <string>
+#include <vector>
 
 namespace sverd {
 
@@ -38,10 +40,14 @@ struct Completion {
   /// The closest first: 0 for what is local.
   unsigned Rank = 0;
   /// The other functions of this name.
-  unsigned Overloads = 0;
-  /// The comment before the declaration.
+  std::vector<SourceLoc> Overloads = {};
+  /// The comment before the declaration, in Markdown.
   std::string Doc = {};
 };
+
+/// What a name of the language is, in Markdown: a function, a type, a
+/// keyword, an attribute. Empty when there is nothing to say.
+llvm::StringRef languageDoc(llvm::StringRef Name);
 
 } // namespace sverd
 

@@ -1,6 +1,6 @@
 # Sverd dans les éditeurs
 
-Coloration syntaxique et indentation (M9 du plan), et le serveur de langage `build/sverd-lsp` : les erreurs de `sverdc` à la frappe et l'autocomplétion (`-I <répertoire>` comme `sverdc`). La navigation viendra ensuite. Dans les commandes, `<sverd>` est le chemin de ce dépôt ; le serveur est construit avec le compilateur (`cmake --build build`).
+Coloration syntaxique et indentation (M9 du plan), et le serveur de langage `build/sverd-lsp` : les erreurs de `sverdc` à la frappe et l'autocomplétion (`-I <répertoire>` comme `sverdc`). La navigation viendra ensuite. La documentation montrée avec une proposition est le commentaire qui précède la déclaration : `///`, ou `//` dans le fichier ouvert. Dans les commandes, `<sverd>` est le chemin de ce dépôt ; le serveur est construit avec le compilateur (`cmake --build build`).
 
 ## Vim
 
@@ -16,7 +16,7 @@ Pour les erreurs et l'autocomplétion, Vim a besoin d'un client LSP, [vim-lsp](h
 git clone https://github.com/prabirshrestha/vim-lsp ~/.vim/pack/lsp/start/vim-lsp
 ```
 
-`plugin/sverd.vim` lui donne le serveur, trouvé par le lien ci-dessus ; `Ctrl-X Ctrl-O` complète. Pour des propositions à la frappe, ajouter [asyncomplete.vim](https://github.com/prabirshrestha/asyncomplete.vim) et [asyncomplete-lsp.vim](https://github.com/prabirshrestha/asyncomplete-lsp.vim) de la même façon. Réglages, dans `~/.vimrc` :
+`plugin/sverd.vim` lui donne le serveur, trouvé par le lien ci-dessus ; `Ctrl-X Ctrl-O` complète. Une proposition sélectionnée ouvre à côté de la liste sa signature et sa documentation (Vim 8.2 ou plus récent). Pour des propositions à la frappe, ajouter [asyncomplete.vim](https://github.com/prabirshrestha/asyncomplete.vim) et [asyncomplete-lsp.vim](https://github.com/prabirshrestha/asyncomplete-lsp.vim) de la même façon. Réglages, dans `~/.vimrc` :
 
 ```vim
 let g:sverd_lsp = '/ailleurs/sverd-lsp'       " un autre serveur ('' : aucun)

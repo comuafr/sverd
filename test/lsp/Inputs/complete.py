@@ -2,7 +2,8 @@
 
 Situations are separated by lines `// ---- <title>`; the cursor is `@@`.
 `//+ a b` are names that must be offered, `//- a b` names that must not,
-`//= a b` the whole list in order, and the text before the first situation
+`//= a b` the whole list in order, `//? a text` a
+text that the documentation of a name must have, and the text before the first situation
 is put before each."""
 import json, os, re, subprocess, sys
 
@@ -11,8 +12,8 @@ parts = re.split(r"(?m)^// ---- (.*)\n", open(path).read())
 common = parts[0]
 failed = 0
 for title, text in zip(parts[1::2], parts[2::2]):
-    wanted = re.findall(r"(?m)^//([+=-])(.*)\n?", text)
-    text = common + re.sub(r"(?m)^//[+=-].*\n?", "", text)
+    wanted = re.findall(r"(?m)^//([+=?-])(.*)\n?", text)
+    text = common + re.sub(r"(?m)^//[+=?-].*\n?", "", text)
     assert text.count("@@") == 1 and wanted, title
     before = text[: text.index("@@")]
     request = {
@@ -33,6 +34,14 @@ for title, text in zip(parts[1::2], parts[2::2]):
     items = sorted(json.loads(run.stdout), key=lambda i: i["sortText"])
     names = [i["label"] for i in items]
     for kind, words in wanted:
+        if kind == "?":
+            name, wants = words.split(None, 1)
+            doc = [i.get("documentation", {}).get("value", "")
+                   for i in items if i["label"] == name]
+            if not doc or wants not in doc[0]:
+                print(f"{title}: '{wants}' is not in {doc} of {name}")
+                failed += 1
+            continue
         words = words.split()
         if kind == "=" and names != words:
             print(f"{title}: expected exactly {words}, got {names[:40]}")

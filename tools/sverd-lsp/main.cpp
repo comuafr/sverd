@@ -190,13 +190,14 @@ void describe(const std::vector<Completion> &Found, llvm::raw_ostream &OS) {
                       {"kind", static_cast<int>(KindOf(C.K))},
                       {"sortText", std::to_string(C.Rank) + C.Name}};
     std::string Detail = C.Detail;
-    if (C.Overloads)
-      Detail += " (+" + std::to_string(C.Overloads) +
-                (C.Overloads == 1 ? " overload)" : " overloads)");
+    if (size_t N = C.Overloads.size())
+      Detail +=
+          " (+" + std::to_string(N) + (N == 1 ? " overload)" : " overloads)");
     if (!Detail.empty())
       Item["detail"] = json::fixUTF8(Detail);
     if (!C.Doc.empty())
-      Item["documentation"] = json::fixUTF8(C.Doc);
+      Item["documentation"] =
+          json::Object{{"kind", "markdown"}, {"value", json::fixUTF8(C.Doc)}};
     A.push_back(std::move(Item));
   }
   OS << json::Value(std::move(A));

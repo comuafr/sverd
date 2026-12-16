@@ -2598,3 +2598,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Aucun vrai éditeur n'a servi aux essais, sauf Vim avec un faux vim-lsp ; l'extension VS Code est essayée avec un faux éditeur et le vrai serveur. Les configurations de Neovim et d'Emacs n'ont pas été essayées.
 - Pas de navigation (survol, définition), comme convenu : c'est l'étape suivante.
 - `T::` dans une signature inachevée ne propose rien tant que la clause `where` n'est pas écrite.
+
+### Tour 162 : documentation dans l'autocomplétion
+
+**Demandé** : pousser les quatre commits ; dire comment tout faire marcher dans Vim ; faire apparaître la documentation dans les propositions.
+
+**Fait** :
+- Poussé ; la CI est verte, ARM compris.
+- La bibliothèque (prélude, `io`, `io::raw`, `linalg`) a un commentaire `///` pour tout ce qu'un programme y voit ; les fonctions, types, attributs et principaux mots-clés du langage ont un texte (`languageDoc`). Le serveur l'envoie en Markdown.
+- Un commentaire `//` juste avant une déclaration du fichier ouvert sert aussi de documentation, et une fonction sans commentaire prend celui d'une autre de même nom.
+
+**Écarts** :
+- Lu dans le code de vim-lsp : la fenêtre de documentation ne s'ouvre que sur une proposition sélectionnée (`Tab`). Pas essayé ici avec le vrai vim-lsp.

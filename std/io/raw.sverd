@@ -35,6 +35,8 @@ fn drop(f: &mut Fd) {
     }
 }
 
+/// Opens a file. `flags` is made of `READ`, `WRITE`, `CREATE`,
+/// `TRUNCATE`, `APPEND` and `EXCLUSIVE`, joined by `|`.
 pub fn open(path: str, flags: i32) -> Result<Fd, IoError> {
     let b = path.bytes();
     let mut r: i32 = 0;
@@ -45,7 +47,9 @@ pub fn open(path: str, flags: i32) -> Result<Fd, IoError> {
 
 /// The standard streams: descriptors that are not closed with the value.
 pub fn stdin() -> Fd { return Fd { fd: 0i32, owned: false }; }
+/// The standard output: a descriptor that is not closed with the value.
 pub fn stdout() -> Fd { return Fd { fd: 1i32, owned: false }; }
+/// The standard error: a descriptor that is not closed with the value.
 pub fn stderr() -> Fd { return Fd { fd: 2i32, owned: false }; }
 
 /// Reads at most `buf.len()` bytes into `buf`: how many, 0 at the end of

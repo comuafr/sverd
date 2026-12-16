@@ -7,6 +7,7 @@
 //
 //===----------------------------------------------------------------------===//
 #include "sverd/Sema/Sema.h"
+#include "llvm/ADT/StringSwitch.h"
 
 using namespace sverd;
 using llvm::cast;
@@ -37,7 +38,8 @@ static bool isInternal(StringRef Name, SourceLoc Loc) {
   return Name.starts_with("__") || Name.starts_with("sverd_") ||
          (Loc.isPrelude() &&
           (Name.starts_with("fmt_") || Name.starts_with("float_") ||
-           Name == "format_spec" || Name == "parse_signed" ||
+           Name == "format_spec" || Name == "print_bytes" ||
+           Name == "is_space_byte" || Name == "parse_signed" ||
            Name == "parse_unsigned"));
 }
 
@@ -66,6 +68,118 @@ static std::string signature(const FunctionDecl *F) {
   return S;
 }
 
+StringRef sverd::languageDoc(StringRef Name) {
+  return llvm::StringSwitch<StringRef>(Name)
+      .Case("len", "The number of elements, over all the dimensions.")
+      .Case("extent",
+            "The number of elements along the dimension `d`, counted from 0.")
+      .Case("stride", "How many elements apart two neighbours along the "
+                      "dimension `d` are in memory, as the `lda` of a matrix.")
+      .Case("as_ptr",
+            "A pointer to the first element, for a function of C or Fortran.")
+      .Case("as_mut_ptr", "A pointer to the first element, to write through, "
+                          "for a function of C or Fortran.")
+      .Case("view", "The whole array as a view, which reads it without a copy.")
+      .Case("view_mut", "The whole array as a view that can write it.")
+      .Case("clone", "An array of its own, with a copy of each element.")
+      .Case("split_at",
+            "Two views that share nothing: `left`, the first `k` indices of "
+            "the last dimension, and `right`, the others. `split_at(k, d)` "
+            "cuts along the dimension `d`.")
+      .Case("offset", "The pointer `n` elements further; `unsafe`.")
+      .Case("read",
+            "The value pointed to, read without taking it away; `unsafe`.")
+      .Case("write",
+            "`v` written there, without destroying what was; `unsafe`.")
+      .Case("new", "An array of zeros with these extents, one per dimension: "
+                   "`Array::<f64, 2>::new(nx, ny)`.")
+      .Case("like", "An array of zeros with the extents of `v`, an array or a "
+                    "view of the same rank.")
+      .Case("from_raw", "A view of the memory at `p`, with these extents. "
+                        "`unsafe`: nothing says what the memory is.")
+      .Case("from_raw_strides",
+            "A view of the memory at `p`, with these extents, then the strides "
+            "its layout keeps (the `lda` of a matrix). `unsafe`.")
+      .Case("from_raw_like",
+            "A view of the memory at `p`, with the extents of `v`. `unsafe`.")
+      .Case("drop", "Destroys `x` now instead of at the end of its block.")
+      .Case("sqrt", "The square root.")
+      .Case("exp", "`e` to the power `x`.")
+      .Case("log", "The natural logarithm.")
+      .Case("sin", "The sine; `x` in radians.")
+      .Case("cos", "The cosine; `x` in radians.")
+      .Case("tan", "The tangent; `x` in radians.")
+      .Case("floor", "The greatest whole number not above `x`.")
+      .Case("ceil", "The least whole number not below `x`.")
+      .Case("pow", "`x` to the power `y`.")
+      .Case("hypot", "`sqrt(x * x + y * y)`, without overflow on the way.")
+      .Case("fma", "`x * y + z`, rounded once.")
+      .Case("abs", "The absolute value.")
+      .Case("min", "The smaller of the two.")
+      .Case("max", "The greater of the two.")
+      .Case("sum", "The sum of the elements of an array or of an expression of "
+                   "arrays, without a temporary: `sum(a * b)`. The order is "
+                   "not said; 0 when there is no element.")
+      .Case("product",
+            "The product of the elements of an array or of an expression of "
+            "arrays. The order is not said; 1 when there is no element.")
+      .Case("minval", "The smallest element of an array or of an expression of "
+                      "arrays. A NaN is ignored.")
+      .Case("maxval", "The greatest element of an array or of an expression of "
+                      "arrays: `maxval(abs(a))`. A NaN is ignored.")
+      .Case("any", "Whether an element of a mask is true: `any(a > 1.0)`.")
+      .Case("all", "Whether every element of a mask is true: `all(a == b)`.")
+      .Case("count", "How many elements of a mask are true: `count(a > 1.0)`.")
+      .Case("panic",
+            "Stops the program with this message and the place of the call.")
+      .Case("assert", "Stops the program when the condition is false. "
+                      "`-fno-assert` removes it.")
+      .Case("sizeof", "The size of a value of the type, in bytes.")
+      .Case("is_copy", "Whether the values of the type are copied, not moved.")
+      .Case("Array", "An array on the heap: elements of type `T`, `R` "
+                     "dimensions, the first varying fastest. It is moved, not "
+                     "copied, and frees its memory.")
+      .Case("View",
+            "Elements that belong to another, read through `View<T, R>` or "
+            "written through `View<mut T, R>`. A third argument, `Strided`, is "
+            "for those that are not contiguous.")
+      .Case("Strided",
+            "The elements along the first dimension need not be contiguous.")
+      .Case("ColMajor", "The first dimension is contiguous and varies fastest, "
+                        "as in Fortran: the default.")
+      .Case("Copy", "A type whose values are copied, not moved.")
+      .Case("isize", "A signed integer of the size of a pointer: that of "
+                     "indices and extents.")
+      .Case("usize", "An unsigned integer of the size of a pointer.")
+      .Case("try", "The value of a `Result` or an `Option`, or the function "
+                   "returns its error, or `None`.")
+      .Case("parallel", "`parallel for`: the iterations may run in any order, "
+                        "or together; `-fthreads` shares them between threads.")
+      .Case("reduce", "`reduce(+: s) for ...`: each iteration adds to `s`, in "
+                      "an order that is not said, so that the loop vectorises. "
+                      "Also `*`, `min`, `max`, `&`, `|`, `^`, `&&`, `||`.")
+      .Case("unsafe", "A block that may call C, follow pointers, and do what "
+                      "the compiler cannot check.")
+      .Case("where",
+            "`where m { x = ...; } else { ... }`: assignments of arrays, for "
+            "the elements whose mask is true, then for the others.")
+      .Case("inline", "The function is always inlined.")
+      .Case("noinline", "The function is never inlined.")
+      .Case("cold",
+            "The function is seldom called, as one that reports an error.")
+      .Case("pure", "The function has no effect: it writes only its own "
+                    "variables and calls only pure functions. Checked.")
+      .Case("elemental", "A pure function of values, which is also called on "
+                         "arrays, element by element.")
+      .Case("may_alias", "The parameter may overlap the others.")
+      .Case("replaces",
+            "The function may replace or move what the parameter refers to: "
+            "what was borrowed from it before the call is dead after.")
+      .Case("export_name",
+            "`export_name(\"symbol\")`: the name the linker sees.")
+      .Default("");
+}
+
 void Sema::offer(Completion::Kind K, StringRef Name, const Twine &Detail,
                  SourceLoc Loc, unsigned Rank) {
   if (Name.empty() || Name == "_" || Ctx.isCompletion(Name) ||
@@ -76,10 +190,14 @@ void Sema::offer(Completion::Kind K, StringRef Name, const Twine &Detail,
       // A name nearer masks the others; functions are overloads.
       bool Fns = K == Completion::Function || K == Completion::Method;
       if (Fns && C.K == K && C.Detail != Detail.str())
-        ++C.Overloads;
+        C.Overloads.push_back(Loc);
       return;
     }
   Completions.push_back({K, Name.str(), Detail.str(), Loc, Rank});
+  // What is of the language has no declaration to take a comment from.
+  if (!Loc.isValid() && K != Completion::TypeParameter &&
+      K != Completion::Module)
+    Completions.back().Doc = languageDoc(Name).str();
 }
 
 unsigned Sema::rankOf(const ModuleInfo *M, SourceLoc Loc) const {

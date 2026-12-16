@@ -191,7 +191,7 @@ function activate(context) {
         item.detail = i.detail;
         item.sortText = i.sortText;
         if (i.documentation)
-          item.documentation = new vscode.MarkdownString(i.documentation);
+          item.documentation = new vscode.MarkdownString(i.documentation.value);
         return item;
       });
       return new vscode.CompletionList(items, list.isIncomplete);

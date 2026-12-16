@@ -145,3 +145,37 @@ fn f(n: isize) { let ab@@ = 3; }
 // ---- after an emoji, columns are UTF-16 units
 fn f(p: Point) { let s = "é😀"; p.@@ }
 //= x y f norm swap
+// ---- documentation: the comment of a struct, and a plain one
+// Twice the argument.
+fn twice(x: f64) -> f64 { return 2.0 * x; }
+
+// Of nothing.
+
+fn alone() { }
+//----------
+fn ruled() { }
+fn f() { @@ }
+//? Point A point of the plane.
+//? twice Twice the argument.
+//? sqrt square root
+//? println standard output
+//? isize size of a pointer
+//? sum `sum(a * b)`
+// ---- documentation of the language and of the library
+fn f(v: View<f64, 2>) { v.@@ }
+//? extent along the dimension
+//? split_at `left`
+// ---- documentation of a list
+fn f(l: &List<i32>) { l.@@ }
+//? push added at the end
+//? len number of
+// ---- documentation of the files
+fn f() { io::File::@@ }
+//? read_all_lines The lines of the file
+//? remove file
+// ---- documentation of variants
+fn f() { let a = Option::@@; }
+//? None No value.
+// ---- documentation of attributes
+[[p@@]] fn f() { }
+//? pure no effect

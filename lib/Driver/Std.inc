@@ -5,10 +5,14 @@ R"sverd(
 /// A string that is borrowed (D81): bytes that are valid UTF-8, of a
 /// literal, of a `String` or checked by `str::from_utf8`.
 pub struct str { v: View<u8, 1> }
+/// Where bytes are not UTF-8: the index of the first that is wrong.
 pub struct Utf8Error { pub at: isize }
 
+/// The number of bytes, not of characters.
 [[pure]] fn len(s: str) -> isize { return s.v.len(); }
+/// Whether it has no character.
 [[pure]] fn is_empty(s: str) -> bool { return s.v.len() == 0; }
+/// The bytes of the text, in UTF-8.
 [[pure]] fn bytes(s: str) -> View<u8, 1> { return s.v; }
 [[pure]] fn operator==(a: str, b: str) -> bool {
     if a.v.len() != b.v.len() { return false; }
@@ -45,9 +49,11 @@ fn drop<T>(l: &mut List<T>) {
 }
 
 impl<T> List<T> {
+    /// An empty list; nothing is allocated before the first value.
     fn new() -> List<T> {
         unsafe { return List { p: 0 as usize as *mut T, n: 0, cap: 0 }; }
     }
+    /// An empty list with room for `n` values.
     fn with_capacity(n: isize) -> List<T> {
         let mut l = List::<T>::new();
         reserve(&mut l, n);
@@ -55,8 +61,11 @@ impl<T> List<T> {
     }
 }
 
+/// The number of values.
 fn len<T>(l: &List<T>) -> isize { return l.n; }
+/// Whether it has no value.
 fn is_empty<T>(l: &List<T>) -> bool { return l.n == 0; }
+/// How many values it can have before its block moves.
 fn capacity<T>(l: &List<T>) -> isize { return l.cap; }
 
 /// Room for `more` values beyond those the list has.
@@ -71,12 +80,14 @@ fn reserve<T>([[replaces]] l: &mut List<T>, more: isize) {
     l.cap = cap;
 }
 
+/// `v` added at the end.
 fn push<T>([[replaces]] l: &mut List<T>, v: T) {
     if l.n == l.cap { reserve(l, 1); }
     unsafe { l.p.offset(l.n).write(v); }
     l.n = l.n + 1;
 }
 
+/// The last value taken out; `None` when there is none.
 fn pop<T>([[replaces]] l: &mut List<T>) -> Option<T> {
     if l.n == 0 { return Option::None; }
     l.n = l.n - 1;
@@ -88,6 +99,7 @@ fn get<T>(l: &List<T>, i: isize) -> &T {
     if i < 0 || i >= l.n { panic("index out of the range of a list"); }
     unsafe { return &*l.p.offset(i); }
 }
+/// The value at `i`, to be changed in place; a panic when there is none.
 fn get_mut<T>(l: &mut List<T>, i: isize) -> &mut T {
     if i < 0 || i >= l.n { panic("index out of the range of a list"); }
     unsafe { return &mut *l.p.offset(i); }
@@ -133,6 +145,7 @@ fn truncate<T>([[replaces]] l: &mut List<T>, n: isize) {
         unsafe { let gone = l.p.offset(l.n).read(); }
     }
 }
+/// Every value destroyed; the block is kept.
 fn clear<T>([[replaces]] l: &mut List<T>) { truncate(l, 0); }
 
 /// The values as a view, which `for x in l.view()`, `sum` and the array
@@ -140,6 +153,7 @@ fn clear<T>([[replaces]] l: &mut List<T>) { truncate(l, 0); }
 fn view<T>(l: &List<T>) -> View<T, 1> where T: Copy {
     unsafe { return View::<T, 1>::from_raw(l.p as *T, l.n); }
 }
+/// The values as a view that can be written; of values that are copied only.
 fn view_mut<T>(l: &mut List<T>) -> View<mut T, 1> where T: Copy {
     unsafe { return View::<mut T, 1>::from_raw(l.p, l.n); }
 }
@@ -153,6 +167,7 @@ fn extend<T>([[replaces]] l: &mut List<T>, v: View<T, 1>) where T: Copy {
     l.n = l.n + v.len();
 }
 
+/// A list of its own, with a copy of each value.
 fn clone<T>(l: &List<T>) -> List<T> where T: Clone {
     let mut r = List::<T>::with_capacity(l.n);
     for i in 0..l.n {
@@ -218,6 +233,7 @@ fn slice(s: str, a: isize, b: isize) -> str {
     return str { v: s.v[a..b] };
 }
 
+/// Whether the text begins with `p`.
 [[pure]] fn starts_with(s: str, p: str) -> bool {
     if p.v.len() > s.v.len() { return false; }
     for i in 0..p.v.len() {
@@ -225,6 +241,7 @@ fn slice(s: str, a: isize, b: isize) -> str {
     }
     return true;
 }
+/// Whether the text ends with `p`.
 [[pure]] fn ends_with(s: str, p: str) -> bool {
     let d = s.v.len() - p.v.len();
     if d < 0 { return false; }
@@ -249,6 +266,7 @@ fn slice(s: str, a: isize, b: isize) -> str {
     }
     return Option::None;
 }
+/// Whether `p` is somewhere in the text.
 [[pure]] fn contains(s: str, p: str) -> bool {
     match find(s, p) {
         Option::Some(_) => { return true; }
@@ -265,11 +283,13 @@ fn trim_start(s: str) -> str {
     while a < s.v.len() && is_space_byte(s.v[a]) { a = a + 1; }
     return str { v: s.v[a..s.v.len()] };
 }
+/// Without the spaces at its end.
 fn trim_end(s: str) -> str {
     let mut b = s.v.len();
     while b > 0 && is_space_byte(s.v[b - 1]) { b = b - 1; }
     return str { v: s.v[0..b] };
 }
+/// Without the spaces at its beginning and at its end.
 fn trim(s: str) -> str { return trim_end(trim_start(s)); }
 
 /// The order of the bytes, which is that of the code points.
@@ -285,10 +305,13 @@ fn trim(s: str) -> str { return trim_end(trim_start(s)); }
 pub struct String { b: List<u8> }
 
 impl String {
+    /// An empty string; nothing is allocated before the first character.
     fn new() -> String { return String { b: List::<u8>::new() }; }
+    /// An empty string with room for `n` bytes.
     fn with_capacity(n: isize) -> String {
         return String { b: List::<u8>::with_capacity(n) };
     }
+    /// A string of its own, with the text of `s`.
     fn from(s: str) -> String {
         let mut r = String::new();
         push_str(&mut r, s);
@@ -304,13 +327,20 @@ impl String {
     }
 }
 
+/// The text, borrowed.
 fn as_str(s: &String) -> str { return str { v: view(&s.b) }; }
+/// The number of bytes, not of characters.
 fn len(s: &String) -> isize { return s.b.n; }
+/// Whether it has no character.
 fn is_empty(s: &String) -> bool { return s.b.n == 0; }
+/// The bytes of the text, in UTF-8.
 fn bytes(s: &String) -> View<u8, 1> { return view(&s.b); }
+/// A `String` with the text of `s`.
 fn to_string(s: str) -> String { return String::from(s); }
+/// A string of its own, with the same text.
 fn clone(s: &String) -> String { return String::from(as_str(s)); }
 
+/// The text of `t` added at the end.
 fn push_str([[replaces]] s: &mut String, t: str) { extend(&mut s.b, t.v); }
 fn push_str([[replaces]] s: &mut String, t: &String) { extend(&mut s.b, view(&t.b)); }
 fn push_str([[replaces]] s: &mut String, t: String) { extend(&mut s.b, view(&t.b)); }
@@ -336,16 +366,22 @@ fn push_char([[replaces]] s: &mut String, c: u32) {
         push(&mut s.b, (0x80u32 | (c & 0x3Fu32)) as u8);
     }
 }
+/// The text removed; the block is kept.
 fn clear([[replaces]] s: &mut String) { truncate(&mut s.b, 0); }
 
 fn operator==(a: &String, b: &String) -> bool { return as_str(a) == as_str(b); }
 fn operator==(a: &String, b: str) -> bool { return as_str(a) == b; }
 fn operator!=(a: &String, b: &String) -> bool { return !(as_str(a) == as_str(b)); }
 fn operator!=(a: &String, b: str) -> bool { return !(as_str(a) == b); }
+/// Whether the text begins with `p`.
 fn starts_with(s: &String, p: str) -> bool { return starts_with(as_str(s), p); }
+/// Whether the text ends with `p`.
 fn ends_with(s: &String, p: str) -> bool { return ends_with(as_str(s), p); }
+/// Whether `p` is somewhere in the text.
 fn contains(s: &String, p: str) -> bool { return contains(as_str(s), p); }
+/// Where `p` is first, as an index of byte; `None` when it is not there.
 fn find(s: &String, p: str) -> Option<isize> { return find(as_str(s), p); }
+/// Without the spaces at its beginning and at its end.
 fn trim(s: &String) -> str { return trim(as_str(s)); }
 
 extern "C" {
@@ -357,6 +393,7 @@ extern "C" {
 /// of `x` to `out`. `spec` is what follows the colon of a hole,
 /// `{x:F3}`, empty when there is none.
 pub concept Format<T> {
+    /// The text of `x` added to `out`, in the format `spec`.
     fn fmt(x: &T, [[replaces]] out: &mut String, spec: str);
 }
 
@@ -537,7 +574,9 @@ fn print_bytes(s: str, to_stderr: i32, newline: i32) {
 fn print(s: str) { print_bytes(s, 0i32, 0i32); }
 fn print(s: &String) { print_bytes(as_str(s), 0i32, 0i32); }
 fn print(s: String) { print_bytes(as_str(&s), 0i32, 0i32); }
+/// The end of the line written on the standard output.
 fn println() { print_bytes("", 0i32, 1i32); }
+/// The text written on the standard output, with the end of the line.
 fn println(s: str) { print_bytes(s, 0i32, 1i32); }
 fn println(s: &String) { print_bytes(as_str(s), 0i32, 1i32); }
 fn println(s: String) { print_bytes(as_str(&s), 0i32, 1i32); }
@@ -545,7 +584,9 @@ fn println(s: String) { print_bytes(as_str(&s), 0i32, 1i32); }
 fn eprint(s: str) { print_bytes(s, 1i32, 0i32); }
 fn eprint(s: &String) { print_bytes(as_str(s), 1i32, 0i32); }
 fn eprint(s: String) { print_bytes(as_str(&s), 1i32, 0i32); }
+/// The end of the line written on the standard error.
 fn eprintln() { print_bytes("", 1i32, 1i32); }
+/// The text written on the standard error, with the end of the line.
 fn eprintln(s: str) { print_bytes(s, 1i32, 1i32); }
 fn eprintln(s: &String) { print_bytes(as_str(s), 1i32, 1i32); }
 fn eprintln(s: String) { print_bytes(as_str(&s), 1i32, 1i32); }
@@ -555,6 +596,7 @@ fn eprintln(s: String) { print_bytes(as_str(&s), 1i32, 1i32); }
 /// for generic code, `where I: Iterator`.
 pub concept Iterator<I> {
     type Item;
+    /// The next value; `None` when there is none left.
     fn next(it: &mut I) -> Option<I::Item>;
 }
 
@@ -563,11 +605,14 @@ pub concept Iterator<I> {
 /// The view of the bytes of the block is what ties the iterator to the
 /// list: while it is used, the list cannot be changed.
 pub struct ListIter<T> { block: View<u8, 1>, i: isize, n: isize }
+/// The values one after another, by reference:
+/// `for s in names.iter() { ... }`.
 fn iter<T>(l: &List<T>) -> ListIter<T> {
     unsafe {
         return ListIter { block: View::<u8, 1>::from_raw(l.p as *u8, l.n * sizeof(T)), i: 0, n: l.n };
     }
 }
+/// The next value; `None` when there is none left.
 fn next<T>(it: &mut ListIter<T>) -> Option<&T> {
     if it.i >= it.n { return Option::None; }
     it.i = it.i + 1;
@@ -585,7 +630,9 @@ fn drop<T>(it: &mut ListIntoIter<T>) {
     }
     it.l.n = 0;
 }
+/// The values one after another, taken out of the list, which is consumed.
 fn into_iter<T>(l: List<T>) -> ListIntoIter<T> { return ListIntoIter { l: l, i: 0 }; }
+/// The next value; `None` when there is none left.
 fn next<T>(it: &mut ListIntoIter<T>) -> Option<T> {
     if it.i >= it.l.n { return Option::None; }
     it.i = it.i + 1;
@@ -594,7 +641,9 @@ fn next<T>(it: &mut ListIntoIter<T>) -> Option<T> {
 
 /// The characters of a string, each as its code point.
 pub struct StrChars { rest: View<u8, 1> }
+/// The characters one after another, each as its code point.
 fn chars(s: str) -> StrChars { return StrChars { rest: s.v }; }
+/// The next character; `None` at the end.
 fn next(c: &mut StrChars) -> Option<u32> {
     let n = c.rest.len();
     if n == 0 { return Option::None; }
@@ -614,10 +663,12 @@ fn next(c: &mut StrChars) -> Option<u32> {
 /// The pieces of a string between the occurrences of a separator, the
 /// empty ones included: `"a,,b"` gives `a`, an empty piece and `b`.
 pub struct StrSplit { rest: str, sep: str, done: bool }
+/// The pieces of the text between the `sep`.
 fn split(s: str, sep: str) -> StrSplit {
     if sep.v.len() == 0 { panic("the separator of 'split' is empty"); }
     return StrSplit { rest: s, sep: sep, done: false };
 }
+/// The next piece; `None` at the end.
 fn next(s: &mut StrSplit) -> Option<str> {
     if s.done { return Option::None; }
     match find(s.rest, s.sep) {
@@ -636,7 +687,9 @@ fn next(s: &mut StrSplit) -> Option<str> {
 /// The lines of a string, without their end (`\n` or `\r\n`); a last line
 /// without end counts, an end at the end of the string adds none.
 pub struct StrLines { rest: str }
+/// The lines of the text, without their ends.
 fn lines(s: str) -> StrLines { return StrLines { rest: s }; }
+/// The next line; `None` at the end.
 fn next(l: &mut StrLines) -> Option<str> {
     let n = l.rest.v.len();
     if n == 0 { return Option::None; }
@@ -651,7 +704,9 @@ fn next(l: &mut StrLines) -> Option<str> {
 
 /// The words of a string: what the ASCII spaces separate.
 pub struct StrWords { rest: str }
+/// The words of the text: what is between its spaces.
 fn split_whitespace(s: str) -> StrWords { return StrWords { rest: s }; }
+/// The next word; `None` at the end.
 fn next(w: &mut StrWords) -> Option<str> {
     let s = trim_start(w.rest);
     let n = s.v.len();
@@ -677,6 +732,7 @@ pub enum IoErrorKind {
 pub struct IoError { pub kind: IoErrorKind, pub code: i32 }
 
 impl IoError {
+    /// An error of this kind, with no code of the system.
     fn new(kind: IoErrorKind) -> IoError { return IoError { kind: kind, code: 0i32 }; }
     /// The error that the system numbers `code`.
     fn from_os(code: i32) -> IoError {
@@ -753,6 +809,7 @@ fn ok_or<T, E>(o: Option<T>, e: E) -> Result<T, E> {
 /// A value read from its text: `f64::parse("1.5")`. The whole text is the
 /// value, with nothing around it; `None` otherwise.
 pub concept Parse<T> {
+    /// The value that the text is; `None` when it is none.
     fn parse(s: str) -> Option<T>;
 }
 

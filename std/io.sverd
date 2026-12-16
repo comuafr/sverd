@@ -29,6 +29,7 @@ fn failed(code: i32) -> Result<Unit, IoError> { return Result::Err(IoError::from
 /// A file read through a buffer.
 pub struct Reader { f: Fd, buf: Array<u8, 1>, pos: isize, end: isize }
 
+/// The file of `f`, read through a buffer.
 pub fn reader(f: Fd) -> Reader {
     return Reader { f: f, buf: Array::<u8, 1>::new(BUFFER), pos: 0, end: 0 };
 }
@@ -112,7 +113,10 @@ pub fn read_line(r: &mut Reader) -> Result<Option<String>, IoError> {
 /// The lines of a file one after another: `for line in lines(r)`. Each is
 /// a `Result`, since reading may fail; after an error there is no more.
 pub struct ReadLines { r: Reader, stopped: bool }
+/// The lines that are left, one after another:
+/// `for line in lines(r) { let s = try line; ... }`.
 pub fn lines(r: Reader) -> ReadLines { return ReadLines { r: r, stopped: false }; }
+/// The next line, or why it could not be read; `None` at the end.
 pub fn next(it: &mut ReadLines) -> Option<Result<String, IoError>> {
     if it.stopped { return Option::None; }
     match read_line(&mut it.r) {
@@ -145,11 +149,14 @@ fn drop(w: &mut Writer) {
     }
 }
 
+/// The file of `f`, written through a buffer.
 pub fn writer(f: Fd) -> Writer { return Writer { f: f, buf: List::<u8>::with_capacity(BUFFER) }; }
 /// The standard output and the standard error, written through a buffer.
 pub fn stdout_writer() -> Writer { return writer(raw::stdout()); }
+/// The standard error, written through a buffer.
 pub fn stderr_writer() -> Writer { return writer(raw::stderr()); }
 
+/// What is in the buffer written to the file.
 pub fn flush([[replaces]] w: &mut Writer) -> Result<Unit, IoError> {
     let r = raw::write_all(&w.f, w.buf.view());
     // Written or lost: the bytes are not given to the system twice.
@@ -164,6 +171,7 @@ pub fn write([[replaces]] w: &mut Writer, bytes: View<u8, 1>) -> Result<Unit, Io
     w.buf.extend(bytes);
     return done();
 }
+/// The text of `s` written.
 pub fn write_str([[replaces]] w: &mut Writer, s: str) -> Result<Unit, IoError> { return write(w, s.bytes()); }
 pub fn write_str([[replaces]] w: &mut Writer, s: &String) -> Result<Unit, IoError> { return write(w, s.bytes()); }
 pub fn write_str([[replaces]] w: &mut Writer, s: String) -> Result<Unit, IoError> { return write(w, s.bytes()); }
@@ -215,6 +223,7 @@ impl File {
         return Result::Ok(writer(try raw::open(path, raw::WRITE | raw::CREATE | raw::APPEND)));
     }
 
+    /// The bytes of the file.
     pub fn read_all_bytes(path: str) -> Result<List<u8>, IoError> {
         let mut r = try File::open(path);
         let mut out = List::<u8>::new();
@@ -230,6 +239,7 @@ impl File {
             Result::Err(e) => { return Result::Err(IoError::new(IoErrorKind::InvalidData)); }
         }
     }
+    /// The lines of the file, without their ends.
     pub fn read_all_lines(path: str) -> Result<List<String>, IoError> {
         let mut r = try File::open(path);
         let mut out = List::<String>::new();
@@ -247,14 +257,17 @@ impl File {
         return Result::Ok(lines(try File::open(path)));
     }
 
+    /// The file made, or replaced when it exists, with these bytes.
     pub fn write_all_bytes(path: str, bytes: View<u8, 1>) -> Result<Unit, IoError> {
         let f = try raw::open(path, raw::WRITE | raw::CREATE | raw::TRUNCATE);
         try raw::write_all(&f, bytes);
         return raw::close(f);
     }
+    /// The file made, or replaced when it exists, with this text.
     pub fn write_all_text(path: str, text: str) -> Result<Unit, IoError> {
         return File::write_all_bytes(path, text.bytes());
     }
+    /// The text added at the end of the file, made when it does not exist.
     pub fn append_all_text(path: str, text: str) -> Result<Unit, IoError> {
         let f = try raw::open(path, raw::WRITE | raw::CREATE | raw::APPEND);
         try raw::write_all(&f, text.bytes());
@@ -287,6 +300,7 @@ impl File {
         let mut size = 0i64;
         return stat(path, &mut size) == 1;
     }
+    /// The size of the file in bytes; a directory is an error, `IsDirectory`.
     pub fn size(path: str) -> Result<i64, IoError> {
         let mut size = 0i64;
         let kind = stat(path, &mut size);
@@ -295,6 +309,7 @@ impl File {
         if kind == 2 { return Result::Err(IoError::new(IoErrorKind::IsDirectory)); }
         return Result::Ok(size);
     }
+    /// Removes the file.
     pub fn remove(path: str) -> Result<Unit, IoError> {
         let b = path.bytes();
         let mut r: i32 = 0;
@@ -347,6 +362,7 @@ impl Path {
         r.push_str(b);
         return r;
     }
+    /// Whether the path starts at the root.
     pub fn is_absolute(p: str) -> bool {
         return p.len() > 0 && is_separator(p.bytes()[0]);
     }
@@ -384,9 +400,11 @@ impl Path {
 // Directory
 //===--------------------------------------------------------------------===//
 
+/// The functions on directories: `Directory::list(path)`.
 pub struct Directory { }
 
 impl Directory {
+    /// Makes a directory, in one that exists.
     pub fn create(path: str) -> Result<Unit, IoError> {
         let b = path.bytes();
         let mut r: i32 = 0;

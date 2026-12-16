@@ -22,6 +22,7 @@ pub enum Diag { NonUnit, Unit }
 /// `op(A) X = alpha B` or `X op(A) = alpha B`.
 pub enum Side { Left, Right }
 
+/// Why a function of `linalg` gave no result.
 pub enum LinalgErrorKind {
     /// The matrix is singular, or does not have full rank.
     Singular,
