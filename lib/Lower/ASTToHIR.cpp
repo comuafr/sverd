@@ -415,9 +415,14 @@ class Lowering {
     hir::Expr *Dim = nullptr;
     if (C->Builtin == BuiltinFn::Extent || C->Builtin == BuiltinFn::Stride) {
       Dim = lowerValue(C->Args[0]);
-      if (Opts.Checks && !isa<hir::IntLitExpr>(Dim))
-        Dim = Ctx.make<hir::BoundsCheckExpr>(
-            Dim, cast<DescriptorType>(Base->Ty)->getRank(), Dim->Loc);
+      // The instance says what a rank that is a parameter is.
+      const auto *D = cast<DescriptorType>(Base->Ty);
+      if (Opts.Checks && (!isa<hir::IntLitExpr>(Dim) || D->getRankParam())) {
+        auto *Check =
+            Ctx.make<hir::BoundsCheckExpr>(Dim, D->getRank(), Dim->Loc);
+        Check->ExtentValue = D->getRankParam();
+        Dim = Check;
+      }
     }
     auto *X = Ctx.make<hir::ExtentExpr>(Base, Dim, C->Ty, Loc);
     if (C->Builtin == BuiltinFn::Stride)

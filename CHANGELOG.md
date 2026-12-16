@@ -2689,3 +2689,10 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - La suite est proposée dans la réponse, pas écrite dans le plan : elle attend le choix de l'auteur.
 
 **Écarts** : aucun.
+
+### Tour 169 : bibliothèque numérique
+
+**Demandé** : pousser la documentation ; puis la bibliothèque numérique (aléatoire, FFT, tri, statistiques), avec l'interface et les trois choix proposés (facteur `1/n` dans l'inverse seul, tri non stable avec les NaN à la fin, variance divisée par `n - 1`), sans lésiner sur les tests.
+
+**Fait** :
+- Bogue du compilateur, trouvé en préparant la bibliothèque : `a.extent(d)` et `a.stride(d)` avec un `d` calculé, dans une fonction générique sur le rang, paniquaient toujours avec les contrôles debug (rang tenu pour 0) ; un `d` littéral trop grand pour le rang de l'instance n'était pas contrôlé du tout.

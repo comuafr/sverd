@@ -1,0 +1,8 @@
+// The dimension of a view whose rank is a parameter is checked against the
+// rank of the instance, a literal one too.
+[[noinline]] fn second<R: isize>(a: View<f64, R>) -> isize { return a.extent(1); }
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(7);
+    return second(a) as i32;
+}
+// panic: index 1 is out of bounds for extent 1
