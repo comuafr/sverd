@@ -2544,3 +2544,18 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Une boucle interne à borne inclusive (`..=`) garde des tuiles bornées par un `min`, où LLVM ne fait pas l'*unroll-and-jam*.
 - Le second nid partage le corps du premier (les mêmes nœuds du HIR, les mêmes variables) : rien d'autre dans le compilateur ne fait cela après la monomorphisation.
 - Pas d'échange ni de fusion de boucles ; pas d'empaquetage.
+
+### Tour 157 : mesures à faire ailleurs
+
+**Demandé** : écrire les benchmarks à lancer dans une branche à partager avec quelqu'un qui a une grosse machine, qui n'ait qu'à cloner et lancer un script.
+
+**Fait** (branche `bench-ftile`) :
+- `bench/avx512/run.sh` : assemble, lie, mesure sur un cœur, vérifie les sommes de contrôle, écrit un seul fichier texte à renvoyer. Il n'a besoin que de Linux x86-64 et d'un compilateur C++ : `sverdc` demandant LLVM 23, l'assembleur est produit ici (`generate.py`) et versionné dans `asm/`.
+- Mesuré : le produit de matrices (200 à 4000 de côté) sans tuilage, avec neuf tailles de tuiles, contre clang, gfortran, flang et une version empaquetée à la main ; les onze noyaux de `bench/` ; le tout en 256 et en 512 bits.
+- `-ftile-size=<itérations>x<octets>`, pour produire ces neuf tailles ; test dans `test/hir/tile.sverd`.
+- `.github/workflows/bench-avx512.yml` : le script dans Rocky Linux 8 (g++ 8) et Ubuntu 24.04 (clang), sur de petites tailles.
+
+**Écarts** :
+- La branche `bench-avx512` existait déjà (résultats d'un Zen 3 reçus le 2026-12-11) : laissée telle quelle, d'où un autre nom.
+- Rien n'a été exécuté sur la machine de développement, qui n'a pas d'AVX-512 ; seuls l'assemblage et l'édition de liens y ont été vérifiés.
+- Les threads (`-fthreads`) ne sont pas mesurés : il faudrait `libomp` sur l'autre machine.

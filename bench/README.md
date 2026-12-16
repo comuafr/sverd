@@ -14,6 +14,8 @@ Les résultats sont dans [RESULTS.md](RESULTS.md), produit par `run.py`. Leur le
 
 Il faut `build/sverdc` (ou `SVERDC=<chemin>`), LLVM 23 (`clang++-23`, `flang-23`, `opt-23`, `llc-23`, Polly), gfortran et `taskset`. `LLVM_SUFFIX` change le suffixe des outils, `BENCH_CPU` le cœur utilisé. Une exécution complète prend environ 3 minutes par passe.
 
+Pour une machine sans LLVM 23, [`avx512/`](avx512/README.md) : l'assembleur est déjà produit, un script assemble, mesure et écrit un fichier à renvoyer.
+
 ## Kernels
 
 | Kernel | Ce qu'il mesure | Taille en cache | Taille hors cache |

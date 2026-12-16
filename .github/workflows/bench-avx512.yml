@@ -1,0 +1,38 @@
+name: Bench script
+
+# Does `bench/avx512/run.sh` work on a machine that has only a C++ compiler?
+# Tiny sizes: the times mean nothing here.
+on:
+  push:
+    branches: [bench-ftile]
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "rockylinux:8", setup: "dnf install -y -q gcc-c++ util-linux diffutils" }
+          - { image: "ubuntu:24.04", setup: "apt-get update -qq && apt-get install -y -qq clang > /dev/null" }
+    steps:
+      # SHA-256 object names: see ci.yml.
+      - name: Checkout
+        run: |
+          git clone -q --depth=1 -b "$GITHUB_REF_NAME" "https://github.com/${{ github.repository }}.git" .
+          grep -m1 '^model name' /proc/cpuinfo
+
+      - name: Run in ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w / \
+            -e BENCH_SIZES="1 7 100 301" -e BENCH_AVX2=1 ${{ matrix.image }} \
+            bash -c '${{ matrix.setup }} && /src/bench/avx512/run.sh --build-only && /src/bench/avx512/run.sh --quick 2>&1 | tr "\r" "\n" | grep -v "^\[" '
+
+      - name: Check
+        run: |
+          cat bench/avx512/results/*.txt
+          grep -q 'checksums: all agree' bench/avx512/results/*.txt
+          ! grep -E 'failed|skipped|CHECKSUM' bench/avx512/results/*.txt
