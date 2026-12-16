@@ -2610,3 +2610,14 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Écarts** :
 - Lu dans le code de vim-lsp : la fenêtre de documentation ne s'ouvre que sur une proposition sélectionnée (`Tab`). Pas essayé ici avec le vrai vim-lsp.
+
+### Tour 163 : la CI ARM de nouveau rouge
+
+**Demandé** : pousser la documentation de l'autocomplétion.
+
+**Fait** :
+- Poussé ; la CI ARM a échoué. La correction du tour 160 (`OPENBLAS_CORETYPE` posé par la CI) n'avait jamais servi : lit ne transmet aux tests que les variables qu'il connaît. Le passage vert précédent était tombé sur un Neoverse-N2, où `zdotc` est juste ; celui-ci sur un Neoverse-V3. `test/lit.cfg.py` transmet maintenant la variable.
+- Vu dans le même journal : un panic dans un module importé donnait le nom du fichier principal, avec la ligne du module. Chaque fichier a maintenant le sien (`test/modules/panic-file.sverd`).
+
+**Écarts** :
+- La correction pour ARM n'est vérifiée ici que pour la transmission de la variable ; que la variante `NEOVERSEN1` rende `zdotc` juste sur un Neoverse-V3 vient du programme C du tour 160.
