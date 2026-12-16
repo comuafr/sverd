@@ -2135,6 +2135,25 @@ Expr *Parser::parsePrimary() {
         P->TypeArgs = parseTypeArgs();
         if (P->TypeArgs.empty())
           Diags.error(Member.Loc, "expected a type argument");
+        // `geom::Pair::<i32>::new`: the arguments are those of a generic type
+        // of a module (plan §3.14).
+        else if (!Qual && at(TK::ColonColon) && peek().is(TK::Identifier)) {
+          consume();
+          Qual = Ctx.make<TypeRepr>(TypeRepr::Assoc, T.Loc);
+          Qual->Name = T.Text;
+          Qual->Member = Member.Text;
+          Qual->MemberLoc = Member.Loc;
+          Qual->Args = std::move(P->TypeArgs);
+          Token Fn = consume();
+          P = Ctx.make<PathExpr>(T.Loc, T.Text, Fn.Text, Fn.Loc);
+          P->QualRepr = Qual;
+          if (at(TK::ColonColon) && peek().is(TK::Less)) {
+            consume();
+            P->TypeArgs = parseTypeArgs();
+            if (P->TypeArgs.empty())
+              Diags.error(Fn.Loc, "expected a type argument");
+          }
+        }
       }
       // `T::Real::zero()`: a function of an associated type (plan §3.9).
       if (!Qual && P->TypeArgs.empty() && at(TK::ColonColon) &&

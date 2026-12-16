@@ -1,0 +1,9 @@
+module pairs;
+pub struct Pair<T> where T: Copy { pub a: T, pub b: T }
+impl<T> Pair<T> where T: Copy {
+    pub fn new(a: T, b: T) -> Pair<T> { return Pair::<T> { a: a, b: b }; }
+    pub fn other<U>(a: T, u: U) -> U where U: Copy { return u; }
+    fn hidden() -> i32 { return 1; }
+}
+pub enum Maybe<T> { Nothing, Just(T) }
+pub struct Plain { pub x: i32 }

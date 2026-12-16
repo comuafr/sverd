@@ -1,0 +1,13 @@
+// RUN: %sverdc -I %S/Inputs --verify %s
+//
+// A function of a generic type named through its module: what is refused.
+import pairs;
+fn main() -> i32 {
+    let a = pairs::Pair::<i32, f64>::new(3, 4); // expected-error {{'pairs::Pair' takes 1 type argument, 2 given}}
+    let b = pairs::Pair::<i32>::nothing(3); // expected-error {{no function 'nothing' in an impl of 'Pair<i32>'}}
+    let c = pairs::Pair::<i32>::hidden(); // expected-error {{no function 'hidden' in an impl of 'Pair<i32>'}}
+    let d = pairs::Plain::<i32>::new(3); // expected-error {{'pairs::Plain' is not generic: it takes no type arguments}}
+    let e = pairs::Absent::<i32>::new(3); // expected-error {{the module 'pairs' exports no type 'Absent'}}
+    let m = pairs::Maybe::<i32>::Just(3); // expected-error {{a variant named through its module is not supported yet: write 'Maybe::Just'}}
+    return 0;
+}

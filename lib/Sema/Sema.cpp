@@ -5260,8 +5260,12 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
     if (It == Enums.end()) {
       // `S::f`, and `Pair::<i32>::get` or `Pair::get` for a function of a
       // generic impl.
-      Type *T = P->QualRepr && P->QualRepr->K == TypeRepr::Instance
-                    ? resolveType(P->QualRepr)
+      // So are those of a type of a module, `geom::Pair::<i32>::get`.
+      bool OfType = P->QualRepr &&
+                    (P->QualRepr->K == TypeRepr::Instance ||
+                     (P->QualRepr->K == TypeRepr::Assoc &&
+                      !P->QualRepr->Inner && importedModule(P->Qualifier)));
+      Type *T = OfType        ? resolveType(P->QualRepr)
                 : P->QualRepr ? nullptr
                               : lookupNamedType(P->Qualifier);
       if (T && T->isError())
@@ -10227,6 +10231,15 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     // Else what a concept the type satisfies requires of it (D66).
     if (Candidates.empty() && Path->TypeArgs.empty())
       Candidates = associatedFor(T, Path->Name, Path->Loc);
+    if (auto *ET = dyn_cast<EnumType>(T);
+        ET && Candidates.empty() && Path->QualRepr &&
+        ET->getDecl()->findVariant(Path->Name) >= 0) {
+      Diags.error(Path->Loc, "a variant named through its module is not "
+                             "supported yet: write '" +
+                                 Path->QualRepr->Member + "::" + Path->Name +
+                                 "'");
+      return CheckArgsOnly();
+    }
     if (Candidates.empty()) {
       Diags.error(Path->NameLoc,
                   Twine(isa<EnumType>(T) ? "no variant '" : "no function '") +
