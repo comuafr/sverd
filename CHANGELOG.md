@@ -2544,3 +2544,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Une boucle interne à borne inclusive (`..=`) garde des tuiles bornées par un `min`, où LLVM ne fait pas l'*unroll-and-jam*.
 - Le second nid partage le corps du premier (les mêmes nœuds du HIR, les mêmes variables) : rien d'autre dans le compilateur ne fait cela après la monomorphisation.
 - Pas d'échange ni de fusion de boucles ; pas d'empaquetage.
+
+### Tour 158 : écritures non temporelles, notées pour plus tard
+
+(Le tour 157, `bench/avx512`, est sur la branche `bench-ftile`.)
+
+**Demandé** : peut-on obtenir `vmovapd` et les écritures non temporelles, et y a-t-il un gain à attendre ; puis « note pour plus tard ».
+
+**Fait** : essai sur l'IR, hors du dépôt ; conclusions et condition de reprise au plan (§13, point 70).
+
+**Écarts** : aucun temps mesuré ; les gains attendus par architecture sont des connaissances générales, pas des mesures.
