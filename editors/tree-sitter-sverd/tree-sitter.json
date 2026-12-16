@@ -1,0 +1,19 @@
+{
+  "grammars": [
+    {
+      "name": "sverd",
+      "camelcase": "Sverd",
+      "scope": "source.sverd",
+      "path": ".",
+      "file-types": ["sverd"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "Apache-2.0",
+    "description": "Sverd grammar for tree-sitter",
+    "links": { "repository": "https://github.com/comuafr/sverd" }
+  },
+  "bindings": {}
+}

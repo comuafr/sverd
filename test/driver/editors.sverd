@@ -1,0 +1,4 @@
+// The editor files know every keyword of the lexer, and Vim colours
+// `editors/test.sverd` as expected. The other editors need tools from npm:
+// the step `Editors` of the CI runs the same script with them.
+// RUN: %python %S/../../editors/check.py

@@ -1,0 +1,288 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Sverd",
+  "scopeName": "source.sverd",
+  "fileTypes": [
+    "sverd"
+  ],
+  "patterns": [
+    {
+      "include": "#code"
+    }
+  ],
+  "repository": {
+    "code": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#attributes"
+        },
+        {
+          "include": "#definitions"
+        },
+        {
+          "include": "#keywords"
+        },
+        {
+          "include": "#types"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#calls"
+        },
+        {
+          "include": "#operators"
+        }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        {
+          "match": "//.*$",
+          "name": "comment.line.double-slash.sverd"
+        },
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "block-comment": {
+      "name": "comment.block.sverd",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "patterns": [
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "escapes": {
+      "patterns": [
+        {
+          "match": "\\\\(x[0-9a-fA-F]{2}|.)",
+          "name": "constant.character.escape.sverd"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.interpolated.sverd",
+          "begin": "\\$\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "include": "#escapes"
+            },
+            {
+              "match": "\\{\\{|\\}\\}",
+              "name": "constant.character.escape.sverd"
+            },
+            {
+              "name": "meta.interpolation.sverd",
+              "contentName": "source.sverd",
+              "begin": "\\{",
+              "end": "\\}|$",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.begin.sverd"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.end.sverd"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#braces"
+                },
+                {
+                  "include": "#code"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.sverd",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        }
+      ]
+    },
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}|$",
+      "patterns": [
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "name": "meta.attribute.sverd",
+          "begin": "\\[\\[(?=\\s*[A-Za-z_][A-Za-z0-9_]*\\s*(\\(|\\]\\]))",
+          "end": "\\]\\]",
+          "patterns": [
+            {
+              "include": "#strings"
+            },
+            {
+              "match": "[A-Za-z_][A-Za-z0-9_]*",
+              "name": "entity.other.attribute-name.sverd"
+            }
+          ]
+        }
+      ]
+    },
+    "definitions": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+(operator)\\s*(\\[\\]|[-+*/%&|^<>=!~]+)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.sverd"
+            },
+            "2": {
+              "name": "keyword.other.sverd"
+            },
+            "3": {
+              "name": "entity.name.function.operator.sverd"
+            }
+          }
+        },
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.sverd"
+            },
+            "2": {
+              "name": "entity.name.function.sverd"
+            }
+          }
+        },
+        {
+          "match": "\\b(struct|enum|concept)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.sverd"
+            },
+            "2": {
+              "name": "entity.name.type.sverd"
+            }
+          }
+        },
+        {
+          "match": "\\b(import|module)\\s+([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.sverd"
+            },
+            "2": {
+              "name": "entity.name.namespace.sverd"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "match": "\\b(if|else|match|for|while|in|step|parallel|reduce|return|break|continue|try)\\b",
+          "name": "keyword.control.sverd"
+        },
+        {
+          "match": "\\b(import|module)\\b",
+          "name": "keyword.control.import.sverd"
+        },
+        {
+          "match": "\\b(let|mut|const|pub|extern|unsafe|kernel)\\b",
+          "name": "storage.modifier.sverd"
+        },
+        {
+          "match": "\\b(fn|struct|enum|impl|concept|type)\\b",
+          "name": "storage.type.sverd"
+        },
+        {
+          "match": "\\b(where|requires|as|sizeof|is_copy)\\b",
+          "name": "keyword.other.sverd"
+        },
+        {
+          "match": "\\b(true|false)\\b",
+          "name": "constant.language.boolean.sverd"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "match": "\\b(bool|[iu](?:8|16|32|64|size)|f(?:32|64))\\b",
+          "name": "support.type.primitive.sverd"
+        },
+        {
+          "match": "\\b[A-Z][A-Z0-9_]+\\b(?!\\s*(::|<|\\{))",
+          "name": "constant.other.sverd"
+        },
+        {
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b(?!\\s*\\()",
+          "name": "entity.name.type.sverd"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "match": "\\b0[xX][0-9a-fA-F_]+(?:[iu][0-9a-z]+)?\\b",
+          "name": "constant.numeric.hex.sverd"
+        },
+        {
+          "match": "\\b0[bB][01_]+(?:[iu][0-9a-z]+)?\\b",
+          "name": "constant.numeric.binary.sverd"
+        },
+        {
+          "match": "\\b[0-9][0-9_]*(?:\\.[0-9][0-9_]*(?:[eE][+-]?[0-9]+)?(?:f[0-9]+)?|[eE][+-]?[0-9]+(?:f[0-9]+)?|f[0-9]+)\\b",
+          "name": "constant.numeric.float.sverd"
+        },
+        {
+          "match": "\\b[0-9][0-9_]*(?:[iu][0-9a-z]+)?\\b",
+          "name": "constant.numeric.integer.sverd"
+        }
+      ]
+    },
+    "calls": {
+      "patterns": [
+        {
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\(|::<)",
+          "name": "entity.name.function.sverd"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "match": "=>|->|\\.\\.=?|&&|\\|\\||<<=?|>>=?|[-+*/%&|^<>=!]=?|[~?]",
+          "name": "keyword.operator.sverd"
+        }
+      ]
+    }
+  }
+}

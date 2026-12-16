@@ -1,0 +1,21 @@
+// A little of everything, for the tests of the colours.
+import io;
+/* a comment /* that nests */ still one */
+pub struct Pair<T> where T: Copy { pub a: T, b: f64 }
+enum Shape { Circle(f64), Unit }
+[[inline]] fn area(s: &Shape) -> f64 {
+    match s {
+        Shape::Circle(r) => { return 3.14 * r * r; }
+        _ => { return 0.0; }
+    }
+}
+fn operator+(a: Pair<f64>, b: Pair<f64>) -> Pair<f64> {
+    return Pair { a: a.a + b.a, b: 1e-3 };
+}
+fn main() -> i32 {
+    let mut v = Array::<f64, 1>::new(10);
+    let mut total = 0.0;
+    parallel reduce(+: total) for i in 0..v.len() { total += v[i] as f64; }
+    println($"total = {total,8:F3} {{ok}}\n");
+    return 0x1F & 1;
+}
