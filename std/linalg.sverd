@@ -863,10 +863,26 @@ impl Blas<f64> for f64 {
     }
 }
 
+/// Stops the program when `cdotc` is wrong, as that of OpenBLAS 0.3.26
+/// is on some ARM processors: the routines of LAPACK call it, and would
+/// give a wrong result without a word.
+fn check_cdotc() {
+    let x: [2]complex<f32> = [complex(1.0f32, 2.0f32), complex(3.0f32, 4.0f32)];
+    let y: [2]complex<f32> = [complex(5.0f32, 6.0f32), complex(7.0f32, 8.0f32)];
+    let n = 2i32;
+    let one = 1i32;
+    let mut d = complex(0.0f32, 0.0f32);
+    unsafe { d = cdotc(&n, &x[0] as *complex<f32>, &one, &y[0] as *complex<f32>, &one); }
+    if d.re != 70.0f32 || d.im != -8.0f32 {
+        panic("linalg: the BLAS library computes cdotc wrongly on this processor; with OpenBLAS on ARM, set OPENBLAS_CORETYPE=NEOVERSEN1 or use another version");
+    }
+}
+
 impl Blas<complex<f32>> for complex<f32> {
     type Real = f32;
 
     fn dot(x: View<complex<f32>, 1>, y: View<complex<f32>, 1>) -> complex<f32> {
+        check_cdotc();
         if !(x.len() == y.len()) { panic("linalg: dot: the vectors do not have the same length"); }
         let n = int(x.len());
         let one = 1i32;
@@ -934,6 +950,7 @@ impl Blas<complex<f32>> for complex<f32> {
         unsafe { cgerc(&m, &n, &alpha, x.as_ptr(), &one, y.as_ptr(), &one, a.as_mut_ptr(), &lda); }
     }
     fn trsv(u: Uplo, t: Trans, d: Diag, a: View<complex<f32>, 2>, x: View<mut complex<f32>, 1>) {
+        check_cdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: trsv: the matrix is not square"); }
         if !(x.len() == a.extent(0)) { panic("linalg: trsv: the vector does not have the extent of the matrix"); }
         let ul = uplo_letter(u);
@@ -983,6 +1000,7 @@ impl Blas<complex<f32>> for complex<f32> {
     }
 
     fn lu(a: View<mut complex<f32>, 2>, piv: View<mut i32, 1>) -> Result<Unit, LinalgError> {
+        check_cdotc();
         if !(piv.len() == least(a.extent(0), a.extent(1))) { panic("linalg: lu: there is not one pivot for each row or column, whichever are fewer"); }
         let m = int(a.extent(0));
         let n = int(a.extent(1));
@@ -992,6 +1010,7 @@ impl Blas<complex<f32>> for complex<f32> {
         return outcome(info, LinalgErrorKind::Singular);
     }
     fn lu_solve(t: Trans, lu: View<complex<f32>, 2>, piv: View<i32, 1>, b: View<mut complex<f32>, 2>) {
+        check_cdotc();
         if !(lu.extent(0) == lu.extent(1)) { panic("linalg: lu_solve: the matrix is not square"); }
         if !(piv.len() == lu.extent(0)) { panic("linalg: lu_solve: there is not one pivot for each row"); }
         if !(b.extent(0) == lu.extent(0)) { panic("linalg: lu_solve: the right-hand side does not have the rows of the matrix"); }
@@ -1008,6 +1027,7 @@ impl Blas<complex<f32>> for complex<f32> {
         if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
     }
     fn solve(a: View<mut complex<f32>, 2>, b: View<mut complex<f32>, 2>) -> Result<Unit, LinalgError> {
+        check_cdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: solve: the matrix is not square"); }
         if !(b.extent(0) == a.extent(0)) { panic("linalg: solve: the right-hand side does not have the rows of the matrix"); }
         let mut piv = Array::<i32, 1>::new(a.extent(0));
@@ -1020,6 +1040,7 @@ impl Blas<complex<f32>> for complex<f32> {
         return outcome(info, LinalgErrorKind::Singular);
     }
     fn solve_vec(a: View<mut complex<f32>, 2>, b: View<mut complex<f32>, 1>) -> Result<Unit, LinalgError> {
+        check_cdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: solve_vec: the matrix is not square"); }
         if !(b.len() == a.extent(0)) { panic("linalg: solve_vec: the right-hand side does not have the rows of the matrix"); }
         let mut piv = Array::<i32, 1>::new(a.extent(0));
@@ -1032,6 +1053,7 @@ impl Blas<complex<f32>> for complex<f32> {
         return outcome(info, LinalgErrorKind::Singular);
     }
     fn inverse(a: View<mut complex<f32>, 2>) -> Result<Unit, LinalgError> {
+        check_cdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: inverse: the matrix is not square"); }
         let mut piv = Array::<i32, 1>::new(a.extent(0));
         let n = int(a.extent(0));
@@ -1049,6 +1071,7 @@ impl Blas<complex<f32>> for complex<f32> {
         return outcome(info, LinalgErrorKind::Singular);
     }
     fn cholesky(u: Uplo, a: View<mut complex<f32>, 2>) -> Result<Unit, LinalgError> {
+        check_cdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: cholesky: the matrix is not square"); }
         let ul = uplo_letter(u);
         let n = int(a.extent(0));
@@ -1058,6 +1081,7 @@ impl Blas<complex<f32>> for complex<f32> {
         return outcome(info, LinalgErrorKind::NotPositiveDefinite);
     }
     fn cholesky_solve(u: Uplo, l: View<complex<f32>, 2>, b: View<mut complex<f32>, 2>) {
+        check_cdotc();
         if !(l.extent(0) == l.extent(1)) { panic("linalg: cholesky_solve: the matrix is not square"); }
         if !(b.extent(0) == l.extent(0)) { panic("linalg: cholesky_solve: the right-hand side does not have the rows of the matrix"); }
         let ul = uplo_letter(u);
@@ -1070,6 +1094,7 @@ impl Blas<complex<f32>> for complex<f32> {
         if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
     }
     fn lstsq(a: View<mut complex<f32>, 2>, b: View<mut complex<f32>, 2>) -> Result<Unit, LinalgError> {
+        check_cdotc();
         if !(b.extent(0) == most(a.extent(0), a.extent(1))) { panic("linalg: lstsq: the right-hand side does not have as many rows as the larger extent of the matrix"); }
         let tl = 78u8;
         let m = int(a.extent(0));
@@ -1093,6 +1118,7 @@ impl Blas<complex<f32>> for complex<f32> {
         return outcome(info, LinalgErrorKind::Singular);
     }
     fn eigh(u: Uplo, vectors: bool, a: View<mut complex<f32>, 2>, w: View<mut f32, 1>) -> Result<Unit, LinalgError> {
+        check_cdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: eigh: the matrix is not square"); }
         if !(w.len() == a.extent(0)) { panic("linalg: eigh: there is not one value for each row"); }
         let jl = vectors ? 86u8 : 78u8;
@@ -1114,6 +1140,7 @@ impl Blas<complex<f32>> for complex<f32> {
         return outcome(info, LinalgErrorKind::NoConvergence);
     }
     fn singular_values(a: View<mut complex<f32>, 2>, s: View<mut f32, 1>) -> Result<Unit, LinalgError> {
+        check_cdotc();
         if !(s.len() == least(a.extent(0), a.extent(1))) { panic("linalg: singular_values: there is not one value for each row or column, whichever are fewer"); }
         let jl = 78u8;
         let m = int(a.extent(0));
@@ -1136,6 +1163,7 @@ impl Blas<complex<f32>> for complex<f32> {
         return outcome(info, LinalgErrorKind::NoConvergence);
     }
     fn svd(a: View<mut complex<f32>, 2>, s: View<mut f32, 1>, u: View<mut complex<f32>, 2>, vt: View<mut complex<f32>, 2>) -> Result<Unit, LinalgError> {
+        check_cdotc();
         let k = least(a.extent(0), a.extent(1));
         if !(s.len() == k) { panic("linalg: svd: there is not one value for each row or column, whichever are fewer"); }
         if !(u.extent(0) == a.extent(0) && u.extent(1) == k) { panic("linalg: svd: 'u' does not have the rows of the matrix and one column for each value"); }
@@ -1162,10 +1190,26 @@ impl Blas<complex<f32>> for complex<f32> {
     }
 }
 
+/// Stops the program when `zdotc` is wrong, as that of OpenBLAS 0.3.26
+/// is on some ARM processors: the routines of LAPACK call it, and would
+/// give a wrong result without a word.
+fn check_zdotc() {
+    let x: [2]complex<f64> = [complex(1.0, 2.0), complex(3.0, 4.0)];
+    let y: [2]complex<f64> = [complex(5.0, 6.0), complex(7.0, 8.0)];
+    let n = 2i32;
+    let one = 1i32;
+    let mut d = complex(0.0, 0.0);
+    unsafe { d = zdotc(&n, &x[0] as *complex<f64>, &one, &y[0] as *complex<f64>, &one); }
+    if d.re != 70.0 || d.im != -8.0 {
+        panic("linalg: the BLAS library computes zdotc wrongly on this processor; with OpenBLAS on ARM, set OPENBLAS_CORETYPE=NEOVERSEN1 or use another version");
+    }
+}
+
 impl Blas<complex<f64>> for complex<f64> {
     type Real = f64;
 
     fn dot(x: View<complex<f64>, 1>, y: View<complex<f64>, 1>) -> complex<f64> {
+        check_zdotc();
         if !(x.len() == y.len()) { panic("linalg: dot: the vectors do not have the same length"); }
         let n = int(x.len());
         let one = 1i32;
@@ -1233,6 +1277,7 @@ impl Blas<complex<f64>> for complex<f64> {
         unsafe { zgerc(&m, &n, &alpha, x.as_ptr(), &one, y.as_ptr(), &one, a.as_mut_ptr(), &lda); }
     }
     fn trsv(u: Uplo, t: Trans, d: Diag, a: View<complex<f64>, 2>, x: View<mut complex<f64>, 1>) {
+        check_zdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: trsv: the matrix is not square"); }
         if !(x.len() == a.extent(0)) { panic("linalg: trsv: the vector does not have the extent of the matrix"); }
         let ul = uplo_letter(u);
@@ -1282,6 +1327,7 @@ impl Blas<complex<f64>> for complex<f64> {
     }
 
     fn lu(a: View<mut complex<f64>, 2>, piv: View<mut i32, 1>) -> Result<Unit, LinalgError> {
+        check_zdotc();
         if !(piv.len() == least(a.extent(0), a.extent(1))) { panic("linalg: lu: there is not one pivot for each row or column, whichever are fewer"); }
         let m = int(a.extent(0));
         let n = int(a.extent(1));
@@ -1291,6 +1337,7 @@ impl Blas<complex<f64>> for complex<f64> {
         return outcome(info, LinalgErrorKind::Singular);
     }
     fn lu_solve(t: Trans, lu: View<complex<f64>, 2>, piv: View<i32, 1>, b: View<mut complex<f64>, 2>) {
+        check_zdotc();
         if !(lu.extent(0) == lu.extent(1)) { panic("linalg: lu_solve: the matrix is not square"); }
         if !(piv.len() == lu.extent(0)) { panic("linalg: lu_solve: there is not one pivot for each row"); }
         if !(b.extent(0) == lu.extent(0)) { panic("linalg: lu_solve: the right-hand side does not have the rows of the matrix"); }
@@ -1307,6 +1354,7 @@ impl Blas<complex<f64>> for complex<f64> {
         if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
     }
     fn solve(a: View<mut complex<f64>, 2>, b: View<mut complex<f64>, 2>) -> Result<Unit, LinalgError> {
+        check_zdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: solve: the matrix is not square"); }
         if !(b.extent(0) == a.extent(0)) { panic("linalg: solve: the right-hand side does not have the rows of the matrix"); }
         let mut piv = Array::<i32, 1>::new(a.extent(0));
@@ -1319,6 +1367,7 @@ impl Blas<complex<f64>> for complex<f64> {
         return outcome(info, LinalgErrorKind::Singular);
     }
     fn solve_vec(a: View<mut complex<f64>, 2>, b: View<mut complex<f64>, 1>) -> Result<Unit, LinalgError> {
+        check_zdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: solve_vec: the matrix is not square"); }
         if !(b.len() == a.extent(0)) { panic("linalg: solve_vec: the right-hand side does not have the rows of the matrix"); }
         let mut piv = Array::<i32, 1>::new(a.extent(0));
@@ -1331,6 +1380,7 @@ impl Blas<complex<f64>> for complex<f64> {
         return outcome(info, LinalgErrorKind::Singular);
     }
     fn inverse(a: View<mut complex<f64>, 2>) -> Result<Unit, LinalgError> {
+        check_zdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: inverse: the matrix is not square"); }
         let mut piv = Array::<i32, 1>::new(a.extent(0));
         let n = int(a.extent(0));
@@ -1348,6 +1398,7 @@ impl Blas<complex<f64>> for complex<f64> {
         return outcome(info, LinalgErrorKind::Singular);
     }
     fn cholesky(u: Uplo, a: View<mut complex<f64>, 2>) -> Result<Unit, LinalgError> {
+        check_zdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: cholesky: the matrix is not square"); }
         let ul = uplo_letter(u);
         let n = int(a.extent(0));
@@ -1357,6 +1408,7 @@ impl Blas<complex<f64>> for complex<f64> {
         return outcome(info, LinalgErrorKind::NotPositiveDefinite);
     }
     fn cholesky_solve(u: Uplo, l: View<complex<f64>, 2>, b: View<mut complex<f64>, 2>) {
+        check_zdotc();
         if !(l.extent(0) == l.extent(1)) { panic("linalg: cholesky_solve: the matrix is not square"); }
         if !(b.extent(0) == l.extent(0)) { panic("linalg: cholesky_solve: the right-hand side does not have the rows of the matrix"); }
         let ul = uplo_letter(u);
@@ -1369,6 +1421,7 @@ impl Blas<complex<f64>> for complex<f64> {
         if info != 0i32 { panic("linalg: LAPACK refused an argument"); }
     }
     fn lstsq(a: View<mut complex<f64>, 2>, b: View<mut complex<f64>, 2>) -> Result<Unit, LinalgError> {
+        check_zdotc();
         if !(b.extent(0) == most(a.extent(0), a.extent(1))) { panic("linalg: lstsq: the right-hand side does not have as many rows as the larger extent of the matrix"); }
         let tl = 78u8;
         let m = int(a.extent(0));
@@ -1392,6 +1445,7 @@ impl Blas<complex<f64>> for complex<f64> {
         return outcome(info, LinalgErrorKind::Singular);
     }
     fn eigh(u: Uplo, vectors: bool, a: View<mut complex<f64>, 2>, w: View<mut f64, 1>) -> Result<Unit, LinalgError> {
+        check_zdotc();
         if !(a.extent(0) == a.extent(1)) { panic("linalg: eigh: the matrix is not square"); }
         if !(w.len() == a.extent(0)) { panic("linalg: eigh: there is not one value for each row"); }
         let jl = vectors ? 86u8 : 78u8;
@@ -1413,6 +1467,7 @@ impl Blas<complex<f64>> for complex<f64> {
         return outcome(info, LinalgErrorKind::NoConvergence);
     }
     fn singular_values(a: View<mut complex<f64>, 2>, s: View<mut f64, 1>) -> Result<Unit, LinalgError> {
+        check_zdotc();
         if !(s.len() == least(a.extent(0), a.extent(1))) { panic("linalg: singular_values: there is not one value for each row or column, whichever are fewer"); }
         let jl = 78u8;
         let m = int(a.extent(0));
@@ -1435,6 +1490,7 @@ impl Blas<complex<f64>> for complex<f64> {
         return outcome(info, LinalgErrorKind::NoConvergence);
     }
     fn svd(a: View<mut complex<f64>, 2>, s: View<mut f64, 1>, u: View<mut complex<f64>, 2>, vt: View<mut complex<f64>, 2>) -> Result<Unit, LinalgError> {
+        check_zdotc();
         let k = least(a.extent(0), a.extent(1));
         if !(s.len() == k) { panic("linalg: svd: there is not one value for each row or column, whichever are fewer"); }
         if !(u.extent(0) == a.extent(0) && u.extent(1) == k) { panic("linalg: svd: 'u' does not have the rows of the matrix and one column for each value"); }

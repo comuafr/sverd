@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Writes std/linalg.sverd: the four impls of `Blas` differ by the letter
 of the routines and by the element type only."""
+import re
 import sys
 
 TYPES = [  # letter, T, Real, complex?
@@ -506,6 +507,36 @@ impl Blas<{T}> for {T} {{
 }}
 '''
 
+# OpenBLAS 0.3.26 has a wrong `zdotc` for the processors it takes for
+# `ARMV8SVE` (a Neoverse-V3): the eigenvalues of a matrix come out wrong, and
+# nothing says so. What can go through this routine checks it first.
+CHECK = r'''
+/// Stops the program when `{p}dotc` is wrong, as that of OpenBLAS 0.3.26
+/// is on some ARM processors: the routines of LAPACK call it, and would
+/// give a wrong result without a word.
+fn check_{p}dotc() {{
+    let x: [2]{T} = [complex(1.0{f}, 2.0{f}), complex(3.0{f}, 4.0{f})];
+    let y: [2]{T} = [complex(5.0{f}, 6.0{f}), complex(7.0{f}, 8.0{f})];
+    let n = 2i32;
+    let one = 1i32;
+    let mut d = complex(0.0{f}, 0.0{f});
+    unsafe {{ d = {p}dotc(&n, &x[0] as *{T}, &one, &y[0] as *{T}, &one); }}
+    if d.re != 70.0{f} || d.im != -8.0{f} {{
+        panic("linalg: the BLAS library computes {p}dotc wrongly on this processor; with OpenBLAS on ARM, set OPENBLAS_CORETYPE=NEOVERSEN1 or use another version");
+    }}
+}}
+'''
+CHECKED = ["dot", "trsv", "lu", "lu_solve", "solve", "solve_vec", "inverse",
+           "cholesky", "cholesky_solve", "lstsq", "eigh", "singular_values",
+           "svd"]
+
+def with_check(impl, p):
+    for f in CHECKED:
+        impl, n = re.subn(r"(\n    fn %s\(.*\{\n)" % f,
+                          r"\1        check_%sdotc();\n" % p, impl)
+        assert n == 1, f
+    return impl
+
 def two_calls(call, extra_decl=""):
     """A workspace query, then the call in the room asked for."""
     q = call.replace("LWORK", "&query").replace("WORK", "&mut want as *mut {T}")
@@ -575,8 +606,10 @@ for p, T, R, cx in TYPES:
     n2["eigh"] = eigh.format(**n)
     n2["svals"] = svals.format(**n)
     n2["svd"] = svd.format(**n)
-    out.append(IMPL.format(**n2))
-import re
+    if cx:
+        out.append(CHECK.format(f="f32" if R == "f32" else "", **n))
+    impl = IMPL.format(**n2)
+    out.append(with_check(impl, p) if cx else impl)
 text = "".join(out)
 # A check of extents: `panic` takes its text as it is written.
 text = re.sub(r'require\((.*?),\s*("linalg:[^"]*")\);', r'if !(\1) { panic(\2); }', text, flags=re.S)

@@ -1,0 +1,46 @@
+// A BLAS whose `zdotc` is wrong, as that of OpenBLAS 0.3.26 on a
+// Neoverse-V3 (the conjugate is not taken right, and `eigh` gave -2.236 and
+// 2.236 for a matrix whose eigenvalues are 1 and 3): the program stops and
+// says why. The wrong routine is one linked before the library; nothing
+// is said of the reals, which do not use it.
+//
+// REQUIRES: cblas
+// RUN: %clang -O1 -c %S/Inputs/wrong-zdotc.c -o %t.o
+// RUN: %sverdc -O2 %s %t.o -L%cblas_lib -lopenblas -o %t
+// RUN: env LD_LIBRARY_PATH=%cblas_lib %t real | %FileCheck %s --check-prefix=REAL
+// RUN: env LD_LIBRARY_PATH=%cblas_lib %not --crash %t complex 2>&1 | %FileCheck %s --check-prefix=COMPLEX
+// RUN: %sverdc -O2 %s -L%cblas_lib -lopenblas -o %t.good
+// RUN: env LD_LIBRARY_PATH=%cblas_lib %t.good complex | %FileCheck %s --check-prefix=GOOD
+
+// REAL: 1.000000 3.000000
+// COMPLEX-NOT: 2.236
+// COMPLEX: panic: linalg: the BLAS library computes zdotc wrongly on this processor; with OpenBLAS on ARM, set OPENBLAS_CORETYPE=NEOVERSEN1 or use another version
+// GOOD: 1.000000 3.000000
+
+import io;
+import linalg;
+
+fn run(real: bool) -> Result<Unit, LinalgError> {
+    let mut w = Array::<f64, 1>::new(2);
+    if real {
+        let mut s = Array::<f64, 2>::new(2, 2);
+        s[0, 0] = 2.0; s[0, 1] = 1.0; s[1, 0] = 1.0; s[1, 1] = 2.0;
+        try eigh(Uplo::Lower, false, s, w);
+    } else {
+        let mut h = Array::<complex<f64>, 2>::new(2, 2);
+        h[0, 0] = complex(2.0, 0.0); h[0, 1] = complex(0.0, -1.0);
+        h[1, 0] = complex(0.0, 1.0); h[1, 1] = complex(2.0, 0.0);
+        try eigh(Uplo::Lower, false, h, w);
+    }
+    println($"{w[0]:F6} {w[1]:F6}");
+    return Result::Ok(Unit { });
+}
+
+fn main() -> i32 {
+    let a = args();
+    if a.len() < 2 { return 2; }
+    match run(a.get(1).as_str() == "real") {
+        Result::Ok(_) => { return 0; }
+        Result::Err(e) => { println($"{e}"); return 1; }
+    }
+}

@@ -2570,3 +2570,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Serveur : pas encore de branchement dans les éditeurs (extension VS Code, `eglot`, Neovim), ni d'essai avec un vrai éditeur : la commande qui le faisait, avec un Neovim téléchargé, a été refusée par les permissions de la session. Pas de navigation ni d'autocomplétion. Une erreur de syntaxe cache les erreurs de types du fichier.
 - L'extension n'a pas été essayée dans VS Code lui-même, seulement avec le moteur de coloration qu'il utilise. Rien n'est publié (Marketplace, `nvim-treesitter`, MELPA).
 - D92 reste à confirmer : l'auteur a demandé des détails.
+
+### Tour 160 : valeurs propres fausses sur ARM
+
+**Demandé** : corriger le problème de valeurs propres vu par la CI sur ARM, puis démarrer l'autocomplétion.
+
+**Fait** :
+- Cause trouvée par un programme C sans Sverd, lancé sur six machines ARM de GitHub (branche temporaire `diag-arm-zheev`) : `zdotc` est faux dans OpenBLAS 0.3.26 sur Neoverse-V3 (variante `ARMV8SVE`), juste sur Neoverse-N2 et avec les autres variantes.
+- `linalg` refuse un `cdotc` ou un `zdotc` faux au lieu de rendre un résultat faux (§13, point 71) ; test `test/exec/linalg-dotc.sverd`, avec un `zdotc` faux lié devant la bibliothèque.
+- La CI ARM prend la variante `NEOVERSEN1` d'OpenBLAS, et dit quel processeur elle a.
+
+**Écarts** :
+- Le défaut est dans OpenBLAS : Sverd le détecte, il ne le corrige pas. Un programme sur ces machines doit poser `OPENBLAS_CORETYPE`.

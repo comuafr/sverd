@@ -128,6 +128,13 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++-$LLVM
           cmake --build build
 
+      # OpenBLAS 0.3.26 has a wrong `zdotc` for the cores it takes for
+      # ARMV8SVE, which some runners have (Neoverse-V3): `linalg` refuses it
+      # (test/exec/linalg-dotc.sverd), and the tests take the routines of
+      # another core, which every runner can run.
       - name: Test import c
+        env:
+          OPENBLAS_CORETYPE: NEOVERSEN1
         run: |
-          lit-$LLVM -v test/exec/import-c.sverd test/exec/import-c-thunks.sverd test/exec/import-c-cblas.sverd test/exec/import-c-redeclared.sverd test/exec/import-c-complex.sverd test/exec/extern-complex.sverd test/exec/linalg-blas.sverd test/exec/linalg-checks.sverd
+          lscpu | grep 'Model name'
+          lit-$LLVM -v test/exec/import-c.sverd test/exec/import-c-thunks.sverd test/exec/import-c-cblas.sverd test/exec/import-c-redeclared.sverd test/exec/import-c-complex.sverd test/exec/extern-complex.sverd test/exec/linalg-blas.sverd test/exec/linalg-checks.sverd test/exec/linalg-dotc.sverd
