@@ -1,0 +1,62 @@
+// The module `fft` against `numpy.fft`: every length up to 300, some larger
+// ones (powers of 2, products, primes, squares of primes), both types, the
+// inverses, real transforms and matrices.
+// REQUIRES: numpy
+// RUN: rm -rf %t.d && mkdir %t.d && cd %t.d && %python %S/Inputs/fft_check.py write
+// RUN: %sverdc -O0 %s -o %t && cd %t.d && %t && %python %S/Inputs/fft_check.py read
+// RUN: %sverdc -O3 %s -o %t && cd %t.d && %t && %python %S/Inputs/fft_check.py read
+// RUN: %sverdc -O3 -fthreads %s -o %t && cd %t.d && env OMP_NUM_THREADS=4 %t && %python %S/Inputs/fft_check.py read
+import io;
+import fft;
+
+// The signals of all the lengths follow one another in one array; so do the
+// results: the transform, its inverse, that of the real signal, of which a
+// length has only `n / 2 + 1`, and the inverse of that one.
+struct Results<T> where T: Float { f: Array<complex<T>, 1>, b: Array<complex<T>, 1>, h: Array<complex<T>, 1>, c: Array<T, 1> }
+
+fn all<T>(lengths: View<i64, 1>, x: View<complex<T>, 1>, r: View<T, 1>) -> Results<T> where T: Float {
+  let mut o = Results::<T> {
+    f: Array::<complex<T>, 1>::like(x), b: Array::<complex<T>, 1>::like(x),
+    h: Array::<complex<T>, 1>::like(x), c: Array::<T, 1>::like(r),
+  };
+  let mut at: isize = 0;
+  for l in lengths {
+    let n = l as isize;
+    let f = fft::fft(x[at..at + n]);
+    let b = fft::ifft(x[at..at + n]);
+    let h = fft::rfft(r[at..at + n]);
+    // Of what is not the transform of real numbers.
+    let c = fft::irfft(x[at..at + n / 2 + 1], n);
+    for i in 0..n { o.f[at + i] = f[i]; o.b[at + i] = b[i]; o.c[at + i] = c[i]; }
+    for i in 0..n / 2 + 1 { o.h[at + i] = h[i]; }
+    at += n;
+  }
+  return o;
+}
+
+fn run() -> Result<Unit, IoError> {
+  let lengths = try read_npy::<i64, 1>("lengths.npy");
+  let x8 = try read_npy::<complex<f64>, 1>("x8.npy");
+  let r8 = try read_npy::<f64, 1>("r8.npy");
+  let o8 = all(lengths, x8, r8);
+  try write_npy("f8.npy", o8.f.view());
+  try write_npy("b8.npy", o8.b.view());
+  try write_npy("h8.npy", o8.h.view());
+  try write_npy("c8.npy", o8.c.view());
+  let x4 = try read_npy::<complex<f32>, 1>("x4.npy");
+  let r4 = try read_npy::<f32, 1>("r4.npy");
+  let o4 = all(lengths, x4, r4);
+  try write_npy("f4.npy", o4.f.view());
+  try write_npy("b4.npy", o4.b.view());
+  try write_npy("h4.npy", o4.h.view());
+  try write_npy("c4.npy", o4.c.view());
+  for k in 0..5 {
+    let m = try read_npy::<complex<f64>, 2>($"m{k}.npy");
+    try write_npy($"m{k}_f.npy", fft::fft2(m).view());
+    try write_npy($"m{k}_b.npy", fft::ifft2(m).view());
+  }
+  return Result::Ok(Unit { });
+}
+fn main() -> i32 {
+  match run() { Result::Ok(u) => { return 0; } Result::Err(e) => { println($"error: {e}"); return 1; } }
+}

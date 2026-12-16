@@ -1,0 +1,155 @@
+// The module `fft`, against the sums it stands for and by what a Fourier
+// transform keeps, for lengths of every sort.
+import fft;
+import random;
+
+const TURN: f64 = 6.283185307179586;
+
+fn signal(r: &mut random::Rng, n: isize) -> Array<complex<f64>, 1> {
+    let mut x = Array::<complex<f64>, 1>::new(n);
+    for i in 0..n { x[i] = complex(r.normal(), r.normal()); }
+    return x;
+}
+fn energy(x: View<complex<f64>, 1>) -> f64 {
+    let mut s = 0.0;
+    for z in x { s += norm2(z); }
+    return s;
+}
+fn distance(x: View<complex<f64>, 1>, y: View<complex<f64>, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..x.len() { s += norm2(x[i] - y[i]); }
+    return sqrt(s);
+}
+// The definition.
+fn sums(x: View<complex<f64>, 1>, sign: f64) -> Array<complex<f64>, 1> {
+    let n = x.len();
+    let mut y = Array::<complex<f64>, 1>::new(n);
+    for k in 0..n {
+        let mut s = complex(0.0, 0.0);
+        for j in 0..n {
+            let t = sign * TURN * ((j * k) % n) as f64 / n as f64;
+            s = s + x[j] * complex(cos(t), sin(t));
+        }
+        y[k] = s;
+    }
+    return y;
+}
+
+fn one_length(r: &mut random::Rng, n: isize, p: &fft::Plan<f64>) -> i32 {
+    let x = signal(r, n);
+    let size = sqrt(energy(x));
+    let e = 1e-14 * size * sqrt(n as f64);
+    let y = fft::fft(x);
+    let direct = sums(x, -1.0);
+    if distance(y, direct) > 10.0 * e { return 1; }
+    let undone = fft::ifft(y);
+    if distance(undone, x) > 1e-14 * size { return 2; }
+    // Parseval: the energy is kept, to the factor n.
+    if abs(energy(y) - n as f64 * energy(x)) > 1e-13 * energy(y) { return 3; }
+    // With a plan: the same bits, and `x` is as it was.
+    let mut z = Array::<complex<f64>, 1>::new(n);
+    let before = clone(&x);
+    fft::forward(p, x, z);
+    if distance(z, y) != 0.0 || distance(before, x) != 0.0 || p.len() != n { return 4; }
+    // An impulse at 1 gives the roots of one, and a constant an impulse.
+    let mut d = Array::<complex<f64>, 1>::new(n);
+    d[1 % n] = complex(1.0, 0.0);
+    let roots = fft::fft(d);
+    for k in 0..n {
+        let t = -TURN * k as f64 / n as f64;
+        if modulus(roots[k] - complex(n == 1 ? 1.0 : cos(t), n == 1 ? 0.0 : sin(t))) > 3e-14 { return 5; }
+    }
+    // Moved by one: each element is turned.
+    let mut moved = Array::<complex<f64>, 1>::new(n);
+    for i in 0..n { moved[(i + 1) % n] = x[i]; }
+    let turned = fft::fft(moved);
+    for k in 0..n { z[k] = y[k] * roots[k]; }
+    if distance(turned, z) > e { return 6; }
+
+    // Real numbers.
+    let mut a = Array::<f64, 1>::new(n);
+    let mut c = Array::<complex<f64>, 1>::new(n);
+    for i in 0..n { a[i] = x[i].re; c[i] = complex(a[i], 0.0); }
+    let half = fft::rfft(a);
+    let whole = fft::fft(c);
+    if half.len() != n / 2 + 1 || distance(half, whole[0..n / 2 + 1]) > e { return 7; }
+    if half[0].im != 0.0 || (n % 2 == 0 && half[n / 2].im != 0.0) { return 8; }
+    let back = fft::irfft(half, n);
+    for i in 0..n { if abs(back[i] - a[i]) > 1e-14 * size { return 9; } }
+    return 0;
+}
+
+fn main() -> i32 {
+    let mut r = random::Rng::seeded(12u64);
+    for n in 1..130 {
+        let p = fft::Plan::<f64>::new(n);
+        let e = one_length(&mut r, n, &p);
+        if e != 0 { println($"length {n}"); return e; }
+    }
+    // Powers, products, primes on each side of the largest butterfly, a
+    // square of a prime, and a prime whose convolution is long.
+    let some = [256, 243, 625, 343, 360, 31 * 8, 37 * 8, 29 * 31, 41 * 41, 499, 512];
+    for i in 0..11 {
+        let p = fft::Plan::<f64>::new(some[i]);
+        let e = one_length(&mut r, some[i], &p);
+        if e != 0 { println($"length {some[i]}"); return 20 + e; }
+    }
+
+    // `f32`: near the same in `f64`.
+    let x = signal(&mut r, 1000);
+    let mut s = Array::<complex<f32>, 1>::new(1000);
+    for i in 0..1000 { s[i] = complex(x[i].re as f32, x[i].im as f32); }
+    let y = fft::fft(x);
+    let t = fft::fft(s);
+    for k in 0..1000 { if abs(t[k].re as f64 - y[k].re) + abs(t[k].im as f64 - y[k].im) > 2e-4 { return 40; } }
+
+    // The rows of a matrix, which have a stride, and columns for results.
+    let m = 12;
+    let n = 35;
+    let mut a = Array::<complex<f64>, 2>::new(m, n);
+    let mut real = Array::<f64, 2>::new(m, n);
+    for j in 0..n, i in 0..m { a[i, j] = complex(r.normal(), r.normal()); real[i, j] = r.normal(); }
+    let p = fft::Plan::<f64>::new(n);
+    let q = fft::RealPlan::<f64>::new(n);
+    let even = fft::RealPlan::<f64>::new(n - 1);
+    let mut out = Array::<complex<f64>, 2>::new(n, m);
+    let mut line = Array::<complex<f64>, 1>::new(n);
+    for i in 0..m {
+        line = a[i, ..];
+        fft::forward(&p, a[i, ..], out[.., i]);
+        let alone = fft::fft(line);
+        if distance(out[.., i], alone) != 0.0 { return 50; }
+        let mut dense = Array::<f64, 1>::new(n);
+        dense = real[i, ..];
+        let mut h = Array::<complex<f64>, 1>::new(n / 2 + 1);
+        q.forward(real[i, ..], h);
+        let odd = fft::rfft(dense);
+        if distance(h, odd) != 0.0 { return 51; }
+        let mut g = Array::<complex<f64>, 1>::new(n / 2 + 1);
+        fft::forward(&even, real[i, 0..n - 1], g[..(n - 1) / 2 + 1]);
+        let short = fft::rfft(dense[..n - 1]);
+        if distance(g[..(n - 1) / 2 + 1], short) != 0.0 { return 52; }
+    }
+
+    // Both dimensions: the rows of the columns, by hand.
+    let f = fft::fft2(a);
+    for i in 0..m { for j in 0..n { line[j] = out[j, i]; } for j in 0..n { out[j, i] = line[j]; } }
+    for j in 0..n {
+        let mut column = Array::<complex<f64>, 1>::new(m);
+        for i in 0..m { column[i] = out[j, i]; }
+        let want = fft::fft(column);
+        for i in 0..m { if modulus(f[i, j] - want[i]) > 1e-11 { return 60; } }
+    }
+    let g = fft::ifft2(f);
+    for j in 0..n, i in 0..m { if modulus(g[i, j] - a[i, j]) > 1e-13 { return 61; } }
+
+    // The imaginary parts that those of a real signal do not have are not
+    // read.
+    let mut h = fft::rfft(real[0, 0..16]);
+    let clean = fft::irfft(h, 16);
+    h[0].im = 5.0;
+    h[8].im = -3.0;
+    let same = fft::irfft(h, 16);
+    for i in 0..16 { if same[i] != clean[i] { return 70; } }
+    return 0;
+}

@@ -1,0 +1,14 @@
+// With a plan, the transform of a length without a large prime allocates
+// nothing: what runs it calls itself only. The butterflies are vectorised.
+// RUN: %sverdc -O3 --emit-llvm %s -o - | %FileCheck %s
+// CHECK-LABEL: define {{.*}}@_Sv3fft3run
+// CHECK-NOT: sverd_array_alloc
+// CHECK-NOT: sverd_mem_
+// CHECK: fmul contract <{{[0-9]+}} x double>
+// CHECK-NOT: sverd_array_alloc
+// CHECK-NOT: sverd_mem_
+// CHECK: {{^}$}}
+import fft;
+
+pub fn transform(p: &fft::Plan<f64>, x: View<complex<f64>, 1>, y: View<mut complex<f64>, 1>) { fft::forward(p, x, y); }
+fn main() -> i32 { return 0; }

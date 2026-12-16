@@ -1,0 +1,22 @@
+// The transform of a matrix has the same bits without threads, with one and
+// with eight: each column and each row is a transform of its own.
+// RUN: %sverdc -O3 %s -o %t && %t > %t.0
+// RUN: %sverdc -O3 -fthreads %s -o %t && env OMP_NUM_THREADS=1 %t > %t.1
+// RUN: env OMP_NUM_THREADS=8 %t > %t.8
+// RUN: diff %t.0 %t.1 && diff %t.0 %t.8
+import fft;
+import random;
+
+fn main() -> i32 {
+  let mut r = random::Rng::seeded(5u64);
+  // 148 has a prime larger than the butterflies: its plan is shared too.
+  let mut a = Array::<complex<f64>, 2>::new(150, 148);
+  for j in 0..148, i in 0..150 { a[i, j] = complex(r.normal(), r.normal()); }
+  let f = fft::fft2(a);
+  let b = fft::ifft2(f);
+  for j in 0..148, i in 0..150 {
+    if modulus(b[i, j] - a[i, j]) > 1e-13 { return 1; }
+    if (i + j) % 7 == 0 { println($"{f[i, j].re:E16} {f[i, j].im:E16}"); }
+  }
+  return 0;
+}

@@ -1,3 +1,3 @@
 // Every argument of the library is documented: what the help of a call shows.
 // RUN: %sverdc --print-prelude > %t.sverd
-// RUN: %python %S/Inputs/arguments.py %t.sverd %S/../../std/io.sverd %S/../../std/io/raw.sverd %S/../../std/linalg.sverd %S/../../std/random.sverd %S/../../std/sort.sverd %S/../../std/stats.sverd
+// RUN: %python %S/Inputs/arguments.py %t.sverd %S/../../std/io.sverd %S/../../std/io/raw.sverd %S/../../std/linalg.sverd %S/../../std/random.sverd %S/../../std/sort.sverd %S/../../std/stats.sverd %S/../../std/fft.sverd

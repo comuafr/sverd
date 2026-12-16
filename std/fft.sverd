@@ -1,0 +1,518 @@
+// The discrete Fourier transform (plan §11), for `f32` and `f64` and for
+// every length: y[k] is the sum of the x[j] exp(-2 i pi j k / n), and the
+// inverse has the opposite sign and the factor 1/n.
+//
+// The length is cut in its factors (Cooley and Tukey): 4, 2, 3, 5, and the
+// primes up to 31. A length that has a larger one goes through a
+// convolution of a good length (Bluestein). It is n log n in all cases.
+//
+// A `Plan` holds what depends on the length only. It does not change when it
+// is used: the iterations of a `parallel for` share it.
+module fft;
+
+const PI: f64 = 3.141592653589793;
+// The largest prime that has a butterfly of its own.
+const LARGEST: isize = 31;
+
+//===--------------------------------------------------------------------===//
+// The roots of one
+//===--------------------------------------------------------------------===//
+
+// exp(-2 i pi k / n), for 0 <= k < n. The angle is brought by exact integers
+// to an eighth of a turn, where the sine and the cosine are the most exact;
+// so the roots have the symmetries of the circle, 1, -i, -1 and i exactly.
+fn root<T>(k: isize, n: isize) -> complex<T> where T: Float {
+    let eighth = 8 * k / n;
+    let mut rest = 8 * k - eighth * n;
+    if eighth % 2 == 1 { rest = n - rest; }
+    let angle = PI / 4.0 * (rest as f64 / n as f64);
+    let c = cos(angle);
+    let s = sin(angle);
+    let mut re = c;
+    let mut im = s;
+    if eighth == 1 { re = s; im = c; }
+    else if eighth == 2 { re = -s; im = c; }
+    else if eighth == 3 { re = -c; im = s; }
+    else if eighth == 4 { re = -c; im = -s; }
+    else if eighth == 5 { re = -s; im = -c; }
+    else if eighth == 6 { re = s; im = -c; }
+    else if eighth == 7 { re = c; im = -s; }
+    return complex(T::float_from(re), T::float_from(-im));
+}
+
+//===--------------------------------------------------------------------===//
+// A length cut in its factors
+//===--------------------------------------------------------------------===//
+
+// The stages of a transform of length `n`. A stage makes a transform of
+// length p m out of p transforms of length m: `factors` are the p, the first
+// one for the whole. `turns` has for each stage the exp(-2 i pi q k / (p m))
+// for each q of 1..p, each k of 0..m; then, for a p without a butterfly
+// written here, the p roots exp(-2 i pi r / p). `starts` is where they are.
+struct Stages<T> where T: Float { n: isize, factors: List<isize>, starts: List<isize>, turns: Array<complex<T>, 1> }
+
+// The factors of `n`, the 4 first; what is left when there is a prime larger
+// than `LARGEST` is returned, 1 otherwise.
+fn factorize(n: isize, [[replaces]] factors: &mut List<isize>) -> isize {
+    let mut left = n;
+    while left % 4 == 0 { factors.push(4); left /= 4; }
+    let mut p: isize = 2;
+    while p <= LARGEST {
+        while left % p == 0 { factors.push(p); left /= p; }
+        p += 1;
+    }
+    return left;
+}
+
+fn stages<T>(n: isize) -> Stages<T> where T: Float {
+    let mut factors = List::<isize>::new();
+    factorize(n, &mut factors);
+    let mut starts = List::<isize>::new();
+    let mut size: isize = 0;
+    let mut length = n;
+    for i in 0..factors.len() {
+        let p = *factors.get(i);
+        starts.push(size);
+        size += (p - 1) * (length / p);
+        if p > 5 { size += p; }
+        length /= p;
+    }
+    let mut turns = Array::<complex<T>, 1>::new(size);
+    length = n;
+    for i in 0..factors.len() {
+        let p = *factors.get(i);
+        let m = length / p;
+        let start = *starts.get(i);
+        for q in 1..p { for k in 0..m { turns[start + (q - 1) * m + k] = root::<T>(q * k, length); } }
+        if p > 5 { for r in 0..p { turns[start + (p - 1) * m + r] = root::<T>(r, p); } }
+        length = m;
+    }
+    return Stages { n: n, factors: factors, starts: starts, turns: turns };
+}
+
+// The transform of x[at], x[at + gap], x[at + 2 gap]..., as many as `y` has,
+// from the stage `level` on.
+fn run<T>(s: &Stages<T>, level: isize, x: View<complex<T>, 1, Strided>, at: isize, gap: isize, y: View<mut complex<T>, 1>) where T: Float {
+    if level == s.factors.len() { y[0] = x[at]; return; }
+    let p = *s.factors.get(level);
+    let m = y.len() / p;
+    if m == 1 && p == 4 {
+        // The end of most lengths: all of its turns are 1.
+        let u = x[at] + x[at + 2 * gap];
+        let v = x[at] - x[at + 2 * gap];
+        let w = x[at + gap] + x[at + 3 * gap];
+        let z = turned(x[at + gap] - x[at + 3 * gap]);
+        y[0] = u + w;
+        y[1] = v + z;
+        y[2] = u - w;
+        y[3] = v - z;
+        return;
+    }
+    if m == 1 {
+        for r in 0..p { y[r] = x[at + r * gap]; }
+    } else {
+        for r in 0..p { run(s, level + 1, x, at + r * gap, gap * p, y[r * m..(r + 1) * m]); }
+    }
+    let start = *s.starts.get(level);
+    let t = s.turns[start..];
+    // SAFETY: the parts r m..(r + 1) m of `y` have nothing in common.
+    unsafe {
+        if p == 4 {
+            butterfly4(y[0..m], y[m..2 * m], y[2 * m..3 * m], y[3 * m..4 * m], t[0..m], t[m..2 * m], t[2 * m..3 * m]);
+        } else if p == 2 {
+            butterfly2(y[0..m], y[m..2 * m], t[0..m]);
+        } else if p == 3 {
+            butterfly3(y[0..m], y[m..2 * m], y[2 * m..3 * m], t[0..m], t[m..2 * m]);
+        } else if p == 5 {
+            butterfly5(y[0..m], y[m..2 * m], y[2 * m..3 * m], y[3 * m..4 * m], y[4 * m..5 * m], t[0..m], t[m..2 * m], t[2 * m..3 * m], t[3 * m..4 * m]);
+        } else {
+            butterfly(p, m, y, t);
+        }
+    }
+}
+
+// -i z
+[[pure]] fn turned<T>(z: complex<T>) -> complex<T> where T: Float { return complex(z.im, float_neg(z.re)); }
+
+fn butterfly2<T>(a: View<mut complex<T>, 1>, b: View<mut complex<T>, 1>, t: View<complex<T>, 1>) where T: Float {
+    for k in 0..a.len() {
+        let u = a[k];
+        let v = b[k] * t[k];
+        a[k] = u + v;
+        b[k] = u - v;
+    }
+}
+
+fn butterfly3<T>(a: View<mut complex<T>, 1>, b: View<mut complex<T>, 1>, c: View<mut complex<T>, 1>, t1: View<complex<T>, 1>, t2: View<complex<T>, 1>) where T: Float {
+    let half = T::float_from(0.5);
+    let s = T::float_from(0.8660254037844386); // sin(2 pi / 3)
+    for k in 0..a.len() {
+        let u = a[k];
+        let v = b[k] * t1[k];
+        let w = c[k] * t2[k];
+        let sum = v + w;
+        let d = turned(v - w) * s;
+        let e = u - sum * half;
+        a[k] = u + sum;
+        b[k] = e + d;
+        c[k] = e - d;
+    }
+}
+
+fn butterfly4<T>(a: View<mut complex<T>, 1>, b: View<mut complex<T>, 1>, c: View<mut complex<T>, 1>, d: View<mut complex<T>, 1>, t1: View<complex<T>, 1>, t2: View<complex<T>, 1>, t3: View<complex<T>, 1>) where T: Float {
+    for k in 0..a.len() {
+        let x0 = a[k];
+        let x1 = b[k] * t1[k];
+        let x2 = c[k] * t2[k];
+        let x3 = d[k] * t3[k];
+        let u = x0 + x2;
+        let v = x0 - x2;
+        let w = x1 + x3;
+        let z = turned(x1 - x3);
+        a[k] = u + w;
+        b[k] = v + z;
+        c[k] = u - w;
+        d[k] = v - z;
+    }
+}
+
+fn butterfly5<T>(a: View<mut complex<T>, 1>, b: View<mut complex<T>, 1>, c: View<mut complex<T>, 1>, d: View<mut complex<T>, 1>, e: View<mut complex<T>, 1>, t1: View<complex<T>, 1>, t2: View<complex<T>, 1>, t3: View<complex<T>, 1>, t4: View<complex<T>, 1>) where T: Float {
+    let c1 = T::float_from(0.30901699437494745);  // cos(2 pi / 5)
+    let c2 = T::float_from(-0.8090169943749475);  // cos(4 pi / 5)
+    let s1 = T::float_from(0.9510565162951535);   // sin(2 pi / 5)
+    let s2 = T::float_from(0.5877852522924731);   // sin(4 pi / 5)
+    for k in 0..a.len() {
+        let x0 = a[k];
+        let x1 = b[k] * t1[k];
+        let x2 = c[k] * t2[k];
+        let x3 = d[k] * t3[k];
+        let x4 = e[k] * t4[k];
+        let p1 = x1 + x4;
+        let m1 = turned(x1 - x4);
+        let p2 = x2 + x3;
+        let m2 = turned(x2 - x3);
+        let u1 = x0 + p1 * c1 + p2 * c2;
+        let u2 = x0 + p1 * c2 + p2 * c1;
+        let v1 = m1 * s1 + m2 * s2;
+        let v2 = m1 * s2 - m2 * s1;
+        a[k] = x0 + p1 + p2;
+        b[k] = u1 + v1;
+        c[k] = u2 + v2;
+        d[k] = u2 - v2;
+        e[k] = u1 - v1;
+    }
+}
+
+// Any other prime p, by the sums of x_q + x_(p-q) and of x_q - x_(p-q).
+fn butterfly<T>(p: isize, m: isize, y: View<mut complex<T>, 1>, t: View<complex<T>, 1>) where T: Float {
+    let roots = t[(p - 1) * m..p * m - m + p];
+    let mut plus = [complex::<T>::zero(); 16];
+    let mut minus = [complex::<T>::zero(); 16];
+    let half = (p - 1) / 2;
+    for k in 0..m {
+        let x0 = y[k];
+        let mut all = x0;
+        for q in 1..half + 1 {
+            let u = y[q * m + k] * t[(q - 1) * m + k];
+            let v = y[(p - q) * m + k] * t[(p - q - 1) * m + k];
+            plus[q] = u + v;
+            minus[q] = u - v;
+            all = all + plus[q];
+        }
+        y[k] = all;
+        for r in 1..half + 1 {
+            let mut u = x0;
+            let mut v = complex::<T>::zero();
+            for q in 1..half + 1 {
+                // The root is c - i s.
+                let w = roots[q * r % p];
+                u = u + plus[q] * w.re;
+                v = v + minus[q] * w.im;
+            }
+            // i v
+            let iv = complex(float_neg(v.im), v.re);
+            y[r * m + k] = u + iv;
+            y[(p - r) * m + k] = u - iv;
+        }
+    }
+}
+
+//===--------------------------------------------------------------------===//
+// Complex transforms
+//===--------------------------------------------------------------------===//
+
+/// What a transform of one length and of one element type needs: the roots
+/// of one, computed once. To be made once for many transforms of the same
+/// length; `fft` makes one for each call.
+pub struct Plan<T> where T: Float {
+    n: isize,
+    // Of the length `n`, or of that of the convolution of Bluestein.
+    stages: Stages<T>,
+    // For Bluestein, or empty: the exp(-i pi k^2 / n), and the transform of
+    // their conjugates laid around 0.
+    chirp: Array<complex<T>, 1>,
+    weights: Array<complex<T>, 1>,
+}
+
+// The least product of 2, 3 and 5 that is not below `n`.
+fn good_length(n: isize) -> isize {
+    let mut best: isize = 1;
+    while best < n { best *= 2; }
+    let mut five: isize = 1;
+    while five < best {
+        let mut three = five;
+        while three < best {
+            let mut m = three;
+            while m < n { m *= 2; }
+            best = min(best, m);
+            three *= 3;
+        }
+        five *= 5;
+    }
+    return best;
+}
+
+impl<T> Plan<T> where T: Float {
+    /// The plan of the transforms of length `n`.
+    /// - `n`: How many elements there are, one or more.
+    pub fn new(n: isize) -> Plan<T> {
+        if n < 1 { panic("fft: a transform has one element or more"); }
+        let mut factors = List::<isize>::new();
+        if factorize(n, &mut factors) == 1 {
+            return Plan::<T> { n: n, stages: stages::<T>(n), chirp: Array::<complex<T>, 1>::new(0), weights: Array::<complex<T>, 1>::new(0) };
+        }
+        // Bluestein: j k is (j^2 + k^2 - (k - j)^2) / 2, which makes the sum a
+        // convolution.
+        let m = good_length(2 * n - 1);
+        let s = stages::<T>(m);
+        let mut chirp = Array::<complex<T>, 1>::new(n);
+        // k^2 modulo 2 n, from one k to the next: it stays an exact integer.
+        let mut square: isize = 0;
+        for k in 0..n {
+            chirp[k] = root::<T>(square, 2 * n);
+            square = (square + 2 * k + 1) % (2 * n);
+        }
+        let mut around = Array::<complex<T>, 1>::new(m);
+        around[0] = conj(chirp[0]);
+        for k in 1..n { around[k] = conj(chirp[k]); around[m - k] = conj(chirp[k]); }
+        let mut weights = Array::<complex<T>, 1>::new(m);
+        run(&s, 0, around, 0, 1, weights);
+        return Plan::<T> { n: n, stages: s, chirp: chirp, weights: weights };
+    }
+}
+
+/// The length of the transforms of the plan.
+pub fn len<T>(p: &Plan<T>) -> isize where T: Float { return p.n; }
+
+/// The transform of `x` in `y`: y[k] is the sum of the
+/// x[j] exp(-2 i pi j k / n). Nothing is allocated, unless the length has a
+/// prime factor larger than 31.
+/// - `p`: The plan of the length.
+/// - `x`: The elements; a view with a stride is taken too.
+/// - `y`: Where the result goes: as many elements, and not those of `x`.
+pub fn forward<T>(p: &Plan<T>, x: View<complex<T>, 1, Strided>, y: View<mut complex<T>, 1>) where T: Float {
+    let n = p.n;
+    if x.len() != n || y.len() != n { panic("fft: the arrays do not have the length of the plan"); }
+    if p.chirp.len() == 0 { run(&p.stages, 0, x, 0, 1, y); return; }
+    let m = p.stages.n;
+    let mut a = Array::<complex<T>, 1>::new(m);
+    let mut b = Array::<complex<T>, 1>::new(m);
+    for k in 0..n { a[k] = x[k] * p.chirp[k]; }
+    run(&p.stages, 0, a, 0, 1, b);
+    // The inverse transform is that of the conjugates, conjugated.
+    for k in 0..m { b[k] = conj(b[k] * p.weights[k]); }
+    run(&p.stages, 0, b, 0, 1, a);
+    let scale = T::float_from(1.0 / m as f64);
+    for k in 0..n { y[k] = conj(a[k]) * p.chirp[k] * scale; }
+}
+
+/// The inverse transform of `x` in `y`, which undoes `forward`: y[j] is the
+/// sum of the x[k] exp(2 i pi j k / n), divided by `n`.
+/// - `p`: The plan of the length.
+/// - `x`: The elements; a view with a stride is taken too.
+/// - `y`: Where the result goes: as many elements, and not those of `x`.
+pub fn inverse<T>(p: &Plan<T>, x: View<complex<T>, 1, Strided>, y: View<mut complex<T>, 1>) where T: Float {
+    forward(p, x, y);
+    // The same sums, in the other order.
+    let n = p.n;
+    let scale = T::float_from(1.0 / n as f64);
+    y[0] = y[0] * scale;
+    for k in 1..(n + 2) / 2 {
+        let t = y[k] * scale;
+        y[k] = y[n - k] * scale;
+        y[n - k] = t;
+    }
+}
+
+/// The transform of `x`: element `k` is the sum of the
+/// x[j] exp(-2 i pi j k / n).
+/// - `x`: The elements, one or more.
+pub fn fft<T>(x: View<complex<T>, 1, Strided>) -> Array<complex<T>, 1> where T: Float {
+    let p = Plan::<T>::new(x.len());
+    let mut y = Array::<complex<T>, 1>::new(x.len());
+    forward(&p, x, y);
+    return y;
+}
+
+/// The inverse of `fft`, with the factor 1/n.
+/// - `x`: The elements, one or more.
+pub fn ifft<T>(x: View<complex<T>, 1, Strided>) -> Array<complex<T>, 1> where T: Float {
+    let p = Plan::<T>::new(x.len());
+    let mut y = Array::<complex<T>, 1>::new(x.len());
+    inverse(&p, x, y);
+    return y;
+}
+
+// The columns, then the rows, which are gathered in an array of their own.
+fn both<T>(x: View<complex<T>, 2>, back: bool) -> Array<complex<T>, 2> where T: Float {
+    let m = x.extent(0);
+    let n = x.extent(1);
+    let columns = Plan::<T>::new(m);
+    let rows = Plan::<T>::new(n);
+    let mut y = Array::<complex<T>, 2>::new(m, n);
+    parallel for j in 0..n {
+        if back { inverse(&columns, x[.., j], y[.., j]); } else { forward(&columns, x[.., j], y[.., j]); }
+    }
+    parallel for i in 0..m {
+        let mut row = Array::<complex<T>, 1>::new(n);
+        if back { inverse(&rows, y[i, ..], row); } else { forward(&rows, y[i, ..], row); }
+        for j in 0..n { y[i, j] = row[j]; }
+    }
+    return y;
+}
+
+/// The transform of a matrix, along both of its dimensions. With
+/// `-fthreads`, the columns and the rows are shared between the threads.
+/// - `x`: The elements, one or more.
+pub fn fft2<T>(x: View<complex<T>, 2>) -> Array<complex<T>, 2> where T: Float { return both(x, false); }
+
+/// The inverse of `fft2`, with the factor 1/(m n).
+/// - `x`: The elements, one or more.
+pub fn ifft2<T>(x: View<complex<T>, 2>) -> Array<complex<T>, 2> where T: Float { return both(x, true); }
+
+//===--------------------------------------------------------------------===//
+// Real transforms
+//===--------------------------------------------------------------------===//
+
+/// What the transforms of `n` real numbers need, as `Plan` for complex ones.
+/// Their result is `n / 2 + 1` complex numbers: the others are the
+/// conjugates of these.
+pub struct RealPlan<T> where T: Float {
+    n: isize,
+    // An even length takes a complex transform of half of it.
+    whole: Plan<T>,
+    // exp(-2 i pi k / n) for k in 0..n / 2 + 1, when `n` is even.
+    turns: Array<complex<T>, 1>,
+}
+
+impl<T> RealPlan<T> where T: Float {
+    /// The plan of the transforms of `n` real numbers.
+    /// - `n`: How many there are, one or more.
+    pub fn new(n: isize) -> RealPlan<T> {
+        if n < 1 { panic("fft: a transform has one element or more"); }
+        if n % 2 == 1 { return RealPlan::<T> { n: n, whole: Plan::<T>::new(n), turns: Array::<complex<T>, 1>::new(0) }; }
+        let mut turns = Array::<complex<T>, 1>::new(n / 2 + 1);
+        for k in 0..n / 2 + 1 { turns[k] = root::<T>(k, n); }
+        return RealPlan::<T> { n: n, whole: Plan::<T>::new(n / 2), turns: turns };
+    }
+}
+
+/// The number of real elements of the transforms of the plan.
+pub fn len<T>(p: &RealPlan<T>) -> isize where T: Float { return p.n; }
+
+/// The transform of the real numbers `x` in `y`: the elements 0 to `n / 2` of
+/// the complex transform.
+/// - `p`: The plan of the length.
+/// - `x`: The `n` real numbers; a view with a stride is taken too.
+/// - `y`: Where the result goes: `n / 2 + 1` elements.
+pub fn forward<T>(p: &RealPlan<T>, x: View<T, 1, Strided>, y: View<mut complex<T>, 1>) where T: Float {
+    let n = p.n;
+    let h = n / 2;
+    if x.len() != n || y.len() != h + 1 { panic("fft: the arrays do not have the lengths of the plan"); }
+    if n % 2 == 1 {
+        let mut z = Array::<complex<T>, 1>::new(n);
+        let mut w = Array::<complex<T>, 1>::new(n);
+        for j in 0..n { z[j] = complex(x[j], T::zero()); }
+        forward(&p.whole, z, w);
+        y = w[0..h + 1];
+        // The sum of real numbers, without the rounding of a convolution.
+        y[0].im = T::zero();
+        return;
+    }
+    // x[2 j] + i x[2 j + 1], a complex transform of half the length.
+    if x.stride(0) == 1 {
+        // SAFETY: a complex number is its two parts, one after the other.
+        unsafe { forward(&p.whole, View::<complex<T>, 1>::from_raw(x.as_ptr() as *complex<T>, h), y[0..h]); }
+    } else {
+        let mut z = Array::<complex<T>, 1>::new(h);
+        for j in 0..h { z[j] = complex(x[2 * j], x[2 * j + 1]); }
+        forward(&p.whole, z, y[0..h]);
+    }
+    // The transforms of the even and of the odd elements, from that of their
+    // mix, then the last stage.
+    y[h] = y[0];
+    let half = T::float_from(0.5);
+    for k in 0..h / 2 + 1 {
+        let a = y[k];
+        let b = y[h - k];
+        let even = (a + conj(b)) * half;
+        let odd = turned(a - conj(b)) * half * p.turns[k];
+        y[k] = even + odd;
+        y[h - k] = conj(even - odd);
+    }
+}
+
+/// The `n` real numbers whose transform is `y`, which undoes `forward`. The
+/// imaginary part of y[0], and that of y[n / 2] when `n` is even, are those
+/// of real numbers: they are not read.
+/// - `p`: The plan of the length.
+/// - `y`: The `n / 2 + 1` elements of the transform.
+/// - `x`: Where the `n` real numbers go.
+pub fn inverse<T>(p: &RealPlan<T>, y: View<complex<T>, 1, Strided>, x: View<mut T, 1>) where T: Float {
+    let n = p.n;
+    let h = n / 2;
+    if x.len() != n || y.len() != h + 1 { panic("fft: the arrays do not have the lengths of the plan"); }
+    if n % 2 == 1 {
+        let mut z = Array::<complex<T>, 1>::new(n);
+        let mut w = Array::<complex<T>, 1>::new(n);
+        z[0] = complex(y[0].re, T::zero());
+        for k in 1..h + 1 { z[k] = y[k]; z[n - k] = conj(y[k]); }
+        inverse(&p.whole, z, w);
+        for j in 0..n { x[j] = w[j].re; }
+        return;
+    }
+    let mut z = Array::<complex<T>, 1>::new(h);
+    let half = T::float_from(0.5);
+    for k in 0..h {
+        let mut a = y[k];
+        let mut b = conj(y[h - k]);
+        if k == 0 { a.im = T::zero(); b.im = T::zero(); }
+        let even = (a + b) * half;
+        let odd = (a - b) * half * conj(p.turns[k]);
+        // even + i odd
+        z[k] = complex(even.re - odd.im, even.im + odd.re);
+    }
+    // SAFETY: a complex number is its two parts, one after the other.
+    unsafe { inverse(&p.whole, z, View::<mut complex<T>, 1>::from_raw(x.as_mut_ptr() as *mut complex<T>, h)); }
+}
+
+/// The transform of real numbers: the elements 0 to `n / 2` of `fft`, the
+/// others being their conjugates.
+/// - `x`: The real numbers, one or more.
+pub fn rfft<T>(x: View<T, 1, Strided>) -> Array<complex<T>, 1> where T: Float {
+    let p = RealPlan::<T>::new(x.len());
+    let mut y = Array::<complex<T>, 1>::new(x.len() / 2 + 1);
+    forward(&p, x, y);
+    return y;
+}
+
+/// The inverse of `rfft`, with the factor 1/n.
+/// - `y`: The `n / 2 + 1` elements of the transform.
+/// - `n`: How many real numbers there are: `y` does not say whether it is
+///   even.
+pub fn irfft<T>(y: View<complex<T>, 1, Strided>, n: isize) -> Array<T, 1> where T: Float {
+    let p = RealPlan::<T>::new(n);
+    let mut x = Array::<T, 1>::new(n);
+    inverse(&p, y, x);
+    return x;
+}

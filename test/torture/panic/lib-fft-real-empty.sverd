@@ -1,0 +1,4 @@
+// The module `fft` refuses it.
+import fft;
+fn main() -> i32 { let mut a = Array::<complex<f64>, 1>::new(6); let mut b = Array::<complex<f64>, 1>::new(7); let mut d = Array::<f64, 1>::new(6); let y = fft::rfft(d[0..0]); return 0; }
+// panic: fft: a transform has one element or more

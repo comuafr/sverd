@@ -1,0 +1,4 @@
+// The module `fft` refuses it.
+import fft;
+fn main() -> i32 { let mut a = Array::<complex<f64>, 1>::new(6); let mut b = Array::<complex<f64>, 1>::new(7); let mut d = Array::<f64, 1>::new(6); let y = fft::irfft(a, 6); return 0; }
+// panic: fft: the arrays do not have the lengths of the plan
