@@ -29,10 +29,10 @@ public:
     return result;
   }
   double uniform() {
-    return (static_cast<double>(next() >> 11) + 0.5) * (1.0 / 9007199254740992.0);
+    return static_cast<double>(next() >> 11) * (1.0 / 9007199254740992.0);
   }
   double normal() {
-    const double u1 = uniform();
+    const double u1 = 1.0 - uniform();
     const double u2 = uniform();
     return std::sqrt(-2.0 * std::log(u1)) * std::cos(6.283185307179586 * u2);
   }

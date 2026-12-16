@@ -8,9 +8,9 @@ et le gain actualisé d'une trajectoire est `exp(-r T) * max(moyenne des S(k) - 
 
 ## Tirages
 
-Le générateur est `xoshiro256**`, semé par `splitmix64`, écrit dans chaque langage : les quatre programmes tirent donc les mêmes nombres. Un uniforme de ]0, 1[ prend les 53 bits de poids fort ; une gaussienne vient de Box-Muller (deux uniformes par gaussienne, la seconde est jetée).
+Le programme Sverd prend ses nombres du module `random` de la bibliothèque. Les références écrivent à la main le même générateur, `xoshiro256**` semé par `splitmix64` : les quatre programmes tirent donc les mêmes nombres, ce qui vérifie aussi le module. Un uniforme de [0, 1[ prend les 53 bits de poids fort ; une gaussienne vient de Box-Muller (deux uniformes par gaussienne, la seconde est jetée), le logarithme étant pris de `1 - u`, qui n'est jamais nul.
 
-En Sverd les `u64` bouclent au débordement, ce que le générateur demande. Fortran n'a pas d'entiers non signés : la référence travaille sur des `integer(int64)` qui ont les mêmes bits, et se compile avec `-fwrapv`.
+Fortran n'a pas d'entiers non signés : la référence travaille sur des `integer(int64)` qui ont les mêmes bits, et se compile avec `-fwrapv`.
 
 ## Ce qui est comparé
 
@@ -21,4 +21,4 @@ Ici les quatre versions donnent exactement les mêmes nombres : mêmes tirages, 
 
     main [préfixe] [trajectoires]
 
-La boucle sur les trajectoires est séquentielle : chaque tirage dépend de l'état laissé par le précédent. Une version parallèle demanderait un générateur par fil (`jump` de xoshiro), ce que l'exemple ne fait pas.
+La boucle sur les trajectoires est séquentielle : chaque tirage dépend de l'état laissé par le précédent. Une version parallèle donnerait un générateur à chaque trajectoire, `let mut g = r.stream(p);` dans un `parallel for`, et le même prix pour tout nombre de threads ; les références devraient alors écrire `stream` à leur tour, ce que l'exemple ne fait pas.

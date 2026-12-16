@@ -37,11 +37,11 @@ static uint64_t next(rng *r) {
 }
 
 static double uniform(rng *r) {
-  return ((double)(next(r) >> 11) + 0.5) * (1.0 / 9007199254740992.0);
+  return (double)(next(r) >> 11) * (1.0 / 9007199254740992.0);
 }
 
 static double normal(rng *r) {
-  double u1 = uniform(r);
+  double u1 = 1.0 - uniform(r);
   double u2 = uniform(r);
   return sqrt(-2.0 * log(u1)) * cos(6.283185307179586 * u2);
 }

@@ -52,13 +52,13 @@ contains
   function uniform(r) result(u)
     type(rng), intent(inout) :: r
     real(real64) :: u
-    u = (real(shiftr(next(r), 11), real64) + 0.5_real64) * (1.0_real64 / 9007199254740992.0_real64)
+    u = real(shiftr(next(r), 11), real64) * (1.0_real64 / 9007199254740992.0_real64)
   end function
 
   function normal(r) result(z)
     type(rng), intent(inout) :: r
     real(real64) :: z, u1, u2
-    u1 = uniform(r)
+    u1 = 1.0_real64 - uniform(r)
     u2 = uniform(r)
     z = sqrt(-2.0_real64 * log(u1)) * cos(6.283185307179586_real64 * u2)
   end function

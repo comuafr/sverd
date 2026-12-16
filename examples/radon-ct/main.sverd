@@ -13,10 +13,12 @@
 // SAME: sinogram: c cpp f90 agree with sverd
 // SAME: reconstruction: c cpp f90 agree with sverd
 
+import fft;
 import io;
 
 const N: isize = 64;       // côté de l'image
 const ND: isize = 95;      // détecteurs : un peu plus que la diagonale
+const NF: isize = 192;     // longueur des FFT : au moins 2 ND - 1
 const NA: isize = 90;      // angles, de 0 à pi
 const PI: f64 = 3.141592653589793;
 
@@ -86,20 +88,26 @@ fn project(img: View<f64, 2>, sino: View<mut f64, 2>) {
     }
 }
 
-// Le filtre rampe (Ram-Lak) en espace : h(0) = 1/4, h(n) = -1 / (pi n)^2
-// pour n impair, 0 pour n pair. Convolution directe le long des détecteurs.
+// Le filtre rampe (Ram-Lak) : h(0) = 1/4, h(n) = -1 / (pi n)^2 pour n
+// impair, 0 pour n pair. La convolution le long des détecteurs est un
+// produit de transformées de Fourier ; chaque projection est complétée par
+// des zéros, pour que ses deux bouts ne se mêlent pas.
 fn filter(sino: View<f64, 2>, out: View<mut f64, 2>) {
-    let mut h = Array::<f64, 1>::new(ND);
+    let plan = fft::RealPlan::<f64>::new(NF);
+    let mut h = Array::<f64, 1>::new(NF);
     h[0] = 0.25;
-    for n in 1..ND { if n % 2 == 1 { h[n] = -1.0 / (PI * PI * (n * n) as f64); } }
+    for n in 1..ND {
+        if n % 2 == 1 { h[n] = -1.0 / (PI * PI * (n * n) as f64); h[NF - n] = h[n]; }
+    }
+    let ramp = fft::rfft(h);
     parallel for a in 0..NA {
-        for d in 0..ND {
-            let mut acc = 0.0;
-            reduce(+: acc) for e in 0..ND {
-                acc += h[abs(d - e)] * sino[e, a];
-            }
-            out[d, a] = acc;
-        }
+        let mut line = Array::<f64, 1>::new(NF);
+        let mut freq = Array::<complex<f64>, 1>::new(NF / 2 + 1);
+        line[0..ND] = sino[.., a];
+        plan.forward(line, freq);
+        for k in 0..NF / 2 + 1 { freq[k] = freq[k] * ramp[k]; }
+        plan.inverse(freq, line);
+        out[.., a] = line[0..ND];
     }
 }
 

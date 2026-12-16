@@ -7,58 +7,12 @@
 // RUN: %gfortran -O2 -ffp-contract=off -fwrapv -J%t.d %S/../common/npy.f90 %S/ref.f90 -o %t.d/f90 && %t.d/f90 f90 20000
 // RUN: %python %S/../common/compare.py --rtol 1e-12 result draws | %FileCheck %s --check-prefix=SAME
 // CHECK: paths 20000
-// CHECK: price 6.0375 +- 0.0591
+// CHECK: price 6.0145 +- 0.0589
 // SAME: result: c cpp f90 agree with sverd
 // SAME: draws: c cpp f90 agree with sverd
 
 import io;
-
-// xoshiro256** (Blackman et Vigna), semé par splitmix64 : des entiers non
-// signés, dont l'arithmétique boucle.
-struct Rng { s0: u64, s1: u64, s2: u64, s3: u64 }
-
-fn rotl(x: u64, k: u64) -> u64 { return (x << k) | (x >> (64u64 - k)); }
-
-fn splitmix(state: &mut u64) -> u64 {
-    *state = *state + 0x9e3779b97f4a7c15u64;
-    let mut z = *state;
-    z = (z ^ (z >> 30u64)) * 0xbf58476d1ce4e5b9u64;
-    z = (z ^ (z >> 27u64)) * 0x94d049bb133111ebu64;
-    return z ^ (z >> 31u64);
-}
-
-fn seeded(seed: u64) -> Rng {
-    let mut s = seed;
-    let a = splitmix(&mut s);
-    let b = splitmix(&mut s);
-    let c = splitmix(&mut s);
-    let d = splitmix(&mut s);
-    return Rng { s0: a, s1: b, s2: c, s3: d };
-}
-
-fn next(r: &mut Rng) -> u64 {
-    let result = rotl(r.s1 * 5u64, 7u64) * 9u64;
-    let t = r.s1 << 17u64;
-    r.s2 = r.s2 ^ r.s0;
-    r.s3 = r.s3 ^ r.s1;
-    r.s1 = r.s1 ^ r.s2;
-    r.s0 = r.s0 ^ r.s3;
-    r.s2 = r.s2 ^ t;
-    r.s3 = rotl(r.s3, 45u64);
-    return result;
-}
-
-// Un réel de ]0, 1[ : les 53 bits de poids fort, décalés d'un demi-pas.
-fn uniform(r: &mut Rng) -> f64 {
-    return ((next(r) >> 11u64) as f64 + 0.5) * (1.0 / 9007199254740992.0);
-}
-
-// Une gaussienne centrée réduite par Box-Muller (deux tirages uniformes).
-fn normal(r: &mut Rng) -> f64 {
-    let u1 = uniform(r);
-    let u2 = uniform(r);
-    return sqrt(-2.0 * log(u1)) * cos(6.283185307179586 * u2);
-}
+import random;
 
 const S0: f64 = 100.0;
 const STRIKE: f64 = 100.0;
@@ -68,14 +22,14 @@ const MATURITY: f64 = 1.0;
 const STEPS: isize = 16;
 
 // Le gain actualisé d'une trajectoire : max(moyenne des cours - K, 0).
-fn payoff(r: &mut Rng) -> f64 {
+fn payoff(r: &mut random::Rng) -> f64 {
     let dt = MATURITY / STEPS as f64;
     let drift = (RATE - 0.5 * SIGMA * SIGMA) * dt;
     let vol = SIGMA * sqrt(dt);
     let mut s = S0;
     let mut sum = 0.0;
     for k in 0..STEPS {
-        s = s * exp(drift + vol * normal(r));
+        s = s * exp(drift + vol * r.normal());
         sum = sum + s;
     }
     return exp(-RATE * MATURITY) * max(sum / STEPS as f64 - STRIKE, 0.0);
@@ -83,11 +37,11 @@ fn payoff(r: &mut Rng) -> f64 {
 
 fn run(prefix: str, paths: isize) -> Result<Unit, IoError> {
     // Les premiers tirages, pour comparer les générateurs bit à bit.
-    let mut g = seeded(42u64);
+    let mut g = random::Rng::seeded(42u64);
     let mut draws = Array::<u64, 1>::new(16);
-    for i in 0..16 { draws[i] = next(&mut g); }
+    for i in 0..16 { draws[i] = g.next_u64(); }
 
-    let mut r = seeded(2026u64);
+    let mut r = random::Rng::seeded(2026u64);
     let mut total = 0.0;
     let mut squares = 0.0;
     for p in 0..paths {
