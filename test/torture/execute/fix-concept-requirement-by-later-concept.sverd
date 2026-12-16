@@ -1,0 +1,21 @@
+// A requirement whose own parameter is constrained by a concept declared
+// further down, which requires another one: the compiler crashed.
+extern "C" { fn printf(fmt: *u8, ...) -> i32; }
+concept A<T> { fn f(a: &T) -> T; fn g<R>(a: &T, b: &R) -> R where R: B; }
+concept B<T> requires D<T> { fn h(a: &T) -> T; }
+concept D<T> { fn twice(a: &T) -> T; }
+struct M { x: i32 }
+impl D<M> for M { fn twice(a: &M) -> M { return M { x: 2 * a.x }; } }
+impl B<M> for M { fn h(a: &M) -> M { return M { x: a.x + 1 }; } }
+impl A<M> for M {
+  fn f(a: &M) -> M { return M { x: a.x }; }
+  fn g<R>(a: &M, b: &R) -> R where R: B { return h(b); }
+}
+[[noinline]] fn both<T>(a: &T) -> T where T: A { let b = f(a); return f(&b); }
+fn main() -> i32 {
+  let m = M { x: 20 };
+  let n = m.g(&m);
+  let o = both(&n);
+  unsafe { printf("%d %d\n", n.x, o.x); }
+  return n.x + o.x - 42;
+}

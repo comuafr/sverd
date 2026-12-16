@@ -2589,3 +2589,4 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 
 **Fait** :
 - Cause trouvée dans le binaire d'Ubuntu : registres écrits par l'assembleur sans être déclarés. OpenBLAS l'a corrigé en 0.3.28 ; le rapport est à faire chez Ubuntu. Le message de `linalg` et le plan (§13, point 71) le disent.
+- Trouvé en essayant l'autocomplétion : `sverdc` plantait quand une exigence d'un concept contraint son propre paramètre par un concept déclaré plus bas (`fn g<R>(a: &T, b: &R) -> R where R: B;`). C'est corrigé ; quand ce concept dépend de celui qu'on déclare, c'est refusé (« is not supported yet »). Tests `fix-concept-requirement-*`.

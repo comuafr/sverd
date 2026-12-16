@@ -1,0 +1,14 @@
+// A requirement whose own parameter is constrained by the concept being
+// declared, or by one that requires it: the compiler crashed.
+concept A<T> {
+  fn f(a: &T) -> T;
+  fn g<R>(a: &T, b: &R) -> R where R: A;
+  // error: a requirement of 'A' whose parameter is constrained by 'A', which is the concept itself, is not supported yet
+}
+concept B<T> requires C<T> { fn h(a: &T) -> T; }
+concept C<T> {
+  fn k(a: &T) -> T;
+  fn l<R>(a: &T, b: &R) -> R where R: B;
+  // error: a requirement of 'C' whose parameter is constrained by 'B', which depends on it, is not supported yet
+}
+fn main() -> i32 { return 0; }

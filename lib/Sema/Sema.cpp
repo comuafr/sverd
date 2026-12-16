@@ -6026,7 +6026,9 @@ void Sema::declareConcepts(TranslationUnit &TU) {
     C->Unsupported = Unsupported;
   }
   // A concept of several parameters that another requires is declared
-  // first: `requires Mul<T, T>` names one of its instances (D67).
+  // first: `requires Mul<T, T>` names one of its instances (D67). So are
+  // the concepts that constrain a parameter of a requirement, `fn g<R>(...)
+  // where R: B;`, and all they require: `R` gets their slots.
   std::vector<ConceptDecl *> Order;
   {
     std::set<ConceptDecl *> Seen;
@@ -6036,9 +6038,15 @@ void Sema::declareConcepts(TranslationUnit &TU) {
       ModuleScope InModule(*this, C->Module);
       for (const ConceptDecl::Required &R : C->Requires)
         if (ConceptDecl *Named = findConcept(R.Name, R.Loc);
-            Named && Named->takesArgs() &&
-            llvm::is_contained(TU.Concepts, Named))
+            Named && llvm::is_contained(TU.Concepts, Named))
           Self(Self, Named);
+      for (const FunctionDecl *F : C->Requirements)
+        for (const WherePredicate &W : F->Where)
+          if (W.Bound && (W.Bound->K == TypeRepr::Named ||
+                          W.Bound->K == TypeRepr::Instance))
+            if (ConceptDecl *Named = findConcept(W.Bound->Name, W.Bound->Loc);
+                Named && llvm::is_contained(TU.Concepts, Named))
+              Self(Self, Named);
       Order.push_back(C);
     };
     for (ConceptDecl *C : TU.Concepts)
@@ -6119,6 +6127,7 @@ void Sema::declareConcepts(TranslationUnit &TU) {
       if (!F->Where.empty()) {
         // `where R: Numeric`: what its own parameters must satisfy.
         unsigned Before = Diags.getNumErrors();
+        bool Broken = false;
         for (const WherePredicate &W : F->Where)
           if (W.Cond)
             Diags.error(W.Loc, "a condition on a value in the 'where' clause "
@@ -6128,11 +6137,37 @@ void Sema::declareConcepts(TranslationUnit &TU) {
                                    "' must satisfy is written after the name "
                                    "of the concept: 'concept " +
                                    C->Name + "<" + Self + "> requires ...'");
-        if (Diags.getNumErrors() == Before)
+          else if (W.Bound->K == TypeRepr::Named ||
+                   W.Bound->K == TypeRepr::Instance) {
+            // The parameter gets the slots of the concept: it must be
+            // declared, with all it requires.
+            ConceptDecl *Named = findConcept(W.Bound->Name, W.Bound->Loc);
+            std::vector<ConceptDecl *> All;
+            bool Copy = false;
+            if (Named)
+              conceptClosure(Named, All, Copy);
+            for (ConceptDecl *D : All) {
+              if (D->GenericOf)
+                D = D->GenericOf;
+              if (!D->Declared) {
+                Diags.error(W.Bound->Loc,
+                            "a requirement of '" + C->Name +
+                                "' whose parameter is constrained by '" +
+                                W.Bound->Name + "', which " +
+                                (Named == C ? "is the concept itself"
+                                            : "depends on it") +
+                                ", is not supported yet");
+                Broken = true;
+                break;
+              }
+              Broken |= D->Unsupported;
+            }
+          }
+        if (Diags.getNumErrors() == Before && !Broken)
           bindWhere(F->Generics, F->Where,
                     ("the requirement '" + F->Name + "'").str(),
                     "a requirement", false);
-        if (Diags.getNumErrors() != Before) {
+        if (Diags.getNumErrors() != Before || Broken) {
           for (const GenericParam &P : F->Generics)
             TypeScope.erase(P.Name);
           C->Unsupported = true;
