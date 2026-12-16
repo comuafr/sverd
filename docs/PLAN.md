@@ -1309,8 +1309,8 @@ Le langage doit s'écrire dans les grands éditeurs avec l'autocomplétion et la
 - **Ce que cela demande au compilateur** : une analyse qui survit à un source incomplet (reprise sur erreur du parseur, `Sema` qui continue après un nom inconnu), des positions de fin pour chaque nœud (des intervalles, pas seulement un début), une table des usages vers les déclarations que `Sema` connaît déjà, et l'analyse d'un tampon en mémoire plutôt que d'un fichier. Les modules importés sont relus par leur interface (D38).
 - **Coloration syntaxique** (**fait**, `editors/`, voir son `README.md`) : une grammaire Tree-sitter (Neovim, Emacs 29 et suivants, Helix), une grammaire TextMate pour VS Code, un fichier de syntaxe Vim classique. Le serveur peut ajouter les *semantic tokens* (un paramètre de type n'a pas la couleur d'un struct).
 - **Intégrations** : une extension VS Code (grammaire et client du serveur, **fait**), Vim par `vim-lsp` (**fait**), la configuration pour `nvim-lspconfig`, pour `eglot` et `lsp-mode`, dans `editors/`.
-- Reste : essayer Neovim et Emacs avec le serveur (configurations écrites dans `editors/README.md`).
-- Possible ensuite : formateur (`sverd-fmt`), autres actions de code.
+- Reste : essayer Neovim et Emacs avec le serveur (configurations écrites dans `editors/README.md`), remis à plus tard par l'auteur le 2026-12-16 : [#3](https://github.com/comuafr/sverd/issues/3), qui suit l'essai des quatre éditeurs.
+- Possible ensuite : formateur (`sverd-fmt`, [#4](https://github.com/comuafr/sverd/issues/4)), linter (D22, [#5](https://github.com/comuafr/sverd/issues/5)), autres actions de code.
 
 **Acceptation** : dans VS Code, Neovim et Emacs, un fichier `.sverd` est coloré, les erreurs de `sverdc` s'affichent à la frappe, `x.` propose les champs et les fonctions du type de `x`, et « aller à la définition » fonctionne à travers un `import`, prélude et `std/` compris. Les réponses du serveur sont testées par lit sur des échanges LSP enregistrés.
 

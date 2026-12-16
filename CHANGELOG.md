@@ -2679,3 +2679,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Vim et VS Code n'ont été essayés qu'avec des doublures (le protocole, les touches, l'extension), pas avec les vrais éditeurs.
 - Neovim et Emacs ne sont toujours pas essayés : M9 n'est donc pas terminé.
 - Avec une erreur de syntaxe, 1 % des fichiers abîmés montrent encore une erreur en trop.
+
+### Tour 168 : issues pour la fin de M9
+
+**Demandé** : remettre à plus tard l'essai de Neovim et d'Emacs, ouvrir une issue pour les quatre éditeurs, d'autres pour le formateur et le linter, et proposer la suite.
+
+**Fait** :
+- Issues ouvertes : les quatre éditeurs ([#3](https://github.com/comuafr/sverd/issues/3)), le formateur ([#4](https://github.com/comuafr/sverd/issues/4)), le linter ([#5](https://github.com/comuafr/sverd/issues/5)). Le plan et le `README.md` y renvoient.
+- La suite est proposée dans la réponse, pas écrite dans le plan : elle attend le choix de l'auteur.
+
+**Écarts** : aucun.
