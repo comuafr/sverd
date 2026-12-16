@@ -890,6 +890,11 @@ bool sverd::monomorphize(hir::Module &M, ASTContext &Ctx,
     for (; I != Work.size(); ++I) {
       Instance Inst = Work[I]; // Work grows meanwhile
       Depth = Inst.Depth;
+      // Its body has errors, and the rest of the program is checked.
+      if (!Inst.Generic->Body) {
+        Concrete.push_back(Inst.F);
+        continue;
+      }
       if (auto It = Lambdas.find(Inst.Generic); It != Lambdas.end())
         M.ClosureFns[cast<StructType>(Ctx.substitute(It->second->Ty, Inst.Map))
                          ->getDecl()] = Inst.F;

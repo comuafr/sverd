@@ -10,6 +10,7 @@
 #include "sverd/Parse/Parser.h"
 #include "sverd/Sema/Sema.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/DiagnosticHandler.h"
@@ -23,6 +24,7 @@
 #include "llvm/Passes/OptimizationLevel.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/CrashRecoveryContext.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -1641,6 +1643,126 @@ public:
 
 } // namespace
 
+namespace {
+
+/// The names in the part of the text between \p Begin and \p End.
+void namesIn(const SourceManager &SM, SourceLoc Begin, SourceLoc End,
+             llvm::StringSet<> &Names) {
+  StringRef Text = SM.getTextFrom(Begin).take_front(End.Offset - Begin.Offset);
+  while (!Text.empty()) {
+    StringRef Word =
+        Text.take_while([](char C) { return llvm::isAlnum(C) || C == '_'; });
+    if (!Word.empty())
+      Names.insert(Word);
+    Text = Text.drop_front(std::max<size_t>(Word.size(), 1));
+  }
+}
+
+/// Takes out of \p Diags, from \p First on, what may only follow from the
+/// errors of syntax: what is in the damaged part of the program, and what
+/// is said elsewhere of a name declared there.
+void dropConsequences(DiagnosticEngine &Diags, size_t First,
+                      const TranslationUnit &TU) {
+  const SourceManager &SM = Diags.getSourceManager();
+  llvm::StringSet<> Lost;
+  Lost.insert("error"); // the type `<error>`
+  bool Unknown = false;
+  for (const TranslationUnit::Damage &D : TU.Damages) {
+    if (D.Fn)
+      Lost.insert(D.Fn->Name);
+    if (!D.Fn || D.Lost)
+      namesIn(SM, D.Begin, D.End, Lost);
+    Unknown |= D.Lost;
+  }
+  auto In = [](SourceLoc Loc, const TranslationUnit::Damage &D) {
+    return Loc.Offset >= D.Begin.Offset && Loc.Offset < D.End.Offset;
+  };
+  Diags.drop(First, [&](const Diagnostic &Diag) {
+    for (const TranslationUnit::Damage &D : TU.Damages) {
+      if (!In(Diag.Loc, D))
+        continue;
+      // Before the statement that has the error, the body is what was
+      // written; not what a statement around that one says of itself.
+      if (!D.Fn || D.Stmts.empty() ||
+          Diag.Loc.Offset <= D.Fn->BodyBegin.Offset ||
+          Diag.Loc.Offset >= D.Stmts.back().Offset)
+        return true;
+      for (SourceLoc Around : D.Stmts)
+        if (Around.Offset == Diag.Loc.Offset)
+          return true;
+    }
+    // What is quoted in the message.
+    StringRef Text = Diag.Message;
+    // A name that is not found, an operator, the function a concept
+    // requires may be what was lost.
+    if (Unknown)
+      for (StringRef Says :
+           {"satisfy", "no overload", "undeclared", "unknown", "no function",
+            "no field", "cannot deduce", "not a 'const fn'"})
+        if (Text.contains(Says))
+          return true;
+    for (size_t At = 0; (At = Text.find('\'', At)) != StringRef::npos;) {
+      size_t End = Text.find('\'', At + 1);
+      StringRef Quoted = Text.slice(At + 1, End);
+      while (!Quoted.empty()) {
+        StringRef Word = Quoted.take_while(
+            [](char C) { return llvm::isAlnum(C) || C == '_'; });
+        if (Lost.contains(Word))
+          return true;
+        Quoted = Quoted.drop_front(std::max<size_t>(Word.size(), 1));
+      }
+      if (End == StringRef::npos)
+        break;
+      At = End + 1;
+    }
+    return false;
+  });
+}
+
+/// Leaves the functions that have errors without a body, as those of
+/// another object, so that the moves of the others are checked. False when
+/// an error is not in a function: what the others are is not known.
+bool setAsideBroken(TranslationUnit &TU, const DiagnosticEngine &Diags) {
+  for (const TranslationUnit::Damage &D : TU.Damages)
+    if (D.Lost)
+      return false;
+  std::vector<FunctionDecl *> Broken;
+  for (FunctionDecl *F : TU.Functions) {
+    bool Damaged =
+        llvm::any_of(TU.Damages, [&](const TranslationUnit::Damage &D) {
+          return D.Fn == F;
+        });
+    if (F->Body && (Damaged || F->BodyHasErrors))
+      Broken.push_back(F);
+  }
+  auto InBroken = [&](SourceLoc Loc) {
+    return llvm::any_of(Broken, [&](const FunctionDecl *F) {
+      return (Loc.Offset >= F->BodyBegin.Offset &&
+              Loc.Offset < F->End.Offset) ||
+             Loc.Offset == F->Loc.Offset;
+    });
+  };
+  for (const Diagnostic &D : Diags.getDiagnostics())
+    if (D.Level == DiagLevel::Error && !InBroken(D.Loc) &&
+        llvm::none_of(TU.Damages, [&](const TranslationUnit::Damage &Da) {
+          return D.Loc.Offset >= Da.Begin.Offset &&
+                 D.Loc.Offset <= Da.End.Offset;
+        }))
+      return false;
+  for (FunctionDecl *F : Broken)
+    if (F->IsConst) // a constant, a size may need it
+      return false;
+  llvm::erase_if(TU.Lambdas,
+                 [&](const FunctionDecl *L) { return InBroken(L->Loc); });
+  for (FunctionDecl *F : Broken) {
+    F->Body = nullptr;
+    F->IsImported = true;
+  }
+  return true;
+}
+
+} // namespace
+
 bool sverd::checkFile(
     const CheckRequest &R, const char *Argv0, std::string &Error,
     llvm::function_ref<void(const DiagnosticEngine &,
@@ -1663,18 +1785,40 @@ bool sverd::checkFile(
   std::string ModuleName = defaultModuleName(O.Input);
   TranslationUnit TU;
   TU.ModuleName = ModuleName;
+  Ctx.Recover = true;
   ModuleInfo *Root = parseMainFile(SM, Diags, Ctx, TU, O.Prelude);
   ModuleLoader(SM, Diags, Ctx, TU, O).load(Root, O.Input);
-  // The phases of compile(): it lives until the instances are made.
+  // The phases of compile(), each on what has no error for those before:
+  // an error of syntax in a function does not hide those of the others.
+  // Sema lives until the instances are made.
   std::optional<Sema> S;
-  if (!Diags.hasErrors()) {
+  bool Parsed = Diags.getNumErrors() == TU.SyntaxErrors;
+  if (Parsed) {
+    size_t First = Diags.getDiagnostics().size();
     S.emplace(Ctx, Diags);
     S->check(TU);
+    Parsed = !Diags.hasErrors() || setAsideBroken(TU, Diags);
+    if (!TU.Damages.empty())
+      dropConsequences(Diags, First, TU);
   }
-  if (!Diags.hasErrors()) {
-    hir::Module HIR = lowerToHIR(TU, Ctx, O.Lower);
-    if (monomorphize(HIR, Ctx, Diags) && hir::elaborate(HIR, Ctx, Diags))
-      hir::analyzeEffects(HIR, Diags);
+  if (Parsed) {
+    size_t First = Diags.getDiagnostics().size();
+    auto Moves = [&] {
+      hir::Module HIR = lowerToHIR(TU, Ctx, O.Lower);
+      if (monomorphize(HIR, Ctx, Diags) && hir::elaborate(HIR, Ctx, Diags) &&
+          !First)
+        hir::analyzeEffects(HIR, Diags);
+    };
+    if (!Diags.hasErrors()) {
+      Moves();
+    } else {
+      // These phases are made for a program without errors: should one
+      // stop on this one, what is known already is said all the same.
+      llvm::CrashRecoveryContext::Enable();
+      if (!llvm::CrashRecoveryContext().RunSafely(Moves))
+        Diags.drop(First, [](const Diagnostic &) { return true; });
+      llvm::CrashRecoveryContext::Disable();
+    }
   }
   std::vector<CheckedImport> Imports;
   for (const ModuleInfo::Import &I : Root->Imports)

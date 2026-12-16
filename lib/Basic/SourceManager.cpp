@@ -87,3 +87,13 @@ llvm::StringRef SourceManager::getLineText(SourceLoc Loc) const {
   return Loc.isPrelude() ? lineText(Prelude, PreludeLineStarts, Line)
                          : lineText(Buffer, LineStarts, Line);
 }
+
+llvm::StringRef SourceManager::getTextFrom(SourceLoc Loc) const {
+  if (!Loc.isValid())
+    return {};
+  if (const File *F = fileOf(Loc))
+    return llvm::StringRef(F->Text).substr(Loc.Offset - F->Base);
+  return Loc.isPrelude() ? llvm::StringRef(Prelude).substr(
+                               Loc.Offset - SourceLoc::PreludeBase)
+                         : llvm::StringRef(Buffer).substr(Loc.Offset);
+}

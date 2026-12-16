@@ -1,0 +1,37 @@
+// An error of syntax does not hide the errors of the rest of the program,
+// and nothing is said of what may only follow from it.
+// RUN: sed -e 's#DIR#%S#g' %s | %sverd-lsp --lit-test | %FileCheck %s
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":1,"rootUri":null,"capabilities":{}}}
+// CHECK: "id": 0
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://DIR/r.sverd","languageId":"sverd","version":1,"text":"fn f(x: i32) -> i32 {\n  let y = ;\n  return y;\n}\nfn g() -> i32 {\n  let s: i32 = \"no\";\n  return f(s);\n}\nfn main() -> i32 { return g(); }\n"}}}
+// The types of another function; what `y` is in `f` is not known.
+// CHECK: "message": "expected an expression, found ';'"
+// CHECK-NOT: "message"
+// CHECK: "message": "expected 'i32', found 'str'"
+// CHECK-NOT: "message"
+// CHECK: "version": 1
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://DIR/r.sverd","version":2},"contentChanges":[{"text":"fn f(x: i32) -> i32 {\n  if x > 0 {\n  return x;\n}\n[[noinline]] fn g() -> i32 { return f(1) + h; }\nfn main() -> i32 { return g(); }\n"}]}}
+// A `}` is missing: the next functions are there all the same.
+// CHECK: "message": "expected '}' to close the block
+// CHECK-NOT: "message"
+// CHECK: "message": "use of undeclared identifier 'h'"
+// CHECK-NOT: "message"
+// CHECK: "version": 2
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://DIR/r.sverd","version":3},"contentChanges":[{"text":"fn f() { let y = ; }\nfn main() -> i32 { let a = Array::<f64, 1>::new(3); let b = a; return a.len() as i32; }\n"}]}}
+// The moves too.
+// CHECK: "message": "expected an expression, found ';'"
+// CHECK: "message": "{{.*}}'a'{{.*}}moved
+// CHECK: "version": 3
+// -----
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://DIR/r.sverd","version":4},"contentChanges":[{"text":"strct P { x: i32 }\nfn f(p: P) -> i32 { return p.x; }\nfn main() -> i32 { return f(P { x: 1 }); }\n"}]}}
+// A lost declaration: its uses are not errors.
+// CHECK: "message": "expected a function or a struct"
+// CHECK-NOT: "message"
+// CHECK: "version": 4
+// -----
+{"jsonrpc":"2.0","id":1,"method":"shutdown"}
+// -----
+{"jsonrpc":"2.0","method":"exit"}

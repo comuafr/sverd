@@ -116,6 +116,10 @@ public:
   /// The function whose signatures are asked for, the name at the cursor
   /// being where a call names it.
   llvm::StringRef SignaturesOf;
+  /// The program is checked though it has errors of syntax, in an editor:
+  /// what is half written is kept, as for the completion.
+  bool Recover = false;
+  bool keepsHalfWritten() const { return Recover || !CompletionName.empty(); }
   bool isCompletion(llvm::StringRef Name) const {
     return !CompletionName.empty() && Name == CompletionName;
   }

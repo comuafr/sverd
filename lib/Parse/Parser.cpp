@@ -62,10 +62,82 @@ void Parser::unsupported(const llvm::Twine &What) {
   Diags.error(tok().Loc, What + " is not supported yet");
 }
 
+/// The column the line of \p Loc starts at, spaces aside; none when there
+/// is something else before \p Loc on its line.
+static std::optional<size_t> indentAt(const SourceManager &SM, SourceLoc Loc) {
+  size_t Col = SM.getLineCol(Loc).Col - 1;
+  if (SM.getLineText(Loc).take_front(Col).find_first_not_of(" \t") !=
+      llvm::StringRef::npos)
+    return std::nullopt;
+  return Col;
+}
+
+bool Parser::atLostItem() const {
+  switch (tok().Kind) {
+  case TK::KwFn: // not the type `fn(i32) -> i32`
+    if (!peek().is(TK::Identifier))
+      return false;
+    break;
+  case TK::KwConst:
+    // One may be declared in a body too: only once something is wrong.
+    if (!peek().is(TK::KwFn) && Diags.getNumErrors() == FnErrors)
+      return false;
+    break;
+  case TK::LBracket: { // `[[pure]] fn`
+    if (!peek().is(TK::LBracket))
+      return false;
+    size_t I = Pos + 2;
+    while (I + 2 < Tokens.size() && !Tokens[I].is(TK::RBracket) &&
+           !Tokens[I].is(TK::Semi) && !Tokens[I].is(TK::RBrace))
+      ++I;
+    if (I + 2 >= Tokens.size() || !Tokens[I].is(TK::RBracket) ||
+        !Tokens[I + 1].is(TK::RBracket))
+      return false;
+    const Token &Next = Tokens[I + 2];
+    if (!Next.is(TK::KwFn) && !Next.is(TK::KwPub) && !Next.is(TK::KwConst) &&
+        !Next.is(TK::KwExtern) && !Next.is(TK::LBracket))
+      return false;
+    break;
+  }
+  case TK::KwStruct:
+  case TK::KwEnum:
+  case TK::KwImpl:
+  case TK::KwConcept:
+  case TK::KwPub:
+  case TK::KwExtern:
+  case TK::KwImport:
+    break;
+  default:
+    return false;
+  }
+  // Further in than the function, it was written in its body.
+  std::optional<size_t> Indent = indentAt(Diags.getSourceManager(), tok().Loc);
+  return Indent && *Indent <= FnIndent;
+}
+
+void Parser::noteDamage(TranslationUnit &TU, unsigned Errors, SourceLoc Begin,
+                        FunctionDecl *F, bool IsFunction) {
+  // Those of the functions of an `impl` are noted already.
+  if (Diags.getNumErrors() - Errors == Noted)
+    return;
+  Noted = Diags.getNumErrors() - Errors;
+  TranslationUnit::Damage D;
+  D.Begin = Begin;
+  D.End = prevEnd();
+  if (IsFunction) {
+    D.Fn = F;
+    D.Stmts = FirstError;
+  }
+  D.Lost = !F || (F->Body && F->BodyBegin.Offset == F->Loc.Offset);
+  TU.Damages.push_back(std::move(D));
+}
+
 /// Skips to just after the next ';' or to the next '}' of the current block.
 void Parser::skipToStmtEnd() {
   unsigned Depth = 0;
   while (!at(TK::Eof)) {
+    if (Blocks && atLostItem())
+      return;
     if (at(TK::LBrace)) {
       ++Depth;
     } else if (at(TK::RBrace)) {
@@ -202,6 +274,15 @@ Parser::Attributes Parser::parseAttributes() {
 }
 
 void Parser::parseItem(TranslationUnit &TU) {
+  SourceLoc Begin = tok().Loc;
+  Before = Diags.getNumErrors();
+  Noted = 0;
+  parseItemHere(TU);
+  noteDamage(TU, Before, Begin, nullptr, /*IsFunction=*/false);
+  TU.SyntaxErrors += Diags.getNumErrors() - Before;
+}
+
+void Parser::parseItemHere(TranslationUnit &TU) {
   if (Ctx.CompletionAt == ASTContext::CP_None)
     Ctx.CompletionParams.clear();
   ItemBegin = tok().Loc;
@@ -217,7 +298,7 @@ void Parser::parseItem(TranslationUnit &TU) {
 
   switch (tok().Kind) {
   case TK::KwFn:
-    Finish(parseFunction(/*IsProto=*/false));
+    Finish(parseFunction(TU, /*IsProto=*/false));
     return;
   case TK::KwStruct:
     if (Attrs.Any)
@@ -254,7 +335,7 @@ void Parser::parseItem(TranslationUnit &TU) {
       consume();
     }
     if (at(TK::KwFn)) {
-      FunctionDecl *F = parseFunction(/*IsProto=*/false);
+      FunctionDecl *F = parseFunction(TU, /*IsProto=*/false);
       if (F)
         F->IsExternC = true;
       Finish(F);
@@ -273,7 +354,7 @@ void Parser::parseItem(TranslationUnit &TU) {
         skipToStmtEnd();
         continue;
       }
-      if (FunctionDecl *F = parseFunction(/*IsProto=*/true)) {
+      if (FunctionDecl *F = parseFunction(TU, /*IsProto=*/true)) {
         F->IsExternC = true;
         F->IsFortran = IsFortran;
         TU.Functions.push_back(F);
@@ -299,7 +380,7 @@ void Parser::parseItem(TranslationUnit &TU) {
   case TK::KwConst: {
     if (peek().is(TK::KwFn)) {
       consume();
-      FunctionDecl *F = parseFunction(/*IsProto=*/false);
+      FunctionDecl *F = parseFunction(TU, /*IsProto=*/false);
       if (F)
         F->IsConst = true;
       Finish(F);
@@ -364,6 +445,16 @@ void Parser::parseItem(TranslationUnit &TU) {
     if (Ctx.isCompletion(tok().Text))
       Ctx.CompletionAt = ASTContext::CP_Item;
     Diags.error(tok().Loc, "expected a function or a struct");
+    // After a `}` too many, the function before it has lost its end.
+    if (!TU.Functions.empty() &&
+        TU.Functions.back()->End.Offset == prevEnd().Offset &&
+        TU.Functions.back()->Body) {
+      TranslationUnit::Damage D;
+      D.Fn = TU.Functions.back();
+      D.Begin = D.Fn->Begin;
+      D.End = D.Fn->End;
+      TU.Damages.push_back(std::move(D));
+    }
     consume();
     skipToItem();
     return;
@@ -489,7 +580,7 @@ void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
       skipToStmtEnd();
       continue;
     }
-    if (FunctionDecl *F = parseFunction(/*IsProto=*/true)) {
+    if (FunctionDecl *F = parseFunction(TU, /*IsProto=*/true)) {
       if (F->IsVariadic)
         Diags.error(F->Loc, "only extern declarations can be variadic");
       F->IsElemental = F->IsPure = Attrs.Elemental;
@@ -585,7 +676,7 @@ void Parser::parseImpl(TranslationUnit &TU) {
       skipToStmtEnd();
       continue;
     }
-    if (FunctionDecl *F = parseFunction(/*IsProto=*/false)) {
+    if (FunctionDecl *F = parseFunction(TU, /*IsProto=*/false)) {
       applyAttributes(F, Attrs, IsPub);
       F->ImplOf = Ty;
       F->IsConst = IsConst;
@@ -693,17 +784,36 @@ Expr *Parser::parseLambda() {
   F->RetRepr = tryConsume(TK::Arrow) ? parseType() : nullptr;
   bool Saved = NoStructLit;
   NoStructLit = false;
+  StmtStack.push_back(Open.Loc);
   if (at(TK::LBrace))
     F->Body = parseBlock();
   else
     Diags.error(tok().Loc, "expected the body of the lambda");
+  StmtStack.pop_back();
   NoStructLit = Saved;
   auto *L = Ctx.make<LambdaExpr>(Open.Loc, std::move(Captures), F);
   F->Lambda = L;
   return L;
 }
 
-FunctionDecl *Parser::parseFunction(bool IsProto) {
+FunctionDecl *Parser::parseFunction(TranslationUnit &TU, bool IsProto) {
+  SourceLoc Begin = tok().Loc;
+  unsigned Errors = Diags.getNumErrors();
+  FirstError.clear();
+  FnErrors = Errors;
+  llvm::StringRef Line = Diags.getSourceManager().getLineText(Begin);
+  FnIndent = std::min(Line.find_first_not_of(" \t"), Line.size());
+  FunctionDecl *F = parseFunctionDecl(IsProto);
+  if (Diags.getNumErrors() != Errors) {
+    unsigned Others = Noted;
+    Noted = 0;
+    noteDamage(TU, Errors, Begin, F, /*IsFunction=*/true);
+    Noted += Others;
+  }
+  return F;
+}
+
+FunctionDecl *Parser::parseFunctionDecl(bool IsProto) {
   consume(); // fn
   Token Name = tok();
   if (!expect(TK::Identifier, "as function name")) {
@@ -733,9 +843,14 @@ FunctionDecl *Parser::parseFunction(bool IsProto) {
   // Being written, in an editor: its signature alone says what can be in it.
   auto HalfWritten = [&]() -> FunctionDecl * {
     skipToItem();
-    if (Ctx.CompletionName.empty())
+    if (!Ctx.keepsHalfWritten())
       return nullptr;
     F->Body = Ctx.make<BlockStmt>(F->Loc, std::vector<Stmt *>());
+    // Its calls have a value, of a type that is not known.
+    if (Ctx.Recover) {
+      F->RetRepr = Ctx.make<TypeRepr>(TypeRepr::Named, F->Loc);
+      F->RetRepr->Name = "<error>";
+    }
     F->End = F->BodyBegin = F->Loc;
     return F;
   };
@@ -1212,6 +1327,10 @@ TypeRepr *Parser::parseType() {
     return T;
   }
   case TK::KwFn: {
+    if (atLostItem()) { // `fn f() ->`, then the next function
+      Diags.error(Loc, "expected a type");
+      break;
+    }
     // `fn(A, B) -> C`: a pointer to a function (plan §3.8).
     consume();
     auto *T = Ctx.make<TypeRepr>(TypeRepr::Function, Loc);
@@ -1255,19 +1374,35 @@ BlockStmt *Parser::parseBlock() {
     return Ctx.make<BlockStmt>(Loc, Stmts);
   bool Saved = NoStructLit;
   NoStructLit = false;
-  while (!at(TK::RBrace) && !at(TK::Eof)) {
-    size_t Before = Pos;
+  ++Blocks;
+  while (!at(TK::RBrace) && !at(TK::Eof) && !atLostItem()) {
+    size_t Start = Pos;
     if (Stmt *S = parseStmt())
       Stmts.push_back(S);
-    if (Pos == Before)
+    if (Pos == Start && !atLostItem())
       consume(); // guarantee progress after an error
   }
+  --Blocks;
   NoStructLit = Saved;
-  expect(TK::RBrace, "to close the block");
+  // Said once for the blocks that end there.
+  if (!tryConsume(TK::RBrace) && LostBrace != Pos) {
+    LostBrace = Pos;
+    expect(TK::RBrace, "to close the block");
+  }
   return Ctx.make<BlockStmt>(Loc, std::move(Stmts));
 }
 
 Stmt *Parser::parseStmt() {
+  unsigned Errors = Diags.getNumErrors();
+  StmtStack.push_back(tok().Loc);
+  Stmt *S = parseStmtHere();
+  if (FirstError.empty() && Diags.getNumErrors() != Errors)
+    FirstError = StmtStack;
+  StmtStack.pop_back();
+  return S;
+}
+
+Stmt *Parser::parseStmtHere() {
   SourceLoc Loc = tok().Loc;
   switch (tok().Kind) {
   case TK::LBrace:
@@ -1387,7 +1522,7 @@ Stmt *Parser::parseMatch() {
   auto *M = Ctx.make<MatchStmt>(Loc, parseCond());
   if (!expect(TK::LBrace, "to open the arms of the match")) {
     skipToStmtEnd();
-    return Ctx.CompletionName.empty() ? nullptr : M;
+    return Ctx.keepsHalfWritten() ? M : nullptr;
   }
   while (!at(TK::RBrace) && !at(TK::Eof)) {
     MatchStmt::Arm A;
@@ -1470,7 +1605,7 @@ Stmt *Parser::parseMatch() {
           --Depth;
         consume();
       }
-      return Ctx.CompletionName.empty() ? nullptr : M;
+      return Ctx.keepsHalfWritten() ? M : nullptr;
     }
     A.Body = parseBlock();
     tryConsume(TK::Comma);
@@ -1586,8 +1721,7 @@ Stmt *Parser::parseFor() {
       Diags.error(tok().Loc, "expected '..' or '..=' in loop range");
       skipToStmtEnd();
       // Half written, for the completion: what it has is checked.
-      return Ctx.CompletionName.empty() ? nullptr
-                                        : Ctx.make<ExprStmt>(Loc, It.Lo);
+      return Ctx.keepsHalfWritten() ? Ctx.make<ExprStmt>(Loc, It.Lo) : nullptr;
     }
     It.Hi = parseCond();
     It.Step = tryConsume(TK::KwStep) ? parseCond() : nullptr;
@@ -1887,7 +2021,7 @@ Expr *Parser::parsePostfix() {
       std::vector<Expr *> Args = parseExprList(TK::RParen);
       expect(TK::RParen, "after arguments");
       E = Ctx.make<CallExpr>(Loc, E, std::move(Args));
-    } else if (tryConsume(TK::LBracket)) {
+    } else if (!atLostItem() && tryConsume(TK::LBracket)) {
       std::vector<Expr *> Indices = parseIndexList();
       expect(TK::RBracket, "after index");
       E = Ctx.make<IndexExpr>(Loc, E, std::move(Indices));

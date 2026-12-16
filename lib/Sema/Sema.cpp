@@ -3624,6 +3624,7 @@ void Sema::checkMatch(MatchStmt *M) {
 
   const Arm *CatchAll = nullptr;
   std::map<uint64_t, const Arm *> Seen; // variant, integer or bool
+  bool Wrong = false;                   // one of the patterns
   for (Arm &A : M->Arms) {
     std::vector<VarDecl *> Vars;
     bool Ok = !U->isError();
@@ -3747,6 +3748,16 @@ void Sema::checkMatch(MatchStmt *M) {
       break;
     }
     }
+    // The names of a wrong pattern: the body is not wrong for them.
+    if (A.K == Arm::Variant && !Key) {
+      Wrong = true;
+      for (MatchStmt::Binding &B : A.Bindings)
+        if (B.Name != "_" && !B.Var) {
+          B.Var = Ctx.make<VarDecl>(B.Loc, B.Name, nullptr, nullptr);
+          B.Var->Ty = Ctx.getError();
+          Vars.push_back(B.Var);
+        }
+    }
     if (Key && Ok) {
       auto [It, Inserted] = Seen.emplace(*Key, &A);
       if (!Inserted) {
@@ -3773,7 +3784,7 @@ void Sema::checkMatch(MatchStmt *M) {
     Scopes.pop_back();
     Refined = std::move(Outer);
   }
-  if (U->isError() || CatchAll)
+  if (U->isError() || CatchAll || Wrong)
     return;
   // Each value has an arm (plan §3.12).
   if (D) {

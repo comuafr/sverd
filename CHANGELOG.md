@@ -2659,3 +2659,12 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Le premier argument d'une fonction libre (ce sur quoi elle porte : la liste de `push`, le fichier de `read`) n'est pas exigé : la phrase de la fonction le dit.
 - Les opérateurs et les fonctions internes n'en ont pas.
+
+### Tour 167 : fin de M9
+
+**Demandé** : finir M9, avec un renommage et, si possible, une extraction de fonction.
+
+**Fait** :
+- Toutes les erreurs à la fois, dans l'éditeur : une erreur de syntaxe ne cache plus les erreurs de types des autres fonctions, ni leurs erreurs de moves. Ce qui peut n'être qu'une suite de l'erreur de syntaxe n'est pas dit. `sverdc` reprend aussi à la fonction suivante quand il manque une `}`.
+- Les noms d'un motif faux (`Option::Smoe(x)`) ne donnent plus d'erreurs dans le corps de son bras.
+- Essais sur les programmes du dépôt : 2000 fichiers abîmés au hasard, une erreur en trop pour 1 % d'entre eux (presque toujours une déclaration dont l'en-tête est détruit) ; 200 erreurs de types mises à côté d'une erreur de syntaxe, toutes dites.

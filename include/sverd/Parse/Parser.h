@@ -73,12 +73,28 @@ class Parser {
   bool expect(TokenKind K, const char *Context);
   void unsupported(const llvm::Twine &What);
   void skipToStmtEnd();
+  /// In a body, what can only start a declaration: the body has lost its
+  /// `}`.
+  bool atLostItem() const;
+  unsigned Blocks = 0;
+  /// Notes the errors since \p Errors that no Damage has yet.
+  void noteDamage(TranslationUnit &TU, unsigned Errors, SourceLoc Begin,
+                  FunctionDecl *F, bool IsFunction);
+  std::vector<SourceLoc> StmtStack, FirstError;
+  unsigned Before = 0, Noted = 0;
+  size_t LostBrace = ~size_t(0);
+  /// Of the function being parsed: where its line starts, and the errors
+  /// before it.
+  size_t FnIndent = 0;
+  unsigned FnErrors = 0;
   void skipToItem();
 
   Attributes parseAttributes();
   void parseItem(TranslationUnit &TU);
+  void parseItemHere(TranslationUnit &TU);
   void parseExtern(TranslationUnit &TU, const Attributes &Attrs, bool IsPub);
-  FunctionDecl *parseFunction(bool IsProto);
+  FunctionDecl *parseFunction(TranslationUnit &TU, bool IsProto);
+  FunctionDecl *parseFunctionDecl(bool IsProto);
   ConstDecl *parseConst();
   bool atLambda() const;
   Expr *parseLambda();
@@ -98,6 +114,7 @@ class Parser {
 
   BlockStmt *parseBlock();
   Stmt *parseStmt();
+  Stmt *parseStmtHere();
   Stmt *parseLet();
   Stmt *parseIf(unsigned Chain = 0);
   Stmt *parseMatch();

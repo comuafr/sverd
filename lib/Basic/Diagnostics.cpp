@@ -50,3 +50,18 @@ void DiagnosticEngine::report(DiagLevel Level, SourceLoc Loc,
     OS << (I - First < Line.size() && Line[I - First] == '\t' ? '\t' : ' ');
   OS << "^\n";
 }
+
+void DiagnosticEngine::drop(size_t First,
+                            llvm::function_ref<bool(const Diagnostic &)> Is) {
+  std::vector<Diagnostic> Kept(Diags.begin(), Diags.begin() + First);
+  bool Dropping = false;
+  for (size_t I = First; I < Diags.size(); ++I) {
+    if (Diags[I].Level != DiagLevel::Note) {
+      Dropping = Is(Diags[I]);
+      NumErrors -= Dropping && Diags[I].Level == DiagLevel::Error;
+    }
+    if (!Dropping)
+      Kept.push_back(std::move(Diags[I]));
+  }
+  Diags = std::move(Kept);
+}

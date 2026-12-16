@@ -1313,6 +1313,21 @@ public:
 
 struct TranslationUnit {
   llvm::StringRef ModuleName;
+  /// An item that has errors of syntax: what the parser made of it, if
+  /// anything, is not what was meant.
+  struct Damage {
+    SourceLoc Begin, End;
+    /// A function, whose signature may be right; else null.
+    FunctionDecl *Fn = nullptr;
+    /// Where the statements that hold the first error of the body start,
+    /// the innermost last.
+    std::vector<SourceLoc> Stmts;
+    /// What it declares is not known: no function, or half a signature.
+    bool Lost = false;
+  };
+  std::vector<Damage> Damages;
+  /// The errors that are in Damages.
+  unsigned SyntaxErrors = 0;
   /// The module compiled, and with it those it imports, each before the
   /// modules that import it. The declarations of all of them are below.
   std::vector<ModuleInfo *> Modules;

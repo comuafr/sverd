@@ -3,6 +3,7 @@
 #define SVERD_BASIC_DIAGNOSTICS_H
 
 #include "sverd/Basic/SourceManager.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Support/raw_ostream.h"
 #include <string>
@@ -45,6 +46,9 @@ public:
     report(DiagLevel::Note, Loc, Message);
   }
 
+  /// Takes out those for which \p Is is true, each with its notes: what
+  /// was reported from \p First on.
+  void drop(size_t First, llvm::function_ref<bool(const Diagnostic &)> Is);
   /// When quiet, diagnostics are recorded but not printed.
   void setQuiet(bool Q) { Quiet = Q; }
   /// Keep only the warnings of the file being compiled: those of the
