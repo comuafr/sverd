@@ -26,6 +26,14 @@ pub fn f(x: f64, y: f64, s: f32, i: i32, u: u32) -> f64 {
 // CHECK: call i32 @llvm.umin.i32(i32
 // CHECK: call i32 @llvm.umax.i32(i32
 
+// Those of the C library, and the name they have for an f32 (D99).
+pub fn g(x: f64, s: f32) -> f64 { return tanh(x) + erf(x) + erf(s) as f64; }
+// CHECK-LABEL: define double @_Sv4math1gdf(
+// CHECK: call contract double @llvm.tanh.f64(double
+// CHECK: call contract double @erf(double %{{.*}}) #[[PURE:[0-9]+]]
+// CHECK: call contract float @erff(float
+// CHECK: attributes #[[PURE]] = { nounwind willreturn memory(none) }
+
 // The point of intrinsics: this loop vectorizes.
 pub fn norms(x: &[1024]f64, y: &mut [1024]f64) {
     for i in 0..1024 { y[i] = sqrt(abs(x[i])); }

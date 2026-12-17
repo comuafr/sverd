@@ -228,7 +228,7 @@ public:
       break;
     case hir::Expr::EK_Math: {
       const auto *M = cast<MathExpr>(E);
-      OS << "math." << getMathFnName(M->Fn) << '(';
+      OS << "math." << M->Fn.getName() << '(';
       for (size_t I = 0; I != M->Args.size(); ++I) {
         if (I)
           OS << ", ";

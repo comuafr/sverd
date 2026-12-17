@@ -12,6 +12,8 @@ fn ok(x: f64, y: f32, i: i32, u: u64) {
     let f: f32 = sqrt(2.0);
     let g = sqrt(2.0) + x;
     let h: u8 = max(1, 2);
+    let k: f64 = atan2(x, 1.0) + tanh(x) + log10(x) + round(x) + erf(x);
+    let l: f32 = copysign(y, -1.0) + cbrt(y);
 }
 
 fn errors(x: f64, y: f32, i: i32, u: u32, b: bool) {
@@ -20,6 +22,8 @@ fn errors(x: f64, y: f32, i: i32, u: u32, b: bool) {
     abs(u);               // expected-error {{'abs' expects a floating-point or signed integer argument, got 'u32'}}
     min(b, b);            // expected-error {{'min' expects a numeric argument, got 'bool'}}
     sqrt();               // expected-error {{'sqrt' expects 1 argument, 0 given}}
+    atan2(x);             // expected-error {{'atan2' expects 2 arguments, 1 given}}
+    erf(i);               // expected-error {{'erf' expects a floating-point argument, got 'i32'}}
     pow(x);               // expected-error {{'pow' expects 2 arguments, 1 given}}
     fma(x, x);            // expected-error {{'fma' expects 3 arguments, 2 given}}
     pow(x, y);            // expected-error {{expected 'f64', found 'f32'}}

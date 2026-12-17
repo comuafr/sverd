@@ -3,53 +3,26 @@
 
 using namespace sverd;
 
-const char *sverd::getMathFnName(MathFn F) {
-  switch (F) {
-  case MathFn::Sqrt:
-    return "sqrt";
-  case MathFn::Exp:
-    return "exp";
-  case MathFn::Log:
-    return "log";
-  case MathFn::Sin:
-    return "sin";
-  case MathFn::Cos:
-    return "cos";
-  case MathFn::Tan:
-    return "tan";
-  case MathFn::Floor:
-    return "floor";
-  case MathFn::Ceil:
-    return "ceil";
-  case MathFn::Pow:
-    return "pow";
-  case MathFn::Hypot:
-    return "hypot";
-  case MathFn::Fma:
-    return "fma";
-  case MathFn::Abs:
+llvm::StringRef MathFn::getName() const {
+  switch (K) {
+  case Declared:
+    return Decl->Name;
+  case Abs:
     return "abs";
-  case MathFn::Min:
+  case Min:
     return "min";
-  case MathFn::Max:
+  case Max:
     return "max";
   }
   llvm_unreachable("unknown math function");
 }
 
-unsigned sverd::getMathFnArity(MathFn F) {
-  switch (F) {
-  case MathFn::Pow:
-  case MathFn::Hypot:
-  case MathFn::Min:
-  case MathFn::Max:
-    return 2;
-  case MathFn::Fma:
-    return 3;
-  default:
-    return 1;
-  }
+unsigned MathFn::getArity() const {
+  return K == Declared ? Decl->Params.size() : K == Abs ? 1 : 2;
 }
+
+bool MathFn::isConst() const { return K != Declared || Decl->IsConst; }
+
 using llvm::cast;
 using llvm::raw_ostream;
 

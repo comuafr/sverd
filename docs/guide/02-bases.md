@@ -43,7 +43,7 @@ chute en 2 s : 19.62 m
 
 Aucune conversion entre nombres n'est implicite : `as` la demande. `x as isize` coupe les décimales.
 
-Les fonctions mathématiques sont toujours là : `sqrt`, `exp`, `log`, `sin`, `cos`, `pow`, `abs`, `min`, `max`, `floor`, `hypot`, `fma`...
+Les fonctions mathématiques sont toujours là : `sqrt`, `exp`, `log`, `log10`, `sin`, `cos`, `atan2`, `tanh`, `pow`, `abs`, `min`, `max`, `floor`, `round`, `hypot`, `fma`, `erf`... `atan2(y, x)` prend l'ordonnée d'abord, comme en C et en Fortran. Un programme qui déclare une fonction de même nom a la sienne.
 
 ## Conditions et boucles
 

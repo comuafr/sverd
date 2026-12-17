@@ -552,7 +552,7 @@ class Sema {
   void noteUse(const Expr *E);
   const VarDecl *UseVar = nullptr;
   void addSignature(const FunctionDecl *F, unsigned Rank, bool Method);
-  void addSignature(llvm::StringRef Label);
+  void addSignature(llvm::StringRef Label, SourceLoc Loc);
   void completeName(Type *Hint, bool IsStmt);
   void completeType();
   void completeConcept();

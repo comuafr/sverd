@@ -149,9 +149,14 @@ fn f(s: Shape) { match s { Shape::Square(a, b@@) => { } _ => { } } }
 fn f() { let a = LIM@@IT; }
 //! const LIMIT: isize
 // ---- a function of the language
-fn f() { let a = sq@@rt(1.0); }
-//! square root
+fn f() { let a = mi@@n(1.0, 2.0); }
+//! smaller of the two
 //> none
+// ---- a function on numbers: its declaration in the library
+fn f() { let a = atan@@2(1.0, 2.0); }
+//! fn atan2(y, x)
+//! The ordinate
+//> prelude.sverd:fn atan2<T>(y: T, x: T) -> T where T: Float;
 // ---- a builtin method
 fn f(v: View<f64, 2>) { let a = v.ext@@ent(0); }
 //! along the dimension

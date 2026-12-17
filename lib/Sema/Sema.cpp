@@ -4369,12 +4369,7 @@ bool Sema::isElementwiseOp(const Expr *E) {
         Functions.count(N->Name) ||
         !slotsNamed(N->Name, nullptr, false).empty())
       return false;
-    for (MathFn Fn = MathFn::Sqrt;; Fn = MathFn(unsigned(Fn) + 1)) {
-      if (N->Name == getMathFnName(Fn))
-        return true;
-      if (Fn == MathFn::Max)
-        return false;
-    }
+    return Ctx.getMathFn(N->Name).has_value();
   }
   default:
     return false;
@@ -9337,17 +9332,15 @@ static bool isNumericLiteral(const Expr *E) {
 Type *Sema::checkMath(CallExpr *E, MathFn Fn, Type *Hint) {
   E->Builtin = BuiltinFn::Math;
   E->Math = Fn;
-  llvm::StringRef Name = getMathFnName(Fn);
+  llvm::StringRef Name = Fn.getName();
   // Only the functions IEEE 754 rounds exactly: the others would give at
   // compile time the result of the libm of the compiler.
-  if (inConst() && Fn != MathFn::Sqrt && Fn != MathFn::Floor &&
-      Fn != MathFn::Ceil && Fn != MathFn::Fma && Fn != MathFn::Abs &&
-      Fn != MathFn::Min && Fn != MathFn::Max)
+  if (inConst() && !Fn.isConst())
     Diags.error(E->Loc,
                 "'" + Name + "' is not supported yet in " + constContext());
-  if (E->Args.size() != getMathFnArity(Fn)) {
-    Diags.error(E->Loc, "'" + Name + "' expects " + Twine(getMathFnArity(Fn)) +
-                            " argument" + (getMathFnArity(Fn) == 1 ? "" : "s") +
+  if (E->Args.size() != Fn.getArity()) {
+    Diags.error(E->Loc, "'" + Name + "' expects " + Twine(Fn.getArity()) +
+                            " argument" + (Fn.getArity() == 1 ? "" : "s") +
                             ", " + Twine(E->Args.size()) + " given");
     for (Expr *A : E->Args)
       check(A, nullptr);
@@ -10311,12 +10304,8 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     // In the library `sqrt` is that of the language, whatever function of
     // that name the program declares.
     if (It == Functions.end() || E->Loc.isPrelude())
-      for (MathFn Fn = MathFn::Sqrt;; Fn = MathFn(unsigned(Fn) + 1)) {
-        if (Name == getMathFnName(Fn))
-          return checkMath(E, Fn, Hint);
-        if (Fn == MathFn::Max)
-          break;
-      }
+      if (auto Fn = Ctx.getMathFn(Name))
+        return checkMath(E, *Fn, Hint);
     if (It == Functions.end() && (Name == "panic" || Name == "assert")) {
       // Compiler builtins (plan §3.12), unless the program defines the name.
       bool IsPanic = Name == "panic";

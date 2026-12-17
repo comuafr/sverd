@@ -343,40 +343,38 @@ class Evaluator {
     const Type *T = E->Ty;
     if (T->isFloat()) {
       double R;
-      switch (E->Fn) {
-      case MathFn::Sqrt:
-        R = std::sqrt(A[0].Float);
-        break;
-      case MathFn::Floor:
-        R = std::floor(A[0].Float);
-        break;
-      case MathFn::Ceil:
-        R = std::ceil(A[0].Float);
-        break;
-      case MathFn::Abs:
-        R = std::fabs(A[0].Float);
-        break;
-      case MathFn::Min:
-        R = std::fmin(A[0].Float, A[1].Float);
-        break;
-      case MathFn::Max:
-        R = std::fmax(A[0].Float, A[1].Float);
-        break;
-      case MathFn::Fma:
-        R = isF32(T) ? std::fmaf(A[0].Float, A[1].Float, A[2].Float)
-                     : std::fma(A[0].Float, A[1].Float, A[2].Float);
-        break;
-      default:
+      double X = A[0].Float, Y = A.size() > 1 ? A[1].Float : 0;
+      llvm::StringRef Name = E->Fn.getName();
+      if (Name == "sqrt")
+        R = std::sqrt(X);
+      else if (Name == "floor")
+        R = std::floor(X);
+      else if (Name == "ceil")
+        R = std::ceil(X);
+      else if (Name == "round")
+        R = std::round(X);
+      else if (Name == "trunc")
+        R = std::trunc(X);
+      else if (Name == "copysign")
+        R = std::copysign(X, Y);
+      else if (Name == "abs")
+        R = std::fabs(X);
+      else if (Name == "min")
+        R = std::fmin(X, Y);
+      else if (Name == "max")
+        R = std::fmax(X, Y);
+      else if (Name == "fma")
+        R = isF32(T) ? std::fmaf(X, Y, A[2].Float) : std::fma(X, Y, A[2].Float);
+      else
         // Their results depend on the libm at hand.
-        return fail(E->Loc, Twine("'") + getMathFnName(E->Fn) +
+        return fail(E->Loc, Twine("'") + Name +
                                 "' cannot be evaluated at compile time");
-      }
       Out = ConstValue::getFloat(roundTo(T, R));
       return true;
     }
     IntInfo I = intInfo(T);
     int64_t S0 = static_cast<int64_t>(A[0].Int);
-    switch (E->Fn) {
+    switch (E->Fn.K) {
     case MathFn::Abs:
       if (!I.Signed || S0 >= 0) {
         Out = A[0];

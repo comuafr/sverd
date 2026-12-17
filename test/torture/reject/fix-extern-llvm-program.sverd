@@ -1,0 +1,4 @@
+// The blocks of the functions on numbers are the library's only (D99).
+extern "llvm" { fn exp10<T>(x: T) -> T where T: Float; }
+fn main() -> i32 { return 0; }
+// error: extern "llvm" is not supported yet

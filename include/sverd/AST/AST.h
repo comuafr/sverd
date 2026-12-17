@@ -386,28 +386,23 @@ enum class BuiltinFn {
   PtrWrite,           // p.write(v): stored, what was there is not destroyed
 };
 
-/// The functions of `math` (plan §11), known to the compiler: they map to
-/// LLVM intrinsics, which the optimizer folds and vectorizes.
-enum class MathFn {
-  Sqrt,
-  Exp,
-  Log,
-  Sin,
-  Cos,
-  Tan,
-  Floor,
-  Ceil,
-  Pow,
-  Hypot,
-  Fma,
-  Abs,
-  Min,
-  Max,
+/// A function on numbers, whose arguments all have the type of the result
+/// (plan §11): one that the library declares in an `extern "llvm"` or
+/// `extern "libm"` block (lib/Driver/Math.inc), or `abs`, `min` and `max`,
+/// which are of the compiler.
+struct MathFn {
+  enum Kind { Declared, Abs, Min, Max };
+  Kind K;
+  const FunctionDecl *Decl = nullptr; // Declared
+  MathFn(Kind K) : K(K) {}
+  MathFn(const FunctionDecl *Decl) : K(Declared), Decl(Decl) {}
+  bool operator==(Kind Other) const { return K == Other; }
+  bool operator!=(Kind Other) const { return K != Other; }
+  llvm::StringRef getName() const;
+  unsigned getArity() const;
+  /// Whether it is also computed at compile time: rounded exactly.
+  bool isConst() const;
 };
-/// Source name of \p F.
-const char *getMathFnName(MathFn F);
-/// Number of arguments of \p F; all have the type of the result.
-unsigned getMathFnArity(MathFn F);
 
 class CallExpr : public Expr {
 public:
@@ -431,7 +426,7 @@ public:
   /// the last one of each instance.
   bool SplitLast = false;
   /// Set by Sema when Builtin is Math.
-  MathFn Math = MathFn::Sqrt;
+  MathFn Math = MathFn::Abs;
   /// Set by Sema for a reduction of elements that are not numbers of the
   /// language (D73, D77): the `zero()` and the `operator+` of their type
   /// for `sum`, `one()` and `operator*` for `product`, and `operator<`
@@ -932,6 +927,8 @@ public:
   /// with the symbol and the hidden arguments of Fortran.
   bool IsFortran = false;
   bool IsVariadic = false;
+  /// Declared in an `extern "libm"` block of the library, else "llvm".
+  bool IsLibm = false;
   InlineKind Inline = InlineKind::Default;
   bool IsCold = false;
   /// `[[pure]]` (plan §3.16); a lambda takes it from its function.

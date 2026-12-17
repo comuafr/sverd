@@ -92,6 +92,7 @@ class Parser {
   Attributes parseAttributes();
   void parseItem(TranslationUnit &TU);
   void parseItemHere(TranslationUnit &TU);
+  void parseMathBlock(TranslationUnit &TU, bool IsLibm);
   void parseExtern(TranslationUnit &TU, const Attributes &Attrs, bool IsPub);
   FunctionDecl *parseFunction(TranslationUnit &TU, bool IsProto);
   FunctionDecl *parseFunctionDecl(bool IsProto);

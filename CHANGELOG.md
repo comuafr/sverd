@@ -2755,8 +2755,10 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Fait**, un commit par point :
 - Versions (D97) : `tools/version.py` tire la version du dernier tag git ; `sverdc`, l'archive et les paquets des éditeurs ont la même. Une ligne `Version: patch`, `minor` ou `major` dans un commit fait publier la version suivante par la CI verte. `test/version.sh` suit une histoire git faite pour l'essai.
 - La règle est la décision D98, la revue le point 74 de §13.
+- A1, fonctions mathématiques (D99) : déclarées dans la bibliothèque (`lib/Driver/Math.inc`) au lieu d'une table du compilateur. Dix-huit de plus : `atan2`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp2`, `log2`, `log10`, `round`, `trunc`, `copysign`, `cbrt`, `expm1`, `log1p`, `erf`, `erfc`... L'éditeur va à leur déclaration.
 
 **Écarts** :
 - Les trois questions du plan sont restées sans réponse. Retenu : ce que l'ordre proposé contenait (D78 rouvert, publication sur demande seulement). L'instruction `where m { }` et le rôle de `[[pure]]` ne sont pas touchés.
+- A1 : la forme retenue est un bloc `extern "llvm"` ou `extern "libm"` réservé à la bibliothèque, et non l'attribut `[[intrinsic]]` du plan. `abs`, `min` et `max` restent au compilateur. Avec `-fveclib=libmvec`, seules `exp`, `log`, `sin`, `cos` et quelques autres sont vectorisées : LLVM ne connaît pas les versions vectorielles des nouvelles.
 - Les deux workflows ne seront essayés qu'au premier push, la publication automatique qu'à la première ligne `Version:`.
 - Un paquet de VS Code plus ancien disait 0.4.0 : il faut `--force` pour installer le nouveau par-dessus.

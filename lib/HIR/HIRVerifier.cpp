@@ -301,7 +301,7 @@ class Verifier {
       break;
     case hir::Expr::EK_Math: {
       const auto *M = cast<MathExpr>(E);
-      if (M->Args.size() != getMathFnArity(M->Fn))
+      if (M->Args.size() != M->Fn.getArity())
         fail(E->Loc, "math function with a wrong number of arguments");
       for (const hir::Expr *A : M->Args) {
         value(A);

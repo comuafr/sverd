@@ -139,7 +139,7 @@ pi ~ 3.142
 
 Les options qui disent ce que fait le compilateur : `-Wtemporary` signale une affectation qui a besoin d'un tableau caché, `-Warray-copy` un `a = b` qui copie un tableau entier, `-S` écrit l'assembleur.
 
-`-fveclib=libmvec` vectorise aussi les boucles qui appellent `exp`, `log`, `sin` ou `cos` (avec la glibc, sur x86-64). Le dernier chiffre du résultat peut changer.
+`-fveclib=libmvec` vectorise aussi les boucles qui appellent `exp`, `log`, `sin` ou `cos` (avec la glibc, sur x86-64) ; les autres fonctions, comme `tanh` ou `erf`, y sont appelées élément par élément. Le dernier chiffre du résultat peut changer.
 
 Une fonction `[[pure]]` promet de ne rien modifier, et le compilateur le vérifie ; ses appels peuvent alors être sortis d'une boucle ou fusionnés.
 

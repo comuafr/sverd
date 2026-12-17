@@ -282,6 +282,25 @@ void Parser::parseItem(TranslationUnit &TU) {
   TU.SyntaxErrors += Diags.getNumErrors() - Before;
 }
 
+void Parser::parseMathBlock(TranslationUnit &TU, bool IsLibm) {
+  expect(TK::LBrace, "to open the extern block");
+  while (!at(TK::RBrace) && !at(TK::Eof)) {
+    bool IsConst = tryConsume(TK::KwConst);
+    if (!at(TK::KwFn)) {
+      Diags.error(tok().Loc, "expected 'fn' in extern block");
+      skipToStmtEnd();
+      continue;
+    }
+    FunctionDecl *F = parseFunction(TU, /*IsProto=*/true);
+    if (!F)
+      continue;
+    F->IsConst = IsConst;
+    F->IsLibm = IsLibm;
+    Ctx.addMathFn(F);
+  }
+  expect(TK::RBrace, "to close the extern block");
+}
+
 void Parser::parseItemHere(TranslationUnit &TU) {
   if (Ctx.CompletionAt == ASTContext::CP_None)
     Ctx.CompletionParams.clear();
@@ -316,6 +335,12 @@ void Parser::parseItemHere(TranslationUnit &TU) {
       return;
     }
     bool IsFortran = Abi.Text == "\"fortran\"";
+    // The functions on numbers, which only the library declares.
+    if (Abi.Loc.isPrelude() &&
+        (Abi.Text == "\"llvm\"" || Abi.Text == "\"libm\"")) {
+      parseMathBlock(TU, Abi.Text == "\"libm\"");
+      return;
+    }
     if (Abi.Text != "\"C\"" && !IsFortran) {
       Diags.error(Abi.Loc, "extern " + Abi.Text + " is not supported yet");
       skipToItem();

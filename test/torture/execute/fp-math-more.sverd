@@ -1,0 +1,40 @@
+// The functions that the library declares in Math.inc (D99): values, f32 and
+// f64, special values, at compile time, on arrays, and a program that has its own.
+const HALF: f64 = round(2.5) + round(-2.5) + trunc(-1.75) + copysign(3.0, -0.0);
+[[noinline]] fn id(x: f64) -> f64 { return x; }
+[[noinline]] fn id(x: f32) -> f32 { return x; }
+fn near(a: f64, b: f64) -> bool { return abs(a - b) <= 4e-15 * max(1.0, abs(b)); }
+fn near(a: f32, b: f32) -> bool { return abs(a - b) <= 1e-6 * max(1.0, abs(b)); }
+fn isnan(x: f64) -> bool { return x != x; }
+fn cbrt(x: i32) -> i32 { return x * 3; }
+fn generic<T>(x: T) -> T where T: Float { return T::float_from(1.0) * x; }
+
+fn main() -> i32 {
+    let x = id(0.5);
+    let y = id(0.5f32);
+    let pi = 3.141592653589793;
+    if HALF != -4.0 { return 1; }
+    if !near(tan(atan(x)), x) || !near(sin(asin(x)), x) || !near(cos(acos(x)), x) { return 2; }
+    if !near(tanh(x), sinh(x) / cosh(x)) || !near(cosh(x), (exp(x) + exp(-x)) / 2.0) { return 3; }
+    if !near(atan2(id(1.0), -1.0), 0.75 * pi) || !near(atan2(-1.0, id(-1.0)), -0.75 * pi) { return 4; }
+    if atan2(id(0.0), -1.0) != pi || atan2(id(0.0), 1.0) != 0.0 { return 5; }
+    if exp2(id(10.0)) != 1024.0 || log2(id(1024.0)) != 10.0 || !near(log10(id(1e5)), 5.0) { return 6; }
+    if round(id(0.5)) != 1.0 || round(id(-0.5)) != -1.0 || round(id(0.49999999999999994)) != 0.0 { return 7; }
+    if trunc(id(2.9)) != 2.0 || !(1.0 / trunc(id(-0.9)) < 0.0) { return 8; }
+    if copysign(id(2.0), -0.0) != -2.0 || copysign(id(-2.0), 1.0) != 2.0 { return 9; }
+    if !near(erf(x) + erfc(x), 1.0) || !near(erf(x), 0.5204998778130465) { return 10; }
+    if !near(expm1(id(1e-10)), 1.00000000005e-10) || log1p(id(1e-300)) != 1e-300 { return 11; }
+    if !isnan(asin(id(2.0))) || !isnan(log1p(id(-2.0))) || !isnan(log10(id(-1.0))) { return 12; }
+    if !near(tanh(y), 0.46211717f32) || !near(erf(y), 0.5204999f32) || !near(atan2(y, y), 0.7853982f32) { return 13; }
+    if !near(hypot(id(3.0f32), 4.0), 5.0) || !near(log1p(y), 0.4054651f32) || round(id(2.5f32)) != 3.0 { return 14; }
+    // That of the program hides the one of the library.
+    if cbrt(9) != 27 { return 15; }
+    let mut a = Array::<f64, 2>::new(3, 4);
+    a = atan2(a + 1.0, 1.0);
+    if !near(sum(a), 3.0 * pi) { return 16; }
+    let mut s = 0.0;
+    for i in 0..3 { for j in 0..4 { s += erf(a[i, j]); } }
+    if !near(sum(erf(a)), s) || !near(maxval(abs(a - 1.0)), 1.0 - pi / 4.0) { return 17; }
+    if generic(x) != 0.5 { return 18; }
+    return 0;
+}

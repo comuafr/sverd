@@ -8,6 +8,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -36,8 +37,11 @@ struct Witness {
 /// What each type parameter stands for.
 using TypeMap = std::map<const TypeParamType *, Type *>;
 
+struct MathFn;
+
 /// Owns every AST node, HIR node and type of a compilation.
 class ASTContext {
+  std::map<llvm::StringRef, const FunctionDecl *> MathFns;
   std::vector<std::pair<void *, void (*)(void *)>> Nodes;
   std::deque<std::string> Strings;
 
@@ -75,6 +79,14 @@ class ASTContext {
   void completeInstance(EnumDecl *D);
 
 public:
+  /// The functions on numbers that the library declares (MathFn).
+  void addMathFn(const FunctionDecl *F);
+  const std::map<llvm::StringRef, const FunctionDecl *> &getMathFns() const {
+    return MathFns;
+  }
+  /// The function on numbers of this name, if there is one.
+  std::optional<MathFn> getMathFn(llvm::StringRef Name) const;
+
   ASTContext();
   ~ASTContext();
   /// The context of the compilation: one at a time. For the functions on

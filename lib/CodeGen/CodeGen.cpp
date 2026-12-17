@@ -1345,33 +1345,26 @@ class CodeGenFunction {
         C->setHasNoSignedZeros(true);
       return C;
     };
-    switch (E->Fn) {
-    case MathFn::Sqrt:
-      return Call(llvm::Intrinsic::sqrt);
-    case MathFn::Exp:
-      return Call(llvm::Intrinsic::exp);
-    case MathFn::Log:
-      return Call(llvm::Intrinsic::log);
-    case MathFn::Sin:
-      return Call(llvm::Intrinsic::sin);
-    case MathFn::Cos:
-      return Call(llvm::Intrinsic::cos);
-    case MathFn::Tan:
-      return Call(llvm::Intrinsic::tan);
-    case MathFn::Floor:
-      return Call(llvm::Intrinsic::floor);
-    case MathFn::Ceil:
-      return Call(llvm::Intrinsic::ceil);
-    case MathFn::Pow:
-      return Call(llvm::Intrinsic::pow);
-    case MathFn::Fma:
-      return Call(llvm::Intrinsic::fma);
-    case MathFn::Hypot: {
-      // No intrinsic: the function of libm, which TargetLibraryInfo knows.
+    switch (E->Fn.K) {
+    case MathFn::Declared: {
+      std::string Name = E->Fn.getName().str();
+      if (!E->Fn.Decl->IsLibm) {
+        llvm::Intrinsic::ID ID =
+            llvm::Intrinsic::lookupIntrinsicID("llvm." + Name);
+        assert(ID != llvm::Intrinsic::not_intrinsic && "not one of LLVM");
+        return Call(ID);
+      }
+      // The optimizer knows those of libm by their names. They are called
+      // for their result alone: `errno` is not read.
       llvm::FunctionCallee Callee = CGM.Mod->getOrInsertFunction(
-          LT->isFloatTy() ? "hypotf" : "hypot",
-          llvm::FunctionType::get(LT, {LT, LT}, false));
-      return B.CreateCall(Callee, Args);
+          LT->isFloatTy() ? Name + "f" : Name,
+          llvm::FunctionType::get(
+              LT, llvm::SmallVector<llvm::Type *, 3>(Args.size(), LT), false));
+      llvm::CallInst *C = B.CreateCall(Callee, Args);
+      C->setDoesNotAccessMemory();
+      C->setDoesNotThrow();
+      C->addFnAttr(llvm::Attribute::WillReturn);
+      return C;
     }
     case MathFn::Abs:
       if (T->isFloat())

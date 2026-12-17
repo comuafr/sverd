@@ -6,6 +6,17 @@
 
 using namespace sverd;
 
+void ASTContext::addMathFn(const FunctionDecl *F) { MathFns[F->Name] = F; }
+
+std::optional<MathFn> ASTContext::getMathFn(llvm::StringRef Name) const {
+  for (MathFn Fn : {MathFn::Abs, MathFn::Min, MathFn::Max})
+    if (Fn.getName() == Name)
+      return Fn;
+  if (auto It = MathFns.find(Name); It != MathFns.end())
+    return MathFn(It->second);
+  return std::nullopt;
+}
+
 ASTContext *ASTContext::Active = nullptr;
 
 ASTContext::ASTContext()

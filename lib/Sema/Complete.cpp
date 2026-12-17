@@ -81,6 +81,14 @@ static std::vector<std::string> valuesOf(Type *T) {
   return Values;
 }
 
+/// `fn pow(x, y)`, of a function on numbers (MathFn).
+static std::string mathSignature(const FunctionDecl *F) {
+  std::string S = "fn " + F->Name.str() + "(";
+  for (const VarDecl *P : F->Params)
+    S += (P == F->Params[0] ? "" : ", ") + P->Name.str();
+  return S + ")";
+}
+
 void Sema::addSignature(const FunctionDecl *F, unsigned Rank, bool Method) {
   sverd::Signature S;
   S.Label = "fn " + F->Name.str() + "(";
@@ -109,7 +117,7 @@ void Sema::addSignature(const FunctionDecl *F, unsigned Rank, bool Method) {
 }
 
 /// Of what the language has: `fn pow(x, y)`.
-void Sema::addSignature(StringRef Label) {
+void Sema::addSignature(StringRef Label, SourceLoc Loc) {
   size_t Open = Label.find('('), Close = Label.find(')');
   if (Open == StringRef::npos || Close == StringRef::npos)
     return;
@@ -121,7 +129,9 @@ void Sema::addSignature(StringRef Label) {
     S.Params.push_back({P.str(), P.split(": ").second.str(), {}});
     S.Variadic |= P.ends_with("...");
   }
-  S.Doc = languageDoc(Ctx.SignaturesOf).str();
+  S.Loc = Loc;
+  if (!Loc.isValid())
+    S.Doc = languageDoc(Ctx.SignaturesOf).str();
   Signatures.push_back(std::move(S));
 }
 
@@ -172,23 +182,6 @@ StringRef sverd::languageDoc(StringRef Name) {
                              "`v`: The array or the view whose extents it has.")
       .Case("drop", "Destroys `x` now instead of at the end of its block.\n- "
                     "`x`: The value, which is consumed.")
-      .Case("sqrt",
-            "The square root.\n- `x`: A number; NaN when it is negative.")
-      .Case("exp", "`e` to the power `x`.\n- `x`: The exponent.")
-      .Case("log",
-            "The natural logarithm.\n- `x`: A number; NaN when it is negative.")
-      .Case("sin", "The sine; `x` in radians.\n- `x`: An angle in radians.")
-      .Case("cos", "The cosine; `x` in radians.\n- `x`: An angle in radians.")
-      .Case("tan", "The tangent; `x` in radians.\n- `x`: An angle in radians.")
-      .Case("floor",
-            "The greatest whole number not above `x`.\n- `x`: A number.")
-      .Case("ceil", "The least whole number not below `x`.\n- `x`: A number.")
-      .Case("pow",
-            "`x` to the power `y`.\n- `x`: The base.\n- `y`: The exponent.")
-      .Case("hypot", "`sqrt(x * x + y * y)`, without overflow on the way.\n- "
-                     "`x`: One side.\n- `y`: The other.")
-      .Case("fma", "`x * y + z`, rounded once.\n- `x`: A factor.\n- `y`: The "
-                   "other.\n- `z`: What is added to the product.")
       .Case("abs", "The absolute value.\n- `x`: A number.")
       .Case("min", "The smaller of the two.\n- `x`: A number; the other is "
                    "returned when it is NaN.\n- `y`: The same.")
@@ -274,9 +267,9 @@ void Sema::offer(Completion::Kind K, StringRef Name, const Twine &Detail,
   if (Name.empty() || Name == "_" || Ctx.isCompletion(Name) ||
       isInternal(Name, Loc))
     return;
-  if (!Loc.isValid() && Name == Ctx.SignaturesOf &&
+  if ((!Loc.isValid() || Ctx.getMathFn(Name)) && Name == Ctx.SignaturesOf &&
       (K == Completion::Function || K == Completion::Method))
-    addSignature(Detail.str());
+    addSignature(Detail.str(), Loc);
   for (Completion &C : Completions)
     if (C.Name == Name) {
       // A name nearer masks the others; functions are overloads.
@@ -545,6 +538,16 @@ void Sema::noteUse(const Expr *E) {
       noteFunction(P->Fn);
     else if (P->Const)
       Const(P->Const);
+  } else if (const auto *C = dyn_cast<CallExpr>(E)) {
+    // `sqrt(x)`: the callee is not checked on its own.
+    if (const auto *N = dyn_cast<NameExpr>(C->Callee);
+        N && C->Builtin == BuiltinFn::Math && C->Math.Decl &&
+        Ctx.isQueried(N->Loc)) {
+      Completion M{Completion::Function, N->Name.str(),
+                   mathSignature(C->Math.Decl), C->Math.Decl->Loc};
+      M.Fixed = true;
+      note(std::move(M));
+    }
   } else if (const auto *F = dyn_cast<FieldExpr>(E)) {
     if (Ctx.isQueried(F->NameLoc) && F->Field)
       note(Completion{Completion::Field, F->Name.str(),
@@ -741,15 +744,11 @@ void Sema::completeName(Type *Hint, bool IsStmt) {
       if (F->Name != "main" || F->IsExternC)
         offerFunction(F, rankOf(F->Module, F->Loc));
   offerTypes(/*Values=*/true);
-  for (MathFn Fn = MathFn::Sqrt;; Fn = MathFn(unsigned(Fn) + 1)) {
-    static const char *const Args[] = {"", "x", "x, y", "x, y, z"};
-    offer(Completion::Function, getMathFnName(Fn),
-          Twine("fn ") + getMathFnName(Fn) + "(" + Args[getMathFnArity(Fn)] +
-              ")",
+  for (StringRef Name : {"abs(x)", "min(x, y)", "max(x, y)"})
+    offer(Completion::Function, Name.split('(').first, "fn " + Name,
           SourceLoc(), 3);
-    if (Fn == MathFn::Max)
-      break;
-  }
+  for (const auto &[Name, F] : Ctx.getMathFns())
+    offer(Completion::Function, Name, mathSignature(F), F->Loc, 3);
   for (const char *Name :
        {"sum", "product", "minval", "maxval", "any", "all", "count"})
     offer(Completion::Function, Name, Twine("fn ") + Name + "(array)",
