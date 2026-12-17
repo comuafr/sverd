@@ -1,0 +1,98 @@
+// The module `postgres` (D103) over a stand-in for libpq, which gives what a
+// server does rarely: an error in the middle of the rows, a COPY. That of a
+// real server is `postgres-server.sverd`.
+//
+// RUN: %clang -c %S/Inputs/fake_pq.c -o %t.c.o
+// RUN: %sverdc -O0 %s %t.c.o -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s %t.c.o -o %t.opt && %t.opt | %FileCheck %s
+
+import db;
+import postgres;
+
+fn why<T>(r: Result<T, DbError>) {
+    match r { Result::Ok(x) => { println("no error"); } Result::Err(e) => { println($"error: {e}"); } }
+}
+fn left_behind() -> Result<PostgresQuery, DbError> {
+    let c = try postgres::connect("");
+    return postgres::query(&c, "rows 2");
+}
+
+fn run() -> Result<Unit, DbError> {
+    let c = try postgres::connect("dbname=survey");
+    let mut q = try postgres::query(&c, "rows 4");
+    for row in &mut q {
+        let r = try row;
+        let x = unwrap_or(r.real(1), -1.0);
+        // CHECK: 1 0.5 café 1
+        // CHECK-NEXT: 2 1 café 0
+        // CHECK-NEXT: 3 -1 none 1
+        // CHECK-NEXT: 4 -inf café 0
+        println($"{unwrap(r.integer(0))} {x} {unwrap_or(r.text(2), "none")} {unwrap(r.integer(4))}");
+        match r.values.get(3) {
+            DbValue::Blob(b) => { if b.len() != 3 || *b.get(1) != 255u8 || *b.get(2) != 122u8 { println("wrong bytes"); } }
+            _ => { println("no bytes"); }
+        }
+    }
+    // The connection is free once a query has ended, not before.
+    let mut p = try postgres::query(&c, "args", db::args().integer(-7).real(0.1).text("o'k").null().blob("a\0b".bytes()));
+    // CHECK-NEXT: error: the connection is busy with another query
+    why(postgres::query(&c, "rows 1"));
+    for row in &mut p {
+        let r = try row;
+        // CHECK-NEXT: -7 0.1 o'k true 17:3:a
+        println($"{unwrap(r.text(0))} {unwrap(r.text(1))} {unwrap(r.text(2))} {r.is_null(3)} {unwrap(r.text(4))}");
+    }
+    // An error among the rows: they are given, then it is, then the end.
+    let mut f = try postgres::query(&c, "fail 2");
+    let mut n = 0;
+    for row in &mut f {
+        match row {
+            Result::Ok(r) => { n += 1; }
+            // CHECK-NEXT: 2 ERROR:  division by zero
+            Result::Err(e) => { println($"{n} {e}"); }
+        }
+    }
+    // CHECK-NEXT: error: ERROR:  division by zero
+    why(postgres::query(&c, "fail 0"));
+    // Abandoned: the connection serves again.
+    {
+        let mut a = try postgres::query(&c, "rows 1000000");
+        let first = postgres::next(&mut a);
+    }
+    let mut block = Array::<f64, 2>::new(3, 5);
+    let mut g = try postgres::query(&c, "rows 4");
+    // CHECK-NEXT: error: column 2 of the query is not a number
+    why(postgres::fetch(&mut g, block.view_mut()));
+    std::drop(g);
+    let mut h = try postgres::query(&c, "rows 4");
+    // CHECK-NEXT: error: the rows have 5 columns, the array 2
+    why(postgres::fetch(&mut h, block[0..3, 0..2]));
+    std::drop(h);
+    // CHECK-NEXT: error: a text holds a zero byte
+    why(postgres::execute(&c, "x", db::args().text("a\0b")));
+    // CHECK-NEXT: error: ERROR:  division by zero
+    why(postgres::execute(&c, "bad"));
+    // A query outlives its connection.
+    let mut late = try left_behind();
+    n = 0;
+    for row in &mut late { n += 1; }
+    // CHECK-NEXT: 2 rows
+    println($"{n} rows");
+    // CHECK-NEXT: error: COPY is not supported: the connection is closed
+    why(postgres::query(&c, "copy t from stdin"));
+    // CHECK-NEXT: error: the connection is closed
+    why(postgres::execute(&c, "x"));
+    let d = try postgres::connect("");
+    // CHECK-NEXT: error: COPY is not supported: the connection is closed
+    why(postgres::execute(&d, "copy t from stdin"));
+    // CHECK-NEXT: error: could not connect to server
+    why(postgres::connect("host=nowhere"));
+    return Result::Ok(Unit { });
+}
+fn main() -> i32 {
+    // CHECK-NEXT: left: 0 connections, 0 results; 3 cancelled
+    match run() {
+        Result::Ok(u) => { return 0; }
+        Result::Err(e) => { println($"{e}"); return 1; }
+    }
+}

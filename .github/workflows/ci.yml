@@ -35,7 +35,7 @@ jobs:
           codename=$(lsb_release -cs)
           echo "deb https://apt.llvm.org/$codename/ llvm-toolchain-$codename-$LLVM main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update -q
-          sudo apt-get install -y -q clang-$LLVM llvm-$LLVM-dev llvm-$LLVM-tools clang-format-$LLVM libclang-$LLVM-dev libclang-cpp$LLVM-dev libclang-common-$LLVM-dev libomp-$LLVM-dev gfortran libopenblas-dev ninja-build cmake python3-numpy
+          sudo apt-get install -y -q clang-$LLVM llvm-$LLVM-dev llvm-$LLVM-tools clang-format-$LLVM libclang-$LLVM-dev libclang-cpp$LLVM-dev libclang-common-$LLVM-dev libomp-$LLVM-dev gfortran libopenblas-dev ninja-build cmake python3-numpy libsqlite3-0 libpq5 postgresql
 
       - name: Build
         run: |
@@ -45,6 +45,13 @@ jobs:
       - name: Format
         run: |
           clang-format-$LLVM --dry-run --Werror $(git ls-files 'lib/*.cpp' 'include/*.h' | grep -v include/sverd/Lex/Token.h)
+
+      # A server for test/exec/postgres-server.sverd, for this job alone.
+      - name: PostgreSQL
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "create user sverd password 'sverd'" -c "create database sverd owner sverd"
+          echo "SVERD_PG=host=localhost user=sverd password=sverd dbname=sverd" >> "$GITHUB_ENV"
 
       - name: Test
         id: test

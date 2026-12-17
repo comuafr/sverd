@@ -272,6 +272,8 @@ sud 500 499.5
 
 Les arguments ne sont jamais relus comme du SQL : il n'y a pas d'injection possible par eux. Un `NULL` donne `Option::None` dans une ligne, un NaN dans un tableau. `sqlite::execute_rows(&c, "insert into t values (?, ?)", a)` écrit un tableau entier, tout ou rien.
 
+Le module `postgres` a les mêmes fonctions pour un serveur PostgreSQL (`-lpq`, paquet `libpq-dev`) : `postgres::connect("host=localhost dbname=mesures")`, et des arguments `$1`, `$2` au lieu de `?`. Une connexion sert une requête à la fois.
+
 ## `random` : nombres au hasard
 
 ```sverd

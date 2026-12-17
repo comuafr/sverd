@@ -10,6 +10,7 @@ import io::channel;
 import io::raw;
 import linalg;
 import net;
+import postgres;
 import process;
 import random;
 import sort;

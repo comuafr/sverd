@@ -1,0 +1,390 @@
+// Databases of PostgreSQL, through its C library (plan §9, M5c, D103). The
+// program is linked with it: `sverdc prog.sverd -lpq`.
+module postgres;
+import db;
+import io::channel;
+
+extern "C" {
+    fn PQconnectdb(info: *u8) -> *mut void;
+    fn PQstatus(c: *mut void) -> i32;
+    fn PQerrorMessage(c: *mut void) -> *u8;
+    fn PQfinish(c: *mut void);
+    fn PQsetClientEncoding(c: *mut void, name: *u8) -> i32;
+    fn PQexec(c: *mut void, sql: *u8) -> *mut void;
+    fn PQsendQueryParams(c: *mut void, sql: *u8, n: i32, types: *u32, values: **u8, lengths: *i32, formats: *i32, result: i32) -> i32;
+    fn PQsetSingleRowMode(c: *mut void) -> i32;
+    fn PQgetResult(c: *mut void) -> *mut void;
+    fn PQresultStatus(r: *mut void) -> i32;
+    fn PQresultErrorMessage(r: *mut void) -> *u8;
+    fn PQclear(r: *mut void);
+    fn PQntuples(r: *mut void) -> i32;
+    fn PQnfields(r: *mut void) -> i32;
+    fn PQftype(r: *mut void, j: i32) -> u32;
+    fn PQgetisnull(r: *mut void, i: i32, j: i32) -> i32;
+    fn PQgetvalue(r: *mut void, i: i32, j: i32) -> *u8;
+    fn PQgetlength(r: *mut void, i: i32, j: i32) -> i32;
+    fn PQgetCancel(c: *mut void) -> *mut void;
+    fn PQcancel(k: *mut void, text: *mut u8, n: i32) -> i32;
+    fn PQfreeCancel(k: *mut void);
+}
+extern "C" { fn strlen(s: *u8) -> isize; }
+
+fn nothing() -> *mut void { unsafe { return 0 as usize as *mut void; } }
+fn is_nothing(p: *mut void) -> bool { unsafe { return p as usize == 0; } }
+
+/// The connection of the C library: one value has it at a time.
+struct Link { p: *mut void }
+fn drop(l: &mut Link) { leave(l); }
+fn leave(l: &mut Link) {
+    if !is_nothing(l.p) { unsafe { PQfinish(l.p); } }
+    l.p = nothing();
+}
+
+/// A connection to a server, closed when the value is destroyed and its query
+/// too. It serves one query at a time, which takes the link out of `free` and
+/// puts it back at its end.
+pub struct PostgresConnection { free: Channel<Link> }
+fn taken(c: &PostgresConnection) -> Result<Link, DbError> {
+    let l = try ok_or(c.free.try_receive(), db::error(1, "the connection is busy with another query"));
+    if is_nothing(l.p) {
+        c.free.send(l);
+        return Result::Err(db::error(1, "the connection is closed"));
+    }
+    return Result::Ok(l);
+}
+
+/// A text of the library, without the line feed it ends with.
+fn said(t: *u8) -> DbError {
+    unsafe {
+        let mut n = strlen(t);
+        while n > 0 && (t.offset(n - 1)).read() <= 32u8 { n -= 1; }
+        return DbError { code: 1, text: String::from_utf8_lossy(View::<u8, 1>::from_raw(t, n)) };
+    }
+}
+/// `s` followed by a zero, for C; an error when it holds one.
+fn for_c(s: str) -> Result<String, DbError> {
+    for b in s.bytes() { if b == 0u8 { return Result::Err(db::error(1, "a text holds a zero byte")); } }
+    let mut z = String::from(s);
+    z.push_str("\0");
+    return Result::Ok(z);
+}
+
+/// A connection: `postgres::connect("host=localhost dbname=survey
+/// connect_timeout=10")`. What is not said comes from the environment
+/// (`PGHOST`, `PGPASSWORD`...), as for `psql`.
+/// - `info`: The parameters, as `libpq` reads them, or a `postgresql://` URL.
+pub fn connect(info: str) -> Result<PostgresConnection, DbError> {
+    let z = try for_c(info);
+    let mut l = Link { p: nothing() };
+    unsafe { l.p = PQconnectdb(z.bytes().as_ptr()); }
+    if is_nothing(l.p) { return Result::Err(db::error(1, "out of memory")); }
+    unsafe {
+        if PQstatus(l.p) != 0 { return Result::Err(said(PQerrorMessage(l.p))); }
+        if PQsetClientEncoding(l.p, "UTF8") != 0 { return Result::Err(said(PQerrorMessage(l.p))); }
+    }
+    let c = PostgresConnection { free: Channel::<Link>::new(1) };
+    c.free.send(l);
+    return Result::Ok(c);
+}
+
+/// A query that runs: `for row in &mut q { let r = try row; ... }`. Its
+/// connection takes another one once this one has ended; destroyed before, it
+/// cancels what is left.
+pub struct PostgresQuery { free: Channel<Link>, p: *mut void, r: *mut void, at: i32, used: bool, over: bool }
+fn drop(q: &mut PostgresQuery) {
+    if q.over { return; }
+    unsafe {
+        let k = PQgetCancel(q.p);
+        if !is_nothing(k) {
+            let mut why = Array::<u8, 1>::new(256);
+            PQcancel(k, why.as_mut_ptr(), 256);
+            PQfreeCancel(k);
+        }
+    }
+    end(q);
+}
+/// Ends the query: the connection is for another one.
+fn end(q: &mut PostgresQuery) {
+    if q.over { return; }
+    q.over = true;
+    if !is_nothing(q.r) { unsafe { PQclear(q.r); } }
+    q.r = nothing();
+    let mut l = Link { p: q.p };
+    q.p = nothing();
+    finish(&mut l);
+    q.free.send(l);
+}
+
+/// Reads what is left of a statement, so that the connection takes another.
+fn finish(c: &mut Link) {
+    while !is_nothing(c.p) {
+        unsafe {
+            let r = PQgetResult(c.p);
+            if is_nothing(r) { return; }
+            let s = PQresultStatus(r);
+            PQclear(r);
+            if is_copy(s) { leave(c); }
+        }
+    }
+}
+/// `COPY` speaks another way, which this module does not know: there is
+/// nothing to do with the connection but to close it.
+fn is_copy(s: i32) -> bool { return s == 3 || s == 4 || s == 8; }
+
+/// The query `sql`, one statement, with its arguments for its `$1`, `$2`.
+/// Its rows come as the server gives them: they are never all in memory.
+/// - `sql`: The statement.
+/// - `args`: Its arguments, made by `db::args`.
+pub fn query(c: &PostgresConnection, sql: str, args: DbArgs) -> Result<PostgresQuery, DbError> {
+    let n = args.values.len();
+    if n > 65535 { return Result::Err(db::error(1, "a statement takes at most 65535 arguments")); }
+    let z = try for_c(sql);
+    // The server finds the type of each argument, given as a text, but for
+    // bytes, given as they are.
+    let mut texts = List::<String>::new();
+    let mut types = Array::<u32, 1>::new(n + 1);
+    let mut lengths = Array::<i32, 1>::new(n + 1);
+    let mut formats = Array::<i32, 1>::new(n + 1);
+    for i in 0..n {
+        match args.values.get(i) {
+            DbValue::Null => { texts.push(String::new()); }
+            DbValue::Integer(x) => { texts.push($"{*x}\0"); }
+            DbValue::Real(x) => { texts.push($"{*x}\0"); }
+            DbValue::Text(t) => { texts.push(try for_c(t.as_str())); }
+            DbValue::Blob(b) => {
+                if b.len() > 0x3fffffff { return Result::Err(db::error(1, "an argument is too long")); }
+                texts.push(String::new());
+                types[i] = 17u32;
+                lengths[i] = b.len() as i32;
+                formats[i] = 1;
+            }
+        }
+    }
+    let mut l = try taken(c);
+    let p = l.p;
+    unsafe {
+        let mut values = Array::<*u8, 1>::new(n + 1);
+        for i in 0..n {
+            match args.values.get(i) {
+                DbValue::Null => { values[i] = 0 as usize as *u8; }
+                // A pointer, even to no byte: a null one is no value.
+                DbValue::Blob(b) => { values[i] = b.len() == 0 ? z.bytes().as_ptr() : b.view().as_ptr(); }
+                _ => { values[i] = texts.get(i).bytes().as_ptr(); }
+            }
+        }
+        if PQsendQueryParams(p, z.bytes().as_ptr(), n as i32, types.as_ptr(), values.as_ptr(), lengths.as_ptr(), formats.as_ptr(), 0) == 0 {
+            let e = said(PQerrorMessage(p));
+            c.free.send(l);
+            return Result::Err(e);
+        }
+        PQsetSingleRowMode(p);
+    }
+    // The query has the link from here on.
+    l.p = nothing();
+    let mut q = PostgresQuery { free: channel::clone(&c.free), p: p, r: nothing(), at: 0, used: false, over: false };
+    // An error of the statement itself is said here.
+    try load(&mut q);
+    return Result::Ok(q);
+}
+pub fn query(c: &PostgresConnection, sql: str) -> Result<PostgresQuery, DbError> { return query(c, sql, db::args()); }
+
+/// Takes the next result that has a row, or the end.
+fn load(q: &mut PostgresQuery) -> Result<Unit, DbError> {
+    while !q.over {
+        let mut s: i32 = 0;
+        unsafe {
+            if !is_nothing(q.r) { PQclear(q.r); }
+            q.at = 0;
+            q.r = PQgetResult(q.p);
+            if is_nothing(q.r) {
+                end(q);
+                break;
+            }
+            s = PQresultStatus(q.r);
+            if s == 9 || s == 2 {
+                if PQntuples(q.r) > 0 { break; }
+                continue;
+            }
+            if s == 0 || s == 1 { continue; }
+        }
+        let e = refusal(q.r, s);
+        end(q);
+        return Result::Err(e);
+    }
+    return Result::Ok(Unit { });
+}
+/// What a result that is not a success says.
+fn refusal(r: *mut void, s: i32) -> DbError {
+    if is_copy(s) { return db::error(s, "COPY is not supported: the connection is closed"); }
+    unsafe { return said(PQresultErrorMessage(r)); }
+}
+
+/// How many columns its rows have; 0 once it has ended.
+pub fn width(q: &PostgresQuery) -> isize {
+    if q.over || is_nothing(q.r) { return 0; }
+    unsafe { return PQnfields(q.r) as isize; }
+}
+
+fn is_number(t: u32) -> bool {
+    return t == 16 || t == 20 || t == 21 || t == 23 || t == 26 || t == 700 || t == 701 || t == 1700;
+}
+/// A number as the server writes it: `1.5`, `NaN`, `-Infinity`, `t`.
+fn number(s: str) -> Option<f64> {
+    if s == "t" { return Option::Some(1.0); }
+    if s == "f" { return Option::Some(0.0); }
+    if s == "NaN" { return Option::Some(0.0 / 0.0); }
+    if s == "Infinity" { return Option::Some(1.0 / 0.0); }
+    if s == "-Infinity" { return Option::Some(-1.0 / 0.0); }
+    return f64::parse(s);
+}
+fn half(c: u8) -> u8 { return c >= 97u8 ? c - 87u8 : c - 48u8; }
+
+fn written(q: &PostgresQuery, j: i32) -> String {
+    unsafe {
+        let p = PQgetvalue(q.r, q.at, j);
+        return String::from_utf8_lossy(View::<u8, 1>::from_raw(p, PQgetlength(q.r, q.at, j) as isize));
+    }
+}
+fn cell(q: &PostgresQuery, j: i32) -> DbValue {
+    let mut t = 0u32;
+    unsafe {
+        if PQgetisnull(q.r, q.at, j) != 0 { return DbValue::Null; }
+        t = PQftype(q.r, j);
+    }
+    let s = written(q, j);
+    if t == 16 { return DbValue::Integer(s.as_str() == "t" ? 1i64 : 0i64); }
+    if t == 20 || t == 21 || t == 23 || t == 26 {
+        match i64::parse(s.as_str()) { Option::Some(x) => { return DbValue::Integer(x); } Option::None => { } }
+    }
+    if t == 700 || t == 701 || t == 1700 {
+        match number(s.as_str()) { Option::Some(x) => { return DbValue::Real(x); } Option::None => { } }
+    }
+    let b = s.bytes();
+    if t == 17 && b.len() >= 2 && b[0] == 92u8 && b[1] == 120u8 {
+        let mut l = List::<u8>::new();
+        for i in 1..b.len() / 2 { l.push(half(b[2 * i]) * 16u8 + half(b[2 * i + 1])); }
+        return DbValue::Blob(l);
+    }
+    return DbValue::Text(s);
+}
+
+/// Goes to the next row: whether there is one.
+fn advance(q: &mut PostgresQuery) -> Result<bool, DbError> {
+    if q.over { return Result::Ok(false); }
+    if q.used {
+        q.at += 1;
+        let mut n: i32 = 0;
+        unsafe { n = PQntuples(q.r); }
+        if q.at >= n { try load(q); }
+    }
+    q.used = true;
+    return Result::Ok(!q.over);
+}
+
+/// The next row, or why it could not be read; `None` at the end, and after
+/// an error. A whole number is an integer, `numeric` and the floats are real,
+/// a `bool` is 0 or 1, `bytea` is bytes, anything else the text that `psql`
+/// shows.
+pub fn next(q: &mut PostgresQuery) -> Option<Result<DbRow, DbError>> {
+    match advance(q) {
+        Result::Err(e) => { return Option::Some(Result::Err(e)); }
+        Result::Ok(more) => {
+            if !more { return Option::None; }
+            let mut l = List::<DbValue>::new();
+            for j in 0..width(q) { l.push(cell(q, j as i32)); }
+            return Option::Some(Result::Ok(DbRow { values: l }));
+        }
+    }
+}
+
+/// Fills `a` with the next rows, a row of the query for a row of `a`: how
+/// many, fewer than `a` has only at the end. The columns are as many as those
+/// of `a`, each contiguous; what has no value is a NaN, and what is not a
+/// number an error.
+/// - `a`: Where the numbers go.
+pub fn fetch(q: &mut PostgresQuery, a: View<mut f64, 2>) -> Result<isize, DbError> {
+    let mut n = 0;
+    while n < a.extent(0) {
+        let more = try advance(q);
+        if !more { break; }
+        let w = width(q);
+        if a.extent(1) != w {
+            let t = $"the rows have {w} columns, the array {a.extent(1)}";
+            return Result::Err(db::error(1, t.as_str()));
+        }
+        for j in 0..w {
+            let mut kind = 0u32;
+            let mut none: i32 = 0;
+            unsafe {
+                kind = PQftype(q.r, j as i32);
+                none = PQgetisnull(q.r, q.at, j as i32);
+            }
+            let mut x = Option::Some(0.0 / 0.0);
+            if !is_number(kind) { x = Option::None; }
+            else if none == 0 {
+                let s = written(q, j as i32);
+                x = number(s.as_str());
+            }
+            match x {
+                Option::Some(v) => { a[n, j] = v; }
+                Option::None => {
+                    let t = $"column {j} of the query is not a number";
+                    return Result::Err(db::error(1, t.as_str()));
+                }
+            }
+        }
+        n += 1;
+    }
+    return Result::Ok(n);
+}
+
+/// Runs the statements of `sql`, separated by `;`: all of them or none,
+/// unless they say otherwise (`begin`, `commit`).
+/// - `sql`: The statements.
+pub fn execute(c: &PostgresConnection, sql: str) -> Result<Unit, DbError> {
+    let z = try for_c(sql);
+    let mut l = try taken(c);
+    let mut answer: Result<Unit, DbError> = Result::Ok(Unit { });
+    unsafe {
+        let r = PQexec(l.p, z.bytes().as_ptr());
+        if is_nothing(r) { answer = Result::Err(said(PQerrorMessage(l.p))); }
+        else {
+            let s = PQresultStatus(r);
+            if s > 2 { answer = Result::Err(refusal(r, s)); }
+            PQclear(r);
+            if is_copy(s) { leave(&mut l); }
+        }
+    }
+    c.free.send(l);
+    return answer;
+}
+/// Runs one statement with its arguments.
+/// - `sql`: The statement.
+/// - `args`: Its arguments, made by `db::args`.
+pub fn execute(c: &PostgresConnection, sql: str, args: DbArgs) -> Result<Unit, DbError> {
+    let mut q = try query(c, sql, args);
+    while try advance(&mut q) { }
+    return Result::Ok(Unit { });
+}
+/// Runs a statement for each row of `a`, whose columns are its arguments:
+/// `insert into t values ($1, $2)`. All of them or none: a transaction of its
+/// own, so there must be none open. The server answers each row before the
+/// next is sent.
+/// - `sql`: The statement, which has an argument for each column.
+/// - `a`: The numbers.
+pub fn execute_rows(c: &PostgresConnection, sql: str, a: View<f64, 2>) -> Result<Unit, DbError> {
+    try execute(c, "begin");
+    for i in 0..a.extent(0) {
+        let mut args = db::args();
+        for j in 0..a.extent(1) { args.values.push(DbValue::Real(a[i, j])); }
+        match execute(c, sql, args) {
+            Result::Ok(u) => { }
+            Result::Err(e) => {
+                // The first error says more than one of the way back.
+                let undone = execute(c, "rollback");
+                return Result::Err(e);
+            }
+        }
+    }
+    return execute(c, "commit");
+}

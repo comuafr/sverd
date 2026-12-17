@@ -82,6 +82,18 @@ if sqlite:
     config.available_features.add("sqlite")
     config.substitutions.append(("%sqlite_lib", "-l:" + os.path.basename(sqlite[0])))
 
+# A server of PostgreSQL that the tests may use: SVERD_PG says how to reach
+# it, as `host=localhost user=... password=... dbname=...`.
+libpq = [
+    l
+    for pattern in ("/usr/lib/libpq.so*", "/usr/lib64/libpq.so*", "/usr/lib/*/libpq.so*")
+    for l in sorted(glob.glob(pattern))
+]
+if os.environ.get("SVERD_PG") and libpq:
+    config.environment["SVERD_PG"] = os.environ["SVERD_PG"]
+    config.available_features.add("postgres")
+    config.substitutions.append(("%postgres_lib", "-l:" + os.path.basename(libpq[0])))
+
 # A test of a file that may not be read says nothing when run as root.
 if hasattr(os, "geteuid") and os.geteuid() != 0:
     config.available_features.add("non-root")

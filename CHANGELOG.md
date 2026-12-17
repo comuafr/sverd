@@ -2764,7 +2764,7 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - B3, lecture en avance : `io::ahead(source, blocks)` lit pendant que le programme calcule, `io::merge(sources)` lit plusieurs sources à la fois. Abandonner un flux arrête sa lecture aussitôt, même bloquée. Passé sous AddressSanitizer et ThreadSanitizer.
 - B5, commandes : le module `process` lit la sortie d'une commande comme un flux (`curl`, `ssh`, `zstd`) ou lui écrit son entrée. Une commande qui échoue en route est une erreur, jamais une fin normale.
 - B4, réseau : le module `net`, client et serveur TCP avec délais d'attente.
-- B6, bases de données : les modules `db` et `sqlite`, lecture ligne à ligne ou par blocs dans un tableau, arguments liés.
+- B6, bases de données : les modules `db` et `sqlite`, lecture ligne à ligne ou par blocs dans un tableau, arguments liés. Le module `postgres` a les mêmes fonctions au-dessus de `libpq`.
 - Un bogue du compilateur trouvé en route : un appel de méthode de la bibliothèque placé dans un littéral passé à une fonction générique était refusé (`fix-method-checked-twice`).
 
 **Écarts** :
@@ -2773,6 +2773,9 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - A2 : l'attribut coûte au compilateur à peu près ce que les sept cas lui coûtaient ; le gain est qu'il n'y a plus de cas. Une fonction `[[fused]]` n'a qu'un `return`, à la fin, et pas de paramètre modifiable. Les erreurs de ces fonctions ont changé de texte : elles nomment maintenant le concept qui manque. Un `minval` d'un type du programme sur un tableau vide est un panic même sans contrôles debug.
 - A3 : `from_raw` n'a pas été fondu dans `from_raw_strides` comme le disait le plan. C'est déjà le même code dans le compilateur, et le retirer aurait cassé tous les programmes qui reçoivent un pointeur.
 - B1 : une fonction qui nomme `Reader` ou `Writer` est à changer (`[[replaces]] r: &mut Reader<Fd>`). Un `match` sur `IoErrorKind` sans `_` aussi, pour six sortes d'erreur de plus.
+- B4 et B5 : POSIX seulement, pas de TLS ni d'UDP ; la résolution d'un nom n'est ni bornée ni interruptible.
+- B6 : aucun serveur PostgreSQL ici. Le module a été essayé contre une doublure de `libpq` écrite pour le test ; le test contre un vrai serveur ne passera pour la première fois que dans la CI. `COPY` est refusé, et `execute_rows` fait un aller et retour par ligne.
+- Deux modules importés ensemble ne peuvent pas exporter le même nom de type : ceux des nouveaux modules sont donc préfixés (`TcpConnection`, `SqliteConnection`, `PostgresConnection`).
 - A1, correction : j'avais annoncé 34 fonctions mathématiques en cours de route ; il y en a 32, dont 18 nouvelles.
 - Les deux workflows ne seront essayés qu'au premier push, la publication automatique qu'à la première ligne `Version:`.
 - Un paquet de VS Code plus ancien disait 0.4.0 : il faut `--force` pour installer le nouveau par-dessus.
