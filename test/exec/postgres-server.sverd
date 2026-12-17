@@ -2,8 +2,8 @@
 // `host=localhost user=... password=... dbname=...`. The tables are temporary.
 //
 // REQUIRES: postgres
-// RUN: %sverdc -O0 %s %postgres_lib -o %t && %t | %FileCheck %s
-// RUN: %sverdc -O2 %s %postgres_lib -o %t.opt && %t.opt | %FileCheck %s
+// RUN: %sverdc -O0 %s %postgres_lib -o %t && timeout 30 %t | %FileCheck %s
+// RUN: %sverdc -O2 %s %postgres_lib -o %t.opt && timeout 30 %t.opt | %FileCheck %s
 
 import db;
 import io;
@@ -67,9 +67,11 @@ fn run() -> Result<Unit, DbError> {
             Result::Err(e) => { println($"{seen} {e}"); }
         }
     }
-    // Abandoned: a query of a billion rows.
+    // Abandoned: a query of a billion rows, which the server makes as it
+    // sends them (in a `from`, it makes them all first). Without the
+    // cancellation, the time limit of the test is passed.
     {
-        let mut h = try postgres::query(&c, "select * from generate_series(1, 1000000000)");
+        let mut h = try postgres::query(&c, "select generate_series(1, 1000000000)");
         let first = postgres::next(&mut h);
     }
     // CHECK-NEXT: ERROR: {{.*}}syntax error

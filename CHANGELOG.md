@@ -2792,3 +2792,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - `where m { }` reste ouvert, et les points 75 à 78 restent à confirmer.
 - La version est proposée, pas demandée : aucun commit ne porte de ligne `Version:`.
+
+### Tour 174 : version 0.2.0
+
+**Demandé** : garder `where m { }` et `[[pure]]` ; pousser, puis publier la version.
+
+**Fait** :
+- `where m { }` reste dans le langage (§13, point 74).
+- Les commits des tours 172 et 173 sont poussés d'abord ; la version 0.2.0 est demandée par ce commit, une fois la CI verte.
+
+**Écarts** :
+- Le test contre un vrai serveur PostgreSQL passe, mais prenait 136 secondes : sa requête d'un milliard de lignes était sans doute fabriquée entière par le serveur avant la première. Elle est changée, et le test a maintenant une limite de 30 secondes, qu'il ne tient que si l'annulation marche ; la publication en dépend.
+- Les choix des points 75 à 78 de §13 n'ont pas reçu de réponse : ils restent à confirmer.
