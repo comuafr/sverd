@@ -164,9 +164,6 @@ StringRef sverd::languageDoc(StringRef Name) {
       .Case("new", "An array of zeros with these extents, one per dimension: "
                    "`Array::<f64, 2>::new(nx, ny)`.\n- `extents...`: The "
                    "number of elements along each dimension.")
-      .Case("like", "An array of zeros with the extents of `v`, an array or a "
-                    "view of the same rank.\n- `v`: The array or the view "
-                    "whose extents it has.")
       .Case("from_raw", "A view of the memory at `p`, with these extents. "
                         "`unsafe`: nothing says what the memory is.\n- `p`: "
                         "The first element.\n- `extents...`: The number of "
@@ -177,9 +174,6 @@ StringRef sverd::languageDoc(StringRef Name) {
             "first element.\n- `extents...`: The number of elements along each "
             "dimension.\n- `strides...`: The strides the layout keeps, in "
             "elements.")
-      .Case("from_raw_like", "A view of the memory at `p`, with the extents of "
-                             "`v`. `unsafe`.\n- `p`: The first element.\n- "
-                             "`v`: The array or the view whose extents it has.")
       .Case("drop", "Destroys `x` now instead of at the end of its block.\n- "
                     "`x`: The value, which is consumed.")
       .Case("abs", "The absolute value.\n- `x`: A number.")
@@ -912,11 +906,13 @@ void Sema::completePath(const PathExpr *P) {
     };
     if (isa<HeapArrayType>(T)) {
       Make("new", "extents...");
-      Make("like", "v");
+      for (auto &[Key, Fns] : GenericImplFunctions)
+        if (Key.first == genericOf(T))
+          for (const FunctionDecl *F : Fns)
+            offerFunction(F, 0);
     } else if (isa<ViewType>(T)) {
       Make("from_raw", "p, extents...");
       Make("from_raw_strides", "p, extents..., strides...");
-      Make("from_raw_like", "p, v");
     }
     return;
   }

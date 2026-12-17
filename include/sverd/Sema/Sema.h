@@ -511,6 +511,10 @@ class Sema {
   std::set<std::pair<Type *, llvm::StringRef>> AssocOf;
   bool checkElementType(SourceLoc Loc, Type *Elem);
   Type *checkArrayNew(CallExpr *E, PathExpr *Path);
+  bool ofLibraryArray(const PathExpr *Path);
+  /// The generic struct or enum \p T is an instance of, itself included, or
+  /// one key for all `Array<T, R>`; null for any other type.
+  static const void *genericOf(const Type *T);
   Type *checkFunctionValue(SourceLoc Loc, llvm::StringRef Name,
                            llvm::ArrayRef<FunctionDecl *> Candidates,
                            Type *Hint, FunctionDecl *&Chosen,

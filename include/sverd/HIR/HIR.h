@@ -476,6 +476,7 @@ public:
 /// negative extent panics.
 class ArrayNewExpr : public Expr {
 public:
+  /// One per dimension, or a single `[R]isize` that holds them all.
   std::vector<Expr *> Extents;
   ArrayNewExpr(std::vector<Expr *> Extents, Type *Ty, SourceLoc Loc)
       : Expr(EK_ArrayNew, Ty, Loc), Extents(std::move(Extents)) {}
@@ -509,6 +510,7 @@ public:
 class ViewFromRawExpr : public Expr {
 public:
   Expr *Ptr;
+  /// As those of ArrayNewExpr.
   std::vector<Expr *> Extents;
   /// Debug check: no extent is negative, and the pointer is not null
   /// unless the view has no element.

@@ -94,6 +94,28 @@ fn main() -> i32 {
 3 2
 ```
 
+Quand le nombre de dimensions est un paramètre, les tailles d'un nouveau tableau se donnent ensemble, dans un `[R]isize` ; `extents(v)` rend celles d'un tableau ou d'une vue :
+
+```sverd
+// Un tableau de zéros aux tailles de `v`, plus une bordure de `w` éléments.
+fn padded_size<R: isize>(v: View<f64, R>, w: isize) -> Array<f64, R> {
+    let mut e = extents(v);
+    for d in 0..R { e[d] += 2 * w; }
+    return Array::<f64, R>::new(e);
+}
+
+fn main() -> i32 {
+    let a = Array::<f64, 2>::new(3, 5);
+    let b = padded_size(a, 1);
+    println($"{b.extent(0)} x {b.extent(1)}");
+    return 0;
+}
+```
+
+```text
+5 x 7
+```
+
 ## Écrire un concept
 
 Un *concept* est une liste de fonctions qu'un type doit avoir. Un type qui les a le satisfait, sans le déclarer :

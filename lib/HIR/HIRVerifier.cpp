@@ -54,6 +54,22 @@ class Verifier {
     return B && B->getBuiltinKind() == BuiltinType::ISize;
   }
 
+  /// One extent per dimension, or an array of them.
+  void extents(const std::vector<hir::Expr *> &Extents, unsigned Rank,
+               SourceLoc Loc) {
+    for (const hir::Expr *X : Extents)
+      value(X);
+    const auto *All =
+        Extents.size() == 1 ? dyn_cast<ArrayType>(Extents[0]->Ty) : nullptr;
+    if (All && isISize(All->getElement()) && All->getSize() == Rank)
+      return;
+    if (Extents.size() != Rank)
+      fail(Loc, "extents are not those of the rank");
+    for (const hir::Expr *X : Extents)
+      if (!isISize(X->Ty))
+        fail(Loc, "extent is not an isize");
+  }
+
   void expr(const hir::Expr *E) {
     if (!E->Ty || E->Ty->isError()) {
       fail(E->Loc, "expression without a valid type");
@@ -105,13 +121,10 @@ class Verifier {
     case hir::Expr::EK_ArrayNew: {
       const auto *N = cast<ArrayNewExpr>(E);
       const auto *A = dyn_cast<HeapArrayType>(E->Ty);
-      if (!A || A->getRank() != N->Extents.size())
+      if (!A)
         fail(E->Loc, "malformed array allocation");
-      for (const hir::Expr *X : N->Extents) {
-        value(X);
-        if (!isISize(X->Ty))
-          fail(E->Loc, "extent is not an isize");
-      }
+      else
+        extents(N->Extents, A->getRank(), E->Loc);
       break;
     }
     case hir::Expr::EK_ViewOf: {
@@ -130,13 +143,10 @@ class Verifier {
       const auto *PT = dyn_cast<PointerType>(V->Ptr->Ty);
       value(V->Ptr);
       if (!VT || !PT || PT->getPointee() != VT->getElement() ||
-          VT->getRank() != V->Extents.size() || (VT->isMut() && !PT->isMut()))
+          (VT->isMut() && !PT->isMut()))
         fail(E->Loc, "view of something else than a matching pointer");
-      for (const hir::Expr *X : V->Extents) {
-        value(X);
-        if (!isISize(X->Ty))
-          fail(E->Loc, "extent is not an isize");
-      }
+      else
+        extents(V->Extents, VT->getRank(), E->Loc);
       if (VT && !V->Strides.empty() &&
           V->Strides.size() !=
               (VT->isStrided() ? VT->getRank() : VT->getRank() - 1))

@@ -355,33 +355,15 @@ class Lowering {
       std::vector<hir::Expr *> Extents;
       for (const Expr *A : C->Args)
         Extents.push_back(lowerValue(A));
-      return Ctx.make<hir::ArrayNewExpr>(std::move(Extents), C->Ty, Loc);
-    }
-    if (C->Builtin == BuiltinFn::ArrayLike ||
-        C->Builtin == BuiltinFn::ViewFromRawLike) {
-      // The extents of the argument, a place: one read per dimension, or
-      // one marked for all of them when the rank is a parameter.
-      bool Raw = C->Builtin == BuiltinFn::ViewFromRawLike;
-      hir::Expr *Ptr = Raw ? lowerValue(C->Args[0]) : nullptr;
-      Type *ISize = Ctx.getISize();
-      auto *D = cast<DescriptorType>(C->Ty);
-      std::vector<hir::Expr *> Extents;
-      for (unsigned I = 0, N = D->getRankParam() ? 1 : D->getRank(); I != N;
-           ++I) {
-        auto *X = Ctx.make<hir::ExtentExpr>(
-            lowerContainer(C->Args[Raw]),
-            Ctx.make<hir::IntLitExpr>(I, ISize, Loc), ISize, Loc);
-        X->NestDim = D->getRankParam() != nullptr;
-        Extents.push_back(X);
-      }
-      if (Raw)
-        return Ctx.make<hir::ViewFromRawExpr>(Ptr, std::move(Extents),
-                                              Opts.Checks, C->Ty, Loc);
+      // An array too large is said of the call of `like`.
+      if (Loc.isPrelude())
+        Cur->PanicsAtCaller = true;
       return Ctx.make<hir::ArrayNewExpr>(std::move(Extents), C->Ty, Loc);
     }
     if (C->Builtin == BuiltinFn::ViewFromRaw ||
         C->Builtin == BuiltinFn::ViewFromRawStrides) {
-      unsigned Rank = cast<ViewType>(C->Ty)->getRank();
+      // An array of them is the one argument, whatever the rank.
+      unsigned Rank = std::max(1u, cast<ViewType>(C->Ty)->getRank());
       hir::Expr *Ptr = lowerValue(C->Args[0]);
       std::vector<hir::Expr *> Extents, Strides;
       for (size_t I = 1; I != C->Args.size(); ++I)

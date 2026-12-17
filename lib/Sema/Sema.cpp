@@ -1124,15 +1124,17 @@ void Sema::checkDestructorWheres(TranslationUnit &TU) {
   }
 }
 
-/// The generic struct or enum \p T is an instance of, itself included;
-/// null for any other type.
-static const void *genericOf(const Type *T) {
+const void *Sema::genericOf(const Type *T) {
   if (const auto *S = dyn_cast<StructType>(T))
     return S->getDecl()->origin()->isGeneric() ? S->getDecl()->origin()
                                                : nullptr;
   if (const auto *E = dyn_cast<EnumType>(T))
     return E->getDecl()->origin()->isGeneric() ? E->getDecl()->origin()
                                                : nullptr;
+  // `Array<T, R>`, whose functions are in the library (D101).
+  static const char OfArray = 0;
+  if (isa<HeapArrayType>(T))
+    return &OfArray;
   return nullptr;
 }
 
@@ -1266,7 +1268,8 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       if (F->ConceptImpl) {
         // Any type can be given what a concept requires.
       } else if (!F->ImplTy->isError() && !isa<BuiltinType>(F->ImplTy) && !ST &&
-                 !isa<EnumType>(F->ImplTy)) {
+                 !isa<EnumType>(F->ImplTy) &&
+                 !(isa<HeapArrayType>(F->ImplTy) && F->Loc.isPrelude())) {
         Diags.error(F->ImplOf->Loc,
                     "an impl of " + quote(F->ImplTy) + " is not supported yet");
         F->ImplTy = Ctx.getError();
@@ -9613,7 +9616,16 @@ Type *Sema::checkIndirectCall(CallExpr *E, Type *CalleeTy) {
   return FT->getResult();
 }
 
-/// `Array::<T, R>::new(n0, ...)`: one extent per dimension.
+/// Whether \p Path is a function that the library gives to `Array<T, R>`:
+/// `Array::<f64, 2>::like` (D101).
+bool Sema::ofLibraryArray(const PathExpr *Path) {
+  Type *T = resolveType(Path->QualRepr);
+  return isa<HeapArrayType>(T) &&
+         GenericImplFunctions.count({genericOf(T), Path->Name});
+}
+
+/// `Array::<T, R>::new(n0, ...)`: one extent per dimension, or an array of
+/// them.
 Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
   Type *T = resolveType(Path->QualRepr);
   auto *V = dyn_cast<ViewType>(T);
@@ -9623,102 +9635,39 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
   // layout keeps: the `lda` of a block of a matrix of Fortran.
   bool WithStrides = V && Path->Name == "from_raw_strides";
   bool FromRaw = V && (Path->Name == "from_raw" || WithStrides);
-  // `Array::<T, R>::like(v)`: a new array with the extents of `v`, the
-  // `allocate(a, mold=v)` of Fortran (D70). The only way to make one
-  // when the rank is a parameter.
-  if (isa<HeapArrayType>(T) && Path->Name == "like") {
-    auto *A = cast<HeapArrayType>(T);
-    if (E->Args.size() != 1) {
-      Diags.error(E->Loc, "'like' of " + quote(T) +
-                              " expects one array or view, " +
-                              Twine(E->Args.size()) + " arguments given");
-      for (Expr *Arg : E->Args)
-        check(Arg, nullptr);
-      return Ctx.getError();
-    }
-    Type *MT = check(E->Args[0], nullptr);
-    if (MT->isError())
-      return MT;
-    auto *M = dyn_cast<DescriptorType>(stripReferences(MT));
-    if (!M || Ctx.rankValue(M) != Ctx.rankValue(A)) {
-      Diags.error(E->Args[0]->Loc, "expected an array or a view of rank " +
-                                       Ctx.rankValue(A)->str() +
-                                       ", whose extents the new " + quote(T) +
-                                       " takes, found " + quote(MT));
-      return Ctx.getError();
-    }
-    if (!isa<ReferenceType>(MT) && !isa<ViewType>(MT) &&
-        classifyPlace(E->Args[0]) == PlaceKind::NotPlace) {
-      Diags.error(E->Args[0]->Loc, "cannot take the extents of a temporary "
-                                   "array: give it a name first");
-      return Ctx.getError();
-    }
-    if (inConst()) {
-      Diags.error(E->Loc,
-                  Twine("'like' is not supported in ") + constContext());
-      return Ctx.getError();
-    }
-    E->Builtin = BuiltinFn::ArrayLike;
-    return T;
-  }
-  // `View::<T, R>::from_raw_like(p, v)` (D78): the view of the memory at
-  // `p` with the extents of `v`, the `from_raw` of a rank that is a
-  // parameter.
-  if (V && Path->Name == "from_raw_like") {
-    for (Expr *Arg : E->Args)
-      if (!Arg->Ty)
-        check(Arg, nullptr);
-    if (T->isError())
-      return T;
-    requireUnsafe(E->Loc, "making a view from a raw pointer");
-    if (inConst()) {
-      Diags.error(E->Loc, Twine("'from_raw_like' is not supported in ") +
-                              constContext());
-      return Ctx.getError();
-    }
-    if (E->Args.size() != 2) {
-      Diags.error(E->Loc, "'from_raw_like' of " + quote(T) +
-                              " expects a pointer and an array or view, " +
-                              Twine(E->Args.size()) +
-                              (E->Args.size() == 1 ? " argument given"
-                                                   : " arguments given"));
-      return Ctx.getError();
-    }
-    Type *PT = E->Args[0]->Ty, *MT = E->Args[1]->Ty;
-    if (PT->isError() || MT->isError())
-      return Ctx.getError();
-    auto *P = dyn_cast<PointerType>(PT);
-    if (!P || P->getPointee() != V->getElement() ||
-        (V->isMut() && !P->isMut())) {
-      Diags.error(E->Args[0]->Loc,
-                  "expected " +
-                      quote(Ctx.getPointer(V->getElement(), V->isMut())) +
-                      ", found " + quote(PT));
-      return Ctx.getError();
-    }
-    auto *M = dyn_cast<DescriptorType>(stripReferences(MT));
-    if (!M || Ctx.rankValue(M) != Ctx.rankValue(V)) {
-      Diags.error(E->Args[1]->Loc, "expected an array or a view of rank " +
-                                       Ctx.rankValue(V)->str() +
-                                       ", whose extents the " + quote(T) +
-                                       " takes, found " + quote(MT));
-      return Ctx.getError();
-    }
-    if (!isa<ReferenceType>(MT) && !isa<ViewType>(MT) &&
-        classifyPlace(E->Args[1]) == PlaceKind::NotPlace) {
-      Diags.error(E->Args[1]->Loc, "cannot take the extents of a temporary "
-                                   "array: give it a name first");
-      return Ctx.getError();
-    }
-    E->Builtin = BuiltinFn::ViewFromRawLike;
-    return T;
-  }
   Type *PtrTy = nullptr;
+  // The extents, in one array of them (D101): `new(extents(v))`, the only
+  // way when the rank is a parameter.
+  bool InArray = false;
+  auto *Made = dyn_cast<DescriptorType>(T);
   for (size_t I = 0; I != E->Args.size(); ++I) {
-    if (FromRaw && I == 0)
+    if (!FromRaw && Path->Name != "new") {
+      check(E->Args[I], nullptr);
+      continue;
+    }
+    if (FromRaw && I == 0) {
       PtrTy = check(E->Args[0], nullptr);
-    else
-      expectType(E->Args[I], Ctx.getISize());
+      continue;
+    }
+    if (Made && !WithStrides && E->Args.size() == (FromRaw ? 2 : 1)) {
+      Type *Rank = Ctx.rankValue(Made);
+      Type *All = Ctx.getArrayOfSize(Ctx.getISize(), Rank);
+      bool One = !Made->getRankParam() && Made->getRank() == 1;
+      Type *Got = check(E->Args[I], One ? Ctx.getISize() : All);
+      if (Got->isError())
+        return Got;
+      if (isa<ArrayType>(Got)) {
+        if (Got != All) {
+          mismatch(E->Args[I], All, Got);
+          return Ctx.getError();
+        }
+        InArray = true;
+      } else if (!isCoercible(Got, Ctx.getISize())) {
+        mismatch(E->Args[I], Ctx.getISize(), Got);
+      }
+      continue;
+    }
+    expectType(E->Args[I], Ctx.getISize());
   }
   if (T->isError())
     return T;
@@ -9729,19 +9678,18 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
                   "'" + Path->Name + "' is not supported in " + constContext());
       return Ctx.getError();
     }
-    if (V->getRankParam()) {
+    if (V->getRankParam() && !InArray) {
       Diags.error(E->Loc, "'" + Path->Name + "' of " + quote(T) +
                               ", whose rank is a generic parameter, cannot "
-                              "list its extents: 'from_raw_like(p, v)' takes "
-                              "those of an array or a view of that rank");
-      for (Expr *A : E->Args)
-        check(A, nullptr);
+                              "list its extents: 'from_raw(p, extents(v))' "
+                              "takes those of an array or a view of that "
+                              "rank");
       return Ctx.getError();
     }
     unsigned NumStrides = !WithStrides     ? 0
                           : V->isStrided() ? V->getRank()
                                            : V->getRank() - 1;
-    if (E->Args.size() != 1 + V->getRank() + NumStrides) {
+    if (!InArray && E->Args.size() != 1 + V->getRank() + NumStrides) {
       Diags.error(
           E->Loc,
           "'" + Path->Name + "' of " + quote(T) + " expects a pointer and " +
@@ -9781,18 +9729,19 @@ Type *Sema::checkArrayNew(CallExpr *E, PathExpr *Path) {
                 "no function '" + Path->Name + "' in " + quote(T) +
                     (A   ? "; an array is created by 'new' or by 'like'"
                      : V ? "; a view is made from an array, or from a raw "
-                           "pointer by 'from_raw', 'from_raw_strides' or "
-                           "'from_raw_like'"
+                           "pointer by 'from_raw' or 'from_raw_strides'"
                          : "; a view is made from an array"));
     return Ctx.getError();
+  }
+  if (InArray) {
+    E->Builtin = BuiltinFn::ArrayNew;
+    return T;
   }
   if (A->getRankParam()) {
     Diags.error(E->Loc, "'new' of " + quote(T) +
                             ", whose rank is a generic parameter, cannot "
                             "list its extents: 'like(v)' takes those of an "
                             "array or a view of that rank");
-    for (Expr *Arg : E->Args)
-      check(Arg, nullptr);
     return Ctx.getError();
   }
   if (E->Args.size() != A->getRank()) {
@@ -10202,7 +10151,8 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     completePath(Path);
     return CheckArgsOnly();
   } else if (auto *Path = dyn_cast<PathExpr>(Callee);
-             Path && Path->QualRepr && Path->QualRepr->K == TypeRepr::Generic) {
+             Path && Path->QualRepr && Path->QualRepr->K == TypeRepr::Generic &&
+             !ofLibraryArray(Path)) {
     return checkArrayNew(E, Path);
   } else if (auto *Path = dyn_cast<PathExpr>(Callee);
              Path && !Path->QualRepr && TypeScope.count(Path->Qualifier) &&

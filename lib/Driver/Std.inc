@@ -1140,6 +1140,21 @@ impl Extremes<f64> for f64 {
     [[pure]] fn highest() -> f64 { return 1.0 / 0.0; }
 }
 
+/// The extents of an array or of a view, one per dimension: what
+/// `Array::<T, R>::new` and `View::<T, R>::from_raw` take for an array or a
+/// view of the same shape.
+/// - `v`: The array or the view.
+[[pure]] fn extents<T, R: isize>(v: View<T, R, Strided>) -> [R]isize {
+    let mut e = [0; R];
+    for d in 0..R { e[d] = v.extent(d); }
+    return e;
+}
+impl<T, R: isize> Array<T, R> {
+    /// An array of zeros with the extents of `v`.
+    /// - `v`: The array or the view whose extents it has.
+    fn like<U>(v: View<U, R, Strided>) -> Array<T, R> { return Array::<T, R>::new(extents(v)); }
+}
+
 /// A type whose values are added, without the rest of `Numeric`; and one
 /// whose operator takes its operands by reference. The others likewise.
 pub concept Addition<T> { fn operator+(a: T, b: T) -> T; }

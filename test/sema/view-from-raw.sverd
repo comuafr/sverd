@@ -28,7 +28,7 @@ fn errors(p: *mut f64, q: *f64, r: &f64, i: *i32, n: isize) {
     let h = View::<f64, 1>::from_raw(q, -1); // expected-error {{extent -1 is negative}}
     let j = View::<f64, 1>::from_raw(q, 1.5); // expected-error {{expected 'isize', found 'f64'}}
     let k = View::<f64, 1>::new(n); // expected-error {{no function 'new' in 'View<f64, 1>'; a view is made from an array, or from a raw pointer by 'from_raw'}}
-    let l = Array::<f64, 1>::from_raw(p, n); // expected-error {{expected 'isize', found '*mut f64'}} expected-error {{no function 'from_raw' in 'Array<f64, 1>'; an array is created by 'new' or by 'like'}}
+    let l = Array::<f64, 1>::from_raw(p, n); // expected-error {{no function 'from_raw' in 'Array<f64, 1>'; an array is created by 'new' or by 'like'}}
   }
 }
 const fn in_const(p: *f64) -> isize { // expected-error {{a parameter of type '*f64' is not supported in a const fn}}

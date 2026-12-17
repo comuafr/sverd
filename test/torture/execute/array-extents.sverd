@@ -1,0 +1,20 @@
+// The extents of an array or of a view given in one array of them (D101).
+fn same<T, R: isize>(v: View<T, R>) -> Array<T, R> where T: Copy {
+    let mut e = [0; R];
+    for d in 0..R { e[d] = v.extent(d) + 1; }
+    return Array::<T, R>::new(e);
+}
+fn alias<R: isize>(v: View<mut f64, R>, k: f64) -> f64 {
+    let p = v.as_mut_ptr();
+    unsafe { let w = View::<mut f64, R>::from_raw(p, extents(v)); w = w + k; return sum(w); }
+}
+fn main() -> i32 {
+    let mut a = Array::<f64, 2>::new(2, 3); a = 1.0;
+    let b = same(a.view());
+    let c = Array::<i32, 2>::like(a[0..1, 0..2]);
+    let d = Array::<f64, 2>::new([4, 5]);
+    let e = Array::<f64, 1>::new([7]);
+    let f = Array::<f64, 1>::like(a[0, ..]);
+    println($"{b.extent(0)} {b.extent(1)} {c.extent(0)} {c.extent(1)} {d.len()} {e.len()} {f.len()} {alias(a.view_mut(), 1.0)}");
+    return 0;
+}

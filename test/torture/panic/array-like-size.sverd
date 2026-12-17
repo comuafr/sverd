@@ -1,0 +1,10 @@
+// An array too large for the memory, made by `like`: the panic is at its call.
+fn big(v: View<u8, 1>) -> isize {
+    let a = Array::<f64, 1>::like(v);
+    return a.len();
+}
+fn main() -> i32 {
+    let x = 1u8;
+    unsafe { return big(View::<u8, 1>::from_raw(&x as *u8, 0x7000000000000000)) as i32; }
+}
+// panic: array-like-size.sverd:3:34: panic: the size of an array overflows

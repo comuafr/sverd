@@ -1,0 +1,16 @@
+// `from_raw(p, extents(v))` (D101), which replaces `from_raw_like`: what is
+// refused.
+// RUN: %sverdc --verify %s
+
+fn f<R: isize>(v: View<mut f64, R>, w: View<f64, 1>, q: *f64) {
+  let p = v.as_mut_ptr();
+  let a = View::<mut f64, R>::from_raw(p, extents(v)); // expected-error {{making a view from a raw pointer requires an 'unsafe' block}}
+  unsafe {
+    let b = View::<mut f64, R>::from_raw(p, extents(w)); // expected-error {{expected '[R]isize', found '[1]isize'}}
+    let c = View::<mut f64, R>::from_raw(q, extents(v)); // expected-error {{expected '*mut f64', found '*f64'}}
+    let d = View::<mut f64, R>::from_raw(p); // expected-error {{'from_raw' of 'View<mut f64, R>', whose rank is a generic parameter, cannot list its extents: 'from_raw(p, extents(v))' takes those of an array or a view of that rank}}
+    let e = View::<mut f64, R>::from_raw(p, 3); // expected-error {{'from_raw' of 'View<mut f64, R>', whose rank is a generic parameter, cannot list its extents: 'from_raw(p, extents(v))' takes those of an array or a view of that rank}}
+    let g = View::<mut f64, R>::from_raw_like(p, v); // expected-error {{no function 'from_raw_like' in 'View<mut f64, R>'}}
+  }
+}
+fn main() -> i32 { return 0; }

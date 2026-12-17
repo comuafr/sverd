@@ -656,29 +656,15 @@ class Cloner {
         NestDim = Saved;
         return Ctx.make<hir::ArrayNewExpr>(std::move(Extents), Ty, Loc);
       }
-      return Ctx.make<hir::ArrayNewExpr>(exprs(New->Extents), Ty, Loc);
+      return Ctx.make<hir::ArrayNewExpr>(exprs(New->Extents), Ty,
+                                         PanicLoc.isValid() ? PanicLoc : Loc);
     }
     case hir::Expr::EK_ViewOf:
       return Ctx.make<hir::ViewOfExpr>(expr(cast<hir::ViewOfExpr>(E)->Array),
                                        ty(E->Ty, Loc), Loc);
     case hir::Expr::EK_ViewFromRaw: {
-      // As for a new array: one extent marked stands for every dimension.
       const auto *Raw = cast<hir::ViewFromRawExpr>(E);
       Type *Ty = ty(E->Ty, Loc);
-      const auto *X = Raw->Extents.size() == 1
-                          ? dyn_cast<hir::ExtentExpr>(Raw->Extents[0])
-                          : nullptr;
-      auto *D = dyn_cast<DescriptorType>(Ty);
-      if (X && X->NestDim && D && !D->getRankParam()) {
-        hir::Expr *Ptr = expr(Raw->Ptr);
-        std::vector<hir::Expr *> Extents;
-        int Saved = NestDim;
-        for (NestDim = 0; NestDim < int(D->getRank()); ++NestDim)
-          Extents.push_back(expr(X));
-        NestDim = Saved;
-        return Ctx.make<hir::ViewFromRawExpr>(Ptr, std::move(Extents),
-                                              Raw->Checked, Ty, Loc);
-      }
       hir::Expr *Ptr = expr(Raw->Ptr);
       auto *New = Ctx.make<hir::ViewFromRawExpr>(Ptr, exprs(Raw->Extents),
                                                  Raw->Checked, Ty, Loc);

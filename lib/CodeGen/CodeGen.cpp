@@ -1056,10 +1056,32 @@ class CodeGenFunction {
     return {P, CGM.alignOf(D->getElement())};
   }
 
+  /// The extents of a new array or of a view: one value per dimension, or
+  /// an array of them.
+  llvm::SmallVector<llvm::Value *, 4>
+  emitExtents(const std::vector<hir::Expr *> &From) {
+    llvm::SmallVector<llvm::Value *, 4> Extents;
+    const auto *All = From.empty() ? nullptr : dyn_cast<ArrayType>(From[0]->Ty);
+    if (!All) {
+      for (const hir::Expr *X : From)
+        Extents.push_back(emitScalar(X));
+      return Extents;
+    }
+    Address Tmp = createAlloca(All, "extents");
+    emitInit(From[0], Tmp);
+    llvm::Type *LT = CGM.convertTypeForMem(All);
+    for (uint64_t I = 0; I != All->getSize(); ++I)
+      Extents.push_back(B.CreateAlignedLoad(
+          B.getInt64Ty(), B.CreateConstInBoundsGEP2_64(LT, Tmp.Ptr, 0, I),
+          llvm::Align(8), "extent"));
+    return Extents;
+  }
+
   void emitArrayNew(const hir::ArrayNewExpr *E, Address Dest) {
     const auto *A = cast<HeapArrayType>(E->Ty);
+    llvm::SmallVector<llvm::Value *, 4> Extents = emitExtents(E->Extents);
     for (unsigned I = 0; I != A->getRank(); ++I)
-      storeDesc(emitScalar(E->Extents[I]), Dest, A, 1 + I);
+      storeDesc(Extents[I], Dest, A, 1 + I);
     llvm::Type *I64 = B.getInt64Ty();
     llvm::Type *Ptr = B.getPtrTy();
     llvm::FunctionCallee Alloc = CGM.Mod->getOrInsertFunction(
@@ -1171,17 +1193,17 @@ class CodeGenFunction {
   /// the extents before it.
   void emitViewFromRaw(const hir::ViewFromRawExpr *E, Address Dest) {
     llvm::Value *Data = emitScalar(E->Ptr);
-    llvm::SmallVector<llvm::Value *, 4> Extents, Strides;
+    llvm::SmallVector<llvm::Value *, 4> Extents = emitExtents(E->Extents);
+    llvm::SmallVector<llvm::Value *, 4> Strides;
     llvm::Value *Stride = B.getInt64(1), *Count = B.getInt64(1);
-    for (const hir::Expr *X : E->Extents) {
-      Extents.push_back(emitScalar(X));
+    for (size_t I = 0; I != Extents.size(); ++I) {
       Strides.push_back(Stride);
       if (E->Checked)
-        emitCheck(B.CreateICmpSGE(Extents.back(), B.getInt64(0)),
+        emitCheck(B.CreateICmpSGE(Extents[I], B.getInt64(0)),
                   "an extent of a view made from a raw pointer is negative",
-                  X->Loc);
-      Stride = B.CreateNSWMul(Stride, Extents.back());
-      Count = B.CreateNSWMul(Count, Extents.back());
+                  E->Extents[std::min(I, E->Extents.size() - 1)]->Loc);
+      Stride = B.CreateNSWMul(Stride, Extents[I]);
+      Count = B.CreateNSWMul(Count, Extents[I]);
     }
     // `from_raw_strides`: the strides given, each at least what the
     // elements before it take (the `lda` of a matrix is at least its
