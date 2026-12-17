@@ -28,6 +28,10 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 | M9, outils d'édition | En cours : coloration syntaxique et indentation pour Vim, Neovim, Emacs et VS Code faites ([`editors/`](editors/README.md)) ; le serveur de langage `sverd-lsp` donne les erreurs, l'autocomplétion, l'aide sur les arguments, la navigation (survol, définition, usages, plan du fichier), le renommage et l'extraction de fonction, branché dans Vim (par vim-lsp) et VS Code ; reste à essayer Neovim et Emacs ([#3](https://github.com/comuafr/sverd/issues/3)) |
 | Bibliothèque numérique | Fait (2026-12-16), quatre modules en Sverd : `random` (xoshiro256\*\*, lois, un flux par itération), `sort` (tri, indices, recherche), `fft` (toutes longueurs, complexes, réels, matrices, plans), `stats` (moyenne, variance, quantiles, histogramme, corrélation) ; vérifiés contre NumPy (`docs/PLAN.md`, §11) |
 
+## Apprendre
+
+Le [guide](docs/guide/README.md) apprend le langage en dix courts chapitres, des tableaux à `parallel for`, la bibliothèque et l'appel de C, de Fortran et depuis Python, avec une page pour [venir de Fortran](docs/guide/venir-de-fortran.md) et une pour [venir de C++](docs/guide/venir-de-cpp.md). Ses programmes sont compilés et exécutés par les tests.
+
 ## Exemples
 
 `examples/` contient six programmes complets, chacun vérifié contre la même chose écrite en C, en C++ et en Fortran (`lit-23 -v examples`, voir `examples/README.md`) : un Monte-Carlo (option asiatique), un stencil générique sur le type et le rayon, l'équation de Schrödinger 2D sur des complexes, l'onde acoustique 3D à 25 points, la transformée de Radon du scanner avec rétroprojection filtrée, et la transformée de Radon linéaire de la sismique avec son adjointe.
@@ -45,7 +49,7 @@ mkdir -p ~/.local && tar -xf sverd-0.1.0-linux-$(uname -m).tar.xz -C ~/.local --
 sverdc --version            # ~/.local/bin doit être dans le PATH
 ```
 
-L'archive peut aller dans n'importe quel répertoire, et y être déplacée. Elle contient `sverdc`, sa bibliothèque, le serveur de langage `sverd-lsp`, les fichiers des éditeurs (`share/sverd/editors`, voir [`editors/README.md`](editors/README.md)) et les exemples (`share/doc/sverd/examples`). Pour VS Code :
+L'archive peut aller dans n'importe quel répertoire, et y être déplacée. Elle contient `sverdc`, sa bibliothèque, le serveur de langage `sverd-lsp`, les fichiers des éditeurs (`share/sverd/editors`, voir [`editors/README.md`](editors/README.md)), le guide et les exemples (`share/doc/sverd`). Pour VS Code :
 
 ```bash
 code --install-extension ~/.local/share/sverd/editors/sverd.vsix

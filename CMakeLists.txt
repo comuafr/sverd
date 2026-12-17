@@ -177,6 +177,7 @@ install(DIRECTORY editors/vim editors/emacs editors/tree-sitter-sverd
         DESTINATION share/sverd/editors)
 install(FILES editors/README.md DESTINATION share/sverd/editors)
 install(FILES LICENSE README.md CHANGELOG.md DESTINATION share/doc/sverd)
+install(DIRECTORY docs/guide DESTINATION share/doc/sverd)
 install(DIRECTORY examples DESTINATION share/doc/sverd
         PATTERN Output EXCLUDE PATTERN __pycache__ EXCLUDE)
 if(SVERD_STATIC_LLVM)

@@ -2731,3 +2731,19 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Pas de `.deb` ni de `.rpm`, rien pour macOS ni Windows, pas de compilation croisée.
 - Le paquet de VS Code n'a pas été essayé dans le vrai éditeur.
 - L'archive ARM et la publication ne sont faites que par GitHub : elles ne seront essayées qu'au premier lancement du workflow.
+
+### Tour 171 : le guide du langage
+
+**Demandé** : pousser le tag `v0.1.0` si la CI est verte ; puis le guide proposé, « en autonomie (y compris les push) » : court, en français, aux exemples compilés par les tests, des tableaux et des vues à `parallel for`, la bibliothèque numérique et l'appel de C et de Fortran, avec une page « venir de Fortran » et une « venir de C++ ».
+
+**Fait** :
+- Version 0.1.0 publiée le 2026-12-17 : les deux archives, `sverd.vsix` et les sommes ; téléchargée de nouveau et essayée par `test/install.sh`.
+- `docs/guide` : un sommaire, dix chapitres (premiers pas, bases, tableaux et vues, structs et erreurs, propriété, génériques, boucles, bibliothèque, modules, C et Fortran, avec l'appel depuis C et Python) et les deux pages « venir de ».
+- `test/guide.py`, lancé par `test/driver/guide.sverd` : les 56 programmes du guide sont compilés et exécutés, et leur sortie comparée à la page ; les programmes refusés et les panics le sont avec leur message ; les fichiers C, C++, Fortran et Python sont compilés ou exécutés aussi, et les liens contrôlés.
+- Le guide est installé avec le reste (`share/doc/sverd/guide`), et le `README.md` y mène. Décision D96.
+
+**Écarts** :
+- Ce qui est dit hors des programmes (tableaux de correspondance, remarques) a été essayé à la main pour les points douteux, et n'est pas gardé par un test.
+- L'archive 0.1.0 déjà publiée ne contient pas le guide : il ira dans la suivante.
+- Relevé en l'écrivant : `*a = plus_grand` entre deux tableaux copie les éléments (D33) ; agrandir un tableau demande donc de passer par le résultat d'un appel. Le guide le dit ; rien n'est changé.
+- Le serveur de langage, les éditeurs et `linalg` au-delà d'un système linéaire ne sont que mentionnés.

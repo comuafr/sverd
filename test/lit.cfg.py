@@ -64,6 +64,8 @@ def find_cblas():
     return None
 
 
+if "SVERD_CBLAS" in os.environ:
+    config.environment["SVERD_CBLAS"] = os.environ["SVERD_CBLAS"]
 cblas = find_cblas()
 if cblas:
     config.available_features.add("cblas")

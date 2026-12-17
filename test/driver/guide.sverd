@@ -1,0 +1,5 @@
+// The programs of the guide (docs/guide) compile and write what its pages
+// show; its links lead somewhere. Those that need gfortran, OpenBLAS or
+// NumPy are left out without them.
+// RUN: env SVERD_PYTHON=%python %python %S/../guide.py --sverdc %sverdc | %FileCheck %s
+// CHECK: {{[0-9]+}} programs, 0 errors

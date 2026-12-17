@@ -24,6 +24,7 @@ ln -s "$prefix/bin/sverdc" bin/sverdc # as in ~/.local/bin
 sverdc=$work/bin/sverdc
 
 "$sverdc" --version
+test -f "$prefix/share/doc/sverd/guide/README.md"
 
 cat > hello.sverd <<'END'
 import fft;
