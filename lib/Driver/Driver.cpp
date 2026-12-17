@@ -4,6 +4,7 @@
 #include "sverd/CodeGen/CodeGen.h"
 #include "sverd/Driver/CImport.h"
 #include "sverd/Driver/Check.h"
+#include "sverd/Driver/Version.h"
 #include "sverd/HIR/HIR.h"
 #include "sverd/Lex/Lexer.h"
 #include "sverd/Lower/ASTToHIR.h"
@@ -263,7 +264,7 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       return false;
     }
     if (A == "--version") {
-      llvm::outs() << "sverdc " SVERD_VERSION ", LLVM " << SVERD_LLVM_MAJOR
+      llvm::outs() << "sverdc " << getVersion() << ", LLVM " << SVERD_LLVM_MAJOR
                    << '\n';
       Exit = 0;
       return false;

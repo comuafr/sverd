@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(sverd VERSION 0.1.0 LANGUAGES C CXX)
+project(sverd LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,6 +8,26 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
+
+# The version comes from the tags of git (plan D97), and is asked for again
+# at each commit. -DSVERD_VERSION or the variable of the environment gives it
+# where there is no git.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+execute_process(
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/version.py
+  OUTPUT_VARIABLE SVERD_GIT_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE
+  COMMAND_ERROR_IS_FATAL ANY)
+if(NOT SVERD_VERSION)
+  set(SVERD_VERSION ${SVERD_GIT_VERSION})
+endif()
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" SVERD_VERSION_NUMBERS ${SVERD_VERSION})
+message(STATUS "Sverd ${SVERD_VERSION}")
+foreach(File tools/version.py .git/logs/HEAD)
+  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${File})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 ${CMAKE_CURRENT_SOURCE_DIR}/${File})
+  endif()
+endforeach()
 
 # The LLVM version is pinned per release of sverdc (plan D14).
 set(SVERD_LLVM_VERSION 23 CACHE STRING "LLVM major version to build against")
@@ -58,7 +78,10 @@ add_library(sverd STATIC
   lib/Driver/CImport.cpp
   lib/Driver/Extract.cpp
   lib/Driver/Refactor.cpp
+  lib/Driver/Version.cpp
 )
+set_source_files_properties(lib/Driver/Version.cpp PROPERTIES
+  COMPILE_DEFINITIONS SVERD_VERSION="${SVERD_VERSION}")
 target_link_libraries(sverd PUBLIC sverd_options)
 # `import c` reads C headers with the Clang libraries of the same LLVM
 # (plan D25).
@@ -69,7 +92,6 @@ if(NOT EXISTS ${LLVM_INCLUDE_DIRS}/clang/Tooling/Tooling.h)
                       "(libclang-${SVERD_LLVM_VERSION}-dev)")
 endif()
 target_compile_definitions(sverd PRIVATE
-  SVERD_VERSION="${PROJECT_VERSION}"
   SVERD_CLANG_RESOURCE_DIR="${LLVM_LIBRARY_DIR}/clang/${LLVM_VERSION_MAJOR}")
 # -fthreads links the programs with the OpenMP runtime of LLVM.
 find_library(SVERD_OMP_LIB omp HINTS ${LLVM_LIBRARY_DIR})
@@ -161,20 +183,30 @@ if(SVERD_OMP_LIB)
   install(CODE [[file(CREATE_LINK libomp.so
     "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib/sverd/libomp.so.5" SYMBOLIC)]])
 endif()
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 file(GLOB_RECURSE SVERD_VSCODE CONFIGURE_DEPENDS
      ${CMAKE_CURRENT_SOURCE_DIR}/editors/vscode/*)
 add_custom_command(OUTPUT sverd.vsix
   COMMAND ${Python3_EXECUTABLE}
           ${CMAKE_CURRENT_SOURCE_DIR}/tools/package_vscode.py
           ${CMAKE_CURRENT_SOURCE_DIR}/editors/vscode sverd.vsix
+          ${SVERD_VERSION_NUMBERS}
   DEPENDS tools/package_vscode.py LICENSE ${SVERD_VSCODE}
   COMMENT "Packing the extension of VS Code" VERBATIM)
 add_custom_target(sverd_vsix ALL DEPENDS sverd.vsix)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/sverd.vsix
         DESTINATION share/sverd/editors)
 install(DIRECTORY editors/vim editors/emacs editors/tree-sitter-sverd
-        DESTINATION share/sverd/editors)
+        DESTINATION share/sverd/editors
+        PATTERN sverd-ts-mode.el EXCLUDE)
+set(SVERD_EMACS editors/emacs/sverd-ts-mode.el)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SVERD_EMACS})
+file(READ ${SVERD_EMACS} SVERD_EMACS_TEXT)
+string(REGEX REPLACE "\n;; Version: [0-9.]+" "\n;; Version: ${SVERD_VERSION_NUMBERS}"
+       SVERD_EMACS_TEXT "${SVERD_EMACS_TEXT}")
+file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/sverd-ts-mode.el
+     CONTENT "${SVERD_EMACS_TEXT}")
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/sverd-ts-mode.el
+        DESTINATION share/sverd/editors/emacs)
 install(FILES editors/README.md DESTINATION share/sverd/editors)
 install(FILES LICENSE README.md CHANGELOG.md DESTINATION share/doc/sverd)
 install(DIRECTORY docs/guide DESTINATION share/doc/sverd)
@@ -191,7 +223,7 @@ if(SVERD_STATIC_LLVM)
 endif()
 set(CPACK_GENERATOR TXZ)
 set(CPACK_PACKAGE_FILE_NAME
-    sverd-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR})
+    sverd-${SVERD_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR})
 set(CPACK_THREADS 0)
 include(CPack)
 

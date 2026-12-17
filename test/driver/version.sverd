@@ -1,0 +1,4 @@
+// The version, from the tags of git (plan D97): see test/version.sh.
+// REQUIRES: git
+// RUN: sh %S/../version.sh %python | %FileCheck %s
+// CHECK: the versions are right

@@ -1,12 +1,20 @@
-# The archives of Sverd for Linux (plan D95). A tag `v<version>` publishes
-# them in a release of that name; run by hand, the workflow keeps them as
-# files of the run, and publishes nothing.
+# The archives of Sverd for Linux (plan D95 and D97). The CI calls it with
+# the version that a commit asks for, once its tests pass: the archives are
+# built and tried, then the tag is put and the release is published. A tag
+# `v<version>` pushed by hand does the same; run by hand, the workflow keeps
+# the archives as files of the run, and publishes nothing.
 name: Release
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: The version to publish, without its v.
+        required: true
+        type: string
 
 jobs:
   archive:
@@ -24,20 +32,24 @@ jobs:
       # does not fetch.
       - name: Checkout
         run: |
-          git clone -q --depth=1 "https://github.com/${{ github.repository }}.git" .
-          git fetch -q --depth=1 origin "$GITHUB_REF"
-          git checkout -q FETCH_HEAD
+          git clone -q "https://github.com/${{ github.repository }}.git" .
+          git checkout -q "$GITHUB_SHA"
           git log -1 --format='%H %s'
 
-      - name: The tag is the version
-        if: github.ref_type == 'tag'
+      # Given, or that of the tag, or of a commit between two.
+      - name: Version
+        env:
+          ASKED: ${{ inputs.version }}
         run: |
-          test "$GITHUB_REF_NAME" = "v$(sed -nE 's/^project\(sverd VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)"
+          version=${ASKED:-$(tools/version.py)}
+          echo "SVERD_VERSION=$version" >> "$GITHUB_ENV"
+          echo "$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
 
       - name: Build in Ubuntu 22.04
         run: |
           mkdir -p dist
-          docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/out ubuntu:22.04 sh /src/tools/package.sh /out
+          docker run --rm -e SVERD_VERSION -v "$PWD":/src:ro -v "$PWD/dist":/out ubuntu:22.04 sh /src/tools/package.sh /out
           ls -l dist
 
       # Systems without LLVM, from the oldest C library to the newest.
@@ -63,11 +75,15 @@ jobs:
 
   publish:
     needs: archive
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || inputs.version != ''
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        run: |
+          git clone -q "https://github.com/${{ github.repository }}.git" .
+          git checkout -q "$GITHUB_SHA"
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -75,7 +91,15 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.version }}
         run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag=$GITHUB_REF_NAME
+            git tag -d "$tag" > /dev/null # the notes start at the one before
+          else
+            tag=v$ASKED
+          fi
+          tools/version.py --notes > notes-of-commits
           cd dist
           sha256sum sverd-*.tar.xz sverd.vsix > SHA256SUMS
           cat SHA256SUMS
@@ -86,8 +110,16 @@ jobs:
           mkdir -p ~/.local && tar -xf sverd-*-linux-$(uname -m).tar.xz -C ~/.local --strip-components=1
           ```
 
-          `~/.local/bin` doit être dans le `PATH`. VS Code : `code --install-extension sverd.vsix`. La suite est dans le [README](https://github.com/${{ github.repository }}#installer).
+          `~/.local/bin` doit être dans le `PATH`. VS Code : `code --force --install-extension sverd.vsix`. La suite est dans le [README](https://github.com/${{ github.repository }}#installer).
+
+          ## Depuis la version précédente
+
           END
-          gh release create "$GITHUB_REF_NAME" --repo "${{ github.repository }}" --verify-tag \
-            --title "Sverd ${GITHUB_REF_NAME#v}" --notes-file ../notes.md \
+          cat ../notes-of-commits >> ../notes.md
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            git tag "$tag" "$GITHUB_SHA"
+            git push -q "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git" "$tag"
+          fi
+          gh release create "$tag" --repo "${{ github.repository }}" --verify-tag \
+            --title "Sverd ${tag#v}" --notes-file ../notes.md \
             sverd-*.tar.xz sverd.vsix SHA256SUMS

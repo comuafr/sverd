@@ -6,7 +6,7 @@
 #
 # To be run in a container of Ubuntu 22.04, the oldest system that has the
 # packages of this LLVM: what is built with a C library runs with the later
-# ones. `docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/out ubuntu:22.04
+# ones. `docker run --rm -e SVERD_VERSION="$(tools/version.py)" -v "$PWD":/src:ro -v "$PWD/dist":/out ubuntu:22.04
 # sh /src/tools/package.sh /out` does it (plan D95).
 set -eu
 out=$(realpath "$1")

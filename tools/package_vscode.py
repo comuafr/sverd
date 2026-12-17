@@ -2,8 +2,10 @@
 """Writes the extension of VS Code as a .vsix file, which
 `code --install-extension sverd.vsix` installs.
 
-  package_vscode.py <editors/vscode> <sverd.vsix>
+  package_vscode.py <editors/vscode> <sverd.vsix> <version>
 
+The version is that of Sverd, three numbers: the one of package.json is not
+used.
 A .vsix is a zip: the extension under `extension/`, and two files that say
 what it is. Nothing is compiled and no package is needed. The same files give
 the same bytes."""
@@ -62,9 +64,10 @@ def manifest(p):
 
 
 def main():
-    source, out = sys.argv[1:]
+    source, out, version = sys.argv[1:]
     with open(os.path.join(source, "package.json"), encoding="utf-8") as f:
         package = json.load(f)
+    package["version"] = version
     files = {}
     for top, dirs, names in os.walk(source):
         dirs.sort()
@@ -72,6 +75,7 @@ def main():
             path = os.path.join(top, name)
             with open(path, "rb") as f:
                 files["extension/" + os.path.relpath(path, source).replace(os.sep, "/")] = f.read()
+    files["extension/package.json"] = (json.dumps(package, indent=2, ensure_ascii=False) + "\n").encode()
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, "..", "LICENSE"), "rb") as f:
         files["extension/LICENSE.txt"] = f.read()

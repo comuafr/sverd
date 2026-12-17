@@ -138,3 +138,34 @@ jobs:
         run: |
           lscpu | grep 'Model name'
           lit-$LLVM -v test/exec/import-c.sverd test/exec/import-c-thunks.sverd test/exec/import-c-cblas.sverd test/exec/import-c-redeclared.sverd test/exec/import-c-complex.sverd test/exec/extern-complex.sverd test/exec/linalg-blas.sverd test/exec/linalg-checks.sverd test/exec/linalg-dotc.sverd
+
+  # A commit whose message has a line `Version: patch`, `minor` or `major`
+  # asks for a release (plan D97): its number comes from the last tag. The
+  # line counts until the release is made, whichever push it came with.
+  version:
+    needs: [test, aarch64]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      next: ${{ steps.next.outputs.next }}
+    steps:
+      - name: Checkout
+        run: |
+          git clone -q "https://github.com/${{ github.repository }}.git" .
+          git checkout -q "$GITHUB_SHA"
+      - id: next
+        run: |
+          next=$(tools/version.py --next)
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+          echo "${next:-no release asked for}"
+
+  release:
+    needs: version
+    if: needs.version.outputs.next != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ needs.version.outputs.next }}

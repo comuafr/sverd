@@ -45,14 +45,14 @@ Pour Linux, x86-64 ou ARM (`aarch64`), avec une glibc 2.35 ou plus récente (Ubu
 Les archives sont dans les [versions publiées](https://github.com/comuafr/sverd/releases). Dans le répertoire du téléchargement :
 
 ```bash
-mkdir -p ~/.local && tar -xf sverd-0.1.0-linux-$(uname -m).tar.xz -C ~/.local --strip-components=1
+mkdir -p ~/.local && tar -xf sverd-*-linux-$(uname -m).tar.xz -C ~/.local --strip-components=1
 sverdc --version            # ~/.local/bin doit être dans le PATH
 ```
 
 L'archive peut aller dans n'importe quel répertoire, et y être déplacée. Elle contient `sverdc`, sa bibliothèque, le serveur de langage `sverd-lsp`, les fichiers des éditeurs (`share/sverd/editors`, voir [`editors/README.md`](editors/README.md)), le guide et les exemples (`share/doc/sverd`). Pour VS Code :
 
 ```bash
-code --install-extension ~/.local/share/sverd/editors/sverd.vsix
+code --force --install-extension ~/.local/share/sverd/editors/sverd.vsix
 ```
 
 Depuis les sources, sur une machine qui a LLVM 23 (section suivante), `cmake --install build --prefix ~/.local` donne la même chose, mais les programmes ont alors besoin de ce LLVM. `tools/package.sh` fait l'archive, dans un conteneur Ubuntu 22.04.

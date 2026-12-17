@@ -87,6 +87,8 @@ if subprocess.run([python, "-c", "import numpy"], capture_output=True).returncod
     config.available_features.add("numpy")
 
 # CMake, for the test of the installation.
+if shutil.which("git"):
+    config.available_features.add("git")
 if shutil.which("cmake") and os.path.exists(os.path.join(os.path.dirname(sverdc), "cmake_install.cmake")):
     config.available_features.add("cmake")
 

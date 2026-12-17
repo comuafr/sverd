@@ -88,7 +88,7 @@ Le serveur, avec `eglot` (`M-x eglot` dans un fichier Sverd, `C-M-i` complète) 
 Installé depuis une archive :
 
 ```bash
-code --install-extension ~/.local/share/sverd/editors/sverd.vsix
+code --force --install-extension ~/.local/share/sverd/editors/sverd.vsix
 ```
 
 Depuis le dépôt :

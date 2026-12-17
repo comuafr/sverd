@@ -6,10 +6,15 @@
 // RUN: cmake --install %sverd-build --prefix %t.d/first > %t.out
 // RUN: mv %t.d/first %t.d/second
 // RUN: sh %S/../install.sh %t.d/second | %FileCheck %s
-// CHECK: sverdc {{[0-9]+\.[0-9]+\.[0-9]+}}, LLVM
+// CHECK: sverdc [[#]].[[#]].[[#]]{{(-dev(\.[0-9]+)?(\+[0-9a-f]+)?)?}}, LLVM
 // CHECK: the installation works
 // The extension of VS Code: its two files, and the same bytes each time.
-// RUN: %python %S/../../tools/package_vscode.py %S/../../editors/vscode %t.vsix
+// The version of each editor's file is that of the compiler.
+// RUN: %sverdc --version | sed -E 's/sverdc ([0-9.]+).*/\1/' | tr -d '\n' > %t.version
+// RUN: sh -c '%python %S/../../tools/package_vscode.py %S/../../editors/vscode %t.vsix $(cat %t.version)'
+// RUN: sh -c 'grep -qF ";; Version: $(cat %t.version)" %t.d/second/share/sverd/editors/emacs/sverd-ts-mode.el'
+// RUN: sed 's/^;; Version: .*/;; Version: 0.1.0/' %t.d/second/share/sverd/editors/emacs/sverd-ts-mode.el > %t.el
+// RUN: cmp %t.el %S/../../editors/emacs/sverd-ts-mode.el
 // RUN: cmp %t.vsix %t.d/second/share/sverd/editors/sverd.vsix
 // RUN: %python -m zipfile -l %t.vsix | %FileCheck %s --check-prefix=VSIX
 // VSIX: extension.vsixmanifest

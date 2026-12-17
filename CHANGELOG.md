@@ -2747,3 +2747,16 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - L'archive 0.1.0 déjà publiée ne contient pas le guide : il ira dans la suivante.
 - Relevé en l'écrivant : `*a = plus_grand` entre deux tableaux copie les éléments (D33) ; agrandir un tableau demande donc de passer par le résultat d'un appel. Le guide le dit ; rien n'est changé.
 - Le serveur de langage, les éditeurs et `linalg` au-delà d'un système linéaire ne sont que mentionnés.
+
+### Tour 172 : versions automatiques, langage ou bibliothèque, flux
+
+**Demandé** : (1) un versioning automatique ; (2) dans `io`, un plan pour lire un flux (réseau, base de données, n'importe quoi d'asynchrone) sans jamais d'async dans le langage ; (3) la règle « ce qui peut être en bibliothèque y est, le reste est dans le langage », en commençant par une revue des redondances. Puis, la revue et le plan faits : « Start the plan ».
+
+**Fait**, un commit par point :
+- Versions (D97) : `tools/version.py` tire la version du dernier tag git ; `sverdc`, l'archive et les paquets des éditeurs ont la même. Une ligne `Version: patch`, `minor` ou `major` dans un commit fait publier la version suivante par la CI verte. `test/version.sh` suit une histoire git faite pour l'essai.
+- La règle est la décision D98, la revue le point 74 de §13.
+
+**Écarts** :
+- Les trois questions du plan sont restées sans réponse. Retenu : ce que l'ordre proposé contenait (D78 rouvert, publication sur demande seulement). L'instruction `where m { }` et le rôle de `[[pure]]` ne sont pas touchés.
+- Les deux workflows ne seront essayés qu'au premier push, la publication automatique qu'à la première ligne `Version:`.
+- Un paquet de VS Code plus ancien disait 0.4.0 : il faut `--force` pour installer le nouveau par-dessus.
