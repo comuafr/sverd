@@ -1,0 +1,19 @@
+// What `cmake --install` writes works by itself, moved elsewhere: see
+// test/install.sh. The archive of a release is tried the same way, on
+// machines without LLVM (.github/workflows/release.yml).
+// REQUIRES: cmake
+// RUN: rm -rf %t.d && mkdir %t.d
+// RUN: cmake --install %sverd-build --prefix %t.d/first > %t.out
+// RUN: mv %t.d/first %t.d/second
+// RUN: sh %S/../install.sh %t.d/second | %FileCheck %s
+// CHECK: sverdc {{[0-9]+\.[0-9]+\.[0-9]+}}, LLVM
+// CHECK: the installation works
+// The extension of VS Code: its two files, and the same bytes each time.
+// RUN: %python %S/../../tools/package_vscode.py %S/../../editors/vscode %t.vsix
+// RUN: cmp %t.vsix %t.d/second/share/sverd/editors/sverd.vsix
+// RUN: %python -m zipfile -l %t.vsix | %FileCheck %s --check-prefix=VSIX
+// VSIX: extension.vsixmanifest
+// VSIX: [Content_Types].xml
+// VSIX: extension/extension.js
+// VSIX: extension/package.json
+// VSIX: extension/LICENSE.txt

@@ -34,6 +34,25 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécificat
 
 Ce que `sverdc` compile aujourd'hui : fonctions (surcharge comprise), structs, enums sans charge utile et à charge utile (`Shape::Circle(1.0)`), `match`, tableaux `[N]T`, `Array<T, R>` et `View<T, R>` avec indexation N-dim, sous-vues `a[1..n, ..]` et `split_at`, références `&T` et `&mut T`, pointeurs bruts et `unsafe`, blocs `impl`, appels `x.f(y)`, opérateurs surchargés, destructeurs `drop` et types move-only, `if`, `while`, `for` (pas quelconque, forme multi-indice), `panic`, `assert`, fonctions de `math`, pointeurs de fonction `fn(A) -> B`, lambdas `[k, &acc](x: f64) -> f64 { ... }`, `extern "C"`. Pas encore : affectation de tableaux, génériques, enums à charge utile, `parallel for`, `reduce`, modules.
 
+## Installer
+
+Pour Linux, x86-64 ou ARM (`aarch64`), avec une glibc 2.35 ou plus récente (Ubuntu 22.04, Debian 12, Fedora 36). Il faut un compilateur C (`gcc` ou `clang`), qui fait l'édition de liens ; LLVM n'est pas nécessaire.
+
+Les archives sont dans les [versions publiées](https://github.com/comuafr/sverd/releases). Dans le répertoire du téléchargement :
+
+```bash
+mkdir -p ~/.local && tar -xf sverd-0.1.0-linux-$(uname -m).tar.xz -C ~/.local --strip-components=1
+sverdc --version            # ~/.local/bin doit être dans le PATH
+```
+
+L'archive peut aller dans n'importe quel répertoire, et y être déplacée. Elle contient `sverdc`, sa bibliothèque, le serveur de langage `sverd-lsp`, les fichiers des éditeurs (`share/sverd/editors`, voir [`editors/README.md`](editors/README.md)) et les exemples (`share/doc/sverd/examples`). Pour VS Code :
+
+```bash
+code --install-extension ~/.local/share/sverd/editors/sverd.vsix
+```
+
+Depuis les sources, sur une machine qui a LLVM 23 (section suivante), `cmake --install build --prefix ~/.local` donne la même chose, mais les programmes ont alors besoin de ce LLVM. `tools/package.sh` fait l'archive, dans un conteneur Ubuntu 22.04.
+
 ## Construire et tester
 
 Il faut LLVM 23 et les bibliothèques Clang de la même version, CMake et Ninja. Sur Debian ou Ubuntu, avec le dépôt [apt.llvm.org](https://apt.llvm.org) :
@@ -61,11 +80,11 @@ Les tests sont dans `test/` : un dossier par étage du compilateur, et `test/tor
 ## Utiliser
 
 ```bash
-build/sverdc hello.sverd -o hello            # compile et lie (-O2 par défaut)
-build/sverdc -O0 hello.sverd -o hello        # avec les contrôles debug (bornes, overflow)
-build/sverdc --emit-hir hello.sverd          # HIR
-build/sverdc --emit-llvm -O0 hello.sverd     # LLVM IR tel qu'émis
-build/sverdc --help
+sverdc hello.sverd -o hello                  # compile et lie (-O2 par défaut)
+sverdc -O0 hello.sverd -o hello              # avec les contrôles debug (bornes, overflow)
+sverdc --emit-hir hello.sverd                # HIR
+sverdc --emit-llvm -O0 hello.sverd           # LLVM IR tel qu'émis
+sverdc --help
 ```
 
 ```

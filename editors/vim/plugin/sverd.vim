@@ -26,8 +26,14 @@ function! SverdServer() abort
   if exists('g:sverd_lsp')
     return g:sverd_lsp
   endif
-  let l:built = s:root . '/build/sverd-lsp'
-  return executable(l:built) ? l:built : exepath('sverd-lsp')
+  " Built in the repository, or installed: this directory is then
+  " share/sverd/editors/vim, next to bin.
+  for l:server in [s:root . '/build/sverd-lsp', s:root . '/../../bin/sverd-lsp']
+    if executable(l:server)
+      return resolve(l:server)
+    endif
+  endfor
+  return exepath('sverd-lsp')
 endfunction
 
 " The files that may use what the current one declares: the repository it is

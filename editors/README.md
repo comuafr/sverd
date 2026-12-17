@@ -1,6 +1,6 @@
 # Sverd dans les éditeurs
 
-Coloration syntaxique et indentation (M9 du plan), et le serveur de langage `build/sverd-lsp` : les erreurs de `sverdc` à la frappe, l'autocomplétion, l'aide sur les arguments d'un appel, la navigation (ce qu'est un nom, où il est déclaré et utilisé, dans un module importé, `std/` et le prélude aussi), le renommage et l'extraction de fonction (`-I <répertoire>` comme `sverdc`). La documentation montrée est le commentaire qui précède la déclaration : `///`, ou `//` dans le fichier ouvert. Une ligne ``- `nom`: ...`` de ce commentaire est celle de l'argument `nom`. Dans les commandes, `<sverd>` est le chemin de ce dépôt ; le serveur est construit avec le compilateur (`cmake --build build`).
+Coloration syntaxique et indentation (M9 du plan), et le serveur de langage `build/sverd-lsp` : les erreurs de `sverdc` à la frappe, l'autocomplétion, l'aide sur les arguments d'un appel, la navigation (ce qu'est un nom, où il est déclaré et utilisé, dans un module importé, `std/` et le prélude aussi), le renommage et l'extraction de fonction (`-I <répertoire>` comme `sverdc`). La documentation montrée est le commentaire qui précède la déclaration : `///`, ou `//` dans le fichier ouvert. Une ligne ``- `nom`: ...`` de ce commentaire est celle de l'argument `nom`. Dans les commandes, `<sverd>` est le chemin de ce dépôt, où le serveur est construit avec le compilateur (`cmake --build build`). Avec une archive installée dans `~/.local`, lire `~/.local/share/sverd/editors` au lieu de `<sverd>/editors`, et `~/.local/bin/sverd-lsp` au lieu de `<sverd>/build/sverd-lsp`.
 
 ## Vim
 
@@ -85,11 +85,19 @@ Le serveur, avec `eglot` (`M-x eglot` dans un fichier Sverd, `C-M-i` complète) 
 
 ## VS Code
 
+Installé depuis une archive :
+
 ```bash
-ln -s <sverd>/editors/vscode ~/.vscode/extensions/comuafr.sverd-0.2.0
+code --install-extension ~/.local/share/sverd/editors/sverd.vsix
 ```
 
-puis relancer VS Code (retirer d'abord un ancien lien `comuafr.sverd-0.1.0`). L'extension (`extension.js`, sans dépendance) lance le serveur du dépôt où mène le lien ; les réglages `sverd.server.path` et `sverd.server.arguments` en donnent un autre et ses arguments, la commande « Sverd: Restart the language server » le relance. L'aide sur les arguments, le survol et « Aller à la définition » (`F12`) sont ceux de l'éditeur. Pour un fichier `.vsix` : `npx @vscode/vsce package` dans `editors/vscode`.
+Depuis le dépôt :
+
+```bash
+ln -s <sverd>/editors/vscode ~/.vscode/extensions/comuafr.sverd-0.4.0
+```
+
+puis relancer VS Code (retirer d'abord un ancien lien `comuafr.sverd-*`). L'extension (`extension.js`, sans dépendance) lance le serveur du dépôt où mène le lien, sinon celui du `PATH`, de `~/.local/bin` ou de `/usr/local/bin` ; les réglages `sverd.server.path` et `sverd.server.arguments` en donnent un autre et ses arguments, la commande « Sverd: Restart the language server » le relance. L'aide sur les arguments, le survol et « Aller à la définition » (`F12`) sont ceux de l'éditeur. Le fichier `.vsix` est fait par `tools/package_vscode.py` (`build/sverd.vsix`).
 
 ## Changer la grammaire
 

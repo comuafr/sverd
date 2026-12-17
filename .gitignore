@@ -80,3 +80,4 @@ bench/rajaperf/build*/
 bench/rajaperf/*.log
 bench/rajaperf/run*/
 bench/rajaperf/asm/
+/dist/

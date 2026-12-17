@@ -2711,3 +2711,23 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - `forward` d'un `Plan` n'alloue rien, comme prévu, sauf pour un facteur premier au-delà de 31. Pour des réels, `inverse` alloue toujours un tableau de travail, et `forward` pour une longueur impaire ou une vue à pas.
 - `rfft` d'une longueur impaire fait une transformée complexe entière, deux fois plus de travail qu'il n'en faudrait.
 - Un variant d'enum ne se nomme toujours pas par son module (`geom::Maybe::<i32>::Just`) ; `Maybe::Just` marche.
+
+### Tour 170 : une version installable
+
+**Demandé** : pousser la bibliothèque numérique ; puis, parmi les suites proposées, « un truc installable ».
+
+**Fait** :
+- Poussé ; CI verte sur x86-64 et ARM.
+- `cmake --install` : `sverdc`, `sverd-lsp`, la bibliothèque, les en-têtes de Clang (`import c`), le runtime OpenMP (`-fthreads`), les fichiers des éditeurs, les exemples. Les programmes trouvent tout par rapport à eux : le répertoire se déplace. Trois chemins étaient figés à la compilation (en-têtes de Clang, `libomp`, serveur des éditeurs).
+- Une archive `.tar.xz` pour les machines sans LLVM, qui est alors dans les programmes ; construite dans Ubuntu 22.04 (`tools/package.sh`), elle ne demande que la glibc 2.35 et un compilateur C.
+- `test/install.sh` essaie une installation : compilation avec et sans contrôles, `--build-dir`, modules, `import c` avec un struct par valeur, threads, serveur de langage. Lancé par `test/driver/install.sverd`.
+- Le paquet de VS Code (`sverd.vsix`), écrit par `tools/package_vscode.py` sans outil npm ; comparé à celui de `vsce`, mêmes fichiers. L'extension cherche aussi le serveur dans le `PATH`, `~/.local/bin` et `/usr/local/bin`.
+- `.github/workflows/release.yml` : sur un tag `v<version>`, les archives x86-64 et ARM, essayées sur quatre systèmes nus, puis publiées ; lancé à la main, il ne publie rien.
+- `sverdc --version` donne la version du projet (0.1.0).
+- Décision D95, `README.md` (« Installer »), `editors/README.md`, `CLAUDE.md`.
+
+**Écarts** :
+- L'édition de liens demande toujours le `cc` du système.
+- Pas de `.deb` ni de `.rpm`, rien pour macOS ni Windows, pas de compilation croisée.
+- Le paquet de VS Code n'a pas été essayé dans le vrai éditeur.
+- L'archive ARM et la publication ne sont faites que par GitHub : elles ne seront essayées qu'au premier lancement du workflow.

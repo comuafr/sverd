@@ -1,0 +1,93 @@
+# The archives of Sverd for Linux (plan D95). A tag `v<version>` publishes
+# them in a release of that name; run by hand, the workflow keeps them as
+# files of the run, and publishes nothing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  archive:
+    strategy:
+      matrix:
+        include:
+          - { machine: x86_64, runner: ubuntu-24.04 }
+          - { machine: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # The repository uses SHA-256 object names, which actions/checkout
+      # does not fetch.
+      - name: Checkout
+        run: |
+          git clone -q --depth=1 "https://github.com/${{ github.repository }}.git" .
+          git fetch -q --depth=1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(sed -nE 's/^project\(sverd VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)"
+
+      - name: Build in Ubuntu 22.04
+        run: |
+          mkdir -p dist
+          docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/out ubuntu:22.04 sh /src/tools/package.sh /out
+          ls -l dist
+
+      # Systems without LLVM, from the oldest C library to the newest.
+      - name: Try it
+        run: |
+          archive=$(basename dist/sverd-*.tar.xz)
+          debian='apt-get update -qq && apt-get install -y -qq gcc libc6-dev xz-utils > /dev/null'
+          fedora='dnf install -y -q gcc tar xz > /dev/null'
+          try() {
+            echo "== $1"
+            docker run --rm -v "$PWD/dist":/dist:ro -v "$PWD/test":/test:ro "$1" sh -ec "$2; sh /test/install.sh /dist/$archive"
+          }
+          try ubuntu:22.04 "$debian"
+          try debian:12 "$debian"
+          try ubuntu:24.04 "$debian"
+          try fedora:latest "$fedora"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sverd-linux-${{ matrix.machine }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: archive
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum sverd-*.tar.xz sverd.vsix > SHA256SUMS
+          cat SHA256SUMS
+          cat > ../notes.md <<'END'
+          Le compilateur `sverdc`, la bibliothèque et le serveur de langage, pour Linux (glibc 2.35 ou plus récente : Ubuntu 22.04, Debian 12, Fedora 36). Il faut un compilateur C (`gcc` ou `clang`), pas LLVM.
+
+          ```bash
+          mkdir -p ~/.local && tar -xf sverd-*-linux-$(uname -m).tar.xz -C ~/.local --strip-components=1
+          ```
+
+          `~/.local/bin` doit être dans le `PATH`. VS Code : `code --install-extension sverd.vsix`. La suite est dans le [README](https://github.com/${{ github.repository }}#installer).
+          END
+          gh release create "$GITHUB_REF_NAME" --repo "${{ github.repository }}" --verify-tag \
+            --title "Sverd ${GITHUB_REF_NAME#v}" --notes-file ../notes.md \
+            sverd-*.tar.xz sverd.vsix SHA256SUMS

@@ -41,6 +41,8 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace sverd;
@@ -653,13 +655,28 @@ public:
 
 } // namespace
 
+/// The headers that Clang adds to those of C (`stddef.h`, `immintrin.h`):
+/// installed with sverdc, else those of the LLVM it was built with.
+static const std::string &resourceDir() {
+  static const std::string Dir = [] {
+    static int Anchor;
+    llvm::SmallString<256> Path(llvm::sys::path::parent_path(
+        llvm::sys::fs::getMainExecutable(nullptr, &Anchor)));
+    llvm::sys::path::append(Path, "../lib/sverd/clang");
+    return llvm::sys::fs::is_directory(Path)
+               ? std::string(Path)
+               : std::string(SVERD_CLANG_RESOURCE_DIR);
+  }();
+  return Dir;
+}
+
 CImport sverd::importCHeader(llvm::StringRef Header,
                              const std::vector<std::string> &Dirs,
                              std::set<std::string> &Known,
                              std::map<std::string, std::string> &Skipped) {
   CImport Result;
   std::vector<std::string> Args = {"-xc", "-std=gnu17", "-w", "-resource-dir",
-                                   SVERD_CLANG_RESOURCE_DIR};
+                                   resourceDir()};
   for (const std::string &Dir : Dirs) {
     Args.push_back("-I");
     Args.push_back(Dir.empty() ? "." : Dir);
@@ -731,9 +748,8 @@ std::unique_ptr<llvm::Module>
 sverd::compileCThunks(llvm::StringRef Source,
                       const std::vector<std::string> &Dirs,
                       llvm::LLVMContext &Context, std::string &Error) {
-  std::vector<std::string> Args = {
-      "-xc", "-std=gnu17",    "-w",
-      "-O2", "-resource-dir", SVERD_CLANG_RESOURCE_DIR};
+  std::vector<std::string> Args = {"-xc", "-std=gnu17",    "-w",
+                                   "-O2", "-resource-dir", resourceDir()};
   for (const std::string &Dir : Dirs) {
     Args.push_back("-I");
     Args.push_back(Dir.empty() ? "." : Dir);

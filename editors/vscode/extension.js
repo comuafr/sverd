@@ -5,17 +5,29 @@
 const vscode = require('vscode');
 const { spawn } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 /// The server: the setting, else the one built in the repository this
-/// extension belongs to, else the one in the PATH.
+/// extension belongs to, else the one in the PATH, else where an archive of
+/// Sverd is usually unpacked: an editor started from the desktop often does
+/// not have the PATH of the shell.
 function serverPath() {
   const set = vscode.workspace.getConfiguration('sverd').get('server.path');
   if (set)
     return set;
   const built = path.join(fs.realpathSync(__dirname), '..', '..', 'build',
                           'sverd-lsp');
-  return fs.existsSync(built) ? built : 'sverd-lsp';
+  if (fs.existsSync(built))
+    return built;
+  const dirs = (process.env.PATH || '').split(path.delimiter).filter(d => d);
+  for (const dir of [...dirs, path.join(os.homedir(), '.local', 'bin'),
+                     '/usr/local/bin']) {
+    const server = path.join(dir, 'sverd-lsp');
+    if (fs.existsSync(server))
+      return server;
+  }
+  return 'sverd-lsp';
 }
 
 class Client {

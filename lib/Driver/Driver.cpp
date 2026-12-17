@@ -263,7 +263,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       return false;
     }
     if (A == "--version") {
-      llvm::outs() << "sverdc 0.1 (M0), LLVM " << SVERD_LLVM_MAJOR << '\n';
+      llvm::outs() << "sverdc " SVERD_VERSION ", LLVM " << SVERD_LLVM_MAJOR
+                   << '\n';
       Exit = 0;
       return false;
     }
@@ -894,6 +895,22 @@ std::string findRuntime(const char *Argv0) {
   return "";
 }
 
+/// The directory of the OpenMP runtime of LLVM: installed with sverdc, else
+/// the one of the LLVM it was built with; empty for that of the system.
+std::string findOpenMP(const char *Argv0) {
+  static int Anchor;
+  llvm::SmallString<256> Path(llvm::sys::path::parent_path(
+      llvm::sys::fs::getMainExecutable(Argv0, &Anchor)));
+  llvm::sys::path::append(Path, "../lib/sverd/libomp.so");
+  if (llvm::sys::fs::exists(Path))
+    return realPath(llvm::sys::path::parent_path(Path));
+#ifdef SVERD_OMP_DIR
+  return SVERD_OMP_DIR;
+#else
+  return "";
+#endif
+}
+
 int link(const std::vector<std::string> &Objects, StringRef Output,
          const char *Argv0, llvm::VectorLibrary VecLib, bool Threads,
          const std::vector<std::string> &Extra) {
@@ -923,14 +940,12 @@ int link(const std::vector<std::string> &Objects, StringRef Output,
   if (VecLib == llvm::VectorLibrary::LIBMVEC)
     Args.push_back("-lmvec");
   Args.push_back("-lm");
-#ifdef SVERD_OMP_DIR
-  if (Threads)
-    Args.insert(Args.end(),
-                {"-L" SVERD_OMP_DIR, "-lomp", "-Wl,-rpath," SVERD_OMP_DIR});
-#else
+  std::string OmpDir = Threads ? findOpenMP(Argv0) : "";
+  std::string OmpSearch = "-L" + OmpDir, OmpPath = "-Wl,-rpath," + OmpDir;
+  if (!OmpDir.empty())
+    Args.insert(Args.end(), {OmpSearch, OmpPath});
   if (Threads)
     Args.push_back("-lomp");
-#endif
   std::string Error;
   int RC =
       llvm::sys::ExecuteAndWait(Linker, Args, std::nullopt, {}, 0, 0, &Error);

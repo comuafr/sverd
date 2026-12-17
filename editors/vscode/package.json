@@ -2,7 +2,7 @@
   "name": "sverd",
   "displayName": "Sverd",
   "description": "The Sverd language: colours, errors, completion, navigation, renaming",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "comuafr",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/comuafr/sverd.git" },
@@ -28,7 +28,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "description": "The language server, sverd-lsp. Empty: the one built in the repository this extension is linked from, else the one in the PATH."
+          "description": "The language server, sverd-lsp. Empty: the one built in the repository this extension is linked from, else the one in the PATH, in ~/.local/bin or in /usr/local/bin."
         },
         "sverd.server.arguments": {
           "type": "array",

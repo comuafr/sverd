@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(sverd LANGUAGES C CXX)
+project(sverd VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,28 +64,51 @@ target_link_libraries(sverd PUBLIC sverd_options)
 # (plan D25).
 # Its headers are next to those of LLVM; the one library is looked up by
 # hand, Clang's package file wanting every Clang tool installed.
-find_library(SVERD_CLANG_CPP clang-cpp HINTS ${LLVM_LIBRARY_DIR}
-             NO_DEFAULT_PATH REQUIRED)
 if(NOT EXISTS ${LLVM_INCLUDE_DIRS}/clang/Tooling/Tooling.h)
   message(FATAL_ERROR "sverdc needs the Clang ${SVERD_LLVM_VERSION} headers "
                       "(libclang-${SVERD_LLVM_VERSION}-dev)")
 endif()
 target_compile_definitions(sverd PRIVATE
+  SVERD_VERSION="${PROJECT_VERSION}"
   SVERD_CLANG_RESOURCE_DIR="${LLVM_LIBRARY_DIR}/clang/${LLVM_VERSION_MAJOR}")
-target_link_libraries(sverd PUBLIC ${SVERD_CLANG_CPP})
 # -fthreads links the programs with the OpenMP runtime of LLVM.
 find_library(SVERD_OMP_LIB omp HINTS ${LLVM_LIBRARY_DIR})
 if(SVERD_OMP_LIB)
   get_filename_component(SVERD_OMP_DIR ${SVERD_OMP_LIB} DIRECTORY)
   target_compile_definitions(sverd PRIVATE SVERD_OMP_DIR="${SVERD_OMP_DIR}")
 endif()
-if(LLVM_LINK_LLVM_DYLIB)
-  target_link_libraries(sverd PUBLIC LLVM)
+# LLVM and Clang: shared libraries, or inside the two programs when they are
+# made for machines without LLVM (plan D95).
+option(SVERD_STATIC_LLVM "Put LLVM, Clang and the C++ library in the programs" OFF)
+if(SVERD_STATIC_LLVM)
+  # Every archive: the linker takes from them what is called, so only the
+  # code generator of this machine.
+  file(GLOB SVERD_CLANG_LIBS ${LLVM_LIBRARY_DIR}/libclang*.a)
+  list(FILTER SVERD_CLANG_LIBS EXCLUDE REGEX "/libclang(d|Tidy|\\.|_rt)")
+  execute_process(
+    COMMAND ${LLVM_TOOLS_BINARY_DIR}/llvm-config --link-static --libfiles all
+    OUTPUT_VARIABLE SVERD_LLVM_LIBS OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY)
+  separate_arguments(SVERD_LLVM_LIBS)
+  # Archives only: a shared one would be missing on the other machine.
+  find_library(SVERD_ZLIB NAMES libz.a REQUIRED)
+  find_library(SVERD_ZSTD NAMES libzstd.a REQUIRED)
+  target_link_libraries(sverd PUBLIC
+    -Wl,--start-group ${SVERD_CLANG_LIBS} ${SVERD_LLVM_LIBS} -Wl,--end-group
+    ${SVERD_ZLIB} ${SVERD_ZSTD} m dl pthread
+    -static-libstdc++ -static-libgcc -Wl,--gc-sections -Wl,-s)
 else()
-  llvm_map_components_to_libnames(SVERD_LLVM_LIBS
-    core support passes target targetparser analysis native linker
-    frontendopenmp)
-  target_link_libraries(sverd PUBLIC ${SVERD_LLVM_LIBS})
+  find_library(SVERD_CLANG_CPP clang-cpp HINTS ${LLVM_LIBRARY_DIR}
+               NO_DEFAULT_PATH REQUIRED)
+  target_link_libraries(sverd PUBLIC ${SVERD_CLANG_CPP})
+  if(LLVM_LINK_LLVM_DYLIB)
+    target_link_libraries(sverd PUBLIC LLVM)
+  else()
+    llvm_map_components_to_libnames(SVERD_LLVM_LIBS
+      core support supportlsp passes target targetparser analysis native linker
+      frontendopenmp)
+    target_link_libraries(sverd PUBLIC ${SVERD_LLVM_LIBS})
+  endif()
 endif()
 
 add_executable(sverdc tools/sverdc/main.cpp)
@@ -95,9 +118,6 @@ target_link_libraries(sverdc PRIVATE sverd)
 add_executable(sverd-lsp tools/sverd-lsp/main.cpp
                          tools/sverd-lsp/Symbols.cpp)
 target_link_libraries(sverd-lsp PRIVATE sverd)
-if(NOT LLVM_LINK_LLVM_DYLIB)
-  target_link_libraries(sverd-lsp PRIVATE LLVMSupportLSP)
-endif()
 
 # The runtime linked into compiled programs. sverdc looks for it next to
 # itself.
@@ -125,6 +145,55 @@ add_custom_command(TARGET sverdc POST_BUILD
   COMMENT "Writing the prelude as a file" VERBATIM)
 add_dependencies(sverd-lsp sverdc)
 
+# Installation (plan D95): `cmake --install build --prefix <dir>`, and the
+# archive that `cpack` makes. The programs find the rest from where they are,
+# so that the directory may be moved.
+install(TARGETS sverdc sverd-lsp RUNTIME DESTINATION bin)
+install(TARGETS sverd_rt ARCHIVE DESTINATION lib)
+install(DIRECTORY std DESTINATION lib/sverd)
+install(FILES $<TARGET_FILE_DIR:sverdc>/prelude.sverd DESTINATION lib/sverd)
+# What `import c` and `-fthreads` take from LLVM.
+install(DIRECTORY ${LLVM_LIBRARY_DIR}/clang/${LLVM_VERSION_MAJOR}/include
+        DESTINATION lib/sverd/clang)
+if(SVERD_OMP_LIB)
+  file(REAL_PATH ${SVERD_OMP_LIB} SVERD_OMP_FILE)
+  install(PROGRAMS ${SVERD_OMP_FILE} DESTINATION lib/sverd RENAME libomp.so)
+  install(CODE [[file(CREATE_LINK libomp.so
+    "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib/sverd/libomp.so.5" SYMBOLIC)]])
+endif()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(GLOB_RECURSE SVERD_VSCODE CONFIGURE_DEPENDS
+     ${CMAKE_CURRENT_SOURCE_DIR}/editors/vscode/*)
+add_custom_command(OUTPUT sverd.vsix
+  COMMAND ${Python3_EXECUTABLE}
+          ${CMAKE_CURRENT_SOURCE_DIR}/tools/package_vscode.py
+          ${CMAKE_CURRENT_SOURCE_DIR}/editors/vscode sverd.vsix
+  DEPENDS tools/package_vscode.py LICENSE ${SVERD_VSCODE}
+  COMMENT "Packing the extension of VS Code" VERBATIM)
+add_custom_target(sverd_vsix ALL DEPENDS sverd.vsix)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/sverd.vsix
+        DESTINATION share/sverd/editors)
+install(DIRECTORY editors/vim editors/emacs editors/tree-sitter-sverd
+        DESTINATION share/sverd/editors)
+install(FILES editors/README.md DESTINATION share/sverd/editors)
+install(FILES LICENSE README.md CHANGELOG.md DESTINATION share/doc/sverd)
+install(DIRECTORY examples DESTINATION share/doc/sverd
+        PATTERN Output EXCLUDE PATTERN __pycache__ EXCLUDE)
+if(SVERD_STATIC_LLVM)
+  # The licences of what the programs contain, as the packages give them.
+  foreach(Package libclang-common-${SVERD_LLVM_VERSION}-dev zlib1g-dev libzstd-dev)
+    if(EXISTS /usr/share/doc/${Package}/copyright)
+      install(FILES /usr/share/doc/${Package}/copyright
+              DESTINATION share/doc/sverd/licenses RENAME ${Package}.txt)
+    endif()
+  endforeach()
+endif()
+set(CPACK_GENERATOR TXZ)
+set(CPACK_PACKAGE_FILE_NAME
+    sverd-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR})
+set(CPACK_THREADS 0)
+include(CPack)
+
 # Tests: lit + FileCheck from the same LLVM.
 find_program(SVERD_LIT NAMES lit-${SVERD_LLVM_VERSION} llvm-lit lit
              HINTS ${LLVM_TOOLS_BINARY_DIR})
@@ -132,6 +201,6 @@ add_custom_target(check-sverd
   COMMAND ${SVERD_LIT} -sv ${PROJECT_SOURCE_DIR}/test
           --param sverdc=$<TARGET_FILE:sverdc>
           --param llvm_tools_dir=${LLVM_TOOLS_BINARY_DIR}
-  DEPENDS sverdc
+  DEPENDS sverdc sverd-lsp sverd_vsix
   USES_TERMINAL
   COMMENT "Running the Sverd test suite")
