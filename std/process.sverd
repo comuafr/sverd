@@ -34,6 +34,7 @@ pub fn command(program: str) -> Command {
 impl Command {
     /// The same command with one more argument:
     /// `command("sort").arg("-n").arg(path)`.
+    /// - `c`: The command, which it takes.
     /// - `word`: The argument.
     pub fn arg(c: Command, word: str) -> Command {
         let mut d = c;

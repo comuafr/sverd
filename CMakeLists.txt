@@ -145,7 +145,8 @@ target_link_libraries(sverd-lsp PRIVATE sverd)
 # itself.
 add_library(sverd_rt STATIC runtime/sverd_rt.c runtime/sverd_io.c
                             runtime/sverd_thread.c
-                            runtime/sverd_process.c)
+                            runtime/sverd_process.c
+                            runtime/sverd_net.c)
 set_target_properties(sverd_rt PROPERTIES
   C_STANDARD 11
   POSITION_INDEPENDENT_CODE ON

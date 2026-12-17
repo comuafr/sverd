@@ -77,18 +77,23 @@ impl<T> Channel<T> where T: Sendable {
     }
     /// Sends `x`, after waiting while the channel is full: whether it was
     /// taken; false, and `x` is destroyed, when the channel is closed.
+    /// - `c`: The channel.
     /// - `x`: The value, which goes to the thread that receives.
     pub fn send(c: &Channel<T>, x: T) -> bool { return put(c, x, 1); }
     /// Sends `x` unless the channel is full or closed: whether it was taken.
     /// It never waits, as a function called back in a hurry must not.
+    /// - `c`: The channel.
     /// - `x`: The value, destroyed when there is no room.
     pub fn try_send(c: &Channel<T>, x: T) -> bool { return put(c, x, 0); }
     /// The oldest value, after waiting while there is none; `None` once the
     /// channel is closed and empty.
+    /// - `c`: The channel.
     pub fn receive(c: &Channel<T>) -> Option<T> { return take(c, 1); }
     /// The oldest value if there is one now.
+    /// - `c`: The channel.
     pub fn try_receive(c: &Channel<T>) -> Option<T> { return take(c, 0); }
     /// Nothing more is sent; what the channel holds can still be received.
+    /// - `c`: The channel.
     pub fn close(c: &Channel<T>) { unsafe { sverd_channel_close(c.p); } }
 }
 

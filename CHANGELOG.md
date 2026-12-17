@@ -2763,6 +2763,7 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - B2, canaux : `Channel<T>`, une file bornée entre threads, qui sert aussi aux bibliothèques C qui rappellent le programme.
 - B3, lecture en avance : `io::ahead(source, blocks)` lit pendant que le programme calcule, `io::merge(sources)` lit plusieurs sources à la fois. Abandonner un flux arrête sa lecture aussitôt, même bloquée. Passé sous AddressSanitizer et ThreadSanitizer.
 - B5, commandes : le module `process` lit la sortie d'une commande comme un flux (`curl`, `ssh`, `zstd`) ou lui écrit son entrée. Une commande qui échoue en route est une erreur, jamais une fin normale.
+- B4, réseau : le module `net`, client et serveur TCP avec délais d'attente.
 - Un bogue du compilateur trouvé en route : un appel de méthode de la bibliothèque placé dans un littéral passé à une fonction générique était refusé (`fix-method-checked-twice`).
 
 **Écarts** :

@@ -1,0 +1,100 @@
+// The module `net` (D103): a client and a server of this machine, arrays, a
+// time limit, a peer that is slow, that leaves, or that is abandoned.
+//
+// RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && %t.opt | %FileCheck %s
+
+import io;
+import net;
+
+fn kind_of<T>(r: Result<T, IoError>) -> IoErrorKind {
+    match r {
+        Result::Ok(x) => { println("no error"); return IoErrorKind::Other; }
+        Result::Err(e) => { return e.kind; }
+    }
+}
+
+fn run() -> Result<Unit, IoError> {
+    let l = try net::listen("localhost", 0);
+    let port = net::port(&l);
+    let client = try net::connect("localhost", port, 5000);
+    let server = try net::accept(&l, 5000);
+
+    // A request, and an answer of 800 kB, which a thread reads while it is
+    // written: more than the system keeps.
+    let mut ask = io::writer(try net::share(&client));
+    try io::write_line(&mut ask, "squares 100000");
+    try io::flush(&mut ask);
+    let mut got = io::reader(try io::ahead(client, 20));
+    let mut heard = io::reader(try net::share(&server));
+    let line = try io::read_line(&mut heard);
+    // CHECK: squares 100000
+    match line { Option::Some(t) => { println(t); } Option::None => { println("nothing"); } }
+    let mut a = Array::<f64, 1>::new(100000);
+    for i in 0..100000 { a[i] = i as f64 * i as f64; }
+    let mut answer = io::writer(server);
+    try io::write_array(&mut answer, a.view());
+    try io::close(answer);
+    let mut b = Array::<f64, 1>::new(100000);
+    try io::read_array(&mut got, b.view_mut());
+    let mut one = Array::<u8, 1>::new(1);
+    let after = try io::read(&mut got, one.view_mut());
+    // CHECK-NEXT: true 0
+    println($"{all(a == b)} {after}");
+
+    // Nobody there, nobody comes, nothing said: errors, after the limit.
+    // CHECK-NEXT: true true true true true
+    let mut quiet = try net::connect("localhost", port, 30);
+    let kept = try net::accept(&l, 1000);
+    let gone = try net::listen("localhost", 0);
+    let free = net::port(&gone);
+    std::drop(gone);
+    println($"{kind_of(net::connect("localhost", free, 1000)) == IoErrorKind::ConnectionRefused} {kind_of(net::accept(&l, 20)) == IoErrorKind::TimedOut} {kind_of(net::read(&mut quiet, one.view_mut())) == IoErrorKind::TimedOut} {kind_of(net::connect("no.such.host.invalid", 80, 1000)) == IoErrorKind::Unreachable} {kind_of(net::connect("localhost", 70000, 10)) == IoErrorKind::InvalidInput}");
+
+    // The other side reads nothing: writing ends by the limit.
+    let long = Array::<u8, 1>::new(20000000);
+    // CHECK-NEXT: true
+    println($"{kind_of(net::write_all(&mut quiet, long.view())) == IoErrorKind::TimedOut}");
+    std::drop(kept);
+    // It has left.
+    let mut lost = false;
+    for i in 0..100 {
+        match net::write_all(&mut quiet, long[0..1000]) {
+            Result::Ok(u) => { }
+            Result::Err(e) => { lost = e.kind == IoErrorKind::ConnectionLost; break; }
+        }
+    }
+    // CHECK-NEXT: true
+    println($"{lost}");
+
+    // Several connections read at once, then abandoned while they wait.
+    let mut all_of = List::<net::Connection>::new();
+    let mut peers = List::<net::Connection>::new();
+    for i in 0..4 {
+        all_of.push(try net::connect("localhost", port, net::FOREVER));
+        peers.push(try net::accept(&l, 1000));
+    }
+    {
+        let mut m = try io::merge(all_of);
+        try net::write_all(peers.get_mut(2), "two".bytes());
+        match io::next(&mut m) {
+            // CHECK-NEXT: from 2, 3 bytes
+            Option::Some(x) => {
+                match x {
+                    Arrival::Bytes(i, bytes) => { println($"from {i}, {bytes.len()} bytes"); }
+                    _ => { println("end"); }
+                }
+            }
+            Option::None => { println("none"); }
+        }
+    }
+    // CHECK-NEXT: done
+    println("done");
+    return Result::Ok(Unit { });
+}
+fn main() -> i32 {
+    match run() {
+        Result::Ok(u) => { return 0; }
+        Result::Err(e) => { println($"{e}"); return 1; }
+    }
+}

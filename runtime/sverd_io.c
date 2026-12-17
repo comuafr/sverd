@@ -199,9 +199,7 @@ void sverd_io_set_wake(int32_t fd) { wake_fd = fd; }
 
 /* Waits until `fd` has something to read (or room, if `writing`), at most
  * `ms` milliseconds when that is not negative: 0, or the negated error. */
-int32_t sverd_io_wait(int32_t fd, int32_t writing, int64_t ms) {
-  if (wake_fd < 0 && ms < 0)
-    return 0;
+int32_t sverd_io_poll(int32_t fd, int32_t writing, int64_t ms) {
   struct timespec now;
   clock_gettime(CLOCK_MONOTONIC, &now);
   int64_t end = now.tv_sec * 1000 + now.tv_nsec / 1000000 + ms;
@@ -225,6 +223,12 @@ int32_t sverd_io_wait(int32_t fd, int32_t writing, int64_t ms) {
     if (r == 0 && left < 0x3fffffff)
       return -ETIMEDOUT;
   }
+}
+
+/* The same before a call that waits by itself: nothing to do unless it must
+ * end sooner. */
+int32_t sverd_io_wait(int32_t fd, int32_t writing, int64_t ms) {
+  return wake_fd < 0 && ms < 0 ? 0 : sverd_io_poll(fd, writing, ms);
 }
 #else
 int32_t sverd_io_wait(int32_t fd, int32_t writing, int64_t ms) { return 0; }

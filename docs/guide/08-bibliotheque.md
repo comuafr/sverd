@@ -180,6 +180,44 @@ erreur : the command failed
 
 Une commande qui échoue en route donne une erreur à la fin de sa sortie : on ne prend pas un début de données pour le tout. `process::input(commande)` est l'inverse, un puits que l'on écrit ; `process::run(commande)` attend la fin et rend le statut.
 
+`net` ouvre une connexion TCP, qui se lit et s'écrit comme le reste. Ici les deux bouts sont dans le même programme :
+
+```sverd
+import io;
+import net;
+
+fn run() -> Result<Unit, IoError> {
+    let here = try net::listen("localhost", 0);             // 0 : un port libre
+    let client = try net::connect("localhost", net::port(&here), 2000);
+    let server = try net::accept(&here, 2000);              // attendre 2 s au plus
+
+    let mut w = io::writer(server);
+    let mut x = Array::<f64, 1>::new(1000);
+    x = 0.5;
+    try io::write_array(&mut w, x.view());
+    try io::close(w);
+
+    let mut y = Array::<f64, 1>::new(1000);
+    let mut r = io::reader(client);
+    try io::read_array(&mut r, y.view_mut());
+    println($"{sum(y)}");
+    return Result::Ok(Unit { });
+}
+
+fn main() -> i32 {
+    match run() {
+        Result::Ok(_) => { return 0; }
+        Result::Err(e) => { println($"erreur : {e}"); return 1; }
+    }
+}
+```
+
+```text
+500
+```
+
+Une attente plus longue que la limite est une erreur (`IoErrorKind::TimedOut`). Il n'y a pas de chiffrement : pour du `https`, passer par `curl`.
+
 ## `random` : nombres au hasard
 
 ```sverd

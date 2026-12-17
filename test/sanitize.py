@@ -44,7 +44,8 @@ def find_cc(given):
 
 def build_runtime(cc, work, flags):
     objects = []
-    for source in ("sverd_rt.c", "sverd_io.c", "sverd_thread.c", "sverd_process.c"):
+    for source in ("sverd_rt.c", "sverd_io.c", "sverd_thread.c", "sverd_process.c",
+                   "sverd_net.c"):
         obj = os.path.join(work, source[:-2] + ".o")
         subprocess.run([cc, "-std=c11", "-D_GNU_SOURCE", *flags, "-c",
                         os.path.join(ROOT, "runtime", source), "-o", obj], check=True)
