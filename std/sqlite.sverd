@@ -1,0 +1,297 @@
+// Databases of SQLite, each a file (plan §9, M5c, D103). The program is
+// linked with the library: `sverdc prog.sverd -lsqlite3`.
+module sqlite;
+import db;
+
+extern "C" {
+    fn sqlite3_open_v2(path: *u8, db: *mut *mut void, flags: i32, vfs: *u8) -> i32;
+    fn sqlite3_close_v2(db: *mut void) -> i32;
+    fn sqlite3_busy_timeout(db: *mut void, ms: i32) -> i32;
+    fn sqlite3_errmsg(db: *mut void) -> *u8;
+    fn sqlite3_extended_errcode(db: *mut void) -> i32;
+    fn sqlite3_prepare_v2(db: *mut void, sql: *u8, n: i32, s: *mut *mut void, tail: *mut *u8) -> i32;
+    fn sqlite3_bind_parameter_count(s: *mut void) -> i32;
+    fn sqlite3_bind_null(s: *mut void, i: i32) -> i32;
+    fn sqlite3_bind_int64(s: *mut void, i: i32, x: i64) -> i32;
+    fn sqlite3_bind_double(s: *mut void, i: i32, x: f64) -> i32;
+    fn sqlite3_bind_text(s: *mut void, i: i32, p: *u8, n: i32, free: isize) -> i32;
+    fn sqlite3_bind_blob(s: *mut void, i: i32, p: *u8, n: i32, free: isize) -> i32;
+    fn sqlite3_step(s: *mut void) -> i32;
+    fn sqlite3_reset(s: *mut void) -> i32;
+    fn sqlite3_finalize(s: *mut void) -> i32;
+    fn sqlite3_db_handle(s: *mut void) -> *mut void;
+    fn sqlite3_column_count(s: *mut void) -> i32;
+    fn sqlite3_column_name(s: *mut void, i: i32) -> *u8;
+    fn sqlite3_column_type(s: *mut void, i: i32) -> i32;
+    fn sqlite3_column_int64(s: *mut void, i: i32) -> i64;
+    fn sqlite3_column_double(s: *mut void, i: i32) -> f64;
+    fn sqlite3_column_text(s: *mut void, i: i32) -> *u8;
+    fn sqlite3_column_blob(s: *mut void, i: i32) -> *u8;
+    fn sqlite3_column_bytes(s: *mut void, i: i32) -> i32;
+}
+extern "C" { fn strlen(s: *u8) -> isize; }
+
+fn nothing() -> *mut void { unsafe { return 0 as usize as *mut void; } }
+fn is_nothing(p: *mut void) -> bool { unsafe { return p as usize == 0; } }
+
+const ROW: i32 = 100;
+const DONE: i32 = 101;
+// SQLITE_TRANSIENT: the library copies what it is given.
+const COPIED: isize = -1;
+const MOST: isize = 0x7fffffff;
+
+/// An open database, closed when the value is destroyed and its queries too.
+pub struct SqliteConnection { p: *mut void }
+fn drop(c: &mut SqliteConnection) { unsafe { sqlite3_close_v2(c.p); } }
+
+/// What the library says of its last failure. The code of `unsafe` calls
+/// only: `p` is a database it opened.
+fn failure(p: *mut void) -> DbError {
+    unsafe {
+        let t = sqlite3_errmsg(p);
+        let s = String::from_utf8_lossy(View::<u8, 1>::from_raw(t, strlen(t)));
+        return DbError { code: sqlite3_extended_errcode(p), text: s };
+    }
+}
+
+fn opened(path: str, flags: i32) -> Result<SqliteConnection, DbError> {
+    for b in path.bytes() { if b == 0u8 { return Result::Err(db::error(1, "the path holds a zero byte")); } }
+    let mut z = String::from(path);
+    z.push_str("\0");
+    let mut p = nothing();
+    let mut r: i32 = 0;
+    unsafe { r = sqlite3_open_v2(z.bytes().as_ptr(), &mut p as *mut *mut void, flags, 0 as usize as *u8); }
+    if is_nothing(p) { return Result::Err(db::error(7, "out of memory")); }
+    let c = SqliteConnection { p: p };
+    if r != 0 { return Result::Err(failure(p)); }
+    // Another program that writes is waited for, 5 s at most.
+    unsafe { sqlite3_busy_timeout(p, 5000); }
+    return Result::Ok(c);
+}
+
+/// The database of the file `path`, made when there is none; `":memory:"` for
+/// one that lives in memory.
+/// - `path`: The path of the file.
+pub fn open(path: str) -> Result<SqliteConnection, DbError> { return opened(path, 6); }
+/// The database of a file that exists, only to be read.
+/// - `path`: The path of the file.
+pub fn open_read(path: str) -> Result<SqliteConnection, DbError> { return opened(path, 1); }
+
+/// A query that runs: `for row in &mut q { let r = try row; ... }`.
+pub struct SqliteQuery { s: *mut void, over: bool }
+fn drop(q: &mut SqliteQuery) { unsafe { sqlite3_finalize(q.s); } }
+
+/// The first statement of `sql` from `*at` on, which moves after it; `None`
+/// when there is none left.
+fn prepare(c: &SqliteConnection, sql: str, at: &mut isize) -> Result<Option<SqliteQuery>, DbError> {
+    let b = sql.bytes();
+    if b.len() > MOST { return Result::Err(db::error(18, "the statement is too long")); }
+    while *at < b.len() {
+        let from = b.as_ptr();
+        let mut s = nothing();
+        let mut r: i32 = 0;
+        unsafe {
+            let mut tail = from;
+            r = sqlite3_prepare_v2(c.p, from.offset(*at), (b.len() - *at) as i32, &mut s as *mut *mut void, &mut tail as *mut *u8);
+            *at = tail as usize as isize - from as usize as isize;
+        }
+        if r != 0 { return Result::Err(failure(c.p)); }
+        if !is_nothing(s) { return Result::Ok(Option::Some(SqliteQuery { s: s, over: false })); }
+        // A comment, or spaces: nothing to run.
+    }
+    return Result::Ok(Option::None);
+}
+
+fn bind_one(q: &SqliteQuery, i: i32, v: &DbValue) -> i32 {
+    unsafe {
+        match v {
+            DbValue::Null => { return sqlite3_bind_null(q.s, i); }
+            DbValue::Integer(x) => { return sqlite3_bind_int64(q.s, i, *x); }
+            DbValue::Real(x) => { return sqlite3_bind_double(q.s, i, *x); }
+            DbValue::Text(t) => {
+                if t.len() > MOST { return 18; }
+                return sqlite3_bind_text(q.s, i, t.bytes().as_ptr(), t.len() as i32, COPIED);
+            }
+            DbValue::Blob(l) => {
+                if l.len() > MOST { return 18; }
+                return sqlite3_bind_blob(q.s, i, l.view().as_ptr(), l.len() as i32, COPIED);
+            }
+        }
+    }
+}
+fn count_is(q: &SqliteQuery, n: isize) -> Result<Unit, DbError> {
+    let mut wanted = 0;
+    unsafe { wanted = sqlite3_bind_parameter_count(q.s) as isize; }
+    if wanted == n { return Result::Ok(Unit { }); }
+    let t = $"the statement takes {wanted} arguments, {n} given";
+    return Result::Err(db::error(25, t.as_str()));
+}
+
+/// The query `sql`, one statement, with its arguments for its `?`.
+/// - `sql`: The statement.
+/// - `args`: Its arguments, made by `db::args`.
+pub fn query(c: &SqliteConnection, sql: str, args: DbArgs) -> Result<SqliteQuery, DbError> {
+    let mut at = 0;
+    let q = try ok_or(try prepare(c, sql, &mut at), db::error(1, "there is no statement"));
+    match try prepare(c, sql, &mut at) {
+        Option::Some(more) => { return Result::Err(db::error(1, "a query is one statement")); }
+        Option::None => { }
+    }
+    try count_is(&q, args.values.len());
+    for i in 0..args.values.len() {
+        if bind_one(&q, (i + 1) as i32, args.values.get(i)) != 0 { return Result::Err(failure(c.p)); }
+    }
+    return Result::Ok(q);
+}
+pub fn query(c: &SqliteConnection, sql: str) -> Result<SqliteQuery, DbError> { return query(c, sql, db::args()); }
+
+/// Goes to the next row: whether there is one.
+fn advance(q: &mut SqliteQuery) -> Result<bool, DbError> {
+    if q.over { return Result::Ok(false); }
+    unsafe {
+        let r = sqlite3_step(q.s);
+        if r == ROW { return Result::Ok(true); }
+        q.over = true;
+        if r == DONE { return Result::Ok(false); }
+        return Result::Err(failure(sqlite3_db_handle(q.s)));
+    }
+}
+
+/// How many columns its rows have.
+pub fn width(q: &SqliteQuery) -> isize { unsafe { return sqlite3_column_count(q.s) as isize; } }
+/// The name of a column.
+/// - `i`: The column, from 0.
+pub fn name(q: &SqliteQuery, i: isize) -> String {
+    if i < 0 || i >= width(q) { panic("the query has no such column"); }
+    unsafe {
+        let p = sqlite3_column_name(q.s, i as i32);
+        if p as usize == 0 { return String::new(); }
+        return String::from_utf8_lossy(View::<u8, 1>::from_raw(p, strlen(p)));
+    }
+}
+
+fn cell(q: &SqliteQuery, i: i32) -> DbValue {
+    unsafe {
+        let t = sqlite3_column_type(q.s, i);
+        if t == 1 { return DbValue::Integer(sqlite3_column_int64(q.s, i)); }
+        if t == 2 { return DbValue::Real(sqlite3_column_double(q.s, i)); }
+        if t == 3 {
+            let p = sqlite3_column_text(q.s, i);
+            let n = sqlite3_column_bytes(q.s, i) as isize;
+            return DbValue::Text(String::from_utf8_lossy(View::<u8, 1>::from_raw(p, n)));
+        }
+        if t == 4 {
+            let p = sqlite3_column_blob(q.s, i);
+            let n = sqlite3_column_bytes(q.s, i) as isize;
+            let mut l = List::<u8>::new();
+            if n > 0 { l.extend(View::<u8, 1>::from_raw(p, n)); }
+            return DbValue::Blob(l);
+        }
+    }
+    return DbValue::Null;
+}
+
+/// The next row, or why it could not be read; `None` at the end, and after
+/// an error.
+pub fn next(q: &mut SqliteQuery) -> Option<Result<DbRow, DbError>> {
+    match advance(q) {
+        Result::Err(e) => { return Option::Some(Result::Err(e)); }
+        Result::Ok(more) => {
+            if !more { return Option::None; }
+            let mut l = List::<DbValue>::new();
+            for i in 0..width(q) { l.push(cell(q, i as i32)); }
+            return Option::Some(Result::Ok(DbRow { values: l }));
+        }
+    }
+}
+
+/// Fills `a` with the next rows, a row of the query for a row of `a`: how
+/// many, fewer than `a` has only at the end. The columns are as many as those
+/// of `a`, each contiguous; what has no value is a NaN, and a text that is not
+/// a number an error.
+/// - `a`: Where the numbers go.
+pub fn fetch(q: &mut SqliteQuery, a: View<mut f64, 2>) -> Result<isize, DbError> {
+    let w = width(q);
+    if a.extent(1) != w {
+        let t = $"the rows have {w} columns, the array {a.extent(1)}";
+        return Result::Err(db::error(1, t.as_str()));
+    }
+    let mut n = 0;
+    while n < a.extent(0) {
+        let more = try advance(q);
+        if !more { break; }
+        for j in 0..w {
+            let mut x = 0.0;
+            let mut t: i32 = 0;
+            unsafe {
+                t = sqlite3_column_type(q.s, j as i32);
+                x = sqlite3_column_double(q.s, j as i32);
+            }
+            if t == 5 { x = 0.0 / 0.0; }
+            if t == 3 || t == 4 {
+                let text = $"column {j} of the query is not a number";
+                return Result::Err(db::error(20, text.as_str()));
+            }
+            a[n, j] = x;
+        }
+        n += 1;
+    }
+    return Result::Ok(n);
+}
+
+/// Runs the statements of `sql`, separated by `;`, one after the other.
+/// - `sql`: The statements.
+pub fn execute(c: &SqliteConnection, sql: str) -> Result<Unit, DbError> {
+    let mut at = 0;
+    while true {
+        match try prepare(c, sql, &mut at) {
+            Option::None => { return Result::Ok(Unit { }); }
+            Option::Some(s) => {
+                let mut q = s;
+                try count_is(&q, 0);
+                while try advance(&mut q) { }
+            }
+        }
+    }
+    return Result::Ok(Unit { });
+}
+/// Runs one statement with its arguments.
+/// - `sql`: The statement.
+/// - `args`: Its arguments, made by `db::args`.
+pub fn execute(c: &SqliteConnection, sql: str, args: DbArgs) -> Result<Unit, DbError> {
+    let mut q = try query(c, sql, args);
+    while try advance(&mut q) { }
+    return Result::Ok(Unit { });
+}
+/// Runs a statement for each row of `a`, whose columns are its arguments:
+/// `insert into t values (?, ?)`. All of them or none: a transaction of its
+/// own, so there must be none open. A NaN is stored without a value.
+/// - `sql`: The statement, which has a `?` for each column.
+/// - `a`: The numbers.
+pub fn execute_rows(c: &SqliteConnection, sql: str, a: View<f64, 2>) -> Result<Unit, DbError> {
+    try execute(c, "begin");
+    match each_row(c, sql, a) {
+        Result::Ok(u) => { return execute(c, "commit"); }
+        Result::Err(e) => {
+            // The first error says more than one of the way back.
+            let undone = execute(c, "rollback");
+            return Result::Err(e);
+        }
+    }
+}
+fn each_row(c: &SqliteConnection, sql: str, a: View<f64, 2>) -> Result<Unit, DbError> {
+    let mut at = 0;
+    let mut q = try ok_or(try prepare(c, sql, &mut at), db::error(1, "there is no statement"));
+    try count_is(&q, a.extent(1));
+    for i in 0..a.extent(0) {
+        for j in 0..a.extent(1) {
+            let mut r: i32 = 0;
+            unsafe { r = sqlite3_bind_double(q.s, (j + 1) as i32, a[i, j]); }
+            if r != 0 { return Result::Err(failure(c.p)); }
+        }
+        while try advance(&mut q) { }
+        unsafe { sqlite3_reset(q.s); }
+        q.over = false;
+    }
+    return Result::Ok(Unit { });
+}

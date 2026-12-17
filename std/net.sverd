@@ -19,12 +19,12 @@ extern "C" {
 pub const FOREVER: isize = -1;
 
 /// A connection, closed when the value is destroyed.
-pub struct Connection { fd: i32, ms: isize }
-fn drop(c: &mut Connection) { unsafe { sverd_net_close(c.fd); } }
+pub struct TcpConnection { fd: i32, ms: isize }
+fn drop(c: &mut TcpConnection) { unsafe { sverd_net_close(c.fd); } }
 
-fn made(fd: i32, ms: isize) -> Result<Connection, IoError> {
+fn made(fd: i32, ms: isize) -> Result<TcpConnection, IoError> {
     if fd < 0 { return Result::Err(IoError::from_os(-fd)); }
-    return Result::Ok(Connection { fd: fd, ms: ms });
+    return Result::Ok(TcpConnection { fd: fd, ms: ms });
 }
 
 /// A connection to a machine. A wait longer than `ms` milliseconds, now or
@@ -33,7 +33,7 @@ fn made(fd: i32, ms: isize) -> Result<Connection, IoError> {
 /// - `host`: Its name or its address.
 /// - `port`: The port it listens at.
 /// - `ms`: The longest wait, in milliseconds.
-pub fn connect(host: str, port: isize, ms: isize) -> Result<Connection, IoError> {
+pub fn connect(host: str, port: isize, ms: isize) -> Result<TcpConnection, IoError> {
     let h = host.bytes();
     let mut fd: i32 = 0;
     unsafe { fd = sverd_net_connect(h.as_ptr(), h.len(), port, ms); }
@@ -42,7 +42,7 @@ pub fn connect(host: str, port: isize, ms: isize) -> Result<Connection, IoError>
 
 /// The same connection once more: one value reads it while the other writes,
 /// `io::reader(try net::share(&c))` and `io::writer(c)`.
-pub fn share(c: &Connection) -> Result<Connection, IoError> {
+pub fn share(c: &TcpConnection) -> Result<TcpConnection, IoError> {
     let mut fd: i32 = 0;
     unsafe { fd = sverd_net_share(c.fd); }
     return made(fd, c.ms);
@@ -50,12 +50,12 @@ pub fn share(c: &Connection) -> Result<Connection, IoError> {
 
 /// Changes the longest wait of this value.
 /// - `ms`: In milliseconds; `net::FOREVER` for no limit.
-pub fn set_timeout(c: &mut Connection, ms: isize) { c.ms = ms; }
+pub fn set_timeout(c: &mut TcpConnection, ms: isize) { c.ms = ms; }
 
 /// Reads at most `buf.len()` bytes: how many, 0 when the other side has
 /// finished.
 /// - `buf`: Where the bytes go; its length is the most that is read.
-pub fn read(c: &mut Connection, buf: View<mut u8, 1>) -> Result<isize, IoError> {
+pub fn read(c: &mut TcpConnection, buf: View<mut u8, 1>) -> Result<isize, IoError> {
     if buf.len() == 0 { return Result::Ok(0); }
     let mut n = 0;
     unsafe { n = sverd_net_read(c.fd, buf.as_mut_ptr(), buf.len(), c.ms); }
@@ -64,7 +64,7 @@ pub fn read(c: &mut Connection, buf: View<mut u8, 1>) -> Result<isize, IoError> 
 }
 /// Writes all of `bytes`.
 /// - `bytes`: What to write.
-pub fn write_all(c: &mut Connection, bytes: View<u8, 1>) -> Result<Unit, IoError> {
+pub fn write_all(c: &mut TcpConnection, bytes: View<u8, 1>) -> Result<Unit, IoError> {
     let mut done = 0;
     while done < bytes.len() {
         let rest = bytes[done..bytes.len()];
@@ -77,7 +77,7 @@ pub fn write_all(c: &mut Connection, bytes: View<u8, 1>) -> Result<Unit, IoError
 }
 /// Says that nothing more will be written: the other side reads the end. What
 /// it still sends can be read.
-pub fn finish(c: &mut Connection) -> Result<Unit, IoError> {
+pub fn finish(c: &mut TcpConnection) -> Result<Unit, IoError> {
     let mut r: i32 = 0;
     unsafe { r = sverd_net_finish(c.fd); }
     if r < 0 { return Result::Err(IoError::from_os(-r)); }
@@ -85,29 +85,29 @@ pub fn finish(c: &mut Connection) -> Result<Unit, IoError> {
 }
 
 /// What waits for connections, made by `listen`.
-pub struct Listener { fd: i32 }
-fn drop(l: &mut Listener) { unsafe { sverd_net_close(l.fd); } }
+pub struct TcpListener { fd: i32 }
+fn drop(l: &mut TcpListener) { unsafe { sverd_net_close(l.fd); } }
 
 /// Listens at a port of this machine: `net::listen("localhost", 0)`.
 /// - `host`: The address to listen at; `"localhost"` for this machine alone,
 ///   `""` for every network it is on.
 /// - `port`: The port, or 0 for one that the system chooses, which `port`
 ///   says.
-pub fn listen(host: str, port: isize) -> Result<Listener, IoError> {
+pub fn listen(host: str, port: isize) -> Result<TcpListener, IoError> {
     let h = host.bytes();
     let mut fd: i32 = 0;
     unsafe { fd = sverd_net_listen(h.as_ptr(), h.len(), port); }
     if fd < 0 { return Result::Err(IoError::from_os(-fd)); }
-    return Result::Ok(Listener { fd: fd });
+    return Result::Ok(TcpListener { fd: fd });
 }
 /// The port it listens at.
-pub fn port(l: &Listener) -> isize {
+pub fn port(l: &TcpListener) -> isize {
     unsafe { return sverd_net_port(l.fd) as isize; }
 }
 /// The next connection, after waiting for it at most `ms` milliseconds; the
 /// same limit is then that of the connection.
 /// - `ms`: The longest wait, in milliseconds; `net::FOREVER` for no limit.
-pub fn accept(l: &Listener, ms: isize) -> Result<Connection, IoError> {
+pub fn accept(l: &TcpListener, ms: isize) -> Result<TcpConnection, IoError> {
     let mut fd: i32 = 0;
     unsafe { fd = sverd_net_accept(l.fd, ms); }
     return made(fd, ms);

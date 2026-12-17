@@ -53,7 +53,7 @@ def build_runtime(cc, work, flags):
     return objects
 
 
-def run_one(sverdc, cc, runtime, program, work, index, include, threads):
+def run_one(sverdc, cc, runtime, program, work, index, include, threads, link):
     name = os.path.splitext(os.path.basename(program))[0]
     here = os.path.join(work, "%d-%s" % (index, name))
     os.makedirs(here)
@@ -71,7 +71,7 @@ def run_one(sverdc, cc, runtime, program, work, index, include, threads):
         r = subprocess.run([sverdc, "-O0", *dirs, "-c", program, "-o", obj], capture_output=True, text=True)
     if r.returncode != 0:
         return program, "does not compile", r.stderr
-    r = subprocess.run([cc, *flags, obj, *runtime, "-lm", "-o", exe], capture_output=True, text=True)
+    r = subprocess.run([cc, *flags, obj, *runtime, *link, "-lm", "-o", exe], capture_output=True, text=True)
     if r.returncode != 0:
         return program, "does not link", r.stderr
     env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:abort_on_error=0",
@@ -96,6 +96,7 @@ def main():
     parser.add_argument("-I", dest="include", action="append", default=[],
                         help="a directory of modules, passed to sverdc")
     parser.add_argument("--threads", action="store_true", help="ThreadSanitizer instead")
+    parser.add_argument("--link", action="append", default=[], help="given to the linker: --link=-lsqlite3")
     parser.add_argument("programs", nargs="*")
     args = parser.parse_args()
     programs = args.programs or sorted(glob.glob(os.path.join(ROOT, "test", "torture", "execute", "*.sverd")))
@@ -105,7 +106,7 @@ def main():
         runtime = build_runtime(cc, work, THREAD_FLAGS if args.threads else FLAGS)
         with concurrent.futures.ThreadPoolExecutor(args.j) as pool:
             jobs = [pool.submit(run_one, os.path.abspath(args.sverdc), cc, runtime, os.path.abspath(p), work, i,
-                                [os.path.abspath(d) for d in args.include], args.threads)
+                                [os.path.abspath(d) for d in args.include], args.threads, args.link)
                     for i, p in enumerate(programs)]
             for job in jobs:
                 program, why, output = job.result()

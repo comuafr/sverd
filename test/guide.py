@@ -18,7 +18,8 @@ not see, says what is different:
   <!-- run: cc -c mean.c -->       a command to run before the compilation, or
                                    once the file is written
   <!-- needs: gfortran -->         left out on a machine without this command;
-                                   `cblas` and `numpy` are the libraries
+                                   `cblas`, `numpy` and `sqlite` are the
+                                   libraries
 
 Several comments may follow one another. The files of a chapter share a
 directory, where a program is `essai.sverd`. --update writes what the
@@ -68,12 +69,15 @@ def find_blas():
 
 
 BLAS = find_blas()
+SQLITE = [l for d in ("lib", "lib64", "lib/*") for l in glob.glob(f"/usr/{d}/libsqlite3.so*")]
 
 
 def have(need):
     if need == "numpy":
         python = os.environ.get("SVERD_PYTHON", sys.executable)
         return subprocess.run([python, "-c", "import numpy"], capture_output=True).returncode == 0
+    if need == "sqlite":
+        return bool(SQLITE)
     return BLAS is not None if need == "cblas" else shutil.which(need) is not None
 
 
@@ -107,6 +111,9 @@ def program(text, notes, cwd, sverdc):
     if "needs" in kinds and BLAS:
         ways[0].insert(0, "-L" + BLAS)
         env["LD_LIBRARY_PATH"] = BLAS
+    if kinds.get("needs") == "sqlite":
+        for way in ways:
+            way.append("-l:" + os.path.basename(min(SQLITE)))
     seen = None
     for options in ways:
         status, out, err = run([sverdc, *options, "essai.sverd", "-o", "essai"], cwd)

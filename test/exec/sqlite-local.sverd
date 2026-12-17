@@ -1,0 +1,97 @@
+// The modules `db` and `sqlite` (D103): statements with arguments, rows one by
+// one, blocks of rows into an array, errors.
+//
+// REQUIRES: sqlite
+// RUN: rm -rf %t.d && mkdir %t.d
+// RUN: %sverdc -O0 %s %sqlite_lib -o %t && cd %t.d && %t | %FileCheck %s
+// RUN: rm -rf %t.d && mkdir %t.d
+// RUN: %sverdc -O2 %s %sqlite_lib -o %t.opt && cd %t.d && %t.opt | %FileCheck %s
+
+import db;
+import sqlite;
+
+fn why<T>(r: Result<T, DbError>) {
+    match r { Result::Ok(x) => { println("no error"); } Result::Err(e) => { println($"error: {e}"); } }
+}
+
+fn run() -> Result<Unit, DbError> {
+    let c = try sqlite::open("stations.db");
+    try sqlite::execute(&c, "create table s(id integer primary key, name text, x real, raw blob); -- a comment\n ; insert into s values (1, 'one', 1.5, null);");
+    let quote = "two'); drop table s; --";
+    try sqlite::execute(&c, "insert into s values (?, ?, ?, ?)", db::args().integer(2).text(quote).null().blob("a\0b".bytes()));
+    let mut q = try sqlite::query(&c, "select id, name, x, raw from s order by id");
+    // CHECK: 4 columns, name raw
+    println($"{sqlite::width(&q)} columns, {sqlite::name(&q, 1)} {sqlite::name(&q, 3)}");
+    for row in &mut q {
+        let r = try row;
+        // CHECK-NEXT: 1 one 1.5 true
+        // CHECK-NEXT: 2 two'); drop table s; -- -1 false
+        println($"{unwrap(r.integer(0))} {unwrap(r.text(1))} {unwrap_or(r.real(2), -1.0)} {r.is_null(3)}");
+        match r.values.get(3) {
+            // CHECK-NEXT: 3 bytes 98
+            DbValue::Blob(b) => { println($"{b.len()} bytes {b.get(2)}"); }
+            _ => { }
+        }
+    }
+
+    // Numbers by blocks, written then read.
+    let n = 2500;
+    let mut a = Array::<f64, 2>::new(n, 3);
+    for i in 0..n { a[i, 0] = i as f64; a[i, 1] = 0.5 * i as f64; a[i, 2] = i % 100 == 0 ? 0.0 / 0.0 : 1.0; }
+    try sqlite::execute(&c, "create table m(t real, u real, v real)");
+    try sqlite::execute_rows(&c, "insert into m values (?, ?, ?)", a.view());
+    let mut block = Array::<f64, 2>::new(1000, 3);
+    let mut big = try sqlite::query(&c, "select t, u, v from m where t >= ? order by t", db::args().real(100.0));
+    let mut su = 0.0; let mut nan = 0; let mut rows = 0;
+    while true {
+        let got = try sqlite::fetch(&mut big, block.view_mut());
+        rows += got;
+        su += sum(block[0..got, 1]);
+        nan += count(block[0..got, 2] != block[0..got, 2]);
+        if got < block.extent(0) { break; }
+    }
+    // CHECK-NEXT: 2400 1559400 24
+    println($"{rows} {su} {nan}");
+
+    // CHECK-NEXT: error: no such table: absent
+    why(sqlite::query(&c, "select * from absent"));
+    // CHECK-NEXT: error: the statement takes 1 arguments, 0 given
+    why(sqlite::query(&c, "select * from s where id = ?"));
+    // CHECK-NEXT: error: a query is one statement
+    why(sqlite::query(&c, "select 1; select 2"));
+    // CHECK-NEXT: error: there is no statement
+    why(sqlite::query(&c, " -- nothing"));
+    // CHECK-NEXT: error: UNIQUE constraint failed: s.id
+    why(sqlite::execute(&c, "insert into s(id) values (1)"));
+    let mut words = try sqlite::query(&c, "select id, name, x from s");
+    // CHECK-NEXT: error: column 1 of the query is not a number
+    why(sqlite::fetch(&mut words, block.view_mut()));
+    let mut two = try sqlite::query(&c, "select id, x from s");
+    // CHECK-NEXT: error: the rows have 2 columns, the array 3
+    why(sqlite::fetch(&mut two, block.view_mut()));
+    // All the rows or none.
+    try sqlite::execute(&c, "create table k(t real unique)");
+    // CHECK-NEXT: error: UNIQUE constraint failed: k.t
+    why(sqlite::execute_rows(&c, "insert into k values (?)", (Array::<f64, 2>::new(3, 1)).view()));
+    let mut left = try sqlite::query(&c, "select count(*) from k");
+    // CHECK-NEXT: 0 left
+    for r in &mut left { println($"{unwrap((try r).integer(0))} left"); }
+    // CHECK-NEXT: error: unable to open database file
+    why(sqlite::open_read("absent.db"));
+
+    // A query outlives the connection it came from.
+    let d = try sqlite::open(":memory:");
+    let mut late = try sqlite::query(&d, "select 42 union select 43");
+    std::drop(d);
+    let mut t = 0i64;
+    for r in &mut late { let row = try r; t += unwrap(row.integer(0)); }
+    // CHECK-NEXT: 85
+    println($"{t}");
+    return Result::Ok(Unit { });
+}
+fn main() -> i32 {
+    match run() {
+        Result::Ok(u) => { return 0; }
+        Result::Err(e) => { println($"{e}"); return 1; }
+    }
+}

@@ -1,0 +1,19 @@
+// Every module of the library in one program: the types of a module are named
+// without it, so that no two may export the same name.
+//
+// RUN: %sverdc -O0 -c %s -o %t.o
+
+import db;
+import fft;
+import io;
+import io::channel;
+import io::raw;
+import linalg;
+import net;
+import process;
+import random;
+import sort;
+import sqlite;
+import stats;
+
+fn main() -> i32 { return 0; }

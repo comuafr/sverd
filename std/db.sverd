@@ -1,0 +1,88 @@
+// What the modules of databases have in common (plan §9, M5c, D103): the
+// values, the rows, the arguments of a statement, the errors.
+module db;
+
+/// Why a database refused something: its code and what it says.
+pub struct DbError { pub code: i32, pub text: String }
+impl Format<DbError> for DbError {
+    fn fmt(e: &DbError, [[replaces]] out: &mut String, spec: str) { out.push_str(e.text.as_str()); }
+}
+/// An error of this text.
+/// - `code`: The number the database gives it.
+/// - `text`: What it says.
+pub fn error(code: i32, text: str) -> DbError { return DbError { code: code, text: String::from(text) }; }
+
+/// A value of a row, or an argument of a statement.
+pub enum DbValue { Null, Integer(i64), Real(f64), Text(String), Blob(List<u8>) }
+
+/// The arguments of a statement, in the order of its `?` (or of its `$1`,
+/// `$2`): `db::args().integer(3).text("north")`. They are never read as SQL.
+pub struct DbArgs { pub values: List<DbValue> }
+/// No argument yet.
+pub fn args() -> DbArgs { return DbArgs { values: List::<DbValue>::new() }; }
+fn with(a: DbArgs, v: DbValue) -> DbArgs {
+    let mut b = a;
+    b.values.push(v);
+    return b;
+}
+impl DbArgs {
+    /// One more, an integer.
+    /// - `a`: The arguments before it.
+    /// - `x`: The value.
+    pub fn integer(a: DbArgs, x: i64) -> DbArgs { return with(a, DbValue::Integer(x)); }
+    /// One more, a number.
+    /// - `a`: The arguments before it.
+    /// - `x`: The value.
+    pub fn real(a: DbArgs, x: f64) -> DbArgs { return with(a, DbValue::Real(x)); }
+    /// One more, a text.
+    /// - `a`: The arguments before it.
+    /// - `x`: The value.
+    pub fn text(a: DbArgs, x: str) -> DbArgs { return with(a, DbValue::Text(String::from(x))); }
+    /// One more, bytes.
+    /// - `a`: The arguments before it.
+    /// - `x`: The value.
+    pub fn blob(a: DbArgs, x: View<u8, 1>) -> DbArgs {
+        let mut l = List::<u8>::new();
+        l.extend(x);
+        return with(a, DbValue::Blob(l));
+    }
+    /// One more, without a value.
+    /// - `a`: The arguments before it.
+    pub fn null(a: DbArgs) -> DbArgs { return with(a, DbValue::Null); }
+}
+
+/// One row of what a query gives.
+pub struct DbRow { pub values: List<DbValue> }
+impl DbRow {
+    /// How many columns it has.
+    /// - `r`: The row.
+    pub fn len(r: &DbRow) -> isize { return r.values.len(); }
+    /// Whether the column has no value.
+    /// - `r`: The row.
+    /// - `i`: The column, from 0.
+    pub fn is_null(r: &DbRow, i: isize) -> bool {
+        match r.values.get(i) { DbValue::Null => { return true; } _ => { return false; } }
+    }
+    /// The column as a number; `None` for what is none.
+    /// - `r`: The row.
+    /// - `i`: The column, from 0.
+    pub fn real(r: &DbRow, i: isize) -> Option<f64> {
+        match r.values.get(i) {
+            DbValue::Real(x) => { return Option::Some(*x); }
+            DbValue::Integer(n) => { return Option::Some(*n as f64); }
+            _ => { return Option::None; }
+        }
+    }
+    /// The column as an integer; `None` for what is none.
+    /// - `r`: The row.
+    /// - `i`: The column, from 0.
+    pub fn integer(r: &DbRow, i: isize) -> Option<i64> {
+        match r.values.get(i) { DbValue::Integer(n) => { return Option::Some(*n); } _ => { return Option::None; } }
+    }
+    /// The column as a text; `None` for what is none.
+    /// - `r`: The row.
+    /// - `i`: The column, from 0.
+    pub fn text(r: &DbRow, i: isize) -> Option<str> {
+        match r.values.get(i) { DbValue::Text(s) => { return Option::Some(s.as_str()); } _ => { return Option::None; } }
+    }
+}

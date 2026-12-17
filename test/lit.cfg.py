@@ -72,6 +72,16 @@ if cblas:
     config.substitutions.append(("%cblas_inc", cblas[0]))
     config.substitutions.append(("%cblas_lib", cblas[1]))
 
+# The library of SQLite, for the module `sqlite`; its header is not needed.
+sqlite = [
+    l
+    for pattern in ("/usr/lib/libsqlite3.so*", "/usr/lib64/libsqlite3.so*", "/usr/lib/*/libsqlite3.so*")
+    for l in sorted(glob.glob(pattern))
+]
+if sqlite:
+    config.available_features.add("sqlite")
+    config.substitutions.append(("%sqlite_lib", "-l:" + os.path.basename(sqlite[0])))
+
 # A test of a file that may not be read says nothing when run as root.
 if hasattr(os, "geteuid") and os.geteuid() != 0:
     config.available_features.add("non-root")

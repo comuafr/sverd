@@ -218,6 +218,60 @@ fn main() -> i32 {
 
 Une attente plus longue que la limite est une erreur (`IoErrorKind::TimedOut`). Il n'y a pas de chiffrement : pour du `https`, passer par `curl`.
 
+## `sqlite` : une base de données
+
+Le programme se lie avec la bibliothèque : `sverdc essai.sverd -lsqlite3` (paquet `libsqlite3-dev`).
+
+<!-- needs: sqlite -->
+```sverd
+import db;
+import sqlite;
+
+fn run() -> Result<Unit, DbError> {
+    let c = try sqlite::open(":memory:");                   // ou le chemin d'un fichier
+    try sqlite::execute(&c, "create table mesure(station text, t real, x real)");
+    for i in 0..1000 {
+        let station = i % 2 == 0 ? "nord" : "sud";
+        try sqlite::execute(&c, "insert into mesure values (?, ?, ?)",
+                            db::args().text(station).real(i as f64).real(0.5 * i as f64));
+    }
+
+    // Ligne par ligne.
+    let mut q = try sqlite::query(&c, "select station, count(*), max(x) from mesure group by station order by station");
+    for row in &mut q {
+        let r = try row;
+        println($"{unwrap(r.text(0))} {unwrap(r.integer(1))} {unwrap(r.real(2))}");
+    }
+
+    // Par blocs, dans un tableau : une ligne de la requête par ligne du tableau.
+    let mut block = Array::<f64, 2>::new(256, 2);
+    let mut big = try sqlite::query(&c, "select t, x from mesure where station = ?", db::args().text("nord"));
+    let mut total = 0.0;
+    while true {
+        let n = try sqlite::fetch(&mut big, block.view_mut());
+        total += sum(block[0..n, 1]);
+        if n < block.extent(0) { break; }
+    }
+    println($"{total}");
+    return Result::Ok(Unit { });
+}
+
+fn main() -> i32 {
+    match run() {
+        Result::Ok(_) => { return 0; }
+        Result::Err(e) => { println($"erreur : {e}"); return 1; }
+    }
+}
+```
+
+```text
+nord 500 499
+sud 500 499.5
+124750
+```
+
+Les arguments ne sont jamais relus comme du SQL : il n'y a pas d'injection possible par eux. Un `NULL` donne `Option::None` dans une ligne, un NaN dans un tableau. `sqlite::execute_rows(&c, "insert into t values (?, ?)", a)` écrit un tableau entier, tout ou rien.
+
 ## `random` : nombres au hasard
 
 ```sverd

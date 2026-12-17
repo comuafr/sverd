@@ -87,8 +87,8 @@ pub fn run(c: Command) -> Result<i32, IoError> {
 }
 
 /// What a command writes, read as it runs: a source, made by `output`.
-pub struct Output { c: Child }
-fn drop(o: &mut Output) {
+pub struct CommandOutput { c: Child }
+fn drop(o: &mut CommandOutput) {
     shut(&mut o.c);
     if !o.c.ended { unsafe { sverd_process_end(o.c.pid); } }
 }
@@ -96,13 +96,13 @@ fn drop(o: &mut Output) {
 /// `io::lines(io::reader(try process::output(c)))`. Its input is empty, its
 /// errors go where those of the program go. Destroyed before the end, it
 /// ends the command.
-pub fn output(c: Command) -> Result<Output, IoError> { return Result::Ok(Output { c: try start(&c, 1) }); }
+pub fn output(c: Command) -> Result<CommandOutput, IoError> { return Result::Ok(CommandOutput { c: try start(&c, 1) }); }
 
 /// Reads at most `buf.len()` bytes: how many, 0 at the end. The end is an
 /// error, `CommandFailed`, when the command did not go well: what was read
 /// may then lack the rest.
 /// - `buf`: Where the bytes go; its length is the most that is read.
-pub fn read(o: &mut Output, buf: View<mut u8, 1>) -> Result<isize, IoError> {
+pub fn read(o: &mut CommandOutput, buf: View<mut u8, 1>) -> Result<isize, IoError> {
     if buf.len() == 0 { return Result::Ok(0); }
     if o.c.fd >= 0 {
         let mut n = 0;
@@ -116,8 +116,8 @@ pub fn read(o: &mut Output, buf: View<mut u8, 1>) -> Result<isize, IoError> {
 }
 
 /// What a command reads, written by the program: a sink, made by `input`.
-pub struct Input { c: Child }
-fn drop(i: &mut Input) {
+pub struct CommandInput { c: Child }
+fn drop(i: &mut CommandInput) {
     // What it was given is enough for it to end.
     shut(&mut i.c);
     match wait(&mut i.c) {
@@ -128,12 +128,12 @@ fn drop(i: &mut Input) {
 /// Starts the command, whose input is then written as any sink:
 /// `io::writer(try process::input(c))`. Its outputs are those of the program.
 /// `close` waits for its end and says whether it went well.
-pub fn input(c: Command) -> Result<Input, IoError> { return Result::Ok(Input { c: try start(&c, 2) }); }
+pub fn input(c: Command) -> Result<CommandInput, IoError> { return Result::Ok(CommandInput { c: try start(&c, 2) }); }
 
 /// Writes all of `bytes`; an error, `ConnectionLost`, when the command reads
 /// no more.
 /// - `bytes`: What to write.
-pub fn write_all(i: &mut Input, bytes: View<u8, 1>) -> Result<Unit, IoError> {
+pub fn write_all(i: &mut CommandInput, bytes: View<u8, 1>) -> Result<Unit, IoError> {
     let mut done = 0;
     while done < bytes.len() {
         let rest = bytes[done..bytes.len()];
@@ -145,7 +145,7 @@ pub fn write_all(i: &mut Input, bytes: View<u8, 1>) -> Result<Unit, IoError> {
     return Result::Ok(Unit { });
 }
 /// Ends the input of the command and waits for it: whether it went well.
-pub fn finish(i: &mut Input) -> Result<Unit, IoError> {
+pub fn finish(i: &mut CommandInput) -> Result<Unit, IoError> {
     shut(&mut i.c);
     return wait(&mut i.c);
 }

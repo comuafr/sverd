@@ -68,8 +68,8 @@ fn run() -> Result<Unit, IoError> {
     println($"{lost}");
 
     // Several connections read at once, then abandoned while they wait.
-    let mut all_of = List::<net::Connection>::new();
-    let mut peers = List::<net::Connection>::new();
+    let mut all_of = List::<TcpConnection>::new();
+    let mut peers = List::<TcpConnection>::new();
     for i in 0..4 {
         all_of.push(try net::connect("localhost", port, net::FOREVER));
         peers.push(try net::accept(&l, 1000));
