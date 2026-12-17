@@ -1,0 +1,31 @@
+// A channel (D103) receives what a C library gives by calling the program
+// back from its own thread; the program reads it with a loop.
+//
+// RUN: %clang -c %S/Inputs/callback.c -o %t.c.o
+// RUN: %sverdc -O0 %s %t.c.o -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s %t.c.o -o %t.opt && %t.opt | %FileCheck %s
+
+import io::channel;
+
+struct Sample { n: i64, x: f64 }
+extern "C" {
+    fn feed_start(call: fn(i64, f64, *mut void), user: *mut void);
+    fn feed_join();
+}
+fn on_value(n: i64, x: f64, user: *mut void) {
+    unsafe {
+        let c = &*(user as *mut Channel<Sample>);
+        if n < 0 { c.close(); } else { c.send(Sample { n: n, x: x }); }
+    }
+}
+fn main() -> i32 {
+    let mut c = Channel::<Sample>::new(16);
+    let mut s = 0.0;
+    let mut n = 0;
+    unsafe { feed_start(on_value, &mut c as *mut Channel<Sample> as *mut void); }
+    for x in &mut c { s += x.x; n += 1; }
+    unsafe { feed_join(); }
+    // CHECK: 1000 249750
+    println($"{n} {s}");
+    return 0;
+}

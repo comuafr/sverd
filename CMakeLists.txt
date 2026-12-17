@@ -143,7 +143,8 @@ target_link_libraries(sverd-lsp PRIVATE sverd)
 
 # The runtime linked into compiled programs. sverdc looks for it next to
 # itself.
-add_library(sverd_rt STATIC runtime/sverd_rt.c runtime/sverd_io.c)
+add_library(sverd_rt STATIC runtime/sverd_rt.c runtime/sverd_io.c
+                            runtime/sverd_thread.c)
 set_target_properties(sverd_rt PROPERTIES
   C_STANDARD 11
   POSITION_INDEPENDENT_CODE ON

@@ -37,6 +37,8 @@ typedef struct _stat64 sv_stat_t;
 #define SV_ISREG(m) (((m)&_S_IFMT) == _S_IFREG)
 #else
 #include <dirent.h>
+#include <poll.h>
+#include <time.h>
 #include <unistd.h>
 #define sv_open open
 #define sv_read read
@@ -127,7 +129,7 @@ int32_t sverd_io_error_kind(int32_t code) {
 int64_t sverd_io_error_text(int32_t code, char *buf, int64_t cap) {
   const char *text = code == SV_EBADPATH    ? "the path holds a zero byte"
                      : code == SV_EBADFLAGS ? "invalid flags"
-                     : code == SV_EHOST ? "unknown host"
+                     : code == SV_EHOST     ? "unknown host"
                                             : strerror(code);
   int64_t n = (int64_t)strlen(text);
   if (n > cap)
@@ -186,6 +188,46 @@ int32_t sverd_io_open(const char *path, int64_t len, int32_t flags) {
   return fd < 0 ? -err : fd;
 }
 
+/* The thread of a stream that is abandoned is waiting in some call: a byte
+ * written to the pipe whose other end this variable holds stops the wait, and
+ * every one after it, with ECANCELED. -1 in a thread nobody stops. */
+#ifndef _WIN32
+static _Thread_local int wake_fd = -1;
+void sverd_io_set_wake(int32_t fd) { wake_fd = fd; }
+
+/* Waits until `fd` has something to read (or room, if `writing`), at most
+ * `ms` milliseconds when that is not negative: 0, or the negated error. */
+int32_t sverd_io_wait(int32_t fd, int32_t writing, int64_t ms) {
+  if (wake_fd < 0 && ms < 0)
+    return 0;
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  int64_t end = now.tv_sec * 1000 + now.tv_nsec / 1000000 + ms;
+  for (;;) {
+    struct pollfd p[2] = {{fd, writing ? POLLOUT : POLLIN, 0},
+                          {wake_fd, POLLIN, 0}};
+    int64_t left = -1;
+    if (ms >= 0) {
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      left = end - (now.tv_sec * 1000 + now.tv_nsec / 1000000);
+      if (left < 0)
+        left = 0;
+      if (left > 0x3fffffff)
+        left = 0x3fffffff;
+    }
+    int r = poll(p, wake_fd < 0 ? 1 : 2, (int)left);
+    if (r < 0 && errno != EINTR)
+      return -errno;
+    if (r > 0)
+      return wake_fd >= 0 && p[1].revents ? -ECANCELED : 0;
+    if (r == 0 && left < 0x3fffffff)
+      return -ETIMEDOUT;
+  }
+}
+#else
+int32_t sverd_io_wait(int32_t fd, int32_t writing, int64_t ms) { return 0; }
+#endif
+
 /* At most `n` bytes into `buf`: the number read, 0 at the end of the
  * file, or the negated error. */
 int64_t sverd_io_read(int32_t fd, void *buf, int64_t n) {
@@ -193,6 +235,9 @@ int64_t sverd_io_read(int32_t fd, void *buf, int64_t n) {
     return -EINVAL;
   if (n > 0x40000000)
     n = 0x40000000;
+  int32_t stopped = sverd_io_wait(fd, 0, -1);
+  if (stopped)
+    return stopped;
   for (;;) {
     int64_t r = (int64_t)sv_read(fd, buf, (unsigned)n);
     if (r >= 0)
@@ -214,6 +259,9 @@ int64_t sverd_io_write(int32_t fd, const void *buf, int64_t n) {
     fflush(stdout);
   else if (fd == 2)
     fflush(stderr);
+  int32_t stopped = sverd_io_wait(fd, 1, -1);
+  if (stopped)
+    return stopped;
   for (;;) {
     int64_t r = (int64_t)sv_write(fd, buf, (unsigned)n);
     if (r >= 0)

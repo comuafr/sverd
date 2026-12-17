@@ -13,13 +13,16 @@ system.
 
 Without programs: those of test/torture/execute. Each is compiled at -O0,
 linked with a runtime built here with the sanitizers, and run in a
-directory of its own. The exit status is 1 when a sanitizer reported
+directory of its own. With --threads, ThreadSanitizer instead, which also
+instruments the code of sverdc (through its LLVM IR): for the programs whose
+library reads by threads (`io::ahead`). The exit status is 1 when a sanitizer reported
 something, or a program did not compile, link or return 0.
 """
 import argparse
 import concurrent.futures
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,7 +30,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FLAGS = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g", "-O1"]
-REPORTS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "runtime error:")
+THREAD_FLAGS = ["-fsanitize=thread", "-fno-omit-frame-pointer", "-g", "-O1"]
+REPORTS = ("WARNING: ThreadSanitizer", "FATAL: ThreadSanitizer", "ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "runtime error:")
 
 
 def find_cc(given):
@@ -38,27 +42,35 @@ def find_cc(given):
     sys.exit("sanitize.py: no C compiler found")
 
 
-def build_runtime(cc, work):
+def build_runtime(cc, work, flags):
     objects = []
-    for source in ("sverd_rt.c", "sverd_io.c"):
+    for source in ("sverd_rt.c", "sverd_io.c", "sverd_thread.c"):
         obj = os.path.join(work, source[:-2] + ".o")
-        subprocess.run([cc, "-std=c11", "-D_GNU_SOURCE", *FLAGS, "-c",
+        subprocess.run([cc, "-std=c11", "-D_GNU_SOURCE", *flags, "-c",
                         os.path.join(ROOT, "runtime", source), "-o", obj], check=True)
         objects.append(obj)
     return objects
 
 
-def run_one(sverdc, cc, runtime, program, work, index, include):
+def run_one(sverdc, cc, runtime, program, work, index, include, threads):
     name = os.path.splitext(os.path.basename(program))[0]
     here = os.path.join(work, "%d-%s" % (index, name))
     os.makedirs(here)
     obj = os.path.join(here, "t.o")
     exe = os.path.join(here, "t")
     dirs = [flag for d in include for flag in ("-I", d)]
-    r = subprocess.run([sverdc, "-O0", *dirs, "-c", program, "-o", obj], capture_output=True, text=True)
+    flags = THREAD_FLAGS if threads else FLAGS
+    if threads:
+        # The pass of the sanitizer takes the functions that ask for it.
+        obj = os.path.join(here, "t.ll")
+        r = subprocess.run([sverdc, "-O0", *dirs, "--emit-llvm", program], capture_output=True, text=True)
+        with open(obj, "w") as out:
+            out.write(re.sub(r"^(define [^{]*?)( !dbg ![0-9]+)? \{$", r"\1 sanitize_thread\2 {", r.stdout, flags=re.M))
+    else:
+        r = subprocess.run([sverdc, "-O0", *dirs, "-c", program, "-o", obj], capture_output=True, text=True)
     if r.returncode != 0:
         return program, "does not compile", r.stderr
-    r = subprocess.run([cc, *FLAGS, obj, *runtime, "-lm", "-o", exe], capture_output=True, text=True)
+    r = subprocess.run([cc, *flags, obj, *runtime, "-lm", "-o", exe], capture_output=True, text=True)
     if r.returncode != 0:
         return program, "does not link", r.stderr
     env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:abort_on_error=0",
@@ -82,16 +94,17 @@ def main():
     parser.add_argument("-j", type=int, default=os.cpu_count() or 1)
     parser.add_argument("-I", dest="include", action="append", default=[],
                         help="a directory of modules, passed to sverdc")
+    parser.add_argument("--threads", action="store_true", help="ThreadSanitizer instead")
     parser.add_argument("programs", nargs="*")
     args = parser.parse_args()
     programs = args.programs or sorted(glob.glob(os.path.join(ROOT, "test", "torture", "execute", "*.sverd")))
     cc = find_cc(args.cc)
     failed = 0
     with tempfile.TemporaryDirectory() as work:
-        runtime = build_runtime(cc, work)
+        runtime = build_runtime(cc, work, THREAD_FLAGS if args.threads else FLAGS)
         with concurrent.futures.ThreadPoolExecutor(args.j) as pool:
             jobs = [pool.submit(run_one, os.path.abspath(args.sverdc), cc, runtime, os.path.abspath(p), work, i,
-                                [os.path.abspath(d) for d in args.include])
+                                [os.path.abspath(d) for d in args.include], args.threads)
                     for i, p in enumerate(programs)]
             for job in jobs:
                 program, why, output = job.result()

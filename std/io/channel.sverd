@@ -1,0 +1,97 @@
+// A bounded queue between threads (plan §9, M5c, D103). The language has no
+// thread: those that fill a channel are of the library (`io::ahead`) or of a
+// C library that calls the program back.
+module io::channel;
+
+extern "C" {
+    fn sverd_channel_new(capacity: isize, size: isize) -> *mut void;
+    fn sverd_channel_hold(c: *mut void);
+    fn sverd_channel_leave(c: *mut void) -> i32;
+    fn sverd_channel_free(c: *mut void);
+    fn sverd_channel_close(c: *mut void);
+    fn sverd_channel_reserve(c: *mut void, wait: i32) -> *mut void;
+    fn sverd_channel_commit(c: *mut void);
+    fn sverd_channel_front(c: *mut void, wait: i32) -> *mut void;
+    fn sverd_channel_pop(c: *mut void);
+}
+
+/// A type whose values may go to another thread: every type that holds no
+/// reference and no view, none being a witness of a concept.
+pub concept Sendable<T> { }
+
+/// A queue of at most `capacity` values between threads. Who sends to a full
+/// one waits, so that a source faster than the computation does not fill the
+/// memory. `clone(&c)` is the same queue, for another thread.
+pub struct Channel<T> where T: Sendable { p: *mut void }
+
+/// The same channel, held once more.
+pub fn clone<T>(c: &Channel<T>) -> Channel<T> where T: Sendable {
+    unsafe { sverd_channel_hold(c.p); }
+    return Channel::<T> { p: c.p };
+}
+
+fn drop<T>(c: &mut Channel<T>) where T: Sendable {
+    let mut last: i32 = 0;
+    unsafe { last = sverd_channel_leave(c.p); }
+    if last == 0 { return; }
+    // What nobody received is destroyed.
+    while true {
+        match take(c, 0) {
+            Option::Some(x) => { }
+            Option::None => { break; }
+        }
+    }
+    unsafe { sverd_channel_free(c.p); }
+}
+
+fn take<T>(c: &Channel<T>, wait: i32) -> Option<T> where T: Sendable {
+    unsafe {
+        let slot = sverd_channel_front(c.p, wait);
+        if slot as usize == 0 { return Option::None; }
+        let x = (slot as *mut T).read();
+        sverd_channel_pop(c.p);
+        return Option::Some(x);
+    }
+}
+
+fn put<T>(c: &Channel<T>, x: T, wait: i32) -> bool where T: Sendable {
+    unsafe {
+        let slot = sverd_channel_reserve(c.p, wait);
+        if slot as usize == 0 { return false; }
+        (slot as *mut T).write(x);
+        sverd_channel_commit(c.p);
+    }
+    return true;
+}
+
+impl<T> Channel<T> where T: Sendable {
+    /// An empty channel.
+    /// - `capacity`: How many values it holds before a sender waits; at
+    ///   least 1.
+    pub fn new(capacity: isize) -> Channel<T> {
+        unsafe {
+            let p = sverd_channel_new(capacity, sizeof(T));
+            if p as usize == 0 { panic("no memory left for a channel"); }
+            return Channel::<T> { p: p };
+        }
+    }
+    /// Sends `x`, after waiting while the channel is full: whether it was
+    /// taken; false, and `x` is destroyed, when the channel is closed.
+    /// - `x`: The value, which goes to the thread that receives.
+    pub fn send(c: &Channel<T>, x: T) -> bool { return put(c, x, 1); }
+    /// Sends `x` unless the channel is full or closed: whether it was taken.
+    /// It never waits, as a function called back in a hurry must not.
+    /// - `x`: The value, destroyed when there is no room.
+    pub fn try_send(c: &Channel<T>, x: T) -> bool { return put(c, x, 0); }
+    /// The oldest value, after waiting while there is none; `None` once the
+    /// channel is closed and empty.
+    pub fn receive(c: &Channel<T>) -> Option<T> { return take(c, 1); }
+    /// The oldest value if there is one now.
+    pub fn try_receive(c: &Channel<T>) -> Option<T> { return take(c, 0); }
+    /// Nothing more is sent; what the channel holds can still be received.
+    pub fn close(c: &Channel<T>) { unsafe { sverd_channel_close(c.p); } }
+}
+
+/// The oldest value: `for x in &mut c { ... }` receives until the channel is
+/// closed and empty.
+pub fn next<T>(c: &mut Channel<T>) -> Option<T> where T: Sendable { return take(c, 1); }
