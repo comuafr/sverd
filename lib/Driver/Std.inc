@@ -755,7 +755,9 @@ extern "C" {
 /// What went wrong in an operation of the library `io` (D85).
 pub enum IoErrorKind {
     NotFound, PermissionDenied, AlreadyExists, InvalidInput, InvalidPath,
-    IsDirectory, NotDirectory, NotEmpty, UnexpectedEof, InvalidData, Other
+    IsDirectory, NotDirectory, NotEmpty, UnexpectedEof, InvalidData,
+    TimedOut, ConnectionRefused, ConnectionLost, Unreachable, Cancelled,
+    Other
 }
 /// The error of an operation of `io`: its kind, and the code of the
 /// system when it comes from it, else 0.
@@ -768,7 +770,7 @@ impl IoError {
     /// The error that the system numbers `code`.
     /// - `code`: The number of the error, positive (`errno`).
     fn from_os(code: i32) -> IoError {
-        let mut k: i32 = 10;
+        let mut k: i32 = 15;
         unsafe { k = sverd_io_error_kind(code); }
         let mut kind = IoErrorKind::Other;
         if k == 0 { kind = IoErrorKind::NotFound; }
@@ -779,6 +781,11 @@ impl IoError {
         else if k == 5 { kind = IoErrorKind::IsDirectory; }
         else if k == 6 { kind = IoErrorKind::NotDirectory; }
         else if k == 7 { kind = IoErrorKind::NotEmpty; }
+        else if k == 10 { kind = IoErrorKind::TimedOut; }
+        else if k == 11 { kind = IoErrorKind::ConnectionRefused; }
+        else if k == 12 { kind = IoErrorKind::ConnectionLost; }
+        else if k == 13 { kind = IoErrorKind::Unreachable; }
+        else if k == 14 { kind = IoErrorKind::Cancelled; }
         // A code above those of the system is one of the library.
         return IoError { kind: kind, code: code > 100000i32 ? 0i32 : code };
     }
@@ -797,6 +804,11 @@ fn message(kind: IoErrorKind) -> str {
         IoErrorKind::NotEmpty => { return "the directory is not empty"; }
         IoErrorKind::UnexpectedEof => { return "unexpected end of file"; }
         IoErrorKind::InvalidData => { return "invalid data"; }
+        IoErrorKind::TimedOut => { return "it took too long"; }
+        IoErrorKind::ConnectionRefused => { return "connection refused"; }
+        IoErrorKind::ConnectionLost => { return "the other side closed the connection"; }
+        IoErrorKind::Unreachable => { return "the host cannot be reached"; }
+        IoErrorKind::Cancelled => { return "cancelled"; }
         IoErrorKind::Other => { return "input or output error"; }
     }
 }

@@ -55,7 +55,7 @@ typedef struct stat sv_stat_t;
 #endif
 
 /* Codes of errors that the system does not have. */
-enum { SV_EBADPATH = 100001, SV_EBADFLAGS = 100002 };
+enum { SV_EBADPATH = 100001, SV_EBADFLAGS = 100002, SV_EHOST = 100003 };
 
 /* The kinds of `IoErrorKind`, in the order of the prelude. */
 enum {
@@ -69,6 +69,11 @@ enum {
   K_NOT_EMPTY,
   K_UNEXPECTED_EOF,
   K_INVALID_DATA,
+  K_TIMED_OUT,
+  K_CONNECTION_REFUSED,
+  K_CONNECTION_LOST,
+  K_UNREACHABLE,
+  K_CANCELLED,
   K_OTHER
 };
 
@@ -97,6 +102,21 @@ int32_t sverd_io_error_kind(int32_t code) {
     return K_NOT_DIRECTORY;
   case ENOTEMPTY:
     return K_NOT_EMPTY;
+  case ETIMEDOUT:
+    return K_TIMED_OUT;
+  case ECONNREFUSED:
+    return K_CONNECTION_REFUSED;
+  case ECONNRESET:
+  case ECONNABORTED:
+  case EPIPE:
+    return K_CONNECTION_LOST;
+  case ENETUNREACH:
+  case EHOSTUNREACH:
+  case EADDRNOTAVAIL:
+  case SV_EHOST:
+    return K_UNREACHABLE;
+  case ECANCELED:
+    return K_CANCELLED;
   default:
     return K_OTHER;
   }
@@ -107,6 +127,7 @@ int32_t sverd_io_error_kind(int32_t code) {
 int64_t sverd_io_error_text(int32_t code, char *buf, int64_t cap) {
   const char *text = code == SV_EBADPATH    ? "the path holds a zero byte"
                      : code == SV_EBADFLAGS ? "invalid flags"
+                     : code == SV_EHOST ? "unknown host"
                                             : strerror(code);
   int64_t n = (int64_t)strlen(text);
   if (n > cap)

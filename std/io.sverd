@@ -23,35 +23,84 @@ fn done() -> Result<Unit, IoError> { return Result::Ok(Unit { }); }
 fn failed(code: i32) -> Result<Unit, IoError> { return Result::Err(IoError::from_os(code)); }
 
 //===--------------------------------------------------------------------===//
+// Sources and sinks
+//===--------------------------------------------------------------------===//
+
+/// Where bytes come from: a file, a connection, the output of a command, or
+/// a type of the program.
+pub concept Source<S> {
+    /// Waits until there is something to give: how many bytes were put in
+    /// `buf`, 0 when there will be no more.
+    /// - `s`: The source.
+    /// - `buf`: Where the bytes go; its length is the most that is read.
+    fn read([[replaces]] s: &mut S, buf: View<mut u8, 1>) -> Result<isize, IoError>;
+}
+/// Where bytes go: a file, a connection, the input of a command, or a type
+/// of the program.
+pub concept Sink<K> {
+    /// Writes every byte of `bytes`.
+    /// - `k`: The sink.
+    /// - `bytes`: What to write.
+    fn write_all([[replaces]] k: &mut K, bytes: View<u8, 1>) -> Result<Unit, IoError>;
+    /// There will be no more to write: whether something failed until then.
+    /// - `k`: The sink.
+    fn finish([[replaces]] k: &mut K) -> Result<Unit, IoError>;
+}
+
+impl Source<Fd> for Fd {
+    fn read(s: &mut Fd, buf: View<mut u8, 1>) -> Result<isize, IoError> { return raw::read(s, buf); }
+}
+impl Sink<Fd> for Fd {
+    fn write_all(k: &mut Fd, bytes: View<u8, 1>) -> Result<Unit, IoError> { return raw::write_all(k, bytes); }
+    fn finish(k: &mut Fd) -> Result<Unit, IoError> { return raw::close_now(k); }
+}
+
+/// Bytes of the memory, read as a file is.
+pub struct Memory { bytes: List<u8>, pos: isize }
+/// A source that gives `bytes`.
+/// - `bytes`: What will be read, which the source takes.
+pub fn memory(bytes: List<u8>) -> Memory { return Memory { bytes: bytes, pos: 0 }; }
+/// Reads at most `buf.len()` bytes: how many, 0 at the end.
+/// - `buf`: Where the bytes go; its length is the most that is read.
+pub fn read(m: &mut Memory, buf: View<mut u8, 1>) -> Result<isize, IoError> {
+    let left = m.bytes.len() - m.pos;
+    let n = buf.len() < left ? buf.len() : left;
+    let from = m.bytes.view();
+    for i in 0..n { buf[i] = from[m.pos + i]; }
+    m.pos = m.pos + n;
+    return Result::Ok(n);
+}
+
+//===--------------------------------------------------------------------===//
 // Reader
 //===--------------------------------------------------------------------===//
 
-/// A file read through a buffer.
-pub struct Reader { f: Fd, buf: Array<u8, 1>, pos: isize, end: isize }
+/// A source read through a buffer: `Reader<Fd>` for a file.
+pub struct Reader<S> where S: Source { s: S, buf: Array<u8, 1>, pos: isize, end: isize }
 
-/// The file of `f`, read through a buffer.
-/// - `f`: The file, which the reader takes.
-pub fn reader(f: Fd) -> Reader {
-    return Reader { f: f, buf: Array::<u8, 1>::new(BUFFER), pos: 0, end: 0 };
+/// The source `s`, read through a buffer.
+/// - `s`: The source, an `Fd` for a file, which the reader takes.
+pub fn reader<S>(s: S) -> Reader<S> where S: Source {
+    return Reader { s: s, buf: Array::<u8, 1>::new(BUFFER), pos: 0, end: 0 };
 }
 /// The standard input, read through a buffer.
-pub fn stdin_reader() -> Reader { return reader(raw::stdin()); }
+pub fn stdin_reader() -> Reader<Fd> { return reader(raw::stdin()); }
 
 /// Whether the buffer has bytes, after reading some when it had none:
-/// false at the end of the file.
-fn fill(r: &mut Reader) -> Result<bool, IoError> {
+/// false at the end of the source.
+fn fill<S>([[replaces]] r: &mut Reader<S>) -> Result<bool, IoError> where S: Source {
     if r.pos < r.end { return Result::Ok(true); }
-    let n = try raw::read(&r.f, r.buf.view_mut());
+    let n = try read(&mut r.s, r.buf.view_mut());
     r.pos = 0;
     r.end = n;
     return Result::Ok(n > 0);
 }
 
-/// Reads at most `buf.len()` bytes: how many, 0 at the end of the file.
+/// Reads at most `buf.len()` bytes: how many, 0 at the end of the source.
 /// - `buf`: Where the bytes go; its length is the most that is read.
-pub fn read(r: &mut Reader, buf: View<mut u8, 1>) -> Result<isize, IoError> {
+pub fn read<S>([[replaces]] r: &mut Reader<S>, buf: View<mut u8, 1>) -> Result<isize, IoError> where S: Source {
     if buf.len() == 0 { return Result::Ok(0); }
-    if r.pos == r.end && buf.len() >= BUFFER { return raw::read(&r.f, buf); }
+    if r.pos == r.end && buf.len() >= BUFFER { return read(&mut r.s, buf); }
     let any = try fill(r);
     if !any { return Result::Ok(0); }
     let n = buf.len() < r.end - r.pos ? buf.len() : r.end - r.pos;
@@ -60,9 +109,9 @@ pub fn read(r: &mut Reader, buf: View<mut u8, 1>) -> Result<isize, IoError> {
     return Result::Ok(n);
 }
 
-/// Fills `buf`; the end of the file before that is an error.
+/// Fills `buf`; the end of the source before that is an error.
 /// - `buf`: Where the bytes go; its length is how many are read.
-pub fn read_exact(r: &mut Reader, buf: View<mut u8, 1>) -> Result<Unit, IoError> {
+pub fn read_exact<S>([[replaces]] r: &mut Reader<S>, buf: View<mut u8, 1>) -> Result<Unit, IoError> where S: Source {
     let mut have = 0;
     while have < buf.len() {
         let n = try read(r, buf[have..buf.len()]);
@@ -74,7 +123,7 @@ pub fn read_exact(r: &mut Reader, buf: View<mut u8, 1>) -> Result<Unit, IoError>
 
 /// What is left of the file, added to `out`: how many bytes.
 /// - `out`: The list the bytes are added to.
-pub fn read_to_end(r: &mut Reader, [[replaces]] out: &mut List<u8>) -> Result<isize, IoError> {
+pub fn read_to_end<S>([[replaces]] r: &mut Reader<S>, [[replaces]] out: &mut List<u8>) -> Result<isize, IoError> where S: Source {
     let mut total = 0;
     while true {
         let any = try fill(r);
@@ -88,7 +137,7 @@ pub fn read_to_end(r: &mut Reader, [[replaces]] out: &mut List<u8>) -> Result<is
 
 /// The next line, without its end (`\n` or `\r\n`); `None` at the end of
 /// the file. A line that is not UTF-8 is an error, `InvalidData`.
-pub fn read_line(r: &mut Reader) -> Result<Option<String>, IoError> {
+pub fn read_line<S>([[replaces]] r: &mut Reader<S>) -> Result<Option<String>, IoError> where S: Source {
     let mut bytes = List::<u8>::new();
     let mut any = false;
     while true {
@@ -116,12 +165,12 @@ pub fn read_line(r: &mut Reader) -> Result<Option<String>, IoError> {
 
 /// The lines of a file one after another: `for line in lines(r)`. Each is
 /// a `Result`, since reading may fail; after an error there is no more.
-pub struct ReadLines { r: Reader, stopped: bool }
+pub struct ReadLines<S> where S: Source { r: Reader<S>, stopped: bool }
 /// The lines that are left, one after another:
 /// `for line in lines(r) { let s = try line; ... }`.
-pub fn lines(r: Reader) -> ReadLines { return ReadLines { r: r, stopped: false }; }
+pub fn lines<S>(r: Reader<S>) -> ReadLines<S> where S: Source { return ReadLines { r: r, stopped: false }; }
 /// The next line, or why it could not be read; `None` at the end.
-pub fn next(it: &mut ReadLines) -> Option<Result<String, IoError>> {
+pub fn next<S>([[replaces]] it: &mut ReadLines<S>) -> Option<Result<String, IoError>> where S: Source {
     if it.stopped { return Option::None; }
     match read_line(&mut it.r) {
         Result::Ok(line) => {
@@ -141,62 +190,68 @@ pub fn next(it: &mut ReadLines) -> Option<Result<String, IoError>> {
 // Writer
 //===--------------------------------------------------------------------===//
 
-/// A file written through a buffer. What the buffer holds is written when
-/// it is full, by `flush`, by `close`, and when the value is destroyed;
-/// only `flush` and `close` say whether that failed.
-pub struct Writer { f: Fd, buf: List<u8> }
+/// A sink written through a buffer: `Writer<Fd>` for a file. What the buffer
+/// holds is written when it is full, by `flush`, by `close`, and when the
+/// value is destroyed; only `flush` and `close` say whether that failed.
+pub struct Writer<K> where K: Sink { k: K, buf: Array<u8, 1>, len: isize, open: bool }
 
-fn drop(w: &mut Writer) {
-    match raw::write_all(&w.f, w.buf.view()) {
+fn drop<K>(w: &mut Writer<K>) where K: Sink {
+    if !w.open || w.len == 0 { return; }
+    match write_all(&mut w.k, w.buf[0..w.len]) {
         Result::Ok(u) => { }
         Result::Err(e) => { }
     }
 }
 
-/// The file of `f`, written through a buffer.
-/// - `f`: The file, which the writer takes.
-pub fn writer(f: Fd) -> Writer { return Writer { f: f, buf: List::<u8>::with_capacity(BUFFER) }; }
+/// The sink `k`, written through a buffer.
+/// - `k`: The sink, an `Fd` for a file, which the writer takes.
+pub fn writer<K>(k: K) -> Writer<K> where K: Sink {
+    return Writer { k: k, buf: Array::<u8, 1>::new(BUFFER), len: 0, open: true };
+}
 /// The standard output and the standard error, written through a buffer.
-pub fn stdout_writer() -> Writer { return writer(raw::stdout()); }
+pub fn stdout_writer() -> Writer<Fd> { return writer(raw::stdout()); }
 /// The standard error, written through a buffer.
-pub fn stderr_writer() -> Writer { return writer(raw::stderr()); }
+pub fn stderr_writer() -> Writer<Fd> { return writer(raw::stderr()); }
 
-/// What is in the buffer written to the file.
-pub fn flush([[replaces]] w: &mut Writer) -> Result<Unit, IoError> {
-    let r = raw::write_all(&w.f, w.buf.view());
+/// What is in the buffer written to the sink.
+pub fn flush<K>([[replaces]] w: &mut Writer<K>) -> Result<Unit, IoError> where K: Sink {
     // Written or lost: the bytes are not given to the system twice.
-    w.buf.clear();
-    return r;
+    let n = w.len;
+    w.len = 0;
+    if n == 0 { return done(); }
+    return write_all(&mut w.k, w.buf[0..n]);
 }
 
 /// Writes all of `bytes`.
 /// - `bytes`: What to write.
-pub fn write([[replaces]] w: &mut Writer, bytes: View<u8, 1>) -> Result<Unit, IoError> {
-    if w.buf.len() + bytes.len() > BUFFER { try flush(w); }
-    if bytes.len() >= BUFFER { return raw::write_all(&w.f, bytes); }
-    w.buf.extend(bytes);
+pub fn write<K>([[replaces]] w: &mut Writer<K>, bytes: View<u8, 1>) -> Result<Unit, IoError> where K: Sink {
+    if w.len + bytes.len() > BUFFER { try flush(w); }
+    if bytes.len() >= BUFFER { return write_all(&mut w.k, bytes); }
+    w.buf[w.len..w.len + bytes.len()] = bytes;
+    w.len += bytes.len();
     return done();
 }
 /// The text of `s` written.
 /// - `s`: The text to write.
-pub fn write_str([[replaces]] w: &mut Writer, s: str) -> Result<Unit, IoError> { return write(w, s.bytes()); }
-pub fn write_str([[replaces]] w: &mut Writer, s: &String) -> Result<Unit, IoError> { return write(w, s.bytes()); }
-pub fn write_str([[replaces]] w: &mut Writer, s: String) -> Result<Unit, IoError> { return write(w, s.bytes()); }
+pub fn write_str<K>([[replaces]] w: &mut Writer<K>, s: str) -> Result<Unit, IoError> where K: Sink { return write(w, s.bytes()); }
+pub fn write_str<K>([[replaces]] w: &mut Writer<K>, s: &String) -> Result<Unit, IoError> where K: Sink { return write(w, s.bytes()); }
+pub fn write_str<K>([[replaces]] w: &mut Writer<K>, s: String) -> Result<Unit, IoError> where K: Sink { return write(w, s.bytes()); }
 /// `s`, then the end of the line.
 /// - `s`: The text to write, without the end of the line.
-pub fn write_line([[replaces]] w: &mut Writer, s: str) -> Result<Unit, IoError> {
+pub fn write_line<K>([[replaces]] w: &mut Writer<K>, s: str) -> Result<Unit, IoError> where K: Sink {
     try write(w, s.bytes());
     return write(w, "\n".bytes());
 }
-pub fn write_line([[replaces]] w: &mut Writer, s: &String) -> Result<Unit, IoError> { return write_line(w, s.as_str()); }
-pub fn write_line([[replaces]] w: &mut Writer, s: String) -> Result<Unit, IoError> { return write_line(w, s.as_str()); }
+pub fn write_line<K>([[replaces]] w: &mut Writer<K>, s: &String) -> Result<Unit, IoError> where K: Sink { return write_line(w, s.as_str()); }
+pub fn write_line<K>([[replaces]] w: &mut Writer<K>, s: String) -> Result<Unit, IoError> where K: Sink { return write_line(w, s.as_str()); }
 
-/// Writes what the buffer holds, closes the file, and says whether either
+/// Writes what the buffer holds, closes the sink, and says whether either
 /// failed.
-pub fn close(w: Writer) -> Result<Unit, IoError> {
+pub fn close<K>(w: Writer<K>) -> Result<Unit, IoError> where K: Sink {
     let mut x = w;
     let written = flush(&mut x);
-    let closed = raw::close_now(&mut x.f);
+    let closed = finish(&mut x.k);
+    x.open = false;
     try written;
     return closed;
 }
@@ -220,17 +275,17 @@ pub struct File { }
 impl File {
     /// The file opened to be read.
     /// - `path`: The path of the file.
-    pub fn open(path: str) -> Result<Reader, IoError> {
+    pub fn open(path: str) -> Result<Reader<Fd>, IoError> {
         return Result::Ok(reader(try raw::open(path, raw::READ)));
     }
     /// The file made, or emptied when it exists, to be written.
     /// - `path`: The path of the file.
-    pub fn create(path: str) -> Result<Writer, IoError> {
+    pub fn create(path: str) -> Result<Writer<Fd>, IoError> {
         return Result::Ok(writer(try raw::open(path, raw::WRITE | raw::CREATE | raw::TRUNCATE)));
     }
     /// The file made when it does not exist, to be written at its end.
     /// - `path`: The path of the file.
-    pub fn append(path: str) -> Result<Writer, IoError> {
+    pub fn append(path: str) -> Result<Writer<Fd>, IoError> {
         return Result::Ok(writer(try raw::open(path, raw::WRITE | raw::CREATE | raw::APPEND)));
     }
 
@@ -268,7 +323,7 @@ impl File {
     /// The lines of the file, read as the loop asks for them:
     /// `for line in try File::read_lines(path) { let s = try line; ... }`.
     /// - `path`: The path of the file.
-    pub fn read_lines(path: str) -> Result<ReadLines, IoError> {
+    pub fn read_lines(path: str) -> Result<ReadLines<Fd>, IoError> {
         return Result::Ok(lines(try File::open(path)));
     }
 
@@ -298,13 +353,13 @@ impl File {
     // The same with a path that is a `String`, which they consume: the
     // result of `Path::join` or of an interpolated string is given as it
     // is, a temporary having no `as_str` (plan §3.8, D62).
-    pub fn open(path: String) -> Result<Reader, IoError> { return File::open(path.as_str()); }
-    pub fn create(path: String) -> Result<Writer, IoError> { return File::create(path.as_str()); }
-    pub fn append(path: String) -> Result<Writer, IoError> { return File::append(path.as_str()); }
+    pub fn open(path: String) -> Result<Reader<Fd>, IoError> { return File::open(path.as_str()); }
+    pub fn create(path: String) -> Result<Writer<Fd>, IoError> { return File::create(path.as_str()); }
+    pub fn append(path: String) -> Result<Writer<Fd>, IoError> { return File::append(path.as_str()); }
     pub fn read_all_bytes(path: String) -> Result<List<u8>, IoError> { return File::read_all_bytes(path.as_str()); }
     pub fn read_all_text(path: String) -> Result<String, IoError> { return File::read_all_text(path.as_str()); }
     pub fn read_all_lines(path: String) -> Result<List<String>, IoError> { return File::read_all_lines(path.as_str()); }
-    pub fn read_lines(path: String) -> Result<ReadLines, IoError> { return File::read_lines(path.as_str()); }
+    pub fn read_lines(path: String) -> Result<ReadLines<Fd>, IoError> { return File::read_lines(path.as_str()); }
     pub fn write_all_bytes(path: String, bytes: View<u8, 1>) -> Result<Unit, IoError> { return File::write_all_bytes(path.as_str(), bytes); }
     pub fn write_all_text(path: String, text: str) -> Result<Unit, IoError> { return File::write_all_text(path.as_str(), text); }
     pub fn write_all_text(path: str, text: String) -> Result<Unit, IoError> { return File::write_all_text(path, text.as_str()); }
@@ -535,7 +590,7 @@ fn bytes_of_mut<T, R: isize>(a: View<mut T, R>) -> View<mut u8, 1> where T: Plai
 /// The elements of `a` as they are in memory: the bytes of the machine,
 /// the first index fastest.
 /// - `a`: The elements.
-pub fn write_array<T, R: isize>([[replaces]] w: &mut Writer, a: View<T, R>) -> Result<Unit, IoError> where T: Plain {
+pub fn write_array<T, R: isize, K>([[replaces]] w: &mut Writer<K>, a: View<T, R>) -> Result<Unit, IoError> where T: Plain, K: Sink {
     if is_contiguous(a) { return write(w, bytes_of(a)); }
     let mut whole = Array::<T, R>::like(a);
     whole = a;
@@ -544,7 +599,7 @@ pub fn write_array<T, R: isize>([[replaces]] w: &mut Writer, a: View<T, R>) -> R
 /// Fills `a` with elements written by `write_array`; the end of the file
 /// before that is an error.
 /// - `a`: Where the elements go; its extents say how many are read.
-pub fn read_array<T, R: isize>(r: &mut Reader, a: View<mut T, R>) -> Result<Unit, IoError> where T: Plain {
+pub fn read_array<T, R: isize, S>([[replaces]] r: &mut Reader<S>, a: View<mut T, R>) -> Result<Unit, IoError> where T: Plain, S: Source {
     if is_contiguous(a) { return read_exact(r, bytes_of_mut(a)); }
     let mut whole = Array::<T, R>::like(a);
     try read_exact(r, bytes_of_mut(whole.view_mut()));
@@ -606,7 +661,7 @@ fn npy_field(h: str, key: str) -> Result<str, IoError> {
     return Result::Ok(trim_start(slice(h, at + key.len(), h.len())));
 }
 
-fn npy_header(r: &mut Reader) -> Result<NpyHeader, IoError> {
+fn npy_header([[replaces]] r: &mut Reader<Fd>) -> Result<NpyHeader, IoError> {
     let mut head = Array::<u8, 1>::new(10);
     try read_exact(r, head.view_mut());
     if head[0] != 0x93u8 || head[1] != 78u8 || head[2] != 85u8 || head[3] != 77u8 || head[4] != 80u8 || head[5] != 89u8 {

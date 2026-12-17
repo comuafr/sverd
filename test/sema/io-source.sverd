@@ -1,0 +1,16 @@
+// `io::Source` (D103): what is none.
+// RUN: %sverdc --verify %s
+import io;
+
+// A type that borrows satisfies no concept: such a source never outlives
+// what it reads, nor goes to another thread.
+struct Lent { v: View<u8, 1> }
+fn read(s: &mut Lent, buf: View<mut u8, 1>) -> Result<isize, IoError> { return Result::Ok(0); }
+struct None2 { n: isize }
+
+fn f(v: View<u8, 1>) {
+    let a = io::reader(Lent { v: v }); // expected-error {{'Lent' does not satisfy 'S: Source', which 'reader' requires}}
+    let b = io::reader(None2 { n: 1 }); // expected-error {{'None2' does not satisfy 'S: Source', which 'reader' requires}}
+    let c = io::writer(None2 { n: 1 }); // expected-error {{'None2' does not satisfy 'K: Sink', which 'writer' requires}}
+}
+fn main() -> i32 { return 0; }

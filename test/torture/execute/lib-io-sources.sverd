@@ -1,0 +1,91 @@
+// `io::Source` and `io::Sink` (D103): readers and writers over types of the program.
+import io;
+
+/// Gives what `from` has by pieces of `by` bytes, then fails if `broken`.
+struct Pieces { from: io::Memory, by: isize, broken: bool }
+fn read(s: &mut Pieces, buf: View<mut u8, 1>) -> Result<isize, IoError> {
+    let n = buf.len() < s.by ? buf.len() : s.by;
+    let got = try io::read(&mut s.from, buf[0..n]);
+    if got == 0 && s.broken { return Result::Err(IoError::new(IoErrorKind::TimedOut)); }
+    return Result::Ok(got);
+}
+fn pieces(text: str, by: isize, broken: bool) -> Pieces {
+    let mut l = List::<u8>::new();
+    l.extend(text.bytes());
+    return Pieces { from: io::memory(l), by: by, broken: broken };
+}
+
+/// Keeps what it is given, up to `room` bytes; counts its ends.
+struct Box2 { kept: List<u8>, room: isize, ended: isize }
+fn write_all([[replaces]] k: &mut Box2, bytes: View<u8, 1>) -> Result<Unit, IoError> {
+    if k.kept.len() + bytes.len() > k.room { return Result::Err(IoError::new(IoErrorKind::Other)); }
+    k.kept.extend(bytes);
+    return Result::Ok(Unit { });
+}
+fn finish(k: &mut Box2) -> Result<Unit, IoError> {
+    k.ended += 1;
+    if k.kept.len() == 5 { return Result::Err(IoError::new(IoErrorKind::ConnectionLost)); }
+    return Result::Ok(Unit { });
+}
+
+/// The sum of the numbers of the lines, in a generic over the source.
+fn total<S>(s: S) -> Result<f64, IoError> where S: Source {
+    let mut t = 0.0;
+    for line in io::lines(io::reader(s)) {
+        let l = try line;
+        t += try ok_or(f64::parse(l.as_str()), IoError::new(IoErrorKind::InvalidData));
+    }
+    return Result::Ok(t);
+}
+
+fn run() -> Result<Unit, IoError> {
+    // Whatever the size of the pieces, also in the middle of a number.
+    for by in 1..9 {
+        println($"{try total(pieces("12.5\n-3\r\n1e2\n0.25", by, false))}");
+    }
+    match total(pieces("1\n2\n3", 2, true)) {
+        Result::Ok(x) => { println("no error"); }
+        Result::Err(e) => { println($"{e}"); }
+    }
+    match total(pieces("1\nabc\n3", 64, false)) {
+        Result::Ok(x) => { println("no error"); }
+        Result::Err(e) => { println($"{e}"); }
+    }
+    // Elements cut anywhere by the source, through a reader of a reader.
+    let mut raw = List::<u8>::new();
+    for i in 0..1200 { let x = (i % 251) as u8; raw.push(x); }
+    let mut r = io::reader(io::reader(Pieces { from: io::memory(raw), by: 7, broken: false }));
+    let mut a = Array::<u32, 2>::new(20, 15);
+    try io::read_array(&mut r, a.view_mut());
+    println($"{a[0, 0]} {a[19, 14]}");
+    match io::read_array(&mut r, a.view_mut()) {
+        Result::Ok(u) => { println("no error"); }
+        Result::Err(e) => { println($"{e}"); }
+    }
+    // A sink: what the buffer holds arrives in order, larger pieces too.
+    let long = Array::<u8, 1>::new(20000);
+    let mut w = io::writer(Box2 { kept: List::<u8>::new(), room: 20010, ended: 0 });
+    try io::write_str(&mut w, "abc");
+    try io::write(&mut w, long.view());
+    try io::write_str(&mut w, "defghij");
+    try io::close(w);
+    let mut full = io::writer(Box2 { kept: List::<u8>::new(), room: 3, ended: 0 });
+    try io::write_str(&mut full, "four");
+    match io::close(full) {
+        Result::Ok(u) => { println("no error"); }
+        Result::Err(e) => { println($"{e}"); }
+    }
+    let mut late = io::writer(Box2 { kept: List::<u8>::new(), room: 9, ended: 0 });
+    try io::write_str(&mut late, "fives");
+    match io::close(late) {
+        Result::Ok(u) => { println("no error"); }
+        Result::Err(e) => { println($"{e}"); }
+    }
+    return Result::Ok(Unit { });
+}
+fn main() -> i32 {
+    match run() {
+        Result::Ok(u) => { return 0; }
+        Result::Err(e) => { println($"{e}"); return 1; }
+    }
+}
