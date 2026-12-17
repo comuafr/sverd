@@ -1,0 +1,8 @@
+// Functions with a `[[fused]]` parameter, generic or not, for other modules (D100).
+fn square(x: f64) -> f64 { return x * x; }
+pub fn norm([[fused]] v: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for x in v { s += square(x); }
+    return sqrt(s);
+}
+pub fn mean<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Float { return sum(v) / T::float_from(v.len() as f64); }

@@ -1,0 +1,8 @@
+import norms;
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(4);
+    for i in 0..4 { a[i] = i as f64; }
+    if norms::norm(a * 2.0 - a) != sqrt(14.0) { return 1; }
+    if norms::mean(a) != 1.5 || norms::mean(a * a) != 3.5 { return 2; }
+    return 0;
+}

@@ -244,6 +244,9 @@ class Sema {
   Type *resolveCall(CallExpr *E, llvm::StringRef Name,
                     llvm::ArrayRef<FunctionDecl *> Candidates, Type *QualTy,
                     const std::vector<TypeRepr *> &TypeArgs, Type *Hint);
+  Type *resolveAmong(CallExpr *E, llvm::StringRef Name,
+                     llvm::ArrayRef<FunctionDecl *> Candidates, Type *QualTy,
+                     const std::vector<TypeRepr *> &TypeArgs, Type *Hint);
   Type *checkStructLit(StructLitExpr *L, Type *Hint);
   Type *checkVariant(CallExpr *E, PathExpr *Path, Type *Hint);
   EnumDecl *variantEnum(PathExpr *P, EnumDecl *G, unsigned Index, Type *Hint,
@@ -347,7 +350,23 @@ class Sema {
   bool mayMakeArray(const Expr *E);
   bool misplacedArrayExpr(const Expr *E, llvm::StringRef Op, Type *T);
   Type *checkArrayValue(Expr *E, Type *Hint);
-  Type *checkArrayReduce(CallExpr *E, llvm::StringRef Name);
+  /// An argument of a `[[fused]]` parameter (D100) while the function is
+  /// chosen: it has then the type of a view of its elements.
+  struct FusedArg {
+    size_t Index;
+    Expr *Root;
+    Type *Elem, *Rank;
+    std::vector<std::pair<Expr *, Type *>> Types; // given back after
+  };
+  bool fusedArgs(CallExpr *E, llvm::StringRef Name,
+                 std::vector<FunctionDecl *> &Candidates,
+                 std::vector<FusedArg> &Out);
+  void finishFused(CallExpr *E, llvm::ArrayRef<FusedArg> Args);
+  void checkFusedDecl(FunctionDecl *F);
+  /// The name about to be checked, where that of a `[[fused]]` parameter
+  /// may be.
+  const Expr *FusedRead = nullptr;
+  bool isNumberParam(Type *T);
   /// The `?:` whose condition check() has just checked, to see whether
   /// it has an array: checkImpl does not check it again.
   const TernaryExpr *CondDone = nullptr;

@@ -5,11 +5,11 @@ struct C { re: f64 }
 fn operator+(a: C, b: C) -> C { return C { re: a.re + b.re }; }
 fn g<T, R: isize>(v: View<T, R>) -> T where T: Numeric { return sum(v); }
 fn f(a: View<f64, 1>, m: View<bool, 1>, c: View<C, 1>) -> f64 {
-  let x = sum(m); // expected-error {{'sum' expects an expression on arrays that gives a number for each element, found 'bool'}}
-  let y = sum(c); // expected-error {{'sum' of elements of type 'C' needs its 'zero()' and its 'operator+', as the concept 'Numeric' requires}}
-  let z = sum(1.0); // expected-error {{'sum' expects an expression on arrays that gives a number for each element, found 'f64'}}
-  let w = minval(a, a); // expected-error {{'minval' expects one expression on arrays, 2 arguments given}}
+  let x = sum(m); // expected-error {{'bool' does not satisfy 'T: Numeric', which 'sum' requires}}
+  let y = sum(c); // expected-error {{'C' does not satisfy 'T: Numeric', which 'sum' requires}}
+  let z = sum(1.0); // expected-error {{'sum' expects an array, a view or an expression on them, found 'f64'}}
+  let w = minval(a, a); // expected-error {{function 'minval' expects 1 argument, 2 given}}
   let v: i32 = sum(a); // expected-error {{expected 'i32', found 'f64'}}
-  return product(a < a); // expected-error {{'product' expects an expression on arrays that gives a number for each element, found 'bool'}}
+  return product(a < a); // expected-error {{'bool' does not satisfy 'T: Numeric', which 'product' requires}}
 }
 fn main() -> i32 { return 0; }

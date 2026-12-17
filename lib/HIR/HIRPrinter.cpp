@@ -285,6 +285,9 @@ public:
     case hir::Expr::EK_FnAddr:
       OS << "fn " << cast<FnAddrExpr>(E)->Fn->Symbol;
       break;
+    case hir::Expr::EK_FusedCall:
+      OS << "fused " << cast<FusedCallExpr>(E)->Callee->Name;
+      break;
     case hir::Expr::EK_BlockValue:
       OS << "do ";
       block(cast<BlockValueExpr>(E)->Body, 4);

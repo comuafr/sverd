@@ -191,6 +191,8 @@ class Analysis {
       values(cast<CallValueExpr>(E)->Args);
       I->Fx.Unknown = true;
       return;
+    case Expr::EK_FusedCall:
+      return; // made in place by the monomorphisation
     case Expr::EK_BlockValue:
       stmt(cast<BlockValueExpr>(E)->Body);
       return value(cast<BlockValueExpr>(E)->Value);

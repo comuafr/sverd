@@ -73,6 +73,7 @@ public:
     EK_FnAddr,
     EK_Select,
     EK_BlockValue,
+    EK_FusedCall,
     EK_ArrayLit,
     EK_ArrayRepeat,
     EK_StructLit,
@@ -633,6 +634,36 @@ public:
   BlockValueExpr(BlockStmt *Body, Expr *Value, SourceLoc Loc)
       : Expr(EK_BlockValue, Value->Ty, Loc), Body(Body), Value(Value) {}
   static bool classof(const Expr *E) { return E->getKind() == EK_BlockValue; }
+};
+
+/// The call of a function with `[[fused]]` parameters (D100), made in place
+/// by the monomorphisation: no other pass meets it.
+class FusedCallExpr : public Expr {
+public:
+  /// An argument that is an expression on arrays.
+  struct Arg {
+    /// The other arguments: their value; the fields below are then unused.
+    Expr *Plain = nullptr;
+    /// Evaluates the operands, once.
+    std::vector<Stmt *> Setup;
+    /// The operand whose extents are those of the expression, a view.
+    Local *Shape = nullptr;
+    /// The element at Index: the statements of Pre, then Value. In a
+    /// generic over the rank, the last index stands for all.
+    std::vector<Local *> Index;
+    std::vector<Stmt *> Pre;
+    Expr *Value = nullptr;
+    /// The variables Pre and Value declare.
+    std::vector<Local *> Own;
+  };
+  Function *Callee;
+  std::vector<Type *> TypeArgs;
+  std::vector<Arg> Args;
+  FusedCallExpr(Function *Callee, std::vector<Type *> TypeArgs, Type *Ty,
+                SourceLoc Loc)
+      : Expr(EK_FusedCall, Ty, Loc), Callee(Callee),
+        TypeArgs(std::move(TypeArgs)) {}
+  static bool classof(const Expr *E) { return E->getKind() == EK_FusedCall; }
 };
 
 class LetStmt : public Stmt {

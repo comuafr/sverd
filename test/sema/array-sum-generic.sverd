@@ -4,11 +4,11 @@
 struct P { x: f64 }
 struct Q { x: f64 }
 impl Zero<Q> for Q { fn zero() -> Q { return Q { x: 0.0 }; } }
-fn f<T>(a: View<T, 1>) -> T where T: Copy { return sum(a); } // expected-error {{'sum' of elements of type 'T' needs its 'zero()' and its 'operator+', as the concept 'Numeric' requires}}
-fn g<T>(a: View<T, 1>) -> T where T: Numeric { return product(a); } // expected-error {{'product' of elements of type 'T' needs its 'one()', as the concept 'One' requires, and its 'operator*'}}
+fn f<T>(a: View<T, 1>) -> T where T: Copy { return sum(a); } // expected-error {{'T' does not satisfy 'T: Numeric', which 'sum' requires}} expected-note {{a type parameter satisfies a concept with a constraint such as 'where T: Numeric'}}
+fn g<T>(a: View<T, 1>) -> T where T: Numeric { return product(a); } // expected-error {{'T' does not satisfy 'T: One', which 'product' requires}} expected-note {{a type parameter satisfies a concept with a constraint such as 'where T: One'}}
 fn h(p: View<P, 1>, q: View<Q, 1>) {
-  let a = sum(p); // expected-error {{'sum' of elements of type 'P' needs its 'zero()' and its 'operator+', as the concept 'Numeric' requires}}
-  let b = sum(q); // expected-error {{'sum' of elements of type 'Q' needs its 'zero()' and its 'operator+', as the concept 'Numeric' requires}}
-  let c = minval(p); // expected-error {{'minval' of elements of type 'P' needs its 'operator<', as the concept 'Ordered' requires}}
+  let a = sum(p); // expected-error {{'P' does not satisfy 'T: Numeric', which 'sum' requires}}
+  let b = sum(q); // expected-error {{'Q' does not satisfy 'T: Numeric', which 'sum' requires}}
+  let c = minval(p); // expected-error {{'P' does not satisfy 'T: Ordered', which 'minval' requires}}
 }
 fn main() -> i32 { return 0; }

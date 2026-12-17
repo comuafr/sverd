@@ -255,6 +255,8 @@ Parser::Attributes Parser::parseAttributes() {
         A.MayAlias = true;
       else if (Name.Text == "replaces" && !HasArg)
         A.Replaces = true;
+      else if (Name.Text == "fused" && !HasArg)
+        A.Fused = true;
       else if (Name.Text == "export_name" && HasArg && !Arg.empty())
         A.ExportName = Arg;
       else if (Name.Text == "fx" && HasArg && Interface)
@@ -500,6 +502,8 @@ void Parser::applyAttributes(FunctionDecl *F, const Attributes &Attrs,
     Diags.error(Attrs.Loc, "'may_alias' applies to a parameter");
   if (Attrs.Replaces)
     Diags.error(Attrs.Loc, "'replaces' applies to a parameter");
+  if (Attrs.Fused)
+    Diags.error(Attrs.Loc, "'fused' applies to a parameter");
 }
 
 /// `concept Name<T> requires Other<T> { fn f(x: T) -> T; }` (plan §3.9).
@@ -591,9 +595,10 @@ void Parser::parseConcept(TranslationUnit &TU, bool IsPub) {
     // `[[elemental]] fn act(x: T) -> T;`: required as an elemental
     // function (D74), which the body then calls on arrays.
     Attributes Attrs = parseAttributes();
-    if (Attrs.Any && (Attrs.Inline != InlineKind::Default || Attrs.Cold ||
-                      Attrs.Pure || Attrs.MayAlias || Attrs.Replaces ||
-                      !Attrs.ExportName.empty() || !Attrs.Fx.empty()))
+    if (Attrs.Any &&
+        (Attrs.Inline != InlineKind::Default || Attrs.Cold || Attrs.Pure ||
+         Attrs.MayAlias || Attrs.Replaces || Attrs.Fused ||
+         !Attrs.ExportName.empty() || !Attrs.Fx.empty()))
       Diags.error(Attrs.Loc, "of the attributes, only '[[elemental]]' "
                              "applies to a requirement of a concept");
     // `const fn add(a: T, b: T) -> T;`: required as a `const fn` (D65).
@@ -906,6 +911,7 @@ FunctionDecl *Parser::parseFunctionDecl(bool IsProto) {
     P->IsParam = true;
     P->MayAlias = PA.MayAlias;
     P->Replaces = PA.Replaces;
+    P->Fused = PA.Fused;
     F->Params.push_back(P);
     if (!tryConsume(TK::Comma))
       break;

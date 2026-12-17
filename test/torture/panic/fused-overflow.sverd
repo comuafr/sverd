@@ -1,0 +1,10 @@
+// The panic of a reduction of the library is at its call (D100).
+[[noinline]] fn f(v: View<i32, 1>) -> i32 {
+    return sum(v + v);
+}
+fn main() -> i32 {
+    let mut a = Array::<i32, 1>::new(3);
+    a = 1000000000;
+    return f(a.view());
+}
+// panic: integer overflow

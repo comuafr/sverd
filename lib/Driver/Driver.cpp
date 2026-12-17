@@ -2349,7 +2349,7 @@ bool sverd::completeFile(const CheckRequest &R, size_t Offset,
         return isNameChar(C) || C == ',' || C == ' ';
       })) {
     for (const char *Name : {"inline", "noinline", "cold", "pure", "elemental",
-                             "may_alias", "replaces", "export_name"})
+                             "may_alias", "replaces", "fused", "export_name"})
       Found.push_back({Completion::Keyword,
                        Name,
                        "attribute",

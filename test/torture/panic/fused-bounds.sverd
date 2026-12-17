@@ -1,0 +1,7 @@
+// The elements of a `[[fused]]` parameter are checked against its extents (D100).
+fn at([[fused]] v: View<f64, 1>, i: isize) -> f64 { return v[i]; }
+fn main() -> i32 {
+    let a = Array::<f64, 1>::new(3);
+    return at(a + 1.0, 3) as i32;
+}
+// panic: index out of bounds

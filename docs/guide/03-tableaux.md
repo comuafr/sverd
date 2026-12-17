@@ -140,6 +140,31 @@ fn main() -> i32 {
 - Le membre de droite est calculé comme si tout était lu avant la première écriture.
 - `sum`, `product`, `minval`, `maxval`, `any`, `all` et `count` réduisent un tableau ou une expression à une valeur.
 
+Une fonction ordinaire ne reçoit pas une expression : il faut d'abord un tableau. Avec `[[fused]]` sur son paramètre, elle l'accepte, et chaque élément est calculé là où elle le lit :
+
+```sverd
+fn norm<R: isize>([[fused]] v: View<f64, R>) -> f64 {
+    let mut s = 0.0;
+    reduce(+: s) for x in v { s += x * x; }
+    return sqrt(s);
+}
+
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(4);
+    let mut b = Array::<f64, 1>::new(4);
+    a = 3.0;
+    b = 1.0;
+    println($"{norm(a)} {norm(a - b)}");    // pas de tableau pour a - b
+    return 0;
+}
+```
+
+```text
+6 4
+```
+
+`sum` et les autres sont écrites ainsi dans la bibliothèque. Dans la fonction, un tel paramètre se parcourt, s'indexe et donne ses tailles ; il n'a pas de mémoire, donc ni section ni pointeur. Un seul `return`, à la fin.
+
 **Attention à `a = b`** entre deux tableaux : les éléments sont copiés, et les tailles doivent être les mêmes. Après `a = b`, changer `b` ne change pas `a`.
 
 ## Choisir selon les éléments

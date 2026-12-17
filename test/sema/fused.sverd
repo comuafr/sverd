@@ -1,0 +1,35 @@
+// `[[fused]]` parameters (D100): what is refused.
+// RUN: %sverdc --verify %s
+
+fn total([[fused]] v: View<f64, 1>) -> f64 { let mut s = 0.0; for x in v { s += x; } return s; } // expected-note 2 {{candidate: fn(View<f64, 1>) -> f64}}
+fn plain(v: View<f64, 1>) -> f64 { return v[0]; }
+
+// The parameter has no memory.
+fn a1([[fused]] v: View<f64, 1>) -> f64 { return plain(v); } // expected-error {{'v' is a '[[fused]]' parameter, which has no memory of its own}}
+fn a2([[fused]] v: View<f64, 1>) -> f64 { let w = v; return 0.0; } // expected-error {{'v' is a '[[fused]]' parameter}}
+fn a3([[fused]] v: View<f64, 1>) -> f64 { return v[1..2][0]; } // expected-error {{'v' is a '[[fused]]' parameter}}
+fn a4([[fused]] v: View<f64, 1>) -> isize { return v.stride(0); } // expected-error {{'v' is a '[[fused]]' parameter}}
+
+// Its type, and what the function is.
+fn b1([[fused]] v: View<mut f64, 1>) -> f64 { return 0.0; } // expected-error {{'fused' applies to a parameter 'View<T, R>'}}
+fn b2([[fused]] v: f64) -> f64 { return 0.0; } // expected-error {{'fused' applies to a parameter 'View<T, R>'}}
+fn b3([[fused]] v: View<f64, 1>, n: &mut i32) -> f64 { return 0.0; } // expected-error {{a function with a '[[fused]]' parameter that writes through another is not supported yet}}
+fn b4([[fused]] v: View<f64, 1>) { } // expected-error {{a function with a '[[fused]]' parameter returns a value that is copied; it returns 'void'}}
+const fn b5([[fused]] v: View<f64, 1>) -> f64 { return 0.0; } // expected-error {{a '[[fused]]' parameter of this kind of function is not supported yet}} expected-error {{a parameter of type 'View<f64, 1>' is not supported in a const fn}}
+fn b7([[fused]] v: View<f64, 1>) -> f64 {
+    if v.len() == 0 { return 0.0; } // expected-error {{a function with a '[[fused]]' parameter returns at its end: another 'return' is not supported yet}}
+    return 1.0;
+}
+fn b8([[fused]] v: View<f64, 1>, o: Option<f64>) -> Option<f64> {
+    let x = try o; // expected-error {{'try' in a function with a '[[fused]]' parameter is not supported yet}}
+    return Option::Some(x);
+}
+
+// The argument.
+fn c(a: View<f64, 1>, m: View<f64, 2>) {
+    total(1.0); // expected-error {{'total' expects an array, a view or an expression on them, found 'f64'}}
+    total(a > 1.0); // expected-error {{no overload of 'total' accepts arguments (View<bool, 1>)}}
+    total(m * 2.0); // expected-error {{no overload of 'total' accepts arguments (View<f64, 2>)}}
+    plain(a * 2.0); // expected-error {{an expression on arrays makes a new array, which needs a name}}
+}
+fn main() -> i32 { return 0; }

@@ -9,9 +9,9 @@ fn f(a: View<mut f64, 1>, b: View<f64, 1>, n: View<i32, 1>, c: View<mut C, 1>, m
   a = n > 0 ? a : n; // expected-error {{expected an array or a view of rank 1 of 'f64', like the left-hand side, found 'View<i32, 1>'}}
   a = b ? a : b; // expected-error {{expected 'bool', found 'f64'}}
   c = c < c ? c + c : c;
-  let x = any(a); // expected-error {{'any' expects an expression on arrays that gives a 'bool' for each element, found 'f64'}}
-  let y = any(1.0 < 2.0); // expected-error {{'any' expects an expression on arrays that gives a 'bool' for each element, found 'bool'}}
-  let z = count(a < b, a); // expected-error {{'count' expects one expression on arrays, 2 arguments given}} // expected-error {{an expression on arrays makes a new array, which needs a name: it is the value of a 'let' or of a 'return', or the right-hand side of an assignment to an array}}
+  let x = any(a); // expected-error {{expected 'View<bool, 1>', found 'View<f64, 1>'}}
+  let y = any(1.0 < 2.0); // expected-error {{'any' expects an array, a view or an expression on them, found 'bool'}}
+  let z = count(a < b, a); // expected-error {{function 'count' expects 1 argument, 2 given}}
   let w = all(a < b && m); // expected-error {{expected an array or a view of rank 1, like the operands before it, found 'View<bool, 2>'}}
   while any(a < b) { a = b; }
   let v = b.len() > 0 && all(a < b);

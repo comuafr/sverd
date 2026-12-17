@@ -985,10 +985,8 @@ impl Plain<f64> for f64 { fn npy_descr(x: f64) -> str { return "<f8"; } }
 
 /// The floating-point types, `f32` and `f64`: what `complex<T>` is made
 /// of. A program has no impl of this concept.
-pub concept Float<T> requires Copy<T>, Zero<T>, One<T> {
-    fn operator+(a: T, b: T) -> T;
+pub concept Float<T> requires Numeric<T>, One<T> {
     fn operator-(a: T, b: T) -> T;
-    fn operator*(a: T, b: T) -> T;
     fn operator/(a: T, b: T) -> T;
     fn operator==(a: T, b: T) -> bool;
     fn float_sqrt(x: T) -> T;
@@ -1085,4 +1083,217 @@ impl Format<complex<f32>> for complex<f32> {
 // they are, and are the `complex128` and `complex64` of NumPy.
 impl Plain<complex<f64>> for complex<f64> { fn npy_descr(x: complex<f64>) -> str { return "<c16"; } }
 impl Plain<complex<f32>> for complex<f32> { fn npy_descr(x: complex<f32>) -> str { return "<c8"; } }
+
+/// The numbers of the language, with the first and the last value of each;
+/// the infinities for the floats. `min` and `max` take them. A program has no
+/// impl of this concept.
+pub concept Extremes<T> requires Ordered<T> {
+    fn lowest() -> T;
+    fn highest() -> T;
+}
+impl Extremes<i8> for i8 {
+    [[pure]] fn lowest() -> i8 { return -128; }
+    [[pure]] fn highest() -> i8 { return 127; }
+}
+impl Extremes<i16> for i16 {
+    [[pure]] fn lowest() -> i16 { return -32768; }
+    [[pure]] fn highest() -> i16 { return 32767; }
+}
+impl Extremes<i32> for i32 {
+    [[pure]] fn lowest() -> i32 { return -2147483648; }
+    [[pure]] fn highest() -> i32 { return 2147483647; }
+}
+impl Extremes<i64> for i64 {
+    [[pure]] fn lowest() -> i64 { return -9223372036854775808; }
+    [[pure]] fn highest() -> i64 { return 9223372036854775807; }
+}
+impl Extremes<isize> for isize {
+    [[pure]] fn lowest() -> isize { return -9223372036854775808; }
+    [[pure]] fn highest() -> isize { return 9223372036854775807; }
+}
+impl Extremes<u8> for u8 {
+    [[pure]] fn lowest() -> u8 { return 0; }
+    [[pure]] fn highest() -> u8 { return 255; }
+}
+impl Extremes<u16> for u16 {
+    [[pure]] fn lowest() -> u16 { return 0; }
+    [[pure]] fn highest() -> u16 { return 65535; }
+}
+impl Extremes<u32> for u32 {
+    [[pure]] fn lowest() -> u32 { return 0; }
+    [[pure]] fn highest() -> u32 { return 4294967295; }
+}
+impl Extremes<u64> for u64 {
+    [[pure]] fn lowest() -> u64 { return 0; }
+    [[pure]] fn highest() -> u64 { return 18446744073709551615; }
+}
+impl Extremes<usize> for usize {
+    [[pure]] fn lowest() -> usize { return 0; }
+    [[pure]] fn highest() -> usize { return 18446744073709551615; }
+}
+impl Extremes<f32> for f32 {
+    [[pure]] fn lowest() -> f32 { return -1.0 / 0.0; }
+    [[pure]] fn highest() -> f32 { return 1.0 / 0.0; }
+}
+impl Extremes<f64> for f64 {
+    [[pure]] fn lowest() -> f64 { return -1.0 / 0.0; }
+    [[pure]] fn highest() -> f64 { return 1.0 / 0.0; }
+}
+
+/// A type whose values are added, without the rest of `Numeric`; and one
+/// whose operator takes its operands by reference. The others likewise.
+pub concept Addition<T> { fn operator+(a: T, b: T) -> T; }
+pub concept AdditionRef<T> { fn operator+(a: &T, b: &T) -> T; }
+pub concept Multiplication<T> { fn operator*(a: T, b: T) -> T; }
+pub concept MultiplicationRef<T> { fn operator*(a: &T, b: &T) -> T; }
+pub concept OrderedRef<T> { fn operator<(a: &T, b: &T) -> bool; }
+
+// The reductions of an array, of a view, or of an expression on them, which
+// is computed as the loop goes, without a temporary (`[[fused]]`, D100). Of
+// the forms that accept a type, a call takes the first.
+
+/// The sum of the elements of an array or of an expression on arrays, without
+/// a temporary: `sum(a * b)`. The order is not said; zero when there is no
+/// element.
+/// - `v`: An array, a view, or an expression on them.
+[[pure]] fn sum<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Numeric {
+    let mut s = T::zero();
+    reduce(+: s) for x in v { s += x; }
+    return s;
+}
+/// The sum of the elements of an array or of an expression on arrays, without
+/// a temporary: `sum(a * b)`. The order is not said; zero when there is no
+/// element.
+/// - `v`: An array, a view, or an expression on them.
+[[pure]] fn sum<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Copy, T: Zero, T: Addition {
+    let mut s = T::zero();
+    reduce(+: s) for x in v { s += x; }
+    return s;
+}
+/// The sum of the elements of an array or of an expression on arrays, without
+/// a temporary: `sum(a * b)`. The order is not said; zero when there is no
+/// element.
+/// - `v`: An array, a view, or an expression on them.
+fn sum<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Copy, T: Zero, T: AdditionRef {
+    let mut s = T::zero();
+    reduce(+: s) for x in v { s += x; }
+    return s;
+}
+/// The product of the elements of an array or of an expression on arrays. The
+/// order is not said; one when there is no element.
+/// - `v`: An array, a view, or an expression on them.
+[[pure]] fn product<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Numeric, T: One {
+    let mut p = T::one();
+    reduce(*: p) for x in v { p *= x; }
+    return p;
+}
+/// The product of the elements of an array or of an expression on arrays. The
+/// order is not said; one when there is no element.
+/// - `v`: An array, a view, or an expression on them.
+[[pure]] fn product<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Copy, T: One, T: Multiplication {
+    let mut p = T::one();
+    reduce(*: p) for x in v { p *= x; }
+    return p;
+}
+/// The product of the elements of an array or of an expression on arrays. The
+/// order is not said; one when there is no element.
+/// - `v`: An array, a view, or an expression on them.
+fn product<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Copy, T: One, T: MultiplicationRef {
+    let mut p = T::one();
+    reduce(*: p) for x in v { p *= x; }
+    return p;
+}
+/// The smallest element by the `operator<` of its type, the first of those
+/// that are equal; a panic when there is no element.
+/// - `v`: An array, a view, or an expression on them.
+fn minval<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Ordered {
+    let mut m = Option::<T>::None;
+    for x in v {
+        match m {
+            Option::Some(best) => { if x < best { m = Option::Some(x); } }
+            Option::None => { m = Option::Some(x); }
+        }
+    }
+    if is_none(&m) { panic("'minval' of an array that has no element"); }
+    return unwrap(m);
+}
+/// The greatest element by the `operator<` of its type, the first of those
+/// that are equal; a panic when there is no element.
+/// - `v`: An array, a view, or an expression on them.
+fn maxval<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Ordered {
+    let mut m = Option::<T>::None;
+    for x in v {
+        match m {
+            Option::Some(best) => { if best < x { m = Option::Some(x); } }
+            Option::None => { m = Option::Some(x); }
+        }
+    }
+    if is_none(&m) { panic("'maxval' of an array that has no element"); }
+    return unwrap(m);
+}
+/// The smallest element by the `operator<` of its type, the first of those
+/// that are equal; a panic when there is no element.
+/// - `v`: An array, a view, or an expression on them.
+fn minval<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Copy, T: OrderedRef {
+    let mut m = Option::<T>::None;
+    for x in v {
+        match m {
+            Option::Some(best) => { if x < best { m = Option::Some(x); } }
+            Option::None => { m = Option::Some(x); }
+        }
+    }
+    if is_none(&m) { panic("'minval' of an array that has no element"); }
+    return unwrap(m);
+}
+/// The greatest element by the `operator<` of its type, the first of those
+/// that are equal; a panic when there is no element.
+/// - `v`: An array, a view, or an expression on them.
+fn maxval<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Copy, T: OrderedRef {
+    let mut m = Option::<T>::None;
+    for x in v {
+        match m {
+            Option::Some(best) => { if best < x { m = Option::Some(x); } }
+            Option::None => { m = Option::Some(x); }
+        }
+    }
+    if is_none(&m) { panic("'maxval' of an array that has no element"); }
+    return unwrap(m);
+}
+/// The smallest element of an array or of an expression on arrays. A NaN is
+/// ignored.
+/// - `v`: An array, a view, or an expression on them.
+[[pure]] fn minval<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Extremes {
+    let mut m = T::highest();
+    reduce(min: m) for x in v { m = min(m, x); }
+    return m;
+}
+/// The greatest element of an array or of an expression on arrays:
+/// `maxval(abs(a))`. A NaN is ignored.
+/// - `v`: An array, a view, or an expression on them.
+[[pure]] fn maxval<T, R: isize>([[fused]] v: View<T, R>) -> T where T: Extremes {
+    let mut m = T::lowest();
+    reduce(max: m) for x in v { m = max(m, x); }
+    return m;
+}
+/// Whether an element of a mask is true: `any(a > 1.0)`.
+/// - `v`: A mask: an array of `bool`, or a condition on arrays.
+[[pure]] fn any<R: isize>([[fused]] v: View<bool, R>) -> bool {
+    let mut r = false;
+    for x in v { if x { r = true; } }
+    return r;
+}
+/// Whether every element of a mask is true: `all(a == b)`.
+/// - `v`: A mask: an array of `bool`, or a condition on arrays.
+[[pure]] fn all<R: isize>([[fused]] v: View<bool, R>) -> bool {
+    let mut r = true;
+    for x in v { if !x { r = false; } }
+    return r;
+}
+/// How many elements of a mask are true: `count(a > 1.0)`.
+/// - `v`: A mask: an array of `bool`, or a condition on arrays.
+[[pure]] fn count<R: isize>([[fused]] v: View<bool, R>) -> isize {
+    let mut n: isize = 0;
+    for x in v { n += x ? 1 : 0; }
+    return n;
+}
 )sverd"

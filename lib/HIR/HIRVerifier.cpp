@@ -387,6 +387,9 @@ class Verifier {
       if (E->Ty != cast<FnAddrExpr>(E)->Fn->Ty)
         fail(E->Loc, "function value with a wrong type");
       break;
+    case hir::Expr::EK_FusedCall:
+      fail(E->Loc, "a call with a '[[fused]]' argument was not made in place");
+      break;
     case hir::Expr::EK_BlockValue:
       block(cast<BlockValueExpr>(E)->Body);
       value(cast<BlockValueExpr>(E)->Value);

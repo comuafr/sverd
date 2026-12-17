@@ -46,6 +46,7 @@ class Parser {
     bool Pure = false;
     bool Elemental = false;
     bool MayAlias = false;
+    bool Fused = false;
     bool Replaces = false;
     llvm::StringRef ExportName;
     llvm::StringRef Fx;

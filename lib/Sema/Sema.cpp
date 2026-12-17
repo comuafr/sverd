@@ -1409,6 +1409,8 @@ void Sema::declareFunctions(TranslationUnit &TU) {
                     "pointer, array or view");
     }
 
+    checkFusedDecl(F);
+
     if (F->Name == "main" && !F->IsExternC && !F->ImplOf &&
         (!F->Params.empty() || Ret != Ctx.getBuiltin(BuiltinType::I32)))
       Diags.error(F->Loc, "'main' must be declared as 'fn main() -> i32'");
@@ -1800,7 +1802,8 @@ const ModuleInfo *Sema::homeOf(const Type *T) {
 /// a value, which the library reads from bytes. Only the prelude says
 /// which they are; a program that could would read a `bool` from a file.
 bool Sema::isSealed(const ConceptDecl *C) const {
-  return C->Loc.isPrelude() && (C->Name == "Plain" || C->Name == "Float");
+  return C->Loc.isPrelude() &&
+         (C->Name == "Plain" || C->Name == "Float" || C->Name == "Extremes");
 }
 
 bool Sema::mayWitness(const ModuleInfo *M, const Type *X,
@@ -1838,6 +1841,10 @@ void Sema::prunePrelude(std::vector<FunctionDecl *> &Candidates,
   auto OfLibrary = [](const FunctionDecl *F) {
     return F->Loc.isPrelude() && !F->SlotConcept;
   };
+  if (!llvm::all_of(Candidates, OfLibrary))
+    llvm::erase_if(Candidates, [&](const FunctionDecl *F) {
+      return OfLibrary(F) && F->fuses();
+    });
   if ((!Always && llvm::all_of(Candidates, OfLibrary)) ||
       llvm::none_of(Candidates, OfLibrary))
     return;
@@ -3276,7 +3283,7 @@ bool Sema::tryOrder(Expr *E) {
     // and the like, are values.
     bool Plain =
         (C->Builtin == BuiltinFn::None || C->Builtin == BuiltinFn::Math) &&
-        !C->PerElement;
+        !C->PerElement && C->Fused.empty();
     for (size_t I = 0; I != C->Args.size(); ++I)
       if (!tryOrder(C->Args[I]) &&
           !(Plain &&
@@ -3307,6 +3314,9 @@ bool Sema::tryOrder(Expr *E) {
 Type *Sema::checkTry(TryExpr *T) {
   if (!ParallelFrames.empty())
     Diags.error(T->Loc, "'try' is not allowed in a 'parallel for'");
+  if (CurFn && CurFn->fuses())
+    Diags.error(T->Loc, "'try' in a function with a '[[fused]]' parameter is "
+                        "not supported yet");
   Type *Ty = check(T->Sub, nullptr);
   if (Ty->isError())
     return Ctx.getError();
@@ -3419,6 +3429,9 @@ void Sema::checkStmt(Stmt *S) {
     Type *Ret = refined(CurFn->Ty->getResult());
     if (!ParallelFrames.empty())
       Diags.error(R->Loc, "'return' is not allowed in a 'parallel for'");
+    if (CurFn->fuses() && CurFn->Body && CurFn->Body->Stmts.back() != R)
+      Diags.error(R->Loc, "a function with a '[[fused]]' parameter returns at "
+                          "its end: another 'return' is not supported yet");
     TryScope Tries(*this);
     if (!R->Value) {
       if (!Ret->isVoid() && !Ret->isError())
@@ -3534,6 +3547,7 @@ void Sema::checkStmt(Stmt *S) {
                                                              &ScratchHeld);
         llvm::SaveAndRestore<std::vector<const Expr *>> NoSpill(Spills);
         llvm::SaveAndRestore<bool> NoMark(SawElementwise);
+        FusedRead = ignoreParens(F->Iters[0].Lo);
         T = check(F->Iters[0].Lo, nullptr);
       }
       if (T->isError())
@@ -3953,7 +3967,7 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
           break;
         case ReduceOp::Min:
         case ReduceOp::Max:
-          Fits = T->isNumeric();
+          Fits = T->isNumeric() || isNumberParam(T);
           break;
         case ReduceOp::And:
         case ReduceOp::Or:
@@ -4051,6 +4065,7 @@ void Sema::checkFor(ForStmt *F, size_t IterIndex) {
   if (It.Elements) {
     // The variable is a copy of each element: nothing is written through
     // it.
+    FusedRead = ignoreParens(It.Lo);
     Type *T = check(It.Lo, nullptr);
     auto *D = dyn_cast<DescriptorType>(stripReferences(T));
     Type *Elem = D ? D->getElement() : Ctx.getError();
@@ -4410,109 +4425,116 @@ bool Sema::mayMakeArray(const Expr *E) {
   return Plain(Root);
 }
 
-/// `any(a < 0.0)`, `all(a == b)`, `count(a > t)` (plan §3.6, D72): one
-/// loop over the elements of the arrays of the expression, which makes
-/// no array.
-Type *Sema::checkArrayReduce(CallExpr *E, llvm::StringRef Name) {
-  SawElementwise = true;
-  // `sum`, `product`, `minval`, `maxval` (D73): of numbers, and a number.
-  bool OfNumbers = Name != "any" && Name != "all" && Name != "count";
-  Type *Result = Name == "count" ? Ctx.getISize() : Ctx.getBool();
-  if (E->Args.size() != 1) {
-    Diags.error(E->Loc, "'" + Name + "' expects one expression on arrays, " +
-                            Twine(E->Args.size()) + " arguments given");
-    for (Expr *A : E->Args)
-      check(A, nullptr);
-    return Ctx.getError();
-  }
-  Expr *Arg = E->Args[0];
-  auto Saved = std::move(Elementwise);
-  Elementwise = {};
-  Elementwise.Infer = true;
-  Type *RT = check(Arg, nullptr);
-  auto Mine = std::move(Elementwise);
-  Elementwise = std::move(Saved);
-  for (auto &[Leaf, ArrayTy] : llvm::reverse(Mine.Leaves))
-    Leaf->Ty = ArrayTy;
-  if (RT->isError())
-    return RT;
-  // The sum of values of another type (D73): from its `zero()`, by its
-  // `operator+`, in the order of the elements.
-  bool ByOperator = false;
-  if (OfNumbers && Mine.Any && !RT->isNumeric() && !RT->isBool() &&
-      !RT->isMoveOnly() && !isa<DescriptorType>(RT)) {
-    // `sum` from `zero()` by `operator+`, `product` from `one()` by
-    // `operator*`, `minval` and `maxval` by `operator<` from the first
-    // element (D77).
-    bool Extreme = Name == "minval" || Name == "maxval";
-    llvm::StringRef Neutral = Name == "sum" ? "zero" : "one";
-    bool Param = isa<TypeParamType>(RT) || isa<AssocType>(RT);
-    auto *AT = dyn_cast<AssocType>(RT);
-    std::vector<FunctionDecl *> Neutrals;
-    if (!Extreme) {
-      Neutrals = Param
-                     ? slotsNamed(Neutral,
-                                  AT ? AT->getRoot() : cast<TypeParamType>(RT),
-                                  true, RT)
-                     : associatedFor(RT, Neutral, E->Loc);
-      llvm::erase_if(Neutrals, [&](const FunctionDecl *Z) {
-        return !Z->Params.empty() || Z->Ty->getResult() != RT;
-      });
+/// The arguments of \p E for the `[[fused]]` parameters of \p Candidates
+/// (D100): an expression on arrays there stands for a view of what it gives
+/// for each element. False when one is wrong, which is said.
+bool Sema::fusedArgs(CallExpr *E, llvm::StringRef Name,
+                     std::vector<FunctionDecl *> &Candidates,
+                     std::vector<FusedArg> &Out) {
+  for (size_t I = E->IsMethodCall ? 1 : 0; I != E->Args.size(); ++I) {
+    auto Fuses = [&](const FunctionDecl *F) {
+      return I < F->Params.size() && F->Params[I]->Fused;
+    };
+    if (llvm::none_of(Candidates, Fuses))
+      continue;
+    bool All = llvm::all_of(Candidates, Fuses);
+    Expr *Arg = E->Args[I];
+    auto Saved = std::move(Elementwise);
+    Elementwise = {};
+    Elementwise.Infer = true;
+    Type *RT = check(Arg, nullptr);
+    auto Mine = std::move(Elementwise);
+    Elementwise = std::move(Saved);
+    for (auto &[Leaf, ArrayTy] : llvm::reverse(Mine.Leaves))
+      Leaf->Ty = ArrayTy;
+    if (RT->isError())
+      return false;
+    if (!Mine.Any) {
+      if (!All)
+        continue;
+      Diags.error(Arg->Loc, "'" + Name +
+                                "' expects an array, a view or an expression "
+                                "on them, found " +
+                                quote(RT));
+      return false;
     }
-    auto *L = Ctx.make<NameExpr>(E->Loc, "value");
-    auto *R = Ctx.make<NameExpr>(E->Loc, "element");
-    L->Ty = R->Ty = RT;
-    llvm::StringRef Op = Name == "sum" ? "+" : Name == "product" ? "*" : "<";
-    Type *OT = Extreme || Neutrals.size() == 1
-                   ? checkOperator(E->Loc, Op, {L, R}, E->SumOp,
-                                   E->SumOpTypeArgs, /*Diagnose=*/false)
-                   : nullptr;
-    if (!OT || OT != (Extreme ? Ctx.getBool() : RT) || !E->SumOp) {
-      Diags.error(Arg->Loc,
-                  "'" + Name + "' of elements of type " + quote(RT) +
-                      (Extreme ? " needs its 'operator<', as the concept "
-                                 "'Ordered' requires"
-                       : Name == "sum"
-                           ? " needs its 'zero()' and its 'operator+', as "
-                             "the concept 'Numeric' requires"
-                           : " needs its 'one()', as the concept 'One' "
-                             "requires, and its 'operator*'"));
-      return Ctx.getError();
+    SawElementwise = true;
+    if (RT->isVoid() || RT->isReference() || isa<DescriptorType>(RT)) {
+      Diags.error(Arg->Loc, "'" + Name +
+                                "' expects an expression on arrays that gives "
+                                "a value for each element, found " +
+                                quote(RT));
+      return false;
     }
-    E->SumZero = Extreme ? nullptr : Neutrals[0];
-    ByOperator = true;
+    FusedArg F;
+    F.Index = I;
+    F.Root = ignoreParens(Arg);
+    F.Elem = RT;
+    F.Rank = Mine.Rank;
+    for (Expr *X = Arg; X != F.Root; X = cast<ParenExpr>(X)->Sub)
+      F.Types.push_back({X, X->Ty});
+    F.Types.push_back({F.Root, F.Root->Ty});
+    // An array or a view alone is also what any other function takes.
+    if (F.Root->Elementwise && !All) {
+      for (auto &[X, T] : F.Types)
+        X->Ty = F.Root->Ty;
+    } else {
+      llvm::erase_if(Candidates,
+                     [&](const FunctionDecl *C) { return !Fuses(C); });
+      Type *View =
+          Ctx.getViewOf(RT, /*Mut=*/false, Mine.Rank, ViewLayout::ColMajor);
+      for (auto &[X, T] : F.Types)
+        X->Ty = View;
+    }
+    Out.push_back(std::move(F));
   }
-  if (!Mine.Any || (ByOperator  ? false
-                    : OfNumbers ? !RT->isNumeric()
-                                : !RT->isBool())) {
-    Diags.error(Arg->Loc, "'" + Name +
-                              "' expects an expression on arrays that gives "
-                              "a " +
-                              (OfNumbers ? "number" : "'bool'") +
-                              " for each element, found " +
-                              quote(Mine.Any ? RT : Arg->Ty));
-    return Ctx.getError();
+  return true;
+}
+
+/// Says to the lowering which arguments of \p E are computed element by
+/// element, once the function is chosen.
+void Sema::finishFused(CallExpr *E, llvm::ArrayRef<FusedArg> Args) {
+  for (const FusedArg &F : Args) {
+    for (const auto &[X, T] : F.Types)
+      X->Ty = T;
+    if (!E->Target || !E->Target->Params[F.Index]->Fused) {
+      F.Root->Elementwise = false;
+      continue;
+    }
+    auto *Dst = Ctx.make<NameExpr>(E->Loc, "fused");
+    Dst->Ty = Ctx.getHeapArrayOf(F.Elem, F.Rank);
+    auto *A = Ctx.make<AssignExpr>(E->Loc, Dst, E->Args[F.Index]);
+    A->Ty = Ctx.getVoid();
+    A->Array = AssignExpr::AK_Forward;
+    E->Fused.resize(E->Args.size());
+    E->Fused[F.Index] = A;
   }
-  if (OfNumbers)
-    Result = RT;
-  if (inConst()) {
-    Diags.error(E->Loc, "'" + Name + "' is not supported in " + constContext());
-    return Ctx.getError();
+}
+
+/// What a function with a `[[fused]]` parameter may be: its body is copied
+/// where it is called, and the parameter has no memory.
+void Sema::checkFusedDecl(FunctionDecl *F) {
+  if (!F->fuses() || F->Unsupported)
+    return;
+  for (const VarDecl *P : F->Params) {
+    auto *V = dyn_cast<ViewType>(P->Ty);
+    if (P->Fused && !P->Ty->isError() &&
+        (!V || V->isMut() || V->getLayout() != ViewLayout::ColMajor))
+      Diags.error(P->Loc, "'fused' applies to a parameter 'View<T, R>'");
+    auto *R = dyn_cast<ReferenceType>(P->Ty);
+    if (!P->Fused && ((V && V->isMut()) || (R && R->isMut())))
+      Diags.error(P->Loc, "a function with a '[[fused]]' parameter that "
+                          "writes through another is not supported yet");
   }
-  auto *Dst = Ctx.make<NameExpr>(E->Loc, "mask");
-  Dst->Ty = Ctx.getHeapArrayOf(RT, Mine.Rank);
-  auto *A = Ctx.make<AssignExpr>(E->Loc, Dst, Arg);
-  A->Ty = Ctx.getVoid();
-  A->Array = AssignExpr::AK_Forward;
-  E->MakesArray = A;
-  E->Builtin = Name == "any"       ? BuiltinFn::ArrayAny
-               : Name == "all"     ? BuiltinFn::ArrayAll
-               : Name == "count"   ? BuiltinFn::ArrayCount
-               : Name == "sum"     ? BuiltinFn::ArraySum
-               : Name == "product" ? BuiltinFn::ArrayProduct
-               : Name == "minval"  ? BuiltinFn::ArrayMinval
-                                   : BuiltinFn::ArrayMaxval;
-  return Result;
+  Type *Ret = F->Ty->getResult();
+  if (F->IsConst || F->IsExternC || F->IsDestructor || F->IsOperator)
+    Diags.error(F->Loc, "a '[[fused]]' parameter of this kind of function is "
+                        "not supported yet");
+  else if (!Ret->isError() && (Ret->isVoid() || Ret->isReference() ||
+                               Ret->isMoveOnly() || isa<DescriptorType>(Ret)))
+    Diags.error(F->Loc, "a function with a '[[fused]]' parameter returns a "
+                        "value that is copied; it returns " +
+                            quote(Ret));
 }
 
 /// `let r = a + 2.0 * b;`, `return a + b;` (plan §3.6, D71): the
@@ -4588,6 +4610,7 @@ Type *Sema::check(Expr *E, Type *Hint) {
     // shape stands for its elements.
     auto Saved = std::move(Elementwise);
     Elementwise = {};
+    FusedRead = ignoreParens(E);
     Type *T = check(E, Hint);
     Elementwise = std::move(Saved);
     auto *D = dyn_cast<DescriptorType>(stripReferences(T));
@@ -5160,6 +5183,16 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
         return Ctx.getError();
       }
       N->Var = V;
+      if (V->Fused && FusedRead != N) {
+        Diags.error(E->Loc, "'" + N->Name +
+                                "' is a '[[fused]]' parameter, which has no "
+                                "memory of its own: it is read element by "
+                                "element, by 'for x in " +
+                                N->Name + "', '" + N->Name +
+                                "[i]' or in an expression on arrays, and "
+                                "has its 'len()' and its 'extent(d)'");
+        return Ctx.getError();
+      }
       // In a `parallel for`, a value from outside that holds a `&mut`
       // reference would let any call write outside the loop (a closure
       // that captured by `&mut`, a struct with a `&mut` field). A `&mut`
@@ -5962,6 +5995,8 @@ Type *Sema::checkElementOrSubview(IndexExpr *I, DescriptorType *D) {
 }
 
 Type *Sema::checkIndex(IndexExpr *I) {
+  if (!I->isSubview())
+    FusedRead = ignoreParens(I->Base);
   Type *BaseTy = check(I->Base, nullptr);
   if (auto *D = dyn_cast<DescriptorType>(stripReferences(BaseTy)))
     return checkElementOrSubview(I, D);
@@ -8677,6 +8712,28 @@ Sema::Facts Sema::constraintFacts(const FunctionDecl *F,
 Type *Sema::resolveCall(CallExpr *E, llvm::StringRef Name,
                         llvm::ArrayRef<FunctionDecl *> Candidates, Type *QualTy,
                         const std::vector<TypeRepr *> &TypeArgs, Type *Hint) {
+  if (llvm::none_of(Candidates,
+                    [](const FunctionDecl *F) { return F->fuses(); }))
+    return resolveAmong(E, Name, Candidates, QualTy, TypeArgs, Hint);
+  std::vector<FunctionDecl *> Left = Candidates;
+  std::vector<FusedArg> Fused;
+  if (!fusedArgs(E, Name, Left, Fused)) {
+    for (Expr *A : E->Args)
+      if (!A->Ty)
+        check(A, nullptr);
+    return Ctx.getError();
+  }
+  if (!Fused.empty())
+    PreChecked = E;
+  Type *T = resolveAmong(E, Name, Left, QualTy, TypeArgs, Hint);
+  finishFused(E, Fused);
+  return T;
+}
+
+Type *Sema::resolveAmong(CallExpr *E, llvm::StringRef Name,
+                         llvm::ArrayRef<FunctionDecl *> Candidates,
+                         Type *QualTy, const std::vector<TypeRepr *> &TypeArgs,
+                         Type *Hint) {
   auto CheckArgsOnly = [&] {
     for (Expr *A : E->Args)
       if (!A->Ty || literalClass(A) != LitClass::None)
@@ -8757,6 +8814,11 @@ Type *Sema::resolveCall(CallExpr *E, llvm::StringRef Name,
           Bounds.push_back(std::move(B));
         }
       }
+      // The reductions of the library are one function in several forms: the
+      // first that accepts the type, unless another asks for more.
+      bool Forms = llvm::all_of(Viable, [](const FunctionDecl *F) {
+        return F->Loc.isPrelude() && F->fuses();
+      });
       // Among several, the most constrained: its constraints imply those
       // of each other one (plan §3.7). A condition on values is opaque:
       // nothing implies it, and it makes no function more constrained.
@@ -8782,8 +8844,19 @@ Type *Sema::resolveCall(CallExpr *E, llvm::StringRef Name,
           }
         }
       }
+      if (Forms && Viable.size() > 1)
+        Viable.resize(1);
       if (Viable.size() == 1)
         Bound = Bounds[0];
+      // A reduction of the library: what its first form asks says more.
+      if (Viable.empty() && Plain.empty() &&
+          llvm::all_of(Generic, [](const FunctionDecl *F) {
+            return F->Loc.isPrelude() && F->fuses();
+          })) {
+        deduce(E, Name, Generic[0], QualTy, Explicit, Hint, /*Diagnose=*/true,
+               Bound);
+        return Ctx.getError();
+      }
       if (Viable.size() != 1) {
         CheckArgsOnly();
         std::string Types;
@@ -9326,6 +9399,16 @@ static bool isNumericLiteral(const Expr *E) {
   return isa<IntLitExpr>(E) || isa<FloatLitExpr>(E);
 }
 
+/// Whether \p T is a type parameter that stands for a number of the
+/// language, which `min` and `max` then take.
+bool Sema::isNumberParam(Type *T) {
+  auto It = PreludeConcepts.find("Extremes");
+  std::string Why;
+  SourceLoc WhyLoc;
+  return (isa<TypeParamType>(T) || isa<AssocType>(T)) &&
+         It != PreludeConcepts.end() && satisfies(T, It->second, Why, WhyLoc);
+}
+
 /// A function of `math`: every argument has the type of the result. That
 /// type is the one of the first argument that is not a literal, else the
 /// expected one, else the default of the first literal.
@@ -9364,7 +9447,8 @@ Type *Sema::checkMath(CallExpr *E, MathFn Fn, Type *Hint) {
   } else {
     bool IntOK = Fn == MathFn::Min || Fn == MathFn::Max ||
                  (Fn == MathFn::Abs && T->isSignedInteger());
-    if (!T->isFloat() && !(T->isInteger() && IntOK)) {
+    if (!T->isFloat() && !(T->isInteger() && IntOK) &&
+        !((Fn == MathFn::Min || Fn == MathFn::Max) && isNumberParam(T))) {
       const char *Wanted = Fn == MathFn::Min || Fn == MathFn::Max ? "a numeric"
                            : Fn == MathFn::Abs
                                ? "a floating-point or signed integer"
@@ -9992,6 +10076,8 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     // candidates too, whatever their type.
     // An expression can be checked twice (first for its type, then against
     // an expected one): the receiver moves to the arguments only once.
+    if (Field->Name == "len" || Field->Name == "extent")
+      FusedRead = ignoreParens(Field->Base);
     Type *BaseTy =
         E->IsMethodCall ? Field->Base->Ty : check(Field->Base, nullptr);
     if (BaseTy->isError())
@@ -10293,14 +10379,20 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
         });
       Required.insert(Required.end(), OfTypes.begin(), OfTypes.end());
     }
+    // The functions of the library on an expression on arrays, `sum`...: one
+    // of the program with that name, or a requirement, hides them.
+    auto OfLibrary = [](const FunctionDecl *F) {
+      return F->Loc.isPrelude() && F->fuses();
+    };
+    if (It != Functions.end() && Required.empty() &&
+        llvm::all_of(It->second, OfLibrary))
+      return resolveCall(E, Name, It->second, nullptr, N->TypeArgs, Hint);
+    if (It != Functions.end() && llvm::all_of(It->second, OfLibrary))
+      It = Functions.end();
     if (It == Functions.end() && !Required.empty()) {
       static const std::vector<TypeRepr *> NoArgs;
       return resolveCall(E, Name, Required, nullptr, NoArgs, Hint);
     }
-    if (It == Functions.end() &&
-        (Name == "any" || Name == "all" || Name == "count" || Name == "sum" ||
-         Name == "product" || Name == "minval" || Name == "maxval"))
-      return checkArrayReduce(E, Name);
     // In the library `sqrt` is that of the language, whatever function of
     // that name the program declares.
     if (It == Functions.end() || E->Loc.isPrelude())

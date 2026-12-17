@@ -359,14 +359,6 @@ enum class BuiltinFn {
   Drop,
   Math,
   Clone, // clone(&x), when the program has no `clone` for the type
-  // The reductions of an expression on arrays (plan §3.6, D72).
-  ArrayAny,     // any(a < b)
-  ArrayAll,     // all(a == b)
-  ArrayCount,   // count(a > t)
-  ArraySum,     // sum(a * b)
-  ArrayProduct, // product(a)
-  ArrayMinval,  // minval(a)
-  ArrayMaxval,  // maxval(abs(a))
   // The operations of `Array` and `View` (plan §3.6).
   ArrayNew,           // Array::<T, R>::new(n0, ...)
   ArrayLike,          // Array::<T, R>::like(v)
@@ -427,13 +419,10 @@ public:
   bool SplitLast = false;
   /// Set by Sema when Builtin is Math.
   MathFn Math = MathFn::Abs;
-  /// Set by Sema for a reduction of elements that are not numbers of the
-  /// language (D73, D77): the `zero()` and the `operator+` of their type
-  /// for `sum`, `one()` and `operator*` for `product`, and `operator<`
-  /// alone for `minval` and `maxval`.
-  FunctionDecl *SumZero = nullptr;
-  FunctionDecl *SumOp = nullptr;
-  std::vector<Type *> SumOpTypeArgs;
+  /// Set by Sema when a parameter of Target is `[[fused]]` (D100): for such
+  /// an argument, the assignment of its elements to an array that is never
+  /// made, as for MakesArray; null for the others. Empty when none is.
+  std::vector<class AssignExpr *> Fused;
   /// Set by Sema in an expression on arrays: the call of an
   /// `[[elemental]]` function with an array among its arguments, made for
   /// each element.
@@ -846,6 +835,10 @@ public:
   /// `[[replaces]]` on a `&mut` parameter (plan §3.4): the function may
   /// assign a move-only value through it.
   bool Replaces = false;
+  /// `[[fused]]` on a parameter `View<T, R>` (D100): the argument may be an
+  /// expression on arrays, whose elements are computed where the body reads
+  /// them. The calls are then made in place.
+  bool Fused = false;
   /// Set by Sema.
   Type *Ty = nullptr;
 
@@ -1003,7 +996,15 @@ public:
   /// Its body is part of the interface of its module: other modules
   /// instantiate it, evaluate it or inline it.
   bool keptInInterface() const {
-    return Body && (isGeneric() || IsConst || Inline == InlineKind::Always);
+    return Body &&
+           (isGeneric() || IsConst || fuses() || Inline == InlineKind::Always);
+  }
+  /// Whether a parameter is `[[fused]]`.
+  bool fuses() const {
+    for (const VarDecl *P : Params)
+      if (P->Fused)
+        return true;
+    return false;
   }
 
   FunctionDecl(SourceLoc Loc, llvm::StringRef Name) : Loc(Loc), Name(Name) {}

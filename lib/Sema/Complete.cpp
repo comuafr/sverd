@@ -187,29 +187,6 @@ StringRef sverd::languageDoc(StringRef Name) {
                    "returned when it is NaN.\n- `y`: The same.")
       .Case("max", "The greater of the two.\n- `x`: A number; the other is "
                    "returned when it is NaN.\n- `y`: The same.")
-      .Case("sum", "The sum of the elements of an array or of an expression of "
-                   "arrays, without a temporary: `sum(a * b)`. The order is "
-                   "not said; 0 when there is no element.\n- `array`: An "
-                   "array, a view, or an expression of them.")
-      .Case("product",
-            "The product of the elements of an array or of an expression of "
-            "arrays. The order is not said; 1 when there is no element.\n- "
-            "`array`: An array, a view, or an expression of them.")
-      .Case("minval", "The smallest element of an array or of an expression of "
-                      "arrays. A NaN is ignored.\n- `array`: An array, a view, "
-                      "or an expression of them.")
-      .Case("maxval", "The greatest element of an array or of an expression of "
-                      "arrays: `maxval(abs(a))`. A NaN is ignored.\n- `array`: "
-                      "An array, a view, or an expression of them.")
-      .Case("any",
-            "Whether an element of a mask is true: `any(a > 1.0)`.\n- `array`: "
-            "A mask: an array of `bool`, or a condition on arrays.")
-      .Case("all",
-            "Whether every element of a mask is true: `all(a == b)`.\n- "
-            "`array`: A mask: an array of `bool`, or a condition on arrays.")
-      .Case("count",
-            "How many elements of a mask are true: `count(a > 1.0)`.\n- "
-            "`array`: A mask: an array of `bool`, or a condition on arrays.")
       .Case("panic", "Stops the program with this message and the place of the "
                      "call.\n- `message`: The text that is written.")
       .Case("assert",
@@ -257,6 +234,9 @@ StringRef sverd::languageDoc(StringRef Name) {
       .Case("replaces",
             "The function may replace or move what the parameter refers to: "
             "what was borrowed from it before the call is dead after.")
+      .Case("fused", "The argument for this `View<T, R>` may be an expression "
+                     "on arrays, `f(a * b)`: the function is made where it is "
+                     "called, and computes each element where it reads it.")
       .Case("export_name",
             "`export_name(\"symbol\")`: the name the linker sees.")
       .Default("");
@@ -749,10 +729,6 @@ void Sema::completeName(Type *Hint, bool IsStmt) {
           SourceLoc(), 3);
   for (const auto &[Name, F] : Ctx.getMathFns())
     offer(Completion::Function, Name, mathSignature(F), F->Loc, 3);
-  for (const char *Name :
-       {"sum", "product", "minval", "maxval", "any", "all", "count"})
-    offer(Completion::Function, Name, Twine("fn ") + Name + "(array)",
-          SourceLoc(), 3);
   offer(Completion::Function, "panic", "fn panic(message)", SourceLoc(), 3);
   offer(Completion::Function, "assert", "fn assert(condition: bool)",
         SourceLoc(), 3);

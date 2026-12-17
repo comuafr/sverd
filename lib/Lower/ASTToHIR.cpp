@@ -446,6 +446,24 @@ class Lowering {
 
   /// \p TypeArgs: for a generic target, what its type parameters stand
   /// for; the call has the signature they give.
+  /// The call of a function with `[[fused]]` parameters (D100).
+  hir::Expr *lowerFusedCall(const CallExpr *C) {
+    const FunctionDecl *Target = C->Target;
+    TypeMap Map = ASTContext::makeTypeMap(Target->Generics, C->TypeArgs);
+    auto *Call = Ctx.make<hir::FusedCallExpr>(function(Target), C->TypeArgs,
+                                              C->Ty, C->Loc);
+    for (size_t I = 0; I != C->Args.size(); ++I) {
+      hir::FusedCallExpr::Arg Arg;
+      if (C->Fused[I])
+        lowerArrayAssign(C->Fused[I], C->Args[I]->Loc, nullptr, &Arg);
+      else
+        Arg.Plain =
+            lowerArg(C->Args[I], Ctx.substitute(Target->Params[I]->Ty, Map));
+      Call->Args.push_back(std::move(Arg));
+    }
+    return Call;
+  }
+
   hir::Expr *lowerCallTo(const FunctionDecl *Target,
                          llvm::ArrayRef<const Expr *> Args, SourceLoc Loc,
                          const std::vector<Type *> &TypeArgs = {}) {
@@ -916,19 +934,8 @@ class Lowering {
     // of the statement, and is the value.
     if (E->MakesArray) {
       hir::Local *Made = nullptr;
-      // `any(...)` and the like, or an expression that makes an array.
-      const auto *Reduce = dyn_cast<CallExpr>(E);
-      if (Reduce && (Reduce->Builtin < BuiltinFn::ArrayAny ||
-                     Reduce->Builtin > BuiltinFn::ArrayMaxval))
-        Reduce = nullptr;
-      hir::Stmt *Loop = lowerArrayAssign(E->MakesArray, Loc, &Made, Reduce);
-      hir::Expr *Value =
-          Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(Made, Loc), Loc);
-      // A reduction: its loop is where the call is.
-      if (Loop)
-        return Ctx.make<hir::BlockValueExpr>(cast<hir::BlockStmt>(Loop), Value,
-                                             Loc);
-      return Value;
+      lowerArrayAssign(E->MakesArray, Loc, &Made);
+      return Ctx.make<hir::CopyExpr>(Ctx.make<hir::LocalExpr>(Made, Loc), Loc);
     }
     switch (E->getKind()) {
     case Expr::EK_IntLit:
@@ -1114,6 +1121,8 @@ class Lowering {
         return makePanic(coerce(lowerValue(C->Args[0]), stringType()),
                          C->Callee->Loc);
       }
+      if (!C->Fused.empty())
+        return lowerFusedCall(C);
       return lowerCallTo(
           C->Target, std::vector<const Expr *>(C->Args.begin(), C->Args.end()),
           Loc, C->TypeArgs);
@@ -1190,11 +1199,11 @@ class Lowering {
   /// With \p Made, the left-hand side is a new array, which takes the
   /// extents of the first array of the right-hand side: the statements
   /// go ahead of the current one, and \p Made is that array.
-  /// With \p Reduce too, `any`, `all` or `count` (D72), no array is made:
-  /// \p Made is the variable the nest reduces the values into.
+  /// With \p Fuse, an argument of a `[[fused]]` parameter (D100): nothing is
+  /// made, \p Fuse says how to compute an element.
   hir::Stmt *lowerArrayAssign(const AssignExpr *A, SourceLoc Loc,
                               hir::Local **Made = nullptr,
-                              const CallExpr *Reduce = nullptr) {
+                              hir::FusedCallExpr::Arg *Fuse = nullptr) {
     auto *LD = cast<DescriptorType>(A->LHS->Ty);
     Type *Elem = LD->getElement();
     unsigned Rank = LD->getRank();
@@ -1285,68 +1294,16 @@ class Lowering {
           Ctx.make<hir::LetStmt>(Mask, lowerView(A->Mask, Ty), A->Mask->Loc));
       Arrays.push_back(Mask);
     }
-    if (!Made)
+    if (!Made && !Fuse)
       Stmts.push_back(
           Ctx.make<hir::LetStmt>(Dst, lowerView(A->LHS, DstTy), Loc));
     // What a node of the right-hand side gives for an element.
     auto TypeOf = [&](const Expr *E) -> Type * {
-      return Made && !Reduce && E == A->RHS ? Elem : E->Ty;
+      return Made && E == A->RHS ? Elem : E->Ty;
     };
-    hir::Local *Acc = nullptr, *Seen = nullptr;
-    if (Reduce) {
-      // The extents are those of the first array, and nothing is written
-      // but the variable.
+    if (Fuse) {
+      // The extents are those of the first array, and nothing is written.
       Dst = Arrays[0];
-      BuiltinFn Fn = Reduce->Builtin;
-      Type *T = Reduce->Ty;
-      Acc = makeTemp(Fn == BuiltinFn::ArrayCount ? "count"
-                     : T->isBool()               ? "mask"
-                                                 : "acc",
-                     T);
-      Acc->Mutable = true;
-      // What the value is for no element: the neutral element, as for a
-      // `reduce` (plan §3.13).
-      hir::Expr *Init;
-      bool Low = Fn == BuiltinFn::ArrayMaxval;
-      if (Reduce->SumZero) {
-        auto *Zero = Ctx.make<hir::CallExpr>(
-            function(Reduce->SumZero), std::vector<hir::Expr *>(), T, Loc);
-        Zero->InUnsafe = UnsafeDepth != 0;
-        Init = Zero;
-      } else if (T->isBool()) {
-        Init = Ctx.make<hir::BoolLitExpr>(Fn == BuiltinFn::ArrayAll, T, Loc);
-      } else if (T->isFloat()) {
-        double Inf = std::numeric_limits<double>::infinity();
-        Init = Ctx.make<hir::FloatLitExpr>(Fn == BuiltinFn::ArrayProduct  ? 1.0
-                                           : Fn == BuiltinFn::ArrayMinval ? Inf
-                                           : Low                          ? -Inf
-                                                                          : 0.0,
-                                           T, Loc);
-      } else {
-        unsigned Bits = cast<BuiltinType>(T)->getBitWidth();
-        llvm::APInt Edge = T->isSignedInteger()
-                               ? (Low ? llvm::APInt::getSignedMinValue(Bits)
-                                      : llvm::APInt::getSignedMaxValue(Bits))
-                               : (Low ? llvm::APInt::getMinValue(Bits)
-                                      : llvm::APInt::getMaxValue(Bits));
-        Init = Ctx.make<hir::IntLitExpr>(Fn == BuiltinFn::ArrayProduct ? 1
-                                         : Fn == BuiltinFn::ArrayMinval ||
-                                                 Fn == BuiltinFn::ArrayMaxval
-                                             ? Edge.getZExtValue()
-                                             : 0,
-                                         T, Loc);
-      }
-      // `minval` and `maxval` by `operator<` start from the first
-      // element met: nothing stands for no element.
-      if (Reduce->SumOp && !Reduce->SumZero) {
-        Init = nullptr;
-        Seen = makeTemp("seen", Ctx.getBool());
-        Seen->Mutable = true;
-        Stmts.push_back(Ctx.make<hir::LetStmt>(
-            Seen, Ctx.make<hir::BoolLitExpr>(false, Ctx.getBool(), Loc), Loc));
-      }
-      Stmts.push_back(Ctx.make<hir::LetStmt>(Acc, Init, Loc));
-      *Made = Acc;
     } else if (Made) {
       hir::Local *New = makeTemp("array", A->LHS->Ty);
       New->Mutable = true;
@@ -1503,8 +1460,6 @@ class Lowering {
               Scan(Arg);
       };
       Scan(A->RHS);
-      if (Reduce)
-        Holds |= TakesRef(Reduce->SumOp);
       Holds |= A->HasOp && TakesRef(A->OpTarget);
     }
     auto Held = [&](hir::Expr *V, bool ForRef = false) -> hir::Expr * {
@@ -1643,97 +1598,19 @@ class Lowering {
     };
     bool Compound = A->HasOp && A->OpTarget && A->OpIsCompound;
 
-    if (Reduce) {
-      Nest(
-          [&](const Indices &Idx) -> hir::Stmt * {
-            hir::Expr *V = Value(A->RHS, Idx);
-            hir::Expr *Old = Read(Acc);
-            hir::Expr *New;
-            BuiltinFn Fn = Reduce->Builtin;
-            Type *T = Acc->Ty;
-            // By the operator of the type, in the order of the elements.
-            // `if !seen { acc = e; seen = true; } else if e < acc { acc = e; }`
-            if (Seen) {
-              hir::Local *El = makeTemp("elem", T);
-              Pre.push_back(Ctx.make<hir::LetStmt>(El, V, Loc));
-              std::vector<hir::Stmt *> Outer;
-              std::swap(Outer, Pre);
-              auto Take = [&]() -> hir::Stmt * {
-                return Ctx.make<hir::AssignStmt>(
-                    Ctx.make<hir::LocalExpr>(Acc, Loc), Read(El), false,
-                    BinaryOp::Add, Loc);
-              };
-              bool Min = Fn == BuiltinFn::ArrayMinval;
-              hir::Expr *Less =
-                  Call(Reduce->SumOp, Reduce->SumOpTypeArgs,
-                       Min ? std::vector<hir::Expr *>{Read(El), Old}
-                           : std::vector<hir::Expr *>{Old, Read(El)},
-                       Loc);
-              std::vector<hir::Stmt *> Else;
-              std::swap(Else, Pre);
-              std::swap(Outer, Pre);
-              Else.push_back(Ctx.make<hir::IfStmt>(
-                  Less,
-                  Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Take()},
-                                           Loc),
-                  nullptr, Loc));
-              return Ctx.make<hir::IfStmt>(
-                  Read(Seen), Ctx.make<hir::BlockStmt>(std::move(Else), Loc),
-                  Ctx.make<hir::BlockStmt>(
-                      std::vector<hir::Stmt *>{
-                          Take(), Ctx.make<hir::AssignStmt>(
-                                      Ctx.make<hir::LocalExpr>(Seen, Loc),
-                                      Ctx.make<hir::BoolLitExpr>(
-                                          true, Ctx.getBool(), Loc),
-                                      false, BinaryOp::Add, Loc)},
-                      Loc),
-                  Loc);
-            }
-            // In an instance where it is the addition of the language, a
-            // reduction like the others.
-            if (Reduce->SumOp) {
-              auto *AS = Ctx.make<hir::AssignStmt>(
-                  Ctx.make<hir::LocalExpr>(Acc, Loc),
-                  Call(Reduce->SumOp, Reduce->SumOpTypeArgs, {Old, V}, Loc),
-                  false, BinaryOp::Add, Loc);
-              AS->Reduce = true;
-              return AS;
-            }
-            // The order of the elements is not told: a reduction.
-            if (Fn == BuiltinFn::ArraySum || Fn == BuiltinFn::ArrayProduct) {
-              BinaryOp Op =
-                  Fn == BuiltinFn::ArraySum ? BinaryOp::Add : BinaryOp::Mul;
-              auto *AS = Ctx.make<hir::AssignStmt>(
-                  Ctx.make<hir::LocalExpr>(Acc, Loc), V, true, Op, Loc);
-              AS->Checked = Opts.Checks && isCheckedOp(Op, T);
-              AS->Reduce = true;
-              return AS;
-            }
-            if (Fn == BuiltinFn::ArrayMinval || Fn == BuiltinFn::ArrayMaxval) {
-              auto *AS = Ctx.make<hir::AssignStmt>(
-                  Ctx.make<hir::LocalExpr>(Acc, Loc),
-                  Ctx.make<hir::MathExpr>(
-                      Fn == BuiltinFn::ArrayMinval ? MathFn::Min : MathFn::Max,
-                      std::vector<hir::Expr *>{Old, V}, T, Loc),
-                  false, BinaryOp::Add, Loc);
-              AS->Reduce = true;
-              return AS;
-            }
-            if (Reduce->Builtin == BuiltinFn::ArrayCount)
-              New = Ctx.make<hir::BinaryExpr>(
-                  BinaryOp::Add, Old,
-                  Ctx.make<hir::SelectExpr>(V, Int(1), Int(0), Loc), ISize,
-                  Loc);
-            else
-              New = Ctx.make<hir::BinaryExpr>(
-                  Reduce->Builtin == BuiltinFn::ArrayAny ? BinaryOp::BitOr
-                                                         : BinaryOp::BitAnd,
-                  Old, V, Ctx.getBool(), Loc);
-            return Ctx.make<hir::AssignStmt>(Ctx.make<hir::LocalExpr>(Acc, Loc),
-                                             New, false, BinaryOp::Add, Loc);
-          },
-          -1);
-    } else if (A->Array == AssignExpr::AK_Temporary) {
+    if (Fuse) {
+      for (unsigned D = 0; D != Rank + (RankParam ? 1 : 0); ++D)
+        Fuse->Index.push_back(makeTemp("i", ISize));
+      size_t First = Cur->Locals.size();
+      Pre.clear();
+      Fuse->Value = Value(A->RHS, Fuse->Index);
+      Fuse->Pre = std::move(Pre);
+      Fuse->Own.assign(Cur->Locals.begin() + First, Cur->Locals.end());
+      Fuse->Shape = Dst;
+      Fuse->Setup = std::move(Stmts);
+      return nullptr;
+    }
+    if (A->Array == AssignExpr::AK_Temporary) {
       // The right-hand side whole, then the copy. `operator op=` is what
       // writes the left-hand side: it takes the values one by one.
       hir::Local *Tmp = makeTemp("tmp", Ctx.getHeapArrayOf(Elem, RankTy));
@@ -1770,21 +1647,7 @@ class Lowering {
           },
           A->Array == AssignExpr::AK_Backward ? int(A->ArrayDim) : -1);
     }
-    if (Seen && Opts.Checks) {
-      hir::Expr *Message = Ctx.make<hir::StringLitExpr>(
-          Reduce->Builtin == BuiltinFn::ArrayMinval
-              ? "'minval' of an array that has no element"
-              : "'maxval' of an array that has no element",
-          stringType(), Loc);
-      Stmts.push_back(Ctx.make<hir::IfStmt>(
-          Ctx.make<hir::UnaryExpr>(UnaryOp::Not, Read(Seen), Loc),
-          Ctx.make<hir::BlockStmt>(
-              std::vector<hir::Stmt *>{
-                  Ctx.make<hir::ExprStmt>(makePanic(Message, Loc), Loc)},
-              Loc),
-          nullptr, Loc));
-    }
-    if (Made && !Reduce) {
+    if (Made) {
       Ahead.insert(Ahead.end(), Stmts.begin(), Stmts.end());
       return nullptr;
     }
