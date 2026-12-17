@@ -2780,3 +2780,15 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - A1, correction : j'avais annoncé 34 fonctions mathématiques en cours de route ; il y en a 32, dont 18 nouvelles.
 - Les deux workflows ne seront essayés qu'au premier push, la publication automatique qu'à la première ligne `Version:`.
 - Un paquet de VS Code plus ancien disait 0.4.0 : il faut `--force` pour installer le nouveau par-dessus.
+
+### Tour 173 : réponses aux questions de la revue
+
+**Demandé** : pourquoi retirer `where m { }` ; garder `[[pure]]` comme il est, parce qu'il impose une règle et donne une erreur ; dire quels sont les choix à confirmer ; committer et proposer une version.
+
+**Fait** :
+- `[[pure]]` : décision écrite au point 74 de §13, rien ne change dans le compilateur.
+- `where`, les choix des points 75 à 78 et la version (0.2.0) sont expliqués dans la réponse.
+
+**Écarts** :
+- `where m { }` reste ouvert, et les points 75 à 78 restent à confirmer.
+- La version est proposée, pas demandée : aucun commit ne porte de ligne `Version:`.
