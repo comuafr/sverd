@@ -46,7 +46,7 @@ const fn heap(n: isize) -> isize {
 const fn pointer(f: fn(isize) -> isize) -> isize { // expected-error {{a parameter of type 'fn(isize) -> isize' is not supported in a const fn}}
     return 0;
 }
-const fn drops(v: V) { std::drop(v); } // expected-error {{'std::drop' is not supported in a const fn}}
+const fn drops(v: V) { std::drop(v); } // expected-error {{cannot call 'drop' in a const fn: it is not a 'const fn'}}
 
 // What a const fn may do.
 const fn fine(n: isize, c: Color) -> V {

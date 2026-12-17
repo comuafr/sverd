@@ -2758,6 +2758,7 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - A1, fonctions mathématiques (D99) : déclarées dans la bibliothèque (`lib/Driver/Math.inc`) au lieu d'une table du compilateur. Dix-huit de plus : `atan2`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp2`, `log2`, `log10`, `round`, `trunc`, `copysign`, `cbrt`, `expm1`, `log1p`, `erf`, `erfc`... L'éditeur va à leur déclaration.
 - A2, réductions de tableaux (D100) : `sum`, `product`, `minval`, `maxval`, `any`, `all` et `count` sont écrites en Sverd dans la bibliothèque. Le langage y gagne un attribut de paramètre, `[[fused]]`, qui sert aussi aux programmes : `norm(a - b)` ou `trace(m - 1.0)` sans tableau intermédiaire. L'assembleur AVX-512 est identique à celui d'avant, sauf `all`, équivalent.
 - A3, tailles dans un tableau (D101) : `Array::<T, R>::new(e)` et `View::<T, R>::from_raw(p, e)` acceptent un `[R]isize`, et `extents(v)` le donne. `like` est maintenant écrit dans la bibliothèque ; `from_raw_like` n'existe plus, `from_raw(p, extents(v))` le remplace.
+- A4, `std::drop` (D102) : une fonction ordinaire de la bibliothèque, `fn drop<T>(x: T) { }`. Rien ne change pour les programmes.
 
 **Écarts** :
 - Les trois questions du plan sont restées sans réponse. Retenu : ce que l'ordre proposé contenait (D78 rouvert, publication sur demande seulement). L'instruction `where m { }` et le rôle de `[[pure]]` ne sont pas touchés.

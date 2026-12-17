@@ -1,4 +1,4 @@
-// error: argument of 'std::drop' has no value
+// error: expected 'T', found 'void'
 // std::drop of a void call.
 fn v() { }
 fn main() -> i32 {

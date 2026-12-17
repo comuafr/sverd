@@ -1884,13 +1884,6 @@ class Lowering {
       if (const auto *C = dyn_cast<CallExpr>(E)) {
         if (C->Builtin == BuiltinFn::Assert)
           return lowerAssert(C);
-        // `std::drop(x)`: bind the value in a scope that ends at once.
-        if (C->Builtin == BuiltinFn::Drop) {
-          hir::Expr *Value = lowerValue(C->Args[0]);
-          hir::Stmt *Let = Ctx.make<hir::LetStmt>(
-              makeTemp("dropped", Value->Ty), Value, Loc);
-          return Ctx.make<hir::BlockStmt>(std::vector<hir::Stmt *>{Let}, Loc);
-        }
       }
       return Ctx.make<hir::ExprStmt>(lowerValue(E), Loc);
     }

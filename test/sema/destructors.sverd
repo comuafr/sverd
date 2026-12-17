@@ -15,7 +15,7 @@ fn rules(b: Buf) {
     drop(&mut x);                 // expected-error {{a destructor cannot be called directly; use 'std::drop(x)' to destroy a value early}}
     (&mut x).drop();              // expected-error {{a destructor cannot be called directly; use 'std::drop(x)' to destroy a value early}}
     std::drop(x);
-    std::drop(1, 2);              // expected-error {{'std::drop' expects 1 argument, 2 given}}
+    std::drop(1, 2);              // expected-error {{function 'drop' expects 1 argument, 2 given}}
     let t = &b;
     let u = &Buf { p: b.p }; // a temporary is borrowed (D88)
 }

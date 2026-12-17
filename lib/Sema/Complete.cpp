@@ -174,8 +174,6 @@ StringRef sverd::languageDoc(StringRef Name) {
             "first element.\n- `extents...`: The number of elements along each "
             "dimension.\n- `strides...`: The strides the layout keeps, in "
             "elements.")
-      .Case("drop", "Destroys `x` now instead of at the end of its block.\n- "
-                    "`x`: The value, which is consumed.")
       .Case("abs", "The absolute value.\n- `x`: A number.")
       .Case("min", "The smaller of the two.\n- `x`: A number; the other is "
                    "returned when it is NaN.\n- `y`: The same.")
@@ -920,7 +918,8 @@ void Sema::completePath(const PathExpr *P) {
     if (const ModuleInfo *M = importedModule(P->Qualifier))
       return completeExport(M, /*Values=*/true);
   if (P->Qualifier == "std")
-    offer(Completion::Function, "drop", "fn drop(x)", SourceLoc(), 0);
+    for (const FunctionDecl *F : StdOnly)
+      offerFunction(F, 0);
   // The type: of a generic, every instance has the functions of its impl.
   Type *T = P->QualRepr ? resolveType(P->QualRepr) : nullptr;
   if (auto E = Enums.find(P->Qualifier); E != Enums.end())

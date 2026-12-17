@@ -356,7 +356,6 @@ enum class BuiltinFn {
   None,
   Panic,
   Assert,
-  Drop,
   Math,
   Clone, // clone(&x), when the program has no `clone` for the type
   // The operations of `Array` and `View` (plan §3.6).

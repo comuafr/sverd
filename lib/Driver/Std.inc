@@ -1140,6 +1140,10 @@ impl Extremes<f64> for f64 {
     [[pure]] fn highest() -> f64 { return 1.0 / 0.0; }
 }
 
+/// Destroys `x` now instead of at the end of its block: `std::drop(x)`.
+/// - `x`: The value, which is consumed.
+fn drop<T>(x: T) { }
+
 /// The extents of an array or of a view, one per dimension: what
 /// `Array::<T, R>::new` and `View::<T, R>::from_raw` take for an array or a
 /// view of the same shape.

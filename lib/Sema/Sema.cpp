@@ -1424,8 +1424,14 @@ void Sema::declareFunctions(TranslationUnit &TU) {
       continue;
     if (F->IsOperator && !F->Unsupported)
       checkOperatorDecl(F);
-    if (F->Name == "drop" && !F->Unsupported)
+    if (F->Name == "drop" && !F->Unsupported) {
+      if (F->Loc.isPrelude() && F->Ty && !F->Params.empty() &&
+          isa<TypeParamType>(F->Params[0]->Ty)) {
+        StdOnly.push_back(F);
+        continue;
+      }
       declareDestructor(F);
+    }
 
     const void *ImplGeneric =
         F->ImplTy && !F->ImplTy->isError() ? genericOf(F->ImplTy) : nullptr;
@@ -10225,21 +10231,12 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
                              : lookupNamedType(Path->Qualifier);
     if (T && T->isError())
       return CheckArgsOnly();
-    if (!T && Path->Qualifier == "std" && Path->Name == "drop") {
-      // `std::drop(x)` consumes a value to destroy it early (plan §3.5).
-      E->Builtin = BuiltinFn::Drop;
-      if (inConst())
-        Diags.error(E->Loc,
-                    Twine("'std::drop' is not supported in ") + constContext());
-      if (E->Args.size() != 1) {
-        Diags.error(E->Loc, "'std::drop' expects 1 argument, " +
-                                Twine(E->Args.size()) + " given");
-        CheckArgsOnly();
-      } else if (check(E->Args[0], nullptr)->isVoid()) {
-        Diags.error(E->Args[0]->Loc, "argument of 'std::drop' has no value");
-      }
-      return Ctx.getVoid();
-    }
+    // `std::drop(x)`: a function of the library that a program reaches only
+    // by this path, its name alone being that of the destructors (D102).
+    if (!T && Path->Qualifier == "std" && !StdOnly.empty() &&
+        Path->Name == "drop")
+      return resolveCall(E, "std::drop", StdOnly, nullptr, Path->TypeArgs,
+                         Hint);
     if (!T) {
       Diags.error(Path->Loc, "unknown type '" + Path->Qualifier + "'");
       return CheckArgsOnly();

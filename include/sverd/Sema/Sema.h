@@ -148,6 +148,8 @@ class Sema {
   std::map<std::pair<const void *, llvm::StringRef>,
            std::vector<FunctionDecl *>>
       GenericImplFunctions;
+  /// `std::drop`, which is not found under its name alone.
+  std::vector<FunctionDecl *> StdOnly;
   /// Types made by instantiation before the move-only structs are known;
   /// validated once they are.
   std::vector<std::pair<SourceLoc, Type *>> PendingTypes;
