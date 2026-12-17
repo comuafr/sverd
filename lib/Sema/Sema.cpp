@@ -10120,7 +10120,8 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
       return Ctx.getVoid();
     }
     Candidates = visibleFunctions(Name);
-    prunePrelude(Candidates, E->Args, BaseTy);
+    // Checked again, the call has its receiver among its arguments.
+    prunePrelude(Candidates, E->Args, E->IsMethodCall ? nullptr : BaseTy);
     // Or what a concept requires of the type of the receiver, which
     // satisfies it through an impl (D66); a function of the program with
     // this very signature passes first.

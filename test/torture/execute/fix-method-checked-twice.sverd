@@ -1,0 +1,18 @@
+// A method of the library inside a literal of a generic struct given to a generic function: its receiver was counted twice when the argument was checked again, and the `remove` of the program was the only candidate left.
+struct S2 { n: isize }
+impl S2 { fn remove(s: &S2, k: isize, l: isize) -> isize { return s.n; } }
+fn remove(x: f64) -> f64 { return x; }
+struct Job<T> { v: T, from: isize }
+fn start<J>(j: J) -> isize { return 3; }
+fn counted<T>(l: List<T>) -> isize {
+    let mut rest = l;
+    let mut t = 0;
+    let n = rest.len();
+    for i in 0..n { t += start(Job { v: rest.remove(0), from: i }); }
+    return t * 10 + rest.len();
+}
+fn main() -> i32 {
+    let mut l = List::<isize>::new();
+    l.push(4); l.push(5);
+    return (counted(l) - 60) as i32;
+}
