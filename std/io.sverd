@@ -3,6 +3,7 @@
 // `File::read_all_text(path)`.
 module io;
 import io::raw;
+import io::channel;
 
 extern "C" {
     fn sverd_io_remove(path: *u8, len: isize) -> i32;
@@ -13,7 +14,11 @@ extern "C" {
     fn sverd_io_readdir(dir: *mut void, buf: *mut u8, cap: isize) -> isize;
     fn sverd_io_closedir(dir: *mut void);
     fn sverd_io_is_windows() -> i32;
+    fn sverd_worker_start(body: fn(*mut void), arg: *mut void, error: *mut i32) -> *mut void;
+    fn sverd_worker_stop(w: *mut void);
     fn sverd_args_count() -> isize;
+    fn sverd_mem_realloc(p: *mut u8, count: isize, size: isize) -> *mut u8;
+    fn sverd_mem_free(p: *mut u8);
     fn sverd_args_get(i: isize, len: *mut isize) -> *u8;
 }
 
@@ -254,6 +259,210 @@ pub fn close<K>(w: Writer<K>) -> Result<Unit, IoError> where K: Sink {
     x.open = false;
     try written;
     return closed;
+}
+
+//===--------------------------------------------------------------------===//
+// Reading while the program computes
+//===--------------------------------------------------------------------===//
+
+// The language has no thread and no `async`. A worker is a thread that only
+// this module knows: it reads a source and sends what it read to a channel.
+// Its destruction wakes it, if it waits in a call of `io`, and waits for its
+// end.
+
+const BLOCK: isize = 65536;
+
+struct Worker { w: *mut void }
+fn drop(w: &mut Worker) { unsafe { sverd_worker_stop(w.w); } }
+
+/// A thread that runs `body` on a job, which goes to the heap; `body` takes
+/// it out by `job_of`.
+fn start<J>(body: fn(*mut void), job: J) -> Result<Worker, IoError> where J: Sendable {
+    let mut error: i32 = 0;
+    let mut l = List::<J>::with_capacity(1);
+    l.push(job);
+    unsafe {
+        // The worker destroys the list, where the job is.
+        let boxed = sverd_mem_realloc(0 as usize as *mut u8, 1, sizeof(List<J>)) as *mut List<J>;
+        boxed.write(l);
+        let w = sverd_worker_start(body, boxed as *mut void, &mut error as *mut i32);
+        if error == 0 { return Result::Ok(Worker { w: w }); }
+        let back = job_of::<J>(boxed as *mut void);
+    }
+    return Result::Err(IoError::from_os(error));
+}
+fn job_of<J>(arg: *mut void) -> J where J: Sendable {
+    unsafe {
+        let boxed = arg as *mut List<J>;
+        let mut l = boxed.read();
+        sverd_mem_free(boxed as *mut u8);
+        return l.remove(0);
+    }
+}
+
+/// Puts `x` in `at`: what was there.
+fn exchange<T>([[replaces]] at: &mut T, x: T) -> T {
+    unsafe {
+        let p = at as *mut T;
+        let old = p.read();
+        p.write(x);
+        return old;
+    }
+}
+
+/// What a worker sends: a block and how many of its bytes were read, or why
+/// the reading stopped. The channel closed is the end of the source.
+enum Piece { Bytes(Array<u8, 1>, isize), Failed(IoError) }
+
+struct AheadJob<S> where S: Source, S: Sendable { s: S, full: Channel<Piece>, free: Channel<Array<u8, 1>> }
+
+fn read_ahead<S>(arg: *mut void) where S: Source, S: Sendable {
+    let mut job = job_of::<AheadJob<S>>(arg);
+    while true {
+        match job.free.receive() {
+            Option::None => { break; }
+            Option::Some(b) => {
+                let mut block = b;
+                match read(&mut job.s, block.view_mut()) {
+                    Result::Ok(n) => {
+                        if n == 0 || !job.full.send(Piece::Bytes(block, n)) { break; }
+                    }
+                    Result::Err(e) => {
+                        job.full.send(Piece::Failed(e));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    job.full.close();
+}
+
+/// A source read in advance, made by `ahead`; itself a source.
+pub struct Ahead {
+    worker: Worker, full: Channel<Piece>, free: Channel<Array<u8, 1>>,
+    cur: Array<u8, 1>, pos: isize, end: isize, error: Option<IoError>
+}
+fn drop(a: &mut Ahead) {
+    // The worker waits for a block, for room, or in its source: the two
+    // channels closed and its own destruction end all three.
+    a.free.close();
+    a.full.close();
+}
+
+/// Reads `s` in advance while the program computes: up to `blocks` blocks of
+/// 64 KiB wait to be used, then the reading waits. Destroyed before the end,
+/// it stops the reading.
+/// - `s`: The source, which it takes.
+/// - `blocks`: How many blocks are kept in advance, at least 1.
+pub fn ahead<S>(s: S, blocks: isize) -> Result<Ahead, IoError> where S: Source, S: Sendable {
+    let n = blocks < 1 ? 1 : blocks;
+    let full = Channel::<Piece>::new(n);
+    // One more block is in the hands of the program.
+    let free = Channel::<Array<u8, 1>>::new(n + 1);
+    for i in 0..n { free.send(Array::<u8, 1>::new(BLOCK)); }
+    let w = try start(read_ahead::<S>, AheadJob { s: s, full: clone(&full), free: clone(&free) });
+    return Result::Ok(Ahead {
+        worker: w, full: full, free: free,
+        cur: Array::<u8, 1>::new(BLOCK), pos: 0, end: 0, error: Option::None
+    });
+}
+
+/// Reads at most `buf.len()` bytes: how many, 0 at the end of the source.
+/// - `buf`: Where the bytes go; its length is the most that is read.
+pub fn read([[replaces]] a: &mut Ahead, buf: View<mut u8, 1>) -> Result<isize, IoError> {
+    if buf.len() == 0 { return Result::Ok(0); }
+    if a.pos == a.end {
+        match a.error {
+            Option::Some(e) => { return Result::Err(e); }
+            Option::None => { }
+        }
+        match a.full.receive() {
+            Option::None => { return Result::Ok(0); }
+            Option::Some(p) => {
+                match p {
+                    Piece::Failed(e) => {
+                        a.error = Option::Some(e);
+                        return Result::Err(e);
+                    }
+                    Piece::Bytes(block, n) => {
+                        a.free.send(exchange(&mut a.cur, block));
+                        a.pos = 0;
+                        a.end = n;
+                    }
+                }
+            }
+        }
+    }
+    let n = buf.len() < a.end - a.pos ? buf.len() : a.end - a.pos;
+    buf[0..n] = a.cur[a.pos..a.pos + n];
+    a.pos += n;
+    return Result::Ok(n);
+}
+
+/// What comes from one of the sources of `merge`, whose rank in their list
+/// is first: bytes, its end, or why it failed. After the last two, nothing
+/// more comes from it.
+pub enum Arrival { Bytes(isize, Array<u8, 1>), End(isize), Failed(isize, IoError) }
+
+struct MergeJob<S> where S: Source, S: Sendable { s: S, from: isize, out: Channel<Arrival> }
+
+fn read_for_merge<S>(arg: *mut void) where S: Source, S: Sendable {
+    let mut job = job_of::<MergeJob<S>>(arg);
+    let mut block = Array::<u8, 1>::new(BLOCK);
+    while true {
+        match read(&mut job.s, block.view_mut()) {
+            Result::Ok(n) => {
+                if n == 0 {
+                    job.out.send(Arrival::End(job.from));
+                    break;
+                }
+                let mut bytes = Array::<u8, 1>::new(n);
+                bytes = block[0..n];
+                if !job.out.send(Arrival::Bytes(job.from, bytes)) { break; }
+            }
+            Result::Err(e) => {
+                job.out.send(Arrival::Failed(job.from, e));
+                break;
+            }
+        }
+    }
+}
+
+/// Several sources read at once, made by `merge`.
+pub struct Merge { workers: List<Worker>, out: Channel<Arrival>, left: isize }
+fn drop(m: &mut Merge) { m.out.close(); }
+
+/// Reads all the sources at once, each by a thread:
+/// `for a in &mut m { ... }` gives what arrives as it arrives. The bytes of
+/// one source stay in their order.
+/// - `sources`: The sources, which it takes; of several types, each is first
+///   given to `ahead`.
+pub fn merge<S>(sources: List<S>) -> Result<Merge, IoError> where S: Source, S: Sendable {
+    let mut rest = sources;
+    let n = rest.len();
+    let mut m = Merge { workers: List::<Worker>::new(), out: Channel::<Arrival>::new(n + 1), left: n };
+    for i in 0..n {
+        let w = try start(read_for_merge::<S>, MergeJob { s: rest.remove(0), from: i, out: clone(&m.out) });
+        m.workers.push(w);
+    }
+    return Result::Ok(m);
+}
+
+/// What arrives next, from any of the sources; `None` when all have ended.
+pub fn next([[replaces]] m: &mut Merge) -> Option<Arrival> {
+    if m.left == 0 { return Option::None; }
+    let a = m.out.receive();
+    match &a {
+        Option::None => { }
+        Option::Some(x) => {
+            match x {
+                Arrival::Bytes(i, b) => { }
+                _ => { m.left -= 1; }
+            }
+        }
+    }
+    return a;
 }
 
 //===--------------------------------------------------------------------===//

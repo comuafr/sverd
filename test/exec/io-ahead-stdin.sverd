@@ -1,0 +1,33 @@
+// `io::ahead` over the standard input (D103): the lines of a pipe that is
+// slow, then a pipe that gives nothing and is abandoned: the program does
+// not wait for it.
+//
+// RUN: %sverdc -O0 %s -o %t
+// RUN: sh -c '{ printf "1.5\n2"; sleep 0.2; printf ".25\n"; sleep 0.1; printf 3; } | %t read' | %FileCheck %s
+// RUN: sh -c '{ sleep 20 & echo $! >&3; wait; } 3>%t.pid | { timeout 10 %t leave; s=$?; kill $(cat %t.pid); exit $s; }' | %FileCheck %s --check-prefix=LEAVE
+
+import io;
+import io::raw;
+
+fn run() -> Result<Unit, IoError> {
+    let a = try io::ahead(raw::stdin(), 2);
+    if *io::args().get(1) == "leave" {
+        println("left");
+        return Result::Ok(Unit { });
+    }
+    let mut s = 0.0;
+    for line in io::lines(io::reader(a)) {
+        let l = try line;
+        s += try ok_or(f64::parse(l.as_str()), IoError::new(IoErrorKind::InvalidData));
+    }
+    println($"{s}");
+    return Result::Ok(Unit { });
+}
+fn main() -> i32 {
+    // CHECK: 6.75
+    // LEAVE: left
+    match run() {
+        Result::Ok(u) => { return 0; }
+        Result::Err(e) => { println($"{e}"); return 1; }
+    }
+}

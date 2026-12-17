@@ -2760,6 +2760,9 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - A3, tailles dans un tableau (D101) : `Array::<T, R>::new(e)` et `View::<T, R>::from_raw(p, e)` acceptent un `[R]isize`, et `extents(v)` le donne. `like` est maintenant écrit dans la bibliothèque ; `from_raw_like` n'existe plus, `from_raw(p, extents(v))` le remplace.
 - A4, `std::drop` (D102) : une fonction ordinaire de la bibliothèque, `fn drop<T>(x: T) { }`. Rien ne change pour les programmes.
 - B1, sources et puits (D103) : `concept Source` et `concept Sink` ; `Reader<S>` et `Writer<K>` marchent sur un fichier, sur la mémoire (`io::memory`) ou sur un type du programme.
+- B2, canaux : `Channel<T>`, une file bornée entre threads, qui sert aussi aux bibliothèques C qui rappellent le programme.
+- B3, lecture en avance : `io::ahead(source, blocks)` lit pendant que le programme calcule, `io::merge(sources)` lit plusieurs sources à la fois. Abandonner un flux arrête sa lecture aussitôt, même bloquée. Passé sous AddressSanitizer et ThreadSanitizer.
+- Un bogue du compilateur trouvé en route : un appel de méthode de la bibliothèque placé dans un littéral passé à une fonction générique était refusé (`fix-method-checked-twice`).
 
 **Écarts** :
 - Les trois questions du plan sont restées sans réponse. Retenu : ce que l'ordre proposé contenait (D78 rouvert, publication sur demande seulement). L'instruction `where m { }` et le rôle de `[[pure]]` ne sont pas touchés.

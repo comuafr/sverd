@@ -105,6 +105,42 @@ fn main() -> i32 {
 2 x 3, true
 ```
 
+## Lire un flux
+
+Un *flux* est ce qu'on lit au fur et à mesure : un fichier trop grand pour la mémoire, l'entrée standard, une connexion. Une lecture attend qu'il y ait quelque chose ; il n'y a pas d'`async`. `io::ahead` lit d'avance pendant que le programme calcule :
+
+```sverd
+import io;
+import io::raw;
+
+// La somme des nombres d'un fichier, un par ligne, quelle que soit sa taille.
+fn total(path: str) -> Result<f64, IoError> {
+    let f = try raw::open(path, raw::READ);
+    let source = try io::ahead(f, 4);           // au plus 4 blocs de 64 Kio d'avance
+    let mut sum = 0.0;
+    for line in io::lines(io::reader(source)) {
+        let text = try line;
+        sum += unwrap_or(f64::parse(text.as_str()), 0.0);
+    }
+    return Result::Ok(sum);
+}
+
+fn main() -> i32 {
+    unwrap(File::write_all_text("grand.txt", "1.5\n2\n4.5\n"));
+    println($"{unwrap(total("grand.txt"))}");
+    return 0;
+}
+```
+
+```text
+8
+```
+
+- `io::reader(source)` lit par lignes (`read_line`, `io::lines`) ou par tableaux (`read_array`) ; `io::memory(octets)` est une source en mémoire.
+- Un type du programme est une source dès qu'il a `fn read(s: &mut T, buf: View<mut u8, 1>) -> Result<isize, IoError>`, qui rend 0 à la fin.
+- `io::merge(sources)` lit plusieurs sources à la fois : `for a in try io::merge(liste)` donne `Arrival::Bytes(i, octets)`, `Arrival::End(i)` ou `Arrival::Failed(i, erreur)`, dans l'ordre où cela arrive.
+- Sortir de la boucle avant la fin arrête la lecture, même si elle attendait.
+
 ## `random` : nombres au hasard
 
 ```sverd

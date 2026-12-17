@@ -1,0 +1,104 @@
+// `io::ahead`, `io::merge` and channels (D103): sources read by threads, to their end, to their failure, or abandoned.
+import io;
+import io::channel;
+
+/// `left` bytes that count up, by pieces of `by`; fails at the end if `broken`.
+struct Count { at: isize, left: isize, by: isize, broken: bool }
+fn read(s: &mut Count, buf: View<mut u8, 1>) -> Result<isize, IoError> {
+    let mut n = buf.len() < s.by ? buf.len() : s.by;
+    if s.left < n { n = s.left; }
+    if n == 0 && s.broken { return Result::Err(IoError::new(IoErrorKind::ConnectionLost)); }
+    for i in 0..n { buf[i] = ((s.at + i) % 251) as u8; }
+    s.at += n; s.left -= n;
+    return Result::Ok(n);
+}
+fn count(n: isize, by: isize, broken: bool) -> Count { return Count { at: 0, left: n, by: by, broken: broken }; }
+
+/// How many bytes came before the end or the failure, or -1 - i for the first wrong one.
+fn all<S>(s: S) -> isize where S: Source {
+    let mut r = s;
+    let mut buf = Array::<u8, 1>::new(777);
+    let mut at = 0;
+    while true {
+        match read(&mut r, buf.view_mut()) {
+            Result::Err(e) => { return at; }
+            Result::Ok(n) => {
+                if n == 0 { return at; }
+                for i in 0..n { if buf[i] != ((at + i) % 251) as u8 { return -1 - at - i; } }
+                at += n;
+            }
+        }
+    }
+    return at;
+}
+
+struct Noisy { n: isize }
+fn drop(x: &mut Noisy) { println($"gone {x.n}"); }
+
+fn run() -> Result<Unit, IoError> {
+    println($"{all(try io::ahead(count(200000, 100000, false), 3))} {all(try io::ahead(count(5000, 7, false), 1))} {all(try io::ahead(count(0, 7, false), 2))}");
+    println($"{all(try io::ahead(try io::ahead(count(90000, 50, false), 2), 4))} {all(io::reader(try io::ahead(count(70000, 9999, false), 2)))}");
+    // A failure comes after what was read before it, and stays.
+    let mut b = try io::ahead(count(3000, 1000, true), 8);
+    let mut buf = Array::<u8, 1>::new(3000);
+    let mut t = 0;
+    for i in 0..3 { t += try io::read(&mut b, buf.view_mut()); }
+    println($"{t}");
+    for i in 0..2 {
+        match io::read(&mut b, buf.view_mut()) {
+            Result::Ok(n) => { println("no error"); }
+            Result::Err(e) => { println($"{e}"); }
+        }
+    }
+    // Abandoned: not started to read, in the middle, with the channel full.
+    for k in 0..40 {
+        let mut c = try io::ahead(count(1000000000, 100, false), 1 + k % 3);
+        for i in 0..k % 5 { try io::read(&mut c, buf.view_mut()); }
+    }
+    // Several sources, each in its order, with its end or its failure.
+    let mut l = List::<Count>::new();
+    for k in 1..5 { l.push(count(k * 1000, 64 + k, k == 3)); }
+    let mut seen = [0; 4];
+    let mut ends = 0; let mut failed = -1;
+    for a in try io::merge(l) { ends += 1; }
+    println($"{ends >= 8}");
+    let mut l2 = List::<io::Ahead>::new();
+    for k in 1..5 { l2.push(try io::ahead(count(k * 1000, 64 + k, k == 3), 2)); }
+    let mut m = try io::merge(l2);
+    ends = 0;
+    for a in &mut m {
+        match a {
+            Arrival::Failed(k, e) => { failed = k; }
+            Arrival::End(k) => { ends += 1; }
+            Arrival::Bytes(k, bytes) => {
+                for x in bytes {
+                    if x != (seen[k] % 251) as u8 { return Result::Err(IoError::new(IoErrorKind::InvalidData)); }
+                    seen[k] += 1;
+                }
+            }
+        }
+    }
+    println($"{seen[0]} {seen[1]} {seen[2]} {seen[3]} ends {ends} failed {failed}");
+    let mut l3 = List::<Count>::new();
+    for k in 0..6 { l3.push(count(1000000000, 4096, false)); }
+    let mut dropped = try io::merge(l3);
+    match io::next(&mut dropped) { Option::Some(a) => { println("one"); } Option::None => { println("none"); } }
+
+    // A channel keeps the order and destroys what nobody received.
+    let mut c = Channel::<Noisy>::new(2);
+    let d = clone(&c);
+    println($"{d.send(Noisy { n: 1 })} {d.send(Noisy { n: 2 })}");
+    println($"{d.try_send(Noisy { n: 3 })}");
+    match c.try_receive() { Option::Some(x) => { println($"got {x.n}"); } Option::None => { println("none"); } }
+    println($"{c.send(Noisy { n: 4 })}");
+    c.close();
+    println($"{d.send(Noisy { n: 5 })}");
+    for x in &mut c { println($"got {x.n}"); break; }
+    return Result::Ok(Unit { });
+}
+fn main() -> i32 {
+    match run() {
+        Result::Ok(u) => { return 0; }
+        Result::Err(e) => { println($"{e}"); return 1; }
+    }
+}
