@@ -2776,6 +2776,7 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - B4 et B5 : POSIX seulement, pas de TLS ni d'UDP ; la résolution d'un nom n'est ni bornée ni interruptible.
 - B6 : aucun serveur PostgreSQL ici. Le module a été essayé contre une doublure de `libpq` écrite pour le test ; le test contre un vrai serveur ne passera pour la première fois que dans la CI. `COPY` est refusé, et `execute_rows` fait un aller et retour par ligne.
 - Deux modules importés ensemble ne peuvent pas exporter le même nom de type : ceux des nouveaux modules sont donc préfixés (`TcpConnection`, `SqliteConnection`, `PostgresConnection`).
+- Vu en route, non corrigé : la grammaire des éditeurs ne lit pas l'appel d'une fonction du programme nommée `is_copy`, que le compilateur accepte.
 - A1, correction : j'avais annoncé 34 fonctions mathématiques en cours de route ; il y en a 32, dont 18 nouvelles.
 - Les deux workflows ne seront essayés qu'au premier push, la publication automatique qu'à la première ligne `Version:`.
 - Un paquet de VS Code plus ancien disait 0.4.0 : il faut `--force` pour installer le nouveau par-dessus.

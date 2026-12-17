@@ -123,13 +123,13 @@ fn finish(c: &mut Link) {
             if is_nothing(r) { return; }
             let s = PQresultStatus(r);
             PQclear(r);
-            if is_copy(s) { leave(c); }
+            if begins_copy(s) { leave(c); }
         }
     }
 }
 /// `COPY` speaks another way, which this module does not know: there is
 /// nothing to do with the connection but to close it.
-fn is_copy(s: i32) -> bool { return s == 3 || s == 4 || s == 8; }
+fn begins_copy(s: i32) -> bool { return s == 3 || s == 4 || s == 8; }
 
 /// The query `sql`, one statement, with its arguments for its `$1`, `$2`.
 /// Its rows come as the server gives them: they are never all in memory.
@@ -215,7 +215,7 @@ fn load(q: &mut PostgresQuery) -> Result<Unit, DbError> {
 }
 /// What a result that is not a success says.
 fn refusal(r: *mut void, s: i32) -> DbError {
-    if is_copy(s) { return db::error(s, "COPY is not supported: the connection is closed"); }
+    if begins_copy(s) { return db::error(s, "COPY is not supported: the connection is closed"); }
     unsafe { return said(PQresultErrorMessage(r)); }
 }
 
@@ -352,7 +352,7 @@ pub fn execute(c: &PostgresConnection, sql: str) -> Result<Unit, DbError> {
             let s = PQresultStatus(r);
             if s > 2 { answer = Result::Err(refusal(r, s)); }
             PQclear(r);
-            if is_copy(s) { leave(&mut l); }
+            if begins_copy(s) { leave(&mut l); }
         }
     }
     c.free.send(l);
