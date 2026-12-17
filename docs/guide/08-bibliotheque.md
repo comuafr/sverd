@@ -141,6 +141,45 @@ fn main() -> i32 {
 - `io::merge(sources)` lit plusieurs sources à la fois : `for a in try io::merge(liste)` donne `Arrival::Bytes(i, octets)`, `Arrival::End(i)` ou `Arrival::Failed(i, erreur)`, dans l'ordre où cela arrive.
 - Sortir de la boucle avant la fin arrête la lecture, même si elle attendait.
 
+La sortie d'une commande est aussi une source. C'est ainsi qu'on lit du `https` (`curl`), une autre machine (`ssh`) ou un fichier compressé (`zstd -dc`) :
+
+```sverd
+import io;
+import process;
+
+fn run() -> Result<Unit, IoError> {
+    let numbers = try process::output(command("seq").arg("1").arg("5"));
+    let mut sum = 0.0;
+    for line in io::lines(io::reader(numbers)) {
+        let text = try line;
+        sum += unwrap_or(f64::parse(text.as_str()), 0.0);
+    }
+    println($"{sum}");
+
+    let failing = command("sh").arg("-c").arg("echo 1; exit 3");
+    for line in io::lines(io::reader(try process::output(failing))) {
+        println(try line);
+    }
+    return Result::Ok(Unit { });
+}
+
+fn main() -> i32 {
+    match run() {
+        Result::Ok(_) => { }
+        Result::Err(e) => { println($"erreur : {e}"); }
+    }
+    return 0;
+}
+```
+
+```text
+15
+1
+erreur : the command failed
+```
+
+Une commande qui échoue en route donne une erreur à la fin de sa sortie : on ne prend pas un début de données pour le tout. `process::input(commande)` est l'inverse, un puits que l'on écrit ; `process::run(commande)` attend la fin et rend le statut.
+
 ## `random` : nombres au hasard
 
 ```sverd

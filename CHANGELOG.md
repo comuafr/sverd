@@ -2762,6 +2762,7 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - B1, sources et puits (D103) : `concept Source` et `concept Sink` ; `Reader<S>` et `Writer<K>` marchent sur un fichier, sur la mémoire (`io::memory`) ou sur un type du programme.
 - B2, canaux : `Channel<T>`, une file bornée entre threads, qui sert aussi aux bibliothèques C qui rappellent le programme.
 - B3, lecture en avance : `io::ahead(source, blocks)` lit pendant que le programme calcule, `io::merge(sources)` lit plusieurs sources à la fois. Abandonner un flux arrête sa lecture aussitôt, même bloquée. Passé sous AddressSanitizer et ThreadSanitizer.
+- B5, commandes : le module `process` lit la sortie d'une commande comme un flux (`curl`, `ssh`, `zstd`) ou lui écrit son entrée. Une commande qui échoue en route est une erreur, jamais une fin normale.
 - Un bogue du compilateur trouvé en route : un appel de méthode de la bibliothèque placé dans un littéral passé à une fonction générique était refusé (`fix-method-checked-twice`).
 
 **Écarts** :
@@ -2769,7 +2770,7 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - A1 : la forme retenue est un bloc `extern "llvm"` ou `extern "libm"` réservé à la bibliothèque, et non l'attribut `[[intrinsic]]` du plan. `abs`, `min` et `max` restent au compilateur. Avec `-fveclib=libmvec`, seules `exp`, `log`, `sin`, `cos` et quelques autres sont vectorisées : LLVM ne connaît pas les versions vectorielles des nouvelles.
 - A2 : l'attribut coûte au compilateur à peu près ce que les sept cas lui coûtaient ; le gain est qu'il n'y a plus de cas. Une fonction `[[fused]]` n'a qu'un `return`, à la fin, et pas de paramètre modifiable. Les erreurs de ces fonctions ont changé de texte : elles nomment maintenant le concept qui manque. Un `minval` d'un type du programme sur un tableau vide est un panic même sans contrôles debug.
 - A3 : `from_raw` n'a pas été fondu dans `from_raw_strides` comme le disait le plan. C'est déjà le même code dans le compilateur, et le retirer aurait cassé tous les programmes qui reçoivent un pointeur.
-- B1 : une fonction qui nomme `Reader` ou `Writer` est à changer (`[[replaces]] r: &mut Reader<Fd>`). Un `match` sur `IoErrorKind` sans `_` aussi, pour cinq sortes d'erreur de plus.
+- B1 : une fonction qui nomme `Reader` ou `Writer` est à changer (`[[replaces]] r: &mut Reader<Fd>`). Un `match` sur `IoErrorKind` sans `_` aussi, pour six sortes d'erreur de plus.
 - A1, correction : j'avais annoncé 34 fonctions mathématiques en cours de route ; il y en a 32, dont 18 nouvelles.
 - Les deux workflows ne seront essayés qu'au premier push, la publication automatique qu'à la première ligne `Version:`.
 - Un paquet de VS Code plus ancien disait 0.4.0 : il faut `--force` pour installer le nouveau par-dessus.

@@ -38,6 +38,7 @@ typedef struct _stat64 sv_stat_t;
 #else
 #include <dirent.h>
 #include <poll.h>
+#include <signal.h>
 #include <time.h>
 #include <unistd.h>
 #define sv_open open
@@ -76,6 +77,7 @@ enum {
   K_CONNECTION_LOST,
   K_UNREACHABLE,
   K_CANCELLED,
+  K_COMMAND_FAILED,
   K_OTHER
 };
 
@@ -247,6 +249,33 @@ int64_t sverd_io_read(int32_t fd, void *buf, int64_t n) {
   }
 }
 
+#ifndef _WIN32
+/* A write to a pipe or a connection that nobody reads is an error for the
+ * program, not a signal that ends it: the signal is held during the call, and
+ * taken back when the call raised it. */
+static int64_t write_quietly(int32_t fd, const void *buf, size_t n) {
+  sigset_t pipes, old, pending;
+  sigemptyset(&pipes);
+  sigaddset(&pipes, SIGPIPE);
+  sigpending(&pending);
+  int before = sigismember(&pending, SIGPIPE);
+  pthread_sigmask(SIG_BLOCK, &pipes, &old);
+  int64_t r = (int64_t)write(fd, buf, n);
+  int err = errno;
+  if (r < 0 && err == EPIPE && !before) {
+    int got;
+    sigpending(&pending);
+    if (sigismember(&pending, SIGPIPE))
+      sigwait(&pipes, &got);
+  }
+  pthread_sigmask(SIG_SETMASK, &old, 0);
+  errno = err;
+  return r;
+}
+#else
+#define write_quietly(fd, buf, n) ((int64_t)sv_write(fd, buf, (unsigned)(n)))
+#endif
+
 /* At most `n` bytes of `buf`: the number written, or the negated error.
  * What `print` left in the buffer of the stream of C goes first, so that
  * the two keep their order. */
@@ -263,7 +292,8 @@ int64_t sverd_io_write(int32_t fd, const void *buf, int64_t n) {
   if (stopped)
     return stopped;
   for (;;) {
-    int64_t r = (int64_t)sv_write(fd, buf, (unsigned)n);
+    int64_t r = fd > 2 ? write_quietly(fd, buf, (size_t)n)
+                       : (int64_t)sv_write(fd, buf, (unsigned)n);
     if (r >= 0)
       return r;
     if (errno != EINTR)

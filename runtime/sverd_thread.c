@@ -7,6 +7,9 @@
  *  - a worker is stopped and waited for by the thread that started it, once;
  *  - a slot of a channel belongs to the thread that asked for it until it
  *    says it is done (`commit`, `pop`): the lock is held in between. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -18,6 +21,19 @@
 #include <unistd.h>
 
 void sverd_io_set_wake(int32_t fd);
+
+/* A pipe that the commands started by the program do not have. */
+int sverd_pipe(int p[2]) {
+#ifdef __linux__
+  return pipe2(p, O_CLOEXEC);
+#else
+  if (pipe(p))
+    return -1;
+  fcntl(p[0], F_SETFD, FD_CLOEXEC);
+  fcntl(p[1], F_SETFD, FD_CLOEXEC);
+  return 0;
+#endif
+}
 
 struct worker {
   pthread_t thread;
@@ -41,13 +57,11 @@ void *sverd_worker_start(void (*body)(void *), void *arg, int32_t *err) {
     *err = ENOMEM;
     return 0;
   }
-  if (pipe(w->wake)) {
+  if (sverd_pipe(w->wake)) {
     *err = errno;
     free(w);
     return 0;
   }
-  fcntl(w->wake[0], F_SETFD, FD_CLOEXEC);
-  fcntl(w->wake[1], F_SETFD, FD_CLOEXEC);
   w->body = body;
   w->arg = arg;
   /* The signals of the program are for its own thread. */

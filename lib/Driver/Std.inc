@@ -757,7 +757,7 @@ pub enum IoErrorKind {
     NotFound, PermissionDenied, AlreadyExists, InvalidInput, InvalidPath,
     IsDirectory, NotDirectory, NotEmpty, UnexpectedEof, InvalidData,
     TimedOut, ConnectionRefused, ConnectionLost, Unreachable, Cancelled,
-    Other
+    CommandFailed, Other
 }
 /// The error of an operation of `io`: its kind, and the code of the
 /// system when it comes from it, else 0.
@@ -770,7 +770,7 @@ impl IoError {
     /// The error that the system numbers `code`.
     /// - `code`: The number of the error, positive (`errno`).
     fn from_os(code: i32) -> IoError {
-        let mut k: i32 = 15;
+        let mut k: i32 = 16;
         unsafe { k = sverd_io_error_kind(code); }
         let mut kind = IoErrorKind::Other;
         if k == 0 { kind = IoErrorKind::NotFound; }
@@ -809,6 +809,7 @@ fn message(kind: IoErrorKind) -> str {
         IoErrorKind::ConnectionLost => { return "the other side closed the connection"; }
         IoErrorKind::Unreachable => { return "the host cannot be reached"; }
         IoErrorKind::Cancelled => { return "cancelled"; }
+        IoErrorKind::CommandFailed => { return "the command failed"; }
         IoErrorKind::Other => { return "input or output error"; }
     }
 }

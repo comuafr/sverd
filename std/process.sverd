@@ -1,0 +1,150 @@
+// Commands run by the program (plan §9, M5c, D103): the output of one is a
+// source, its input a sink. `curl`, `ssh` or `zstd` bring what they know
+// without the language having to.
+module process;
+import io;
+
+extern "C" {
+    fn sverd_process_start(words: *u8, len: isize, count: isize, mode: i32, fd: *mut i32) -> i64;
+    fn sverd_process_wait(pid: i64) -> i32;
+    fn sverd_process_end(pid: i64);
+    fn sverd_io_read(fd: i32, buf: *mut u8, n: isize) -> isize;
+    fn sverd_io_write(fd: i32, buf: *u8, n: isize) -> isize;
+    fn sverd_io_close(fd: i32) -> i32;
+}
+
+/// A command and its arguments, made by `command`.
+pub struct Command { words: List<u8>, count: isize }
+
+fn add([[replaces]] c: &mut Command, word: str) {
+    c.words.extend(word.bytes());
+    c.words.push(0u8);
+    c.count += 1;
+}
+
+/// The command `program`, looked for as a shell does. No shell reads it: an
+/// argument is given as it is, spaces and quotes included.
+/// - `program`: Its name or its path.
+pub fn command(program: str) -> Command {
+    let mut c = Command { words: List::<u8>::new(), count: 0 };
+    add(&mut c, program);
+    return c;
+}
+
+impl Command {
+    /// The same command with one more argument:
+    /// `command("sort").arg("-n").arg(path)`.
+    /// - `word`: The argument.
+    pub fn arg(c: Command, word: str) -> Command {
+        let mut d = c;
+        add(&mut d, word);
+        return d;
+    }
+    pub fn arg(c: Command, word: &String) -> Command { return Command::arg(c, word.as_str()); }
+    pub fn arg(c: Command, word: String) -> Command { return Command::arg(c, word.as_str()); }
+}
+
+/// A command that runs, and the descriptor that leads to it.
+struct Child { pid: i64, fd: i32, ended: bool, status: i32 }
+
+fn start(c: &Command, mode: i32) -> Result<Child, IoError> {
+    let mut fd: i32 = -1;
+    let mut pid = 0i64;
+    let words = c.words.view();
+    unsafe { pid = sverd_process_start(words.as_ptr(), words.len(), c.count, mode, &mut fd as *mut i32); }
+    if pid < 0i64 { return Result::Err(IoError::from_os(-pid as i32)); }
+    return Result::Ok(Child { pid: pid, fd: fd, ended: false, status: 0i32 });
+}
+/// Waits for the end: an error unless the command says it went well.
+fn wait(c: &mut Child) -> Result<Unit, IoError> {
+    if !c.ended {
+        let mut s: i32 = 0;
+        unsafe { s = sverd_process_wait(c.pid); }
+        if s < 0 { return Result::Err(IoError::from_os(-s)); }
+        c.ended = true;
+        c.status = s;
+    }
+    if c.status != 0 { return Result::Err(IoError::new(IoErrorKind::CommandFailed)); }
+    return Result::Ok(Unit { });
+}
+fn shut(c: &mut Child) {
+    if c.fd >= 0 { unsafe { sverd_io_close(c.fd); } }
+    c.fd = -1;
+}
+
+/// Runs the command to its end, with the input and the outputs of the
+/// program: the status it ended with, 0 when it went well.
+pub fn run(c: Command) -> Result<i32, IoError> {
+    let mut child = try start(&c, 0);
+    match wait(&mut child) {
+        Result::Ok(u) => { return Result::Ok(0); }
+        Result::Err(e) => {
+            if child.ended { return Result::Ok(child.status); }
+            return Result::Err(e);
+        }
+    }
+}
+
+/// What a command writes, read as it runs: a source, made by `output`.
+pub struct Output { c: Child }
+fn drop(o: &mut Output) {
+    shut(&mut o.c);
+    if !o.c.ended { unsafe { sverd_process_end(o.c.pid); } }
+}
+/// Starts the command, whose output is then read as any source:
+/// `io::lines(io::reader(try process::output(c)))`. Its input is empty, its
+/// errors go where those of the program go. Destroyed before the end, it
+/// ends the command.
+pub fn output(c: Command) -> Result<Output, IoError> { return Result::Ok(Output { c: try start(&c, 1) }); }
+
+/// Reads at most `buf.len()` bytes: how many, 0 at the end. The end is an
+/// error, `CommandFailed`, when the command did not go well: what was read
+/// may then lack the rest.
+/// - `buf`: Where the bytes go; its length is the most that is read.
+pub fn read(o: &mut Output, buf: View<mut u8, 1>) -> Result<isize, IoError> {
+    if buf.len() == 0 { return Result::Ok(0); }
+    if o.c.fd >= 0 {
+        let mut n = 0;
+        unsafe { n = sverd_io_read(o.c.fd, buf.as_mut_ptr(), buf.len()); }
+        if n > 0 { return Result::Ok(n); }
+        if n < 0 { return Result::Err(IoError::from_os(-n as i32)); }
+        shut(&mut o.c);
+    }
+    try wait(&mut o.c);
+    return Result::Ok(0);
+}
+
+/// What a command reads, written by the program: a sink, made by `input`.
+pub struct Input { c: Child }
+fn drop(i: &mut Input) {
+    // What it was given is enough for it to end.
+    shut(&mut i.c);
+    match wait(&mut i.c) {
+        Result::Ok(u) => { }
+        Result::Err(e) => { }
+    }
+}
+/// Starts the command, whose input is then written as any sink:
+/// `io::writer(try process::input(c))`. Its outputs are those of the program.
+/// `close` waits for its end and says whether it went well.
+pub fn input(c: Command) -> Result<Input, IoError> { return Result::Ok(Input { c: try start(&c, 2) }); }
+
+/// Writes all of `bytes`; an error, `ConnectionLost`, when the command reads
+/// no more.
+/// - `bytes`: What to write.
+pub fn write_all(i: &mut Input, bytes: View<u8, 1>) -> Result<Unit, IoError> {
+    let mut done = 0;
+    while done < bytes.len() {
+        let rest = bytes[done..bytes.len()];
+        let mut n = 0;
+        unsafe { n = sverd_io_write(i.c.fd, rest.as_ptr(), rest.len()); }
+        if n < 0 { return Result::Err(IoError::from_os(-n as i32)); }
+        done += n;
+    }
+    return Result::Ok(Unit { });
+}
+/// Ends the input of the command and waits for it: whether it went well.
+pub fn finish(i: &mut Input) -> Result<Unit, IoError> {
+    shut(&mut i.c);
+    return wait(&mut i.c);
+}

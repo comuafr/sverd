@@ -1,0 +1,82 @@
+// The module `process` (D103): the output of a command read as a source, its
+// input written as a sink, its failure said, and a command abandoned.
+//
+// RUN: rm -rf %t.d && mkdir %t.d
+// RUN: %sverdc -O0 %s -o %t && cd %t.d && %t | %FileCheck %s
+// RUN: %sverdc -O2 %s -o %t.opt && cd %t.d && %t.opt | %FileCheck %s
+
+import io;
+import process;
+
+fn total(c: Command) -> Result<f64, IoError> {
+    let mut s = 0.0;
+    for line in io::lines(io::reader(try process::output(c))) {
+        let l = try line;
+        s += try ok_or(f64::parse(l.as_str()), IoError::new(IoErrorKind::InvalidData));
+    }
+    return Result::Ok(s);
+}
+fn said(r: Result<f64, IoError>) {
+    match r {
+        Result::Ok(x) => { println($"{x}"); }
+        Result::Err(e) => { println($"{e}"); }
+    }
+}
+
+fn run() -> Result<Unit, IoError> {
+    // CHECK: 500500
+    said(total(command("seq").arg("1000")));
+    // An argument is one word, whatever it holds.
+    // CHECK-NEXT: a  b'$HOME"
+    let mut r = io::reader(try process::output(command("printf").arg("%s\n").arg("a  b'$HOME\"")));
+    match try io::read_line(&mut r) { Option::Some(l) => { println(l); } Option::None => { } }
+    // What came before a failure does not pass for the whole.
+    // CHECK-NEXT: the command failed
+    said(total(command("sh").arg("-c").arg("echo 1; echo 2; exit 3")));
+    // CHECK-NEXT: the command failed
+    said(total(command("sh").arg("-c").arg("echo 1; kill -9 $$")));
+    // CHECK-NEXT: No such file or directory
+    said(total(command("no-such-command-here")));
+    // CHECK-NEXT: Invalid argument
+    said(total(command("echo").arg("a\0b")));
+
+    // CHECK-NEXT: status 7
+    println($"status {try process::run(command("sh").arg("-c").arg("exit 7"))}");
+
+    // The input of a command.
+    let mut w = io::writer(try process::input(command("sh").arg("-c").arg("sort -n > sorted.txt")));
+    for i in 0..5000 { try io::write_line(&mut w, $"{(i * 7919) % 5000}"); }
+    try io::close(w);
+    let l = try File::read_all_lines("sorted.txt");
+    // CHECK-NEXT: 5000 0 4999
+    println($"{l.len()} {l.get(0)} {l.get(4999)}");
+    // A command that reads nothing: an error, and no signal.
+    // CHECK-NEXT: refused true
+    let mut x = io::writer(try process::input(command("true")));
+    let mut failed = false;
+    for i in 0..100000 {
+        match io::write_line(&mut x, "a line of text") {
+            Result::Ok(u) => { }
+            Result::Err(e) => { failed = e.kind == IoErrorKind::ConnectionLost; break; }
+        }
+    }
+    println($"refused {failed}");
+
+    // Abandoned: one that never ends, also when a thread reads it.
+    for i in 0..5 {
+        let mut y = io::reader(try process::output(command("yes")));
+        try io::read_line(&mut y);
+        let mut z = io::reader(try io::ahead(try process::output(command("yes")), 2));
+        try io::read_line(&mut z);
+        let s = try io::ahead(try process::output(command("sleep").arg("1000")), 2);
+    }
+    // CHECK-NEXT: done
+    println("done");
+    return Result::Ok(Unit { });
+}
+fn main() -> i32 {
+    match run() {
+        Result::Ok(u) => { return 0; }
+        Result::Err(e) => { println($"{e}"); return 1; }
+    }
+}
