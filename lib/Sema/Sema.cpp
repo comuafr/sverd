@@ -326,8 +326,7 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
   if (const ModuleInfo *M = importedModule(T->Name)) {
     auto &Names = ModuleNames[M];
     if (auto S = Names.Structs.find(T->Member);
-        S != Names.Structs.end() && S->second->Module == M &&
-        S->second->IsPub && S->second->Ty) {
+        S != Names.Structs.end() && exportedBy(M, S->second) && S->second->Ty) {
       if (S->second->isGeneric())
         return resolveInstance(T, nullptr, S->second);
       if (!T->Args.empty()) {
@@ -338,8 +337,7 @@ Type *Sema::resolveAssoc(const TypeRepr *T) {
       return S->second->Ty;
     }
     if (auto E = Names.Enums.find(T->Member);
-        E != Names.Enums.end() && E->second->Module == M && E->second->IsPub &&
-        E->second->Ty) {
+        E != Names.Enums.end() && exportedBy(M, E->second) && E->second->Ty) {
       if (E->second->isGeneric())
         return resolveInstance(T, E->second, nullptr);
       if (!T->Args.empty()) {
@@ -1779,13 +1777,53 @@ void Sema::swapNames(NameSet &NS) {
 }
 
 const ModuleInfo *Sema::importedModule(llvm::StringRef Name) {
-  if (!MultiModule || !CurModule || TypeScope.count(Name) ||
-      lookupNamedType(Name))
+  if (TypeScope.count(Name) || lookupNamedType(Name))
     return nullptr;
-  for (const ModuleInfo::Import &I : CurModule->Imports)
-    if (I.Name == Name)
-      return I.Module;
-  return nullptr;
+  if (MultiModule && CurModule)
+    for (const ModuleInfo::Import &I : CurModule->Imports)
+      if (I.Name == Name)
+        return I.Module;
+  // The library, unless the program has something of that name (D104).
+  return Name == "std" ? &StdModule : nullptr;
+}
+
+void Sema::seedStd(TranslationUnit &TU) {
+  StdModule.Name = "std";
+  NameSet &NS = ModuleNames[&StdModule];
+  for (StructDecl *S : TU.Structs)
+    if (S->Loc.isPrelude())
+      NS.Structs.emplace(S->Name, S);
+  for (EnumDecl *E : TU.Enums)
+    if (E->Loc.isPrelude())
+      NS.Enums.emplace(E->Name, E);
+  for (ConceptDecl *C : TU.Concepts)
+    if (C->Loc.isPrelude())
+      NS.Concepts.emplace(C->Name, C);
+  for (ConstDecl *C : TU.Consts)
+    if (C->Loc.isPrelude())
+      NS.Consts.emplace(C->Name, C);
+}
+
+void Sema::seedStdFunctions() {
+  NameSet &NS = ModuleNames[&StdModule];
+  auto Add =
+      [&](const std::map<llvm::StringRef, std::vector<FunctionDecl *>> &Fns) {
+        for (const auto &[Name, Named] : Fns)
+          for (FunctionDecl *F : Named)
+            // The destructors are not called: `std::drop` is the one of
+            // StdOnly.
+            if (F->Loc.isPrelude() && !F->SlotConcept && Name != "drop" &&
+                !llvm::is_contained(NS.Functions[Name], F))
+              NS.Functions[Name].push_back(F);
+      };
+  Add(Functions);
+  for (const auto &[M, Names] : ModuleNames)
+    if (M != &StdModule)
+      Add(Names.Functions);
+  for (FunctionDecl *F : StdOnly)
+    NS.Functions[F->Name].push_back(F);
+  for (auto It = NS.Functions.begin(); It != NS.Functions.end();)
+    It = It->second.empty() ? NS.Functions.erase(It) : std::next(It);
 }
 
 std::vector<FunctionDecl *> Sema::exportedFunctions(const ModuleInfo *M,
@@ -1794,7 +1832,7 @@ std::vector<FunctionDecl *> Sema::exportedFunctions(const ModuleInfo *M,
   auto It = ModuleNames[M].Functions.find(Name);
   if (It != ModuleNames[M].Functions.end())
     for (FunctionDecl *F : It->second)
-      if (F->Module == M && F->IsPub)
+      if (exportedBy(M, F))
         Result.push_back(F);
   return Result;
 }
@@ -2043,6 +2081,7 @@ bool Sema::check(TranslationUnit &TU) {
   MultiModule = TU.Modules.size() > 1;
   if (MultiModule)
     seedImportedNames(TU);
+  seedStd(TU);
   declareConsts(TU);
   declareEnums(TU);
   declareStructs(TU);
@@ -2051,6 +2090,7 @@ bool Sema::check(TranslationUnit &TU) {
   declareFunctions(TU);
   if (MultiModule)
     mergeImportedFunctions(TU);
+  seedStdFunctions();
   computeMoveOnly(TU);
   MoveOnlyKnown = true;
   declareConceptImpls(TU);
@@ -5276,9 +5316,8 @@ Type *Sema::checkImpl(Expr *E, Type *Hint) {
             P->QualRepr ? nullptr : importedModule(P->Qualifier)) {
       // `geom::N`, `geom::f`: a constant or a function the module exports.
       auto &Names = ModuleNames[M];
-      if (auto C = Names.Consts.find(P->Name); C != Names.Consts.end() &&
-                                               C->second->Module == M &&
-                                               C->second->IsPub) {
+      if (auto C = Names.Consts.find(P->Name);
+          C != Names.Consts.end() && exportedBy(M, C->second)) {
         if (!constValue(C->second, E->Loc))
           return Ctx.getError();
         P->Const = C->second;
@@ -8941,8 +8980,8 @@ Type *Sema::checkStructLit(StructLitExpr *L, Type *Hint) {
       return CheckFieldsOnly();
     }
     auto Found = ModuleNames[M].Structs.find(L->Name);
-    if (Found == ModuleNames[M].Structs.end() || Found->second->Module != M ||
-        !Found->second->IsPub) {
+    if (Found == ModuleNames[M].Structs.end() ||
+        !exportedBy(M, Found->second)) {
       Diags.error(L->Loc, "the module '" + M->Name + "' exports no struct '" +
                               L->Name + "'");
       return CheckFieldsOnly();
@@ -10220,6 +10259,11 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
         llvm::erase_if(Candidates,
                        [](const FunctionDecl *S) { return !S->isGeneric(); });
     }
+    // `std::sqrt(x)`: a function of the language, whatever the program
+    // declares under that name.
+    if (Candidates.empty() && M == &StdModule)
+      if (auto Fn = Ctx.getMathFn(Path->Name))
+        return checkMath(E, *Fn, Hint);
     if (Candidates.empty()) {
       Diags.error(Path->NameLoc, "the module '" + M->Name +
                                      "' exports no function '" + Path->Name +
@@ -10232,12 +10276,6 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
                              : lookupNamedType(Path->Qualifier);
     if (T && T->isError())
       return CheckArgsOnly();
-    // `std::drop(x)`: a function of the library that a program reaches only
-    // by this path, its name alone being that of the destructors (D102).
-    if (!T && Path->Qualifier == "std" && !StdOnly.empty() &&
-        Path->Name == "drop")
-      return resolveCall(E, "std::drop", StdOnly, nullptr, Path->TypeArgs,
-                         Hint);
     if (!T) {
       Diags.error(Path->Loc, "unknown type '" + Path->Qualifier + "'");
       return CheckArgsOnly();
@@ -10415,7 +10453,12 @@ Type *Sema::checkCall(CallExpr *E, Type *Hint) {
     return checkIndirectCall(E, check(E->Callee, nullptr));
   }
 
-  prunePrelude(Candidates, E->Args, nullptr);
+  // `std::f(x)` asks for the library: its functions all stay, and the error
+  // is about them.
+  auto *StdPath = dyn_cast<PathExpr>(Callee);
+  if (!(StdPath && !StdPath->QualRepr && !E->IsMethodCall &&
+        importedModule(StdPath->Qualifier) == &StdModule))
+    prunePrelude(Candidates, E->Args, nullptr);
   static const std::vector<TypeRepr *> None;
   return resolveCall(E, Name, Candidates, QualTy, TypeArgs ? *TypeArgs : None,
                      Hint);

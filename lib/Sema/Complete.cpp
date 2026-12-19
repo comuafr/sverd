@@ -856,25 +856,25 @@ void Sema::completeExport(const ModuleInfo *M, bool Values) {
     return;
   auto &Names = ModuleNames[M];
   for (const auto &[Name, S] : Names.Structs)
-    if (S->Module == M && S->IsPub)
+    if (exportedBy(M, S))
       offer(Completion::Struct, Name, "struct " + Name + generics(S->Generics),
             S->Loc, 1);
   for (const auto &[Name, E] : Names.Enums)
-    if (E->Module == M && E->IsPub)
+    if (exportedBy(M, E))
       offer(Completion::Enum, Name, "enum " + Name + generics(E->Generics),
             E->Loc, 1);
   if (!Values)
     return;
   for (const auto &[Name, C] : Names.Consts)
-    if (C->Module == M && C->IsPub)
+    if (exportedBy(M, C))
       offer(Completion::Constant, Name, C->Ty ? C->Ty->str() : "", C->Loc, 0);
   for (const auto &[Name, Fns] : Names.Functions)
     for (const FunctionDecl *F : Fns)
-      if (F->Module == M && F->IsPub)
+      if (exportedBy(M, F))
         offerFunction(F, 0);
   // `linalg::dot(x, y)`: what its concepts require.
   for (const ConceptDecl *C : Unit->Concepts)
-    if (C->Module == M && C->IsPub)
+    if (exportedBy(M, C))
       for (const FunctionDecl *R : C->Requirements)
         if (R->TakesSelf)
           offerFunction(R, 0);
@@ -917,9 +917,6 @@ void Sema::completePath(const PathExpr *P) {
   if (!P->QualRepr)
     if (const ModuleInfo *M = importedModule(P->Qualifier))
       return completeExport(M, /*Values=*/true);
-  if (P->Qualifier == "std")
-    for (const FunctionDecl *F : StdOnly)
-      offerFunction(F, 0);
   // The type: of a generic, every instance has the functions of its impl.
   Type *T = P->QualRepr ? resolveType(P->QualRepr) : nullptr;
   if (auto E = Enums.find(P->Qualifier); E != Enums.end())

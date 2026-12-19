@@ -1,0 +1,14 @@
+// RUN: %sverdc --verify %s
+// `std::` (D104): what the library does not have, and a name of the program
+// that comes first.
+
+fn mine() -> i32 { return 1; }
+
+fn f() {
+    std::mine(); // expected-error {{the module 'std' exports no function 'mine'}}
+    let x: std::Nothing = 1; // expected-error {{the module 'std' exports no type 'Nothing'}}
+    let y = std::NOTHING; // expected-error {{the module 'std' exports no constant nor function 'NOTHING'}}
+    let l = std::List::<i32>::new();
+    let n: isize = std::len(&l);
+    let r: f64 = std::sqrt(2.0);
+}

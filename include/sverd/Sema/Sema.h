@@ -85,6 +85,17 @@ class Sema {
     std::map<llvm::StringRef, std::vector<FunctionDecl *>> Functions;
   };
   std::map<const ModuleInfo *, NameSet> ModuleNames;
+  /// `std::sum`, `std::List<T>` (D104): the library of the prelude, named as
+  /// a module that every unit imports, whatever the program declares under
+  /// the same names. Its name set is filled by seedStd and seedStdFunctions.
+  ModuleInfo StdModule;
+  void seedStd(TranslationUnit &TU);
+  void seedStdFunctions();
+  /// Whether \p D is what \p M gives to who imports it.
+  template <typename DeclT>
+  bool exportedBy(const ModuleInfo *M, const DeclT *D) const {
+    return M == &StdModule ? D->Loc.isPrelude() : D->Module == M && D->IsPub;
+  }
   /// The first declaration of each C function, in any module.
   std::map<llvm::StringRef, FunctionDecl *> ExternDecls;
   /// The program has more than one module. With one, the names never move.

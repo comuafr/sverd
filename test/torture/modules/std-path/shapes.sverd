@@ -1,0 +1,4 @@
+module shapes;
+pub struct List { pub n: isize }
+pub fn sum(v: View<f64, 1>) -> f64 { return -1.0; }
+pub fn total(v: View<f64, 1>) -> f64 { return std::sum(v) + sum(v); }

@@ -198,3 +198,11 @@ fn f(a: Array<f64, 1>, b: Array<i32, 1>, w: View<f64, 1>) { fill(q, @@); }
 // ---- an argument begun: every name
 fn f(q: Point) { let a = norm(q@@ }
 //+ q norm Point
+// ---- the library by its path, whatever the program declares
+fn f() { std::@@ }
+//+ sum println List drop unwrap_or
+//- norm Point
+// ---- its types
+fn f(x: std::@@) { }
+//+ List String Option
+//- Point sum

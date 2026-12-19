@@ -1,0 +1,23 @@
+// `std::` names the library whatever the program declares (D104): functions,
+// types, the functions of the language, a function as a value.
+struct List { n: isize }
+fn sum(v: View<f64, 1>) -> f64 { return -1.0; }
+fn sqrt(x: f64) -> f64 { return -2.0; }
+fn len(l: &std::List<i32>) -> isize { return -3; }
+fn unwrap_or(o: Option<i32>, d: i32) -> i32 { return -4; }
+
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(4);
+    a = 2.0;
+    let mine = List { n: 7 };
+    let mut l = std::List::<i32>::new();
+    l.push(5);
+    std::push(&mut l, 6);
+    let u = std::Unit { };
+    let o: std::Option<i32> = Option::Some(3);
+    let f: fn(str) -> std::String = std::to_string;
+    std::println($"{sum(a)} {std::sum(a)} {std::sum(a * a)} {sqrt(16.0)} {std::sqrt(16.0)}");
+    std::println($"{mine.n} {len(&l)} {std::len(&l)} {unwrap_or(o, 0)} {std::unwrap_or(o, 0)} {f("x")} {std::max(1, 2)}");
+    std::drop(l);
+    return 0;
+}

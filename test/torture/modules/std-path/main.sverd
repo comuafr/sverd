@@ -1,0 +1,15 @@
+// `std::` in a program of several modules (D104): the library, whatever the
+// modules export under the same names.
+import shapes;
+
+fn main() -> i32 {
+    let mut a = Array::<f64, 1>::new(3);
+    a = 2.0;
+    let mine = List { n: 1 };
+    let mut l = std::List::<isize>::new();
+    l.push(mine.n);
+    if shapes::sum(a) != -1.0 || std::sum(a) != 6.0 || shapes::total(a) != 5.0 { return 1; }
+    if std::len(&l) != 1 || std::sqrt(4.0) != 2.0 { return 2; }
+    std::println("ok");
+    return 0;
+}

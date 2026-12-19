@@ -2804,3 +2804,17 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 **Écarts** :
 - Le test contre un vrai serveur PostgreSQL passe, mais prenait 136 secondes : sa requête d'un milliard de lignes était sans doute fabriquée entière par le serveur avant la première. Elle est changée, et le test a maintenant une limite de 30 secondes, qu'il ne tient que si l'annulation marche ; la publication en dépend.
 - Les choix des points 75 à 78 de §13 n'ont pas reçu de réponse : ils restent à confirmer.
+
+### Tour 175 : `std::` pour toute la bibliothèque
+
+**Demandé** : pas de threads ouverts par le programme ; `std::` expose tout ce qui est public ; un exemple de lecture depuis le réseau.
+
+**Fait** :
+- `std::` (D104) : `std::sum(a)`, `std::List<i32>`, `std::sqrt(x)`, `std::Unit { }`, `std::to_string` comme valeur désignent la bibliothèque du prélude, même quand le programme déclare le même nom. L'éditeur propose ses noms après `std::`.
+- Pas de threads : confirmé au point 78 de §13, rien à changer.
+- L'exemple de lecture réseau est dans la réponse du tour précédent.
+
+**Écarts** :
+- Le prélude n'a pas de `pub` : « public » y est tout ce qu'un programme pouvait déjà nommer sans chemin, fonctions internes de formatage comprises.
+- `std::` ne couvre pas les modules à importer (`io`, `net`), qui gardent leur nom ; ni les variantes (`std::Option::Some`), ni un concept dans un `where`.
+- Les points 75 et 76 de §13, et le reste du 78, restent à confirmer.

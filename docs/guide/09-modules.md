@@ -43,6 +43,7 @@ sverdc essai.sverd -o essai
 
 - Un nom importé s'écrit seul, ou avec son module quand c'est plus clair ou qu'il y a deux candidats.
 - Un champ sans `pub` n'est ni lu ni écrit hors du module : le struct se fabrique alors par une fonction du module.
+- La bibliothèque de base a aussi un nom de module, `std` : `std::sum(a)` ou `std::List<i32>` la désignent même quand le programme a son propre `sum` ou son propre `List`.
 - `sverdc` trouve les modules importés à côté du fichier, puis dans les dossiers donnés par `-I`. On ne lui donne que le fichier de `main`.
 
 ## Les gros programmes
