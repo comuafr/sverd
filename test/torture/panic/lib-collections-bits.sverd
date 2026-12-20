@@ -1,0 +1,3 @@
+// A number beyond the limit of a set of bits.
+fn main() -> i32 { let mut b = BitSet::new(64); b.insert(64); return 0; }
+// panic: index out of the range of a set of bits

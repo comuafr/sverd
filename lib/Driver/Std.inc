@@ -147,6 +147,19 @@ fn remove<T>([[replaces]] l: &mut List<T>, i: isize) -> T {
     }
 }
 
+/// The value at `i` taken out, the last one taking its place: the order
+/// changes, and no other value moves.
+/// - `i`: Its index, from 0; a panic when there is none.
+fn swap_remove<T>([[replaces]] l: &mut List<T>, i: isize) -> T {
+    if i < 0 || i >= l.n { panic("index out of the range of a list"); }
+    unsafe {
+        let v = l.p.offset(i).read();
+        l.n = l.n - 1;
+        if i != l.n { l.p.offset(i).write(l.p.offset(l.n).read()); }
+        return v;
+    }
+}
+
 /// The values from `n` on destroyed.
 /// - `n`: How many values are kept.
 fn truncate<T>([[replaces]] l: &mut List<T>, n: isize) {

@@ -4,7 +4,7 @@ written. The first one of a free function is what it works on: its sentence
 says it. An overload without a comment has that of the others."""
 import re, sys
 
-INTERNAL = re.compile(r"__|sverd_|fmt_|float_|(format_spec|print_bytes|"
+INTERNAL = re.compile(r"__|sverd_|fmt_|float_|map_|deque_|(format_spec|print_bytes|"
                       r"is_space_byte|parse_signed|parse_unsigned|"
                       r"parse_digits|utf8_error_at|operator.*|drop)$")
 

@@ -1,0 +1,153 @@
+// The collections of the prelude (D105) against a model that is slow and
+// plain: a `Map` of move-only values under random insertions and removals,
+// a `Deque` against a `List`, a `Heap` that sorts, a `Set`, a `BitSet`.
+
+struct P { x: i32, y: i32 }
+impl Key<P> for P {
+    fn hash(k: &P) -> u64 { return hash_mix(k.x as u64 * 31u64 + k.y as u64); }
+    fn same(a: &P, b: &P) -> bool { return a.x == b.x && a.y == b.y; }
+}
+struct Job { cost: f64, id: i32 }
+fn operator<(a: Job, b: Job) -> bool { return a.cost < b.cost; }
+
+// `is_some` is pure, and a pure function takes no `String` (§3.16).
+fn has<T>(o: &Option<T>) -> bool {
+    match o { Option::Some(x) => { return true; } Option::None => { return false; } }
+}
+
+fn step_of(seed: &mut u64) -> isize {
+    *seed = *seed * 6364136223846793005u64 + 1442695040888963407u64;
+    return ((*seed >> 33u64) % 1000000u64) as isize;
+}
+
+// The same operations on a table and on two lists searched one by one.
+fn map_against_model() -> bool {
+    let mut m = Map::<isize, String>::new();
+    let mut keys = List::<isize>::new();
+    let mut values = List::<String>::new();
+    let mut seed = 42u64;
+    for round in 0..20000 {
+        let k = step_of(&mut seed) % 300;
+        let what = step_of(&mut seed) % 10;
+        let mut at = -1;
+        for i in 0..keys.len() { if *keys.get(i) == k { at = i; } }
+        if what < 5 {
+            let old = m.insert(k, $"v{round}");
+            if has(&old) != (at >= 0) { return false; }
+            if at >= 0 {
+                let was = unwrap(old);
+                if was != *values.get(at) { return false; }
+                values.set(at, $"v{round}");
+            } else {
+                keys.push(k);
+                values.push($"v{round}");
+            }
+        } else if what < 8 {
+            let gone = m.remove(&k);
+            if has(&gone) != (at >= 0) { return false; }
+            if at >= 0 {
+                let was = unwrap(gone);
+                if was != *values.get(at) { return false; }
+                keys.swap_remove(at);
+                values.swap_remove(at);
+            }
+        } else {
+            match m.get(&k) {
+                Option::Some(v) => { if at < 0 || *v != *values.get(at) { return false; } }
+                Option::None => { if at >= 0 { return false; } }
+            }
+        }
+        if m.len() != keys.len() { return false; }
+    }
+    // The order of the table is that of the model: additions at the end,
+    // the last in the place of the one that leaves.
+    for i in 0..m.len() {
+        if *m.key_at(i) != *keys.get(i) || *m.value_at(i) != *values.get(i) { return false; }
+    }
+    let mut n = 0;
+    for k in m.keys() { if !m.contains(k) { return false; } n += 1; }
+    for v in m.values() { n += 1; }
+    m.clear();
+    return n == 2 * keys.len() && m.is_empty() && !m.contains(keys.get(0));
+}
+
+fn deque_against_model() -> bool {
+    let mut d = Deque::<String>::new();
+    let mut l = List::<String>::new();
+    let mut seed = 7u64;
+    for round in 0..20000 {
+        let what = step_of(&mut seed) % 7;
+        if what < 2 { d.push_back($"{round}"); l.push($"{round}"); }
+        else if what < 4 { d.push_front($"{round}"); l.insert(0, $"{round}"); }
+        else if what == 4 {
+            let a = d.pop_front();
+            if has(&a) != (l.len() > 0) { return false; }
+            if l.len() > 0 {
+                let x = unwrap(a);
+                let y = l.remove(0);
+                if x != y { return false; }
+            }
+        } else if what == 5 {
+            let a = d.pop_back();
+            let b = l.pop();
+            if has(&a) != has(&b) { return false; }
+            if has(&a) {
+                let x = unwrap(a);
+                let y = unwrap(b);
+                if x != y { return false; }
+            }
+        } else if l.len() > 0 {
+            let i = step_of(&mut seed) % l.len();
+            if *d.get(i) != *l.get(i) { return false; }
+            d.get_mut(i).push_str("!");
+            l.get_mut(i).push_str("!");
+        }
+        if d.len() != l.len() { return false; }
+    }
+    return true;
+}
+
+fn main() -> i32 {
+    println($"{map_against_model()} {deque_against_model()}");
+
+    let mut words = Map::<String, isize>::new();
+    for w in "le chat et le chien et le rat".split(" ") { *words.at(String::from(w), 0) += 1; }
+    for i in 0..words.len() { print($"{words.key_at(i)}={words.value_at(i)} "); }
+    println($"{words.len()} {words.contains("chat")} {words.contains("loup")} {*unwrap(words.get("le"))}");
+
+    let mut points = std::Map::<P, f64>::new();
+    points.insert(P { x: 1, y: 2 }, 0.5);
+    points.insert(P { x: 1, y: 2 }, 1.5);
+    points.insert(P { x: 2, y: 1 }, 2.5);
+    println($"{points.len()} {*unwrap(points.get(&P { x: 1, y: 2 }))} {points.contains(&P { x: 0, y: 0 })}");
+
+    let mut s = Set::<String>::new();
+    let first = s.insert(String::from("x"));
+    let again = s.insert(String::from("x"));
+    s.insert(String::from("y"));
+    let mut seen = 0;
+    for x in s.iter() { seen += x.len(); }
+    println($"{first} {again} {s.contains("x")} {s.len()} {seen} {s.remove(&String::from("x"))} {s.contains("x")} {s.len()}");
+
+    let mut h = Heap::<Job>::new();
+    for i in 0..1000 { h.push(Job { cost: ((i * 37) % 1000) as f64, id: i as i32 }); }
+    let low = unwrap(h.peek()).cost;
+    let mut last = -1.0;
+    let mut sorted = true;
+    let mut taken = 0;
+    while !h.is_empty() {
+        let j = unwrap(h.pop());
+        sorted = sorted && j.cost >= last;
+        last = j.cost;
+        taken += 1;
+    }
+    println($"{sorted} {low} {last} {taken} {is_none(&h.pop())}");
+
+    let mut bits = BitSet::new(1000);
+    for i in 0..1000 step 3 { bits.insert(i); }
+    bits.remove(3);
+    let before = bits.ones();
+    bits.clear();
+    println($"{before} {bits.len()} {bits.ones()} {bits.contains(6)}");
+    return 0;
+}

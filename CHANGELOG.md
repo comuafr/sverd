@@ -2818,3 +2818,19 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Le prélude n'a pas de `pub` : « public » y est tout ce qu'un programme pouvait déjà nommer sans chemin, fonctions internes de formatage comprises.
 - `std::` ne couvre pas les modules à importer (`io`, `net`), qui gardent leur nom ; ni les variantes (`std::Option::Some`), ni un concept dans un `where`.
 - Les points 75 et 76 de §13, et le reste du 78, restent à confirmer.
+
+### Tour 176 : collections
+
+**Demandé** : pousser le commit de `std::` ; ajouter une bibliothèque de collections et de collections génériques dans `std::`.
+
+**Fait** :
+- Le commit de `std::` est poussé.
+- Collections (D105), dans la bibliothèque de base, donc sans `import` et sous `std::` : `Map<K, V>`, `Set<T>`, `Deque<T>`, `Heap<T>`, `BitSet`, et `swap_remove` pour `List`. Éprouvées contre un modèle lent sur des dizaines de milliers d'opérations au hasard, avec des valeurs move-only, et sous AddressSanitizer.
+
+**Écarts** :
+- « Collections et collections génériques » est lu ainsi : quatre types génériques et un qui ne l'est pas (`BitSet`). Pas d'arbre ordonné ni de liste chaînée.
+- Une table ne se parcourt pas par paires (un champ ne peut pas être une référence) : par ses clés, ses valeurs, ou par rang.
+- `Heap` ne prend que des valeurs copiées ; les flottants ne sont pas des clés.
+- Vu en route, non corrigé : `is_some(&o)` est refusé pour un `Option<String>`, par la règle de `[[pure]]`.
+- Les nouveaux noms (`push`, `peek`, `insert`...) ont cassé deux tests existants : entre plusieurs fonctions de la bibliothèque, le compilateur écarte maintenant celles d'un autre type que le premier argument, et celles qu'une variante (`Option::None`) ne peut pas viser. Un message y gagne : `o.clone()` d'une liste de valeurs non clonables dit ce qui manque.
+- Chaque compilation lit environ 400 lignes de prélude de plus, une dizaine de millisecondes.

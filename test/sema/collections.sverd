@@ -1,0 +1,25 @@
+// RUN: %sverdc --verify %s
+// The collections of the prelude (D105): what a key and a value of a heap
+// must be.
+
+struct P { x: i32 }
+struct Q { x: i32 }
+impl Key<Q> for Q {
+    fn hash(k: &Q) -> u64 { return hash_mix(k.x as u64); }
+    fn same(a: &Q, b: &Q) -> bool { return a.x == b.x; }
+}
+
+fn f() {
+    let a = Map::<P, i32>::new(); // expected-error {{'P' does not satisfy 'K: Key', which struct 'Map' requires}}
+    let b = Map::<f64, i32>::new(); // expected-error {{'f64' does not satisfy 'K: Key', which struct 'Map' requires}}
+    let c = Set::<P>::new(); // expected-error {{'P' does not satisfy 'T: Key', which struct 'Set' requires}}
+    let d = Heap::<String>::new(); // expected-error {{'String' does not satisfy 'T: Copy', which struct 'Heap' requires}}
+    let mut m = Map::<Q, List<i32>>::new();
+    m.insert(Q { x: 1 }, List::<i32>::new());
+    let n: isize = m.len();
+    let v: Option<&List<i32>> = m.get(&Q { x: 1 });
+    let mut s = Set::<i32>::new();
+    let fresh: bool = s.insert(3);
+    let mut q = Deque::<String>::new();
+    let x: Option<String> = q.pop_front();
+}

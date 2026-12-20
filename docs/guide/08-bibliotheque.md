@@ -38,6 +38,56 @@ a-0-1-2
 7 true true
 ```
 
+## Collections
+
+Sans `import`, comme `List` : une table (`Map`), un ensemble (`Set`), une file à deux bouts (`Deque`), une file de priorité (`Heap`) et un ensemble de bits (`BitSet`).
+
+```sverd
+struct Job { cost: f64, id: i32 }
+fn operator<(a: Job, b: Job) -> bool { return a.cost < b.cost; }
+
+fn main() -> i32 {
+    // Compter les mots : `at` rend la valeur de la clé, créée à 0 au besoin.
+    let mut words = Map::<String, isize>::new();
+    for w in "le chat et le chien et le rat".split(" ") {
+        *words.at(String::from(w), 0) += 1;
+    }
+    for i in 0..words.len() { print($"{words.key_at(i)}={words.value_at(i)} "); }
+    println($"| {words.contains("chat")} {*unwrap(words.get("le"))}");
+
+    let mut seen = Set::<isize>::new();
+    println($"{seen.insert(3)} {seen.insert(3)} {seen.contains(&3)}");
+
+    let mut queue = Deque::<String>::new();
+    queue.push_back(String::from("b"));
+    queue.push_front(String::from("a"));
+    println($"{unwrap(queue.pop_front())} {queue.len()}");
+
+    // Le plus petit d'abord.
+    let mut jobs = Heap::<Job>::new();
+    jobs.push(Job { cost: 3.0, id: 1 });
+    jobs.push(Job { cost: 1.0, id: 2 });
+    println($"{unwrap(jobs.pop()).id}");
+
+    let mut sieve = BitSet::new(100);
+    for i in 0..100 step 7 { sieve.insert(i); }
+    println($"{sieve.ones()} {sieve.contains(49)}");
+    return 0;
+}
+```
+
+```text
+le=3 chat=1 et=2 chien=1 rat=1 | true 3
+true false true
+a 1
+2
+15 true
+```
+
+- Une clé est un entier, un `bool` ou une `String` ; un type à toi le devient par `impl Key<P> for P` avec `hash` et `same`.
+- `m.insert(k, v)`, `m.get(&k)`, `m.remove(&k)`, `m.contains(&k)` ; `for k in m.keys()` et `for v in m.values()` les parcourent.
+- Si ton programme a son propre `Map`, celui de la bibliothèque reste `std::Map`.
+
 ## `io` : fichiers
 
 ```sverd

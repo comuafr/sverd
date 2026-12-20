@@ -1892,9 +1892,12 @@ void Sema::prunePrelude(std::vector<FunctionDecl *> &Candidates,
     llvm::erase_if(Candidates, [&](const FunctionDecl *F) {
       return OfLibrary(F) && F->fuses();
     });
-  if ((!Always && llvm::all_of(Candidates, OfLibrary)) ||
-      llvm::none_of(Candidates, OfLibrary))
+  if (llvm::none_of(Candidates, OfLibrary))
     return;
+  // Among functions of the library alone, only what names another type of
+  // the library than the first argument has goes (`push` of a `Heap` for a
+  // `List`): the error is then about the one function that was meant.
+  bool Nominal = !Always && llvm::all_of(Candidates, OfLibrary);
   auto Peek = [&](auto &&Self, const Expr *A) -> Type * {
     A = ignoreParens(A);
     if (A->Ty)
@@ -1926,6 +1929,36 @@ void Sema::prunePrelude(std::vector<FunctionDecl *> &Candidates,
     return true;
   };
   size_t Offset = Recv ? 1 : 0;
+  // `Option::None`, `Shape::Circle(x)`: the enum of a variant, whose type
+  // is not known yet.
+  auto VariantOf = [&](const Expr *A) -> const EnumDecl * {
+    A = ignoreParens(A);
+    if (const auto *C = dyn_cast<CallExpr>(A))
+      A = ignoreParens(C->Callee);
+    const auto *Path = dyn_cast<PathExpr>(A);
+    if (!Path || Path->QualRepr || TypeScope.count(Path->Qualifier))
+      return nullptr;
+    auto It = Enums.find(Path->Qualifier);
+    return It != Enums.end() && It->second->findVariant(Path->Name) >= 0
+               ? It->second
+               : nullptr;
+  };
+  if (Nominal) {
+    Type *First = Recv ? Recv : Args.empty() ? nullptr : Peek(Peek, Args[0]);
+    First = First ? stripReferences(First) : nullptr;
+    if (!First || !(isa<StructType>(First) || isa<EnumType>(First)))
+      return;
+    std::vector<FunctionDecl *> Kept = Candidates;
+    llvm::erase_if(Kept, [&](const FunctionDecl *F) {
+      if (!F->Ty || F->Params.empty())
+        return false;
+      Type *P = stripReferences(F->Params[0]->Ty);
+      return (isa<StructType>(P) || isa<EnumType>(P)) && !Fits(Fits, P, First);
+    });
+    if (!Kept.empty())
+      Candidates = std::move(Kept);
+    return;
+  }
   llvm::erase_if(Candidates, [&](const FunctionDecl *F) {
     if (!OfLibrary(F) || !F->Ty)
       return false;
@@ -1942,6 +1975,13 @@ void Sema::prunePrelude(std::vector<FunctionDecl *> &Candidates,
       }
       if (Type *A = Peek(Peek, Args[I]); A && !Fits(Fits, P, A))
         return true;
+      if (const EnumDecl *E = VariantOf(Args[I])) {
+        Type *S = stripReferences(P);
+        const auto *ET = dyn_cast<EnumType>(S);
+        if (!isa<TypeParamType>(S) &&
+            !(ET && (ET->getDecl() == E || ET->getDecl()->GenericOf == E)))
+          return true;
+      }
     }
     return false;
   });

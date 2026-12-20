@@ -1,0 +1,3 @@
+// A rank that a queue does not have.
+fn main() -> i32 { let mut d = Deque::<i32>::new(); d.push_back(1); return *d.get(1); }
+// panic: index out of the range of a queue

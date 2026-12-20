@@ -9,7 +9,7 @@ fn main() -> i32 {
   l.push("abc"); // expected-error {{expected 'String', found 'str'}}
   let v = l.view(); // expected-error {{'String' does not satisfy 'T: Copy', which 'view' requires}} expected-note {{a value of this type is moved: the type has a destructor, or holds a value that has one}}
   let o = List::<Own>::new();
-  let c = o.clone(); // expected-error {{no overload of 'clone' accepts arguments (&List<Own>)}}
+  let c = o.clone(); // expected-error {{'Own' does not satisfy 'T: Clone', which 'clone' requires}} expected-note {{there is no 'clone(&Own) -> Own'}}
   let s: String = "abc"; // expected-error {{expected 'String', found 'str'}}
   return 0;
 }

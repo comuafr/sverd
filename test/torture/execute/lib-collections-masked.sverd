@@ -1,0 +1,21 @@
+// A program with its own `Map`, `insert` and `Key` goes on as before the
+// library had them (D86), and reaches those of the library by `std::` (D104).
+
+struct Map { n: isize }
+concept Key<T> { fn rank(x: &T) -> isize; }
+impl Key<Map> for Map { fn rank(x: &Map) -> isize { return x.n; } }
+fn insert(m: &mut Map, k: isize) { m.n += k; }
+fn len(m: &Map) -> isize { return -m.n; }
+fn total<T>(x: &T) -> isize where T: Key { return rank(x); }
+
+fn main() -> i32 {
+    let mut mine = Map { n: 1 };
+    insert(&mut mine, 4);
+    let mut theirs = std::Map::<isize, isize>::new();
+    theirs.insert(3, 9);
+    std::insert(&mut theirs, 4, 16);
+    let mut d = std::Deque::<isize>::new();
+    d.push_back(2);
+    println($"{mine.n} {len(&mine)} {total(&mine)} {theirs.len()} {*unwrap(theirs.get(&4))} {d.len()}");
+    return 0;
+}
