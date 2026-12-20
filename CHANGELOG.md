@@ -2834,3 +2834,13 @@ Une entrée par tour de travail : ce qui a été demandé, ce qui a été fait, 
 - Vu en route, non corrigé : `is_some(&o)` est refusé pour un `Option<String>`, par la règle de `[[pure]]`.
 - Les nouveaux noms (`push`, `peek`, `insert`...) ont cassé deux tests existants : entre plusieurs fonctions de la bibliothèque, le compilateur écarte maintenant celles d'un autre type que le premier argument, et celles qu'une variante (`Option::None`) ne peut pas viser. Un message y gagne : `o.clone()` d'une liste de valeurs non clonables dit ce qui manque.
 - Chaque compilation lit environ 400 lignes de prélude de plus, une dizaine de millisecondes.
+
+### Tour 177 : version 0.3.0
+
+**Demandé** : augmenter la version mineure et pousser.
+
+**Fait** :
+- Le commit des collections est poussé avec celui-ci, qui porte la ligne `Version: minor` : la CI publie la version 0.3.0 si elle est verte.
+
+**Écarts** :
+- Aucun.
