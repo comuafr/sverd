@@ -25,6 +25,7 @@
 
 #include "sverd/AST/ASTContext.h"
 #include "sverd/HIR/HIR.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 
 using namespace sverd;
@@ -266,6 +267,33 @@ class Tiler {
     return Ctx.make<CopyExpr>(Ctx.make<LocalExpr>(L, Loc), Loc);
   }
 
+  /// How many times each statement is reached: the fusion of nests
+  /// (Fuse.cpp) shares bodies between a fused nest and the nests as they
+  /// were. What is reached more than once is not changed, here: a loop
+  /// tiled in place would read, from the other place, variables declared
+  /// in this one.
+  llvm::DenseMap<const Stmt *, unsigned> Reached;
+  void count(const Stmt *S) {
+    if (!S)
+      return;
+    ++Reached[S];
+    if (const auto *B = dyn_cast<BlockStmt>(S)) {
+      for (const Stmt *X : B->Stmts)
+        count(X);
+    } else if (const auto *Fo = dyn_cast<ForStmt>(S)) {
+      count(Fo->Body);
+    } else if (const auto *If = dyn_cast<IfStmt>(S)) {
+      count(If->Then);
+      count(If->Else);
+    } else if (const auto *W = dyn_cast<WhileStmt>(S)) {
+      count(W->Body);
+    }
+  }
+  bool shared(const Stmt *S) const {
+    auto It = Reached.find(S);
+    return It != Reached.end() && It->second > 1;
+  }
+
   /// Tiles the nest that starts at \p Top if it is one to tile: gives the
   /// statements that replace it. Otherwise sets \p Inner to the body of
   /// the innermost loop of the chain, which the caller goes on into.
@@ -275,6 +303,12 @@ class Tiler {
            isa<ForStmt>(Chain.back()->Body->Stmts[0]))
       Chain.push_back(cast<ForStmt>(Chain.back()->Body->Stmts[0]));
     Inner = Chain.back()->Body;
+    // A loop of the chain shared with another place (a nest left alone by
+    // the fusion): changed in place, it would change there too.
+    if (llvm::any_of(Chain, [&](const ForStmt *L) {
+          return shared(L) || shared(L->Body);
+        }))
+      return false;
     // With threads, the loop that is shared out stays the outermost.
     size_t Begin = 0;
     if (Threads)
@@ -458,13 +492,19 @@ class Tiler {
 
 public:
   Tiler(ASTContext &Ctx, Function &F, bool Threads, TileSizes Sizes)
-      : Ctx(Ctx), F(F), Threads(Threads), Sizes(Sizes) {}
+      : Ctx(Ctx), F(F), Threads(Threads), Sizes(Sizes) {
+    count(F.Body);
+  }
 
   void block(BlockStmt *B) {
-    if (!B)
+    if (!B || shared(B))
       return;
     std::vector<Stmt *> New;
     for (Stmt *St : B->Stmts) {
+      if (shared(St)) {
+        New.push_back(St);
+        continue;
+      }
       if (auto *Fo = dyn_cast<ForStmt>(St)) {
         std::vector<Stmt *> Out;
         BlockStmt *Inner = nullptr;

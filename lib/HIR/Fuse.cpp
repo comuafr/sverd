@@ -105,12 +105,16 @@ class Fuser {
   /// An index of an element: the variable of the loop at depth `Level`
   /// plus `Offset`, in the array the element is in; `Level` is -1 when the
   /// index is anything else.
+  /// The offset is any of `Offset..=OffsetHi` when the index also adds
+  /// the variable of a loop inside the body over constant bounds (the
+  /// weights of a stencil: `j + dj - 1`).
   struct Index {
     int Level = -1;
-    int64_t Offset = 0;
+    int64_t Offset = 0, OffsetHi = 0;
     bool operator==(const Index &O) const {
-      return Level == O.Level && Offset == O.Offset;
+      return Level == O.Level && Offset == O.Offset && OffsetHi == O.OffsetHi;
     }
+    bool exact() const { return Offset == OffsetHi; }
   };
 
   /// An element read or written in the body of a nest.
@@ -137,6 +141,9 @@ class Fuser {
     VarSet Vars;
     /// The variables declared in the body.
     VarSet Own;
+    /// The variables of the loops inside the body over constant bounds:
+    /// the values they take, `lo..=hi`.
+    llvm::DenseMap<const Local *, std::pair<int64_t, int64_t>> Ranges;
     /// Every variable the nest reads, its bounds included.
     VarSet Reads;
     std::vector<Access> Accesses;
@@ -185,6 +192,8 @@ class Fuser {
       E = strip(E);
       if (const auto *V = dyn_cast<ViewOfExpr>(E))
         E = V->Array;
+      else if (const auto *D = dyn_cast<DerefExpr>(E))
+        E = D->Ref;
       else if (const auto *Sub = dyn_cast<SubviewExpr>(E)) {
         if (Sub->Checked)
           return nullptr;
@@ -197,10 +206,14 @@ class Fuser {
     if (!LE)
       return nullptr;
     const Local *L = LE->L;
-    if (L->IsParam)
-      return ParamsApart && (isa<ViewType>(L->Ty) || isa<HeapArrayType>(L->Ty))
+    if (L->IsParam) {
+      const auto *Ref = dyn_cast<ReferenceType>(L->Ty);
+      return ParamsApart &&
+                     (isa<ViewType>(L->Ty) || isa<HeapArrayType>(L->Ty) ||
+                      (Ref && !Ref->isMut()))
                  ? L
                  : nullptr;
+    }
     auto It = Inits.find(L);
     if (It == Inits.end() || !It->second)
       return nullptr;
@@ -260,38 +273,78 @@ class Fuser {
     }
   }
 
-  /// The variable of a loop of the nest plus a constant: `i`, `i + 1`,
-  /// `i - 1`, `1 + i`.
-  static Index indexOf(const Expr *E, const Nest &N) {
+  /// The value of an integer expression made of literals, if it is one.
+  static std::optional<int64_t> constant(const Expr *E) {
     E = strip(E);
-    int64_t Offset = 0;
-    if (const auto *Bin = dyn_cast<BinaryExpr>(E)) {
-      if (Bin->Checked ||
-          (Bin->Op != BinaryOp::Add && Bin->Op != BinaryOp::Sub))
-        return {};
-      const Expr *L = strip(Bin->LHS), *R = strip(Bin->RHS);
-      if (const auto *Lit = dyn_cast<IntLitExpr>(R)) {
-        Offset = Bin->Op == BinaryOp::Add ? int64_t(Lit->Value)
-                                          : -int64_t(Lit->Value);
-        E = L;
-      } else if (const auto *Lit = dyn_cast<IntLitExpr>(L);
-                 Lit && Bin->Op == BinaryOp::Add) {
-        Offset = int64_t(Lit->Value);
-        E = R;
-      } else {
-        return {};
-      }
-      // A neighbour, not an index far away: the distances stay small.
-      if (Offset < -64 || Offset > 64)
-        return {};
+    if (const auto *L = dyn_cast<IntLitExpr>(E))
+      return int64_t(L->Value);
+    const auto *Bin = dyn_cast<BinaryExpr>(E);
+    if (!Bin || Bin->Checked)
+      return std::nullopt;
+    auto L = constant(Bin->LHS), R = constant(Bin->RHS);
+    if (!L || !R || *L < -(1 << 20) || *L > (1 << 20) || *R < -(1 << 20) ||
+        *R > (1 << 20))
+      return std::nullopt;
+    switch (Bin->Op) {
+    case BinaryOp::Add:
+      return *L + *R;
+    case BinaryOp::Sub:
+      return *L - *R;
+    case BinaryOp::Mul:
+      return *L * *R;
+    default:
+      return std::nullopt;
     }
-    const auto *L = dyn_cast<LocalExpr>(E);
-    if (!L)
+  }
+
+  /// Adds \p E, times \p Sign, to the index \p X: `Level` counts the
+  /// variables of the loops of the nest (one is wanted), the variables of
+  /// the loops in the body widen the offset.
+  static bool linear(const Expr *E, int Sign, const Nest &N, Index &X,
+                     int &Vars) {
+    E = strip(E);
+    if (const auto *Lit = dyn_cast<IntLitExpr>(E)) {
+      X.Offset += Sign * int64_t(Lit->Value);
+      X.OffsetHi += Sign * int64_t(Lit->Value);
+      return true;
+    }
+    if (const auto *L = dyn_cast<LocalExpr>(E)) {
+      for (size_t K = 0; K != N.Loops.size(); ++K)
+        if (N.Loops[K]->Var == L->L) {
+          if (Sign < 0)
+            return false;
+          X.Level = int(K);
+          ++Vars;
+          return true;
+        }
+      auto R = N.Ranges.find(L->L);
+      if (R == N.Ranges.end())
+        return false;
+      auto [Lo, Hi] = R->second;
+      X.Offset += Sign > 0 ? Lo : -Hi;
+      X.OffsetHi += Sign > 0 ? Hi : -Lo;
+      return true;
+    }
+    const auto *Bin = dyn_cast<BinaryExpr>(E);
+    if (!Bin || Bin->Checked ||
+        (Bin->Op != BinaryOp::Add && Bin->Op != BinaryOp::Sub))
+      return false;
+    return linear(Bin->LHS, Sign, N, X, Vars) &&
+           linear(Bin->RHS, Bin->Op == BinaryOp::Add ? Sign : -Sign, N, X,
+                  Vars);
+  }
+
+  /// The variable of a loop of the nest plus a constant: `i`, `i + 1`,
+  /// `i - 1`, `1 + i`; or plus the variables of loops in the body, over a
+  /// range of constants: `i + di - 1`.
+  static Index indexOf(const Expr *E, const Nest &N) {
+    Index X;
+    int Vars = 0;
+    // A neighbour, not an index far away: the distances stay small.
+    if (!linear(E, 1, N, X, Vars) || Vars != 1 || X.Offset < -64 ||
+        X.OffsetHi > 64)
       return {};
-    for (size_t K = 0; K != N.Loops.size(); ++K)
-      if (N.Loops[K]->Var == L->L)
-        return {int(K), Offset};
-    return {};
+    return X;
   }
 
   bool element(const ElementExpr *El, bool Write, Nest &N) {
@@ -309,10 +362,12 @@ class Fuser {
       if (!Sh.Mapped)
         X = {};
       else if (!Sh.Offsets.empty()) {
-        if (Sh.Offsets[D])
+        if (Sh.Offsets[D]) {
           X.Offset += *Sh.Offsets[D];
-        else
+          X.OffsetHi += *Sh.Offsets[D];
+        } else {
           X = {};
+        }
       }
       A.Indices.push_back(X);
     }
@@ -335,6 +390,21 @@ class Fuser {
       return true;
     case Expr::EK_Element:
       return element(cast<ElementExpr>(E), false, N);
+    case Expr::EK_Index: {
+      // An element of an array of fixed size: read where the root of the
+      // chain is, at any index.
+      const Expr *Root = E;
+      while (const auto *I = dyn_cast<IndexExpr>(Root)) {
+        if (!expr(I->Index, N))
+          return false;
+        Root = I->Base;
+      }
+      if (!expr(Root, N))
+        return false;
+      Shift Sh;
+      N.Accesses.push_back(Access{originOf(Root, Sh), false, {}});
+      return true;
+    }
     case Expr::EK_Field:
       return expr(cast<FieldExpr>(E)->Base, N);
     case Expr::EK_Deref:
@@ -383,6 +453,21 @@ class Fuser {
     if (const auto *If = dyn_cast<IfStmt>(St))
       return !If->OnParam && expr(If->Cond, N) && stmt(If->Then, N) &&
              (!If->Else || stmt(If->Else, N));
+    if (const auto *Fo = dyn_cast<ForStmt>(St)) {
+      // Over constant bounds, as the weights of a stencil: its variable
+      // takes their values.
+      auto Lo = constant(Fo->Lo), Hi = constant(Fo->Hi);
+      auto Step = constant(Fo->Step);
+      if (!Lo || !Hi || Step != 1 || Fo->HasReduce || !Fo->Reductions.empty() ||
+          Fo->NestRank || Fo->NestStop || Fo->CheckStep || Fo->CheckRange)
+        return false;
+      int64_t Last = Fo->Inclusive ? *Hi : *Hi - 1;
+      if (Last < *Lo)
+        Last = *Lo;
+      N.Own.insert(Fo->Var);
+      N.Ranges[Fo->Var] = {*Lo, Last};
+      return stmt(Fo->Body, N);
+    }
     const auto *As = dyn_cast<AssignStmt>(St);
     if (!As || As->DropOld != AssignStmt::DO_No || As->Checked || As->Raw ||
         As->Reduce || !expr(As->Value, N))
@@ -540,7 +625,8 @@ class Fuser {
         if (X.Origin && Y.Origin && X.Origin != Y.Origin)
           continue;
         if (!X.Origin || X.Origin != Y.Origin || X.Indices != Y.Indices ||
-            !permutation(X.Indices, Depth))
+            !permutation(X.Indices, Depth) ||
+            !llvm::all_of(X.Indices, [](const Index &I) { return I.exact(); }))
           return false;
       }
     return Shared;
@@ -576,14 +662,16 @@ class Fuser {
           return false;
         // Along a dimension both index with the variable of the outer
         // loop: the same element is touched at turns `Q - P` apart.
-        std::optional<int64_t> Distance;
+        // With the loops of the bodies, the distance is a range.
+        std::optional<std::pair<int64_t, int64_t>> Distance;
         for (size_t D = 0; D != P.Indices.size() && !Distance; ++D)
           if (P.Indices[D].Level == 0 && Q.Indices[D].Level == 0)
-            Distance = Q.Indices[D].Offset - P.Indices[D].Offset;
+            Distance = {Q.Indices[D].Offset - P.Indices[D].OffsetHi,
+                        Q.Indices[D].OffsetHi - P.Indices[D].Offset};
         if (!Distance)
           return false;
-        S = std::max(S, *Distance);
-        Carried |= *Distance != 0;
+        S = std::max(S, Distance->second);
+        Carried |= Distance->first != 0 || Distance->second != 0;
       }
     if (Carried && Threads && (X->Parallel || Y->Parallel))
       return false;

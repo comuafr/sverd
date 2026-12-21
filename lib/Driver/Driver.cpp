@@ -1238,6 +1238,10 @@ int compile(Options O, const char *Argv0) {
     HIR = lowerToHIR(TU, Ctx, O.Lower);
     if (monomorphize(HIR, Ctx, Diags) && hir::elaborate(HIR, Ctx, Diags) &&
         hir::analyzeEffects(HIR, Diags) && !Diags.hasErrors()) {
+      // The passes on loops see one function at a time: the small ones
+      // called are put in their callers first.
+      if (O.Fuse > 0)
+        hir::inlineCalls(HIR, Ctx, O.CG.NoAlias);
       if (O.Interchange > 0)
         hir::interchangeLoops(HIR);
       if (O.Fuse > 0)
