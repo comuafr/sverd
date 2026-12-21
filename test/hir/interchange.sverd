@@ -76,7 +76,8 @@ pub fn seq(c: View<mut f64, 2>) {
 pub fn tri(c: View<mut f64, 2>) {
     parallel for i in 0..c.extent(0), j in 0..i { c[i, j] = 1.0; }
 }
-fn f(x: f64) -> f64 { return 2.0 * x; }
+// Not inlined in the HIR (two statements): the call stays.
+fn f(x: f64) -> f64 { let y = 2.0 * x; return y; }
 pub fn call(c: View<mut f64, 2>) {
     parallel for i in 0..c.extent(0), j in 0..c.extent(1) { c[i, j] = f(c[i, j]); }
 }

@@ -1019,6 +1019,12 @@ void tileLoops(Module &M, ASTContext &Ctx, bool Threads, TileSizes Sizes);
 /// is the first index of the most elements (lib/HIR/Interchange.cpp).
 void interchangeLoops(Module &M);
 
+/// Inlining in the HIR, for the passes on loops (`-ffuse`, D109): calls
+/// of functions that call none and only compute, small ones, are replaced
+/// with their bodies, where the caller knows its arguments apart as the
+/// callee assumed them (lib/HIR/Inline.cpp). \p NoAlias as for fuseLoops.
+void inlineCalls(Module &M, ASTContext &Ctx, bool NoAlias);
+
 /// Loop fusion (`-ffuse`, plan §3.6, D109): a nest of loops that comes
 /// right after another one over the same iterations, and touches the
 /// elements the first one writes at the same iterations, runs in it; one
