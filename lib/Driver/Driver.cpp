@@ -208,6 +208,8 @@ const char *const Usage =
     "  -f[no-]tile         cut into tiles the loop nests that read a block\n"
     "                      of an array again and again, as a product of\n"
     "                      matrices does (experimental; default: off)\n"
+    "  -ftile-size=<n>x<bytes>  the tiles of -ftile: iterations of the outer\n"
+    "                      loops, bytes of the innermost (default: 64x2048)\n"
     "  -f[no-]interchange  reorder the loops of a 'parallel for' so that the\n"
     "                      innermost walks the first index of its arrays\n"
     "                      (default: at -O3, without the debug checks)\n"
@@ -318,6 +320,14 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.UnrollAndJam = A == "-funroll-and-jam";
     } else if (A == "-ftile" || A == "-fno-tile") {
       O.Tile = A == "-ftile";
+    } else if (A.consume_front("-ftile-size=")) {
+      auto [Outer, Inner] = A.split('x');
+      if (Outer.getAsInteger(10, O.TileSize.Outer) ||
+          Inner.getAsInteger(10, O.TileSize.InnerBytes) ||
+          O.TileSize.Outer == 0 || O.TileSize.InnerBytes == 0 ||
+          O.TileSize.Outer > 1u << 30 || O.TileSize.InnerBytes > 1u << 30)
+        return Fail("-ftile-size= takes '<iterations>x<bytes>', two positive "
+                    "numbers");
     } else if (A == "-finterchange" || A == "-fno-interchange") {
       O.Interchange = A == "-finterchange";
     } else if (A.consume_front("-fthreads-min=")) {
@@ -1198,7 +1208,7 @@ int compile(Options O, const char *Argv0) {
       if (O.Interchange > 0)
         hir::interchangeLoops(HIR);
       if (O.Tile)
-        hir::tileLoops(HIR, Ctx, O.CG.Threads);
+        hir::tileLoops(HIR, Ctx, O.CG.Threads, O.TileSize);
     }
   }
   if (O.Verify)
@@ -1596,8 +1606,8 @@ public:
        << O.Prelude << O.WarnTemporary << O.WarnArrayCopy << O.Lower.Checks
        << O.Lower.CheckAlias << O.Lower.Asserts << O.CG.FPContract
        << O.CG.DebugInfo << O.CG.NoAlias << O.CG.Threads << O.CG.UnrollAndJam
-       << O.CG.CoreDump << O.Tile << O.Interchange << ' ' << O.CG.ThreadsMin
-       << '\n';
+       << O.CG.CoreDump << O.Tile << O.Interchange << ' ' << O.TileSize.Outer
+       << ' ' << O.TileSize.InnerBytes << ' ' << O.CG.ThreadsMin << '\n';
   }
 
   int run() {

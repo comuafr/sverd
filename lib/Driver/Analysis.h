@@ -52,6 +52,8 @@ struct Options {
   int UnrollAndJam = -1;
   /// `-ftile`: cache blocking of loop nests (lib/HIR/Tile.cpp).
   bool Tile = false;
+  /// `-ftile-size=<iterations>x<bytes>`.
+  hir::TileSizes TileSize;
   /// `-f[no-]interchange`: the loops of a `parallel for` reordered for the
   /// layout of its arrays (lib/HIR/Interchange.cpp); -1 follows the
   /// optimisation level (on at -O3).

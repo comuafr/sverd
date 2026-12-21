@@ -36,16 +36,11 @@ namespace sverd {
 namespace hir {
 namespace {
 
-/// The tile of every loop but the innermost, in iterations.
-constexpr uint64_t OuterTile = 64;
-/// The bytes of the innermost tile: with `OuterTile` columns, a block of
-/// 128 KiB, a fraction of a second-level cache.
-constexpr uint64_t InnerTileBytes = 2048;
-
 class Tiler {
   ASTContext &Ctx;
   Function &F;
   bool Threads;
+  TileSizes Sizes;
 
   using VarSet = llvm::SmallPtrSet<const Local *, 4>;
 
@@ -368,8 +363,9 @@ class Tiler {
       ForStmt *L = Nest[T];
       SourceLoc Loc = L->Loc;
       bool Last = T + 1 == Nest.size();
-      uint64_t Size =
-          Last ? std::max<uint64_t>(InnerTileBytes / ElemBytes, 16) : OuterTile;
+      uint64_t Size = Last
+                          ? std::max<uint64_t>(Sizes.InnerBytes / ElemBytes, 16)
+                          : Sizes.Outer;
       auto Lit = [&](uint64_t V) {
         return Ctx.make<IntLitExpr>(V, ISize, Loc);
       };
@@ -461,8 +457,8 @@ class Tiler {
   }
 
 public:
-  Tiler(ASTContext &Ctx, Function &F, bool Threads)
-      : Ctx(Ctx), F(F), Threads(Threads) {}
+  Tiler(ASTContext &Ctx, Function &F, bool Threads, TileSizes Sizes)
+      : Ctx(Ctx), F(F), Threads(Threads), Sizes(Sizes) {}
 
   void block(BlockStmt *B) {
     if (!B)
@@ -493,10 +489,10 @@ public:
 
 } // namespace
 
-void tileLoops(Module &M, ASTContext &Ctx, bool Threads) {
+void tileLoops(Module &M, ASTContext &Ctx, bool Threads, TileSizes Sizes) {
   for (Function *F : M.Functions)
     if (F->Body)
-      Tiler(Ctx, *F, Threads).block(F->Body);
+      Tiler(Ctx, *F, Threads, Sizes).block(F->Body);
 }
 
 } // namespace hir
