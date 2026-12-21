@@ -1,0 +1,20 @@
+// The rest of a loop vectorized by 8 lanes is vectorized too (D110). LLVM
+// does it by default only from 16 lanes on, interleaving counted: a body
+// too large to interleave, as the 5 x 5 stencil on `f32` here, would leave
+// up to 7 turns one element at a time, each as long as a vector turn.
+// RUN: %sverdc -O3 -march=znver3 --emit-llvm %s -o - | %FileCheck %s
+
+// CHECK-LABEL: define void @_Sv15epilogue_vector4blur
+// CHECK: vector.body:
+// CHECK: load <8 x float>
+// CHECK: vec.epilog.vector.body:
+// CHECK: load <{{[24]}} x float>
+pub fn blur(src: View<f32, 2>, dst: View<mut f32, 2>, w: &[5][5]f32) {
+    for j in 2..src.extent(1) - 2, i in 2..src.extent(0) - 2 {
+        let mut acc = 0.0f32;
+        for dj in 0..5, di in 0..5 {
+            acc = acc + (*w)[dj][di] * src[i + di - 2, j + dj - 2];
+        }
+        dst[i, j] = acc;
+    }
+}
