@@ -43,6 +43,11 @@ struct Local {
   /// value to destroy. Set by elaboration, for the locals whose state is
   /// not known statically at a point of destruction (plan §3.5).
   Local *DropFlag = nullptr;
+  /// Set by elaboration for an immutable reference or read-only view whose
+  /// memory is reached only through these read-only parameters of the
+  /// function: CodeGen puts what is read through it in their alias scopes
+  /// (plan §3.4, D108).
+  std::vector<Local *> ReadsThrough;
 };
 
 class Expr {
@@ -858,6 +863,16 @@ enum class Linkage { Internal, External, LinkOnce, Available };
 
 /// What the body of a function does, read from its elaborated HIR, debug
 /// checks and destructions included, and from what it calls (plan §7).
+/// A reference or a view through which nothing is written, not even by
+/// what it holds: a parameter of this type has an alias scope (D108).
+inline bool readsOnly(const Type *T) {
+  if (const auto *R = llvm::dyn_cast<ReferenceType>(T))
+    return !R->isMut() && !R->getPointee()->hasMutBorrow();
+  if (const auto *V = llvm::dyn_cast<ViewType>(T))
+    return !V->isMut() && !V->getElement()->hasMutBorrow();
+  return false;
+}
+
 struct Effects {
   /// Filled by analyzeEffects.
   bool Known = false;
@@ -868,6 +883,12 @@ struct Effects {
   bool Writes = false;
   /// Calls something whose body is not here.
   bool Unknown = false;
+  /// Calls code of another language, or something whose body is not here
+  /// and that may: all of `Unknown` but the memory functions of the
+  /// runtime (`sverd_mem_*`), which touch only the blocks given to them,
+  /// and its panics, which do not come back.
+  /// What it writes is outside the aliasing contract (D108).
+  bool Foreign = false;
   /// Memory read that is not one of its variables: none, what its
   /// arguments point to, anything.
   enum ReadKind { None, Args, Any };

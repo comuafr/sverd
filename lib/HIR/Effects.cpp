@@ -158,6 +158,7 @@ class Analysis {
         I->Fx.Panics |= Fx.Panics;
         I->Fx.Writes |= Fx.Writes;
         I->Fx.Unknown |= Fx.Unknown;
+        I->Fx.Foreign |= Fx.Unknown;
         I->Loops |= !Fx.Returns;
         if (Fx.Reads != Effects::None)
           I->Fx.Reads = Effects::Any;
@@ -167,11 +168,17 @@ class Analysis {
                  "calls '" + C->Callee->Name + "', which is not '[[pure]]'");
       } else if (!C->Callee->Body && !C->Callee->IsExternC) {
         I->Fx.Unknown = true;
+        I->Fx.Foreign = true;
         if (!C->Callee->IsPure)
           impure(E->Loc,
                  "calls '" + C->Callee->Name + "', which is not '[[pure]]'");
       } else if (!C->Callee->Body) {
         I->Fx.Unknown = true;
+        // The memory functions of the runtime touch only the blocks given
+        // to them; a panic does not come back.
+        llvm::StringRef Sym = C->Callee->Symbol;
+        I->Fx.Foreign |=
+            !Sym.starts_with("sverd_mem_") && !Sym.starts_with("sverd_panic");
         impure(E->Loc, "calls '" + C->Callee->Name +
                            "', a function of another language");
       } else if (!C->Callee->IsPure) {
@@ -184,12 +191,14 @@ class Analysis {
       value(cast<CallIndirectExpr>(E)->Callee);
       values(cast<CallIndirectExpr>(E)->Args);
       I->Fx.Unknown = true;
+      I->Fx.Foreign = true;
       return impure(E->Loc, "calls a function through a value: what it does "
                             "is not known");
     case Expr::EK_CallValue:
       value(cast<CallValueExpr>(E)->Callee);
       values(cast<CallValueExpr>(E)->Args);
       I->Fx.Unknown = true;
+      I->Fx.Foreign = true;
       return;
     case Expr::EK_FusedCall:
       return; // made in place by the monomorphisation
@@ -295,6 +304,7 @@ class Analysis {
     std::set<const Type *> Seen;
     if (hasDestructor(L->Ty, Seen)) {
       I->Fx.Unknown = true;
+      I->Fx.Foreign = true;
       impure(Loc, "destroys '" + L->Name + "', whose type has a 'drop'");
     }
   }
@@ -446,19 +456,24 @@ public:
           auto It = Infos.find(C);
           if (It == Infos.end()) {
             In.Fx.Unknown = true;
+            // A function of another language was judged at the call, by
+            // its name.
+            In.Fx.Foreign |= C->Body || !C->IsExternC;
             continue;
           }
           const Info &Callee = It->second;
           In.Fx.Panics |= Callee.Fx.Panics;
           In.Fx.Writes |= Callee.Fx.Writes;
           In.Fx.Unknown |= Callee.Fx.Unknown;
+          In.Fx.Foreign |= Callee.Fx.Foreign;
           In.Loops |= Callee.Loops;
           // Its arguments are not all those of the caller.
           if (Callee.Fx.Reads != Effects::None)
             In.Fx.Reads = Effects::Any;
         }
         Changed |= Old.Panics != In.Fx.Panics || Old.Writes != In.Fx.Writes ||
-                   Old.Unknown != In.Fx.Unknown || Old.Reads != In.Fx.Reads ||
+                   Old.Unknown != In.Fx.Unknown ||
+                   Old.Foreign != In.Fx.Foreign || Old.Reads != In.Fx.Reads ||
                    OldLoops != In.Loops;
       }
     }

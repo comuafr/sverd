@@ -266,10 +266,10 @@ impl<T> Deque<T> {
         unsafe { return Deque { p: 0 as usize as *mut T, cap: 0, head: 0, n: 0 }; }
     }
 }
-/// Where the value of rank `i` is in the block.
+/// Where the value of rank `i` is in the block. The capacity is a power
+/// of two (4, then doubled by `deque_grow`): a mask, no comparison.
 fn deque_at<T>(d: &Deque<T>, i: isize) -> isize {
-    let at = d.head + i;
-    return at >= d.cap ? at - d.cap : at;
+    return (d.head + i) & (d.cap - 1);
 }
 /// A block twice as long, the values in order from its start.
 fn deque_grow<T>([[replaces]] d: &mut Deque<T>) {
@@ -304,7 +304,7 @@ fn push_back<T>([[replaces]] d: &mut Deque<T>, v: T) {
 /// - `v`: The value, moved into the queue.
 fn push_front<T>([[replaces]] d: &mut Deque<T>, v: T) {
     deque_grow(d);
-    d.head = d.head == 0 ? d.cap - 1 : d.head - 1;
+    d.head = (d.head - 1) & (d.cap - 1);
     unsafe { d.p.offset(d.head).write(v); }
     d.n += 1;
 }
@@ -325,13 +325,13 @@ fn pop_back<T>([[replaces]] d: &mut Deque<T>) -> Option<T> {
 /// The value of rank `i` from the front; a panic when there is none.
 /// - `i`: Its rank, from 0.
 fn get<T>(d: &Deque<T>, i: isize) -> &T {
-    if i < 0 || i >= d.n { panic("index out of the range of a queue"); }
+    if (i as usize) >= (d.n as usize) { panic("index out of the range of a queue"); }
     unsafe { return &*d.p.offset(deque_at(d, i)); }
 }
 /// The value of rank `i` from the front, to be changed in place.
 /// - `i`: Its rank, from 0.
 fn get_mut<T>(d: &mut Deque<T>, i: isize) -> &mut T {
-    if i < 0 || i >= d.n { panic("index out of the range of a queue"); }
+    if (i as usize) >= (d.n as usize) { panic("index out of the range of a queue"); }
     unsafe { return &mut *d.p.offset(deque_at(d, i)); }
 }
 /// Every value destroyed; the block is kept.
@@ -415,19 +415,19 @@ fn len(b: &BitSet) -> isize { return b.n; }
 /// Whether `i` is in it; a panic when it is not below the limit.
 /// - `i`: The number.
 fn contains(b: &BitSet, i: isize) -> bool {
-    if i < 0 || i >= b.n { panic("index out of the range of a set of bits"); }
+    if (i as usize) >= (b.n as usize) { panic("index out of the range of a set of bits"); }
     return (*get(&b.words, i / 64) >> (i % 64) as u64) & 1u64 != 0u64;
 }
 /// Puts `i` in it.
 /// - `i`: The number.
 fn insert(b: &mut BitSet, i: isize) {
-    if i < 0 || i >= b.n { panic("index out of the range of a set of bits"); }
+    if (i as usize) >= (b.n as usize) { panic("index out of the range of a set of bits"); }
     *get_mut(&mut b.words, i / 64) |= 1u64 << (i % 64) as u64;
 }
 /// Takes `i` out of it.
 /// - `i`: The number.
 fn remove(b: &mut BitSet, i: isize) {
-    if i < 0 || i >= b.n { panic("index out of the range of a set of bits"); }
+    if (i as usize) >= (b.n as usize) { panic("index out of the range of a set of bits"); }
     *get_mut(&mut b.words, i / 64) &= ~(1u64 << (i % 64) as u64);
 }
 /// How many numbers are in it.

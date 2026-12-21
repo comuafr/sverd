@@ -1,0 +1,59 @@
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O3 -fno-checks %s | %FileCheck %s --check-prefix=OPT
+
+// Alias scopes of the read-only parameters (plan §3.4, D108): what is read
+// through `g`, and through `row`, which only `g` reaches, is in the scope
+// of `g`, memory that `g` owns included (the rows of the list); the
+// writes of the function are outside it.
+
+extern "C" { fn ext(p: *mut isize); }
+
+pub fn mark(g: &List<List<isize>>, u: isize, [[replaces]] seen: &mut List<isize>) {
+  let row = g.get(u);
+  for k in 0..row.len() {
+    let v = *row.get(k);
+    if *seen.get(v) < 0 {
+      seen.set(v, u);
+    }
+  }
+}
+// CHECK-LABEL: define void @_Sv12alias_scopes4mark
+// CHECK: store ptr %g, ptr %g.addr, {{.*}}!noalias [[G:![0-9]+]]
+// CHECK: call ptr @_Sv12alias_scopes3getR4ListIT0_EzI4ListIzEE{{.*}}, !alias.scope [[G]]
+// CHECK: call i64 @_Sv12alias_scopes3lenR4ListIT0_EIzE({{.*}}%row{{.*}}, !alias.scope [[G]]
+// CHECK: call ptr @_Sv12alias_scopes3getR4ListIT0_EzIzE{{.*}}%row{{.*}}, !alias.scope [[G]]
+// `seen` is not read-only: a call that reads it is outside.
+// CHECK: call ptr @_Sv12alias_scopes3getR4ListIT0_EzIzE{{.*}}%seen{{.*}}, !noalias [[G]]
+// CHECK: call i64 @_Sv12alias_scopes3setM4ListIT0_EzT0_IzE{{.*}}, !noalias [[G]]
+
+// The row is read once, before the loop: `seen.set` cannot change it.
+// OPT-LABEL: define void @_Sv12alias_scopes4mark
+// OPT: for.body:
+// OPT-NOT: load ptr
+// OPT: br
+
+// A call to C may write anything: it stays outside the contract.
+pub fn foreign(g: &List<isize>, p: *mut isize) -> isize {
+  unsafe { ext(p); }
+  return g.len();
+}
+// CHECK-LABEL: define i64 @_Sv12alias_scopes7foreign
+// CHECK: call void @ext(ptr %{{[a-z0-9]+}}){{$}}
+// CHECK: call i64 @_Sv12alias_scopes3lenR4ListIT0_EIzE({{.*}}, !alias.scope
+
+// With `[[may_alias]]`, no scope at all.
+pub fn shared(g: &List<isize>, [[may_alias]] [[replaces]] h: &mut List<isize>) {
+  h.set(0, g.len());
+}
+// CHECK-LABEL: define void @_Sv12alias_scopes6shared
+// CHECK-NOT: alias.scope
+// CHECK-NOT: noalias !
+// CHECK: ret void
+
+// Within `len`, the read of the length is in the scope of `l`.
+// CHECK-LABEL: define internal i64 @_Sv12alias_scopes3lenR4ListIT0_EIzE
+// CHECK: load i64, ptr %n, {{.*}}!alias.scope [[L:![0-9]+]]
+
+// CHECK: [[G]] = !{[[GS:![0-9]+]]}
+// CHECK: [[GS]] = distinct !{[[GS]], [[GD:![0-9]+]], !"g"}
+// CHECK: [[GD]] = distinct !{[[GD]], !"_Sv12alias_scopes4mark

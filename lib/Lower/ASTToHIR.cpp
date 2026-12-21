@@ -2242,6 +2242,8 @@ public:
         F->Fx.Panics = Fx[0] == '1';
         F->Fx.Writes = Fx[1] == '1';
         F->Fx.Unknown = Fx[2] == '1';
+        // The interface does not tell them apart.
+        F->Fx.Foreign = F->Fx.Unknown;
         F->Fx.Reads = Fx[3] == '0'   ? hir::Effects::None
                       : Fx[3] == '1' ? hir::Effects::Args
                                      : hir::Effects::Any;
