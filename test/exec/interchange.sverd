@@ -1,0 +1,37 @@
+// Loop interchange (plan §3.13, M7): the same results, to the bit, with the
+// loops of a `parallel for` reordered, on threads, and without either.
+// RUN: %sverdc -O3 %s -o %t && %t | %FileCheck %s
+// RUN: %sverdc -O3 -fno-interchange %s -o %t.n && %t.n | %FileCheck %s
+// RUN: %sverdc -O3 -fthreads -fthreads-min=2 %s -o %t.t && env OMP_NUM_THREADS=3 %t.t | %FileCheck %s
+// RUN: %sverdc -O0 %s -o %t.0 && %t.0 | %FileCheck %s
+
+fn fill(c: View<mut f64, 3>) {
+    for k in 0..c.extent(2), j in 0..c.extent(1), i in 0..c.extent(0) {
+        c[i, j, k] = sin((i + 7 * j + 31 * k) as f64);
+    }
+}
+
+fn smooth(a: View<f64, 3>, c: View<mut f64, 3>) {
+    // The order of C: reordered to k, j, i.
+    parallel for i in 1..a.extent(0) - 1, j in 1..a.extent(1) - 1, k in 0..a.extent(2) {
+        let mut s = 0.0;
+        for d in 0..3 { s += a[i - 1 + d, j, k]; }
+        c[i, j, k] = (s + a[i, j - 1, k] + a[i, j + 1, k]) / 5.0;
+    }
+}
+
+fn sum(c: View<f64, 3>) -> f64 {
+    let mut s = 0.0;
+    for k in 0..c.extent(2), j in 0..c.extent(1), i in 0..c.extent(0) { s += c[i, j, k]; }
+    return s;
+}
+
+fn main() -> i32 {
+    let mut a = Array::<f64, 3>::new(37, 23, 5);
+    let mut c = Array::<f64, 3>::new(37, 23, 5);
+    fill(a);
+    smooth(a, c);
+    println($"{sum(c):E17} {c[1, 1, 0]:E17} {c[35, 21, 4]:E17}");
+    // CHECK: 1.30975966963469492E+00 7.10044431109788099E-01 -6.84497446282405386E-01
+    return 0;
+}

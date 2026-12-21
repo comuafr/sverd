@@ -208,6 +208,9 @@ const char *const Usage =
     "  -f[no-]tile         cut into tiles the loop nests that read a block\n"
     "                      of an array again and again, as a product of\n"
     "                      matrices does (experimental; default: off)\n"
+    "  -f[no-]interchange  reorder the loops of a 'parallel for' so that the\n"
+    "                      innermost walks the first index of its arrays\n"
+    "                      (default: at -O3, without the debug checks)\n"
     "  -fthreads-min=<n>   fewest iterations that are worth threads, for\n"
     "                      the simplest body; a body that costs more needs\n"
     "                      fewer (default: 1000)\n"
@@ -315,6 +318,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.UnrollAndJam = A == "-funroll-and-jam";
     } else if (A == "-ftile" || A == "-fno-tile") {
       O.Tile = A == "-ftile";
+    } else if (A == "-finterchange" || A == "-fno-interchange") {
+      O.Interchange = A == "-finterchange";
     } else if (A.consume_front("-fthreads-min=")) {
       if (A.getAsInteger(10, O.CG.ThreadsMin) || O.CG.ThreadsMin == 0)
         return Fail("-fthreads-min= takes a positive number");
@@ -370,6 +375,12 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
   O.Lower.Checks = O.Checks < 0 ? O.OptLevel == 0 : O.Checks != 0;
   O.CG.UnrollAndJam =
       O.UnrollAndJam < 0 ? O.OptLevel >= 3 : O.UnrollAndJam != 0;
+  // Nothing is reordered with the debug checks: a panic would come at
+  // another iteration.
+  if (O.Interchange < 0)
+    O.Interchange = O.OptLevel >= 3;
+  if (O.Lower.Checks)
+    O.Interchange = 0;
   if (O.Act == Action::Link && O.Output == "-")
     return Fail("a program cannot be written to standard output ('-o -')");
   if (!O.March.empty() && O.March != "native") {
@@ -1183,8 +1194,12 @@ int compile(Options O, const char *Argv0) {
   if (!Diags.hasErrors()) {
     HIR = lowerToHIR(TU, Ctx, O.Lower);
     if (monomorphize(HIR, Ctx, Diags) && hir::elaborate(HIR, Ctx, Diags) &&
-        hir::analyzeEffects(HIR, Diags) && O.Tile && !Diags.hasErrors())
-      hir::tileLoops(HIR, Ctx, O.CG.Threads);
+        hir::analyzeEffects(HIR, Diags) && !Diags.hasErrors()) {
+      if (O.Interchange > 0)
+        hir::interchangeLoops(HIR);
+      if (O.Tile)
+        hir::tileLoops(HIR, Ctx, O.CG.Threads);
+    }
   }
   if (O.Verify)
     return verifyDiagnostics(SM, Diags);
@@ -1581,7 +1596,8 @@ public:
        << O.Prelude << O.WarnTemporary << O.WarnArrayCopy << O.Lower.Checks
        << O.Lower.CheckAlias << O.Lower.Asserts << O.CG.FPContract
        << O.CG.DebugInfo << O.CG.NoAlias << O.CG.Threads << O.CG.UnrollAndJam
-       << O.CG.CoreDump << O.Tile << ' ' << O.CG.ThreadsMin << '\n';
+       << O.CG.CoreDump << O.Tile << O.Interchange << ' ' << O.CG.ThreadsMin
+       << '\n';
   }
 
   int run() {

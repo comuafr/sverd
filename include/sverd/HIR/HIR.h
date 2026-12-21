@@ -983,6 +983,11 @@ bool analyzeEffects(Module &M, DiagnosticEngine &Diags);
 /// the outermost.
 void tileLoops(Module &M, ASTContext &Ctx, bool Threads);
 
+/// Loop interchange (`-finterchange`, plan §3.13): in a perfect nest of a
+/// `parallel for` without `reduce`, puts innermost the loop whose variable
+/// is the first index of the most elements (lib/HIR/Interchange.cpp).
+void interchangeLoops(Module &M);
+
 /// Prints the module in a stable textual form (`sverdc --emit-hir`).
 void print(const Module &M, llvm::raw_ostream &OS);
 

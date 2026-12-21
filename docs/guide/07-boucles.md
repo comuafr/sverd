@@ -130,7 +130,7 @@ pi ~ 3.142
 
 ## Écrire une boucle rapide
 
-1. **Le premier indice au-dedans** : `for j in 0..n, i in 0..m { a[i, j] ... }`. Dans l'autre sens, chaque accès saute en mémoire.
+1. **Le premier indice au-dedans** : `for j in 0..n, i in 0..m { a[i, j] ... }`. Dans l'autre sens, chaque accès saute en mémoire. Pour un `parallel for` sans `reduce`, `-O3` remet lui-même les boucles dans cet ordre, puisque l'ordre des tours y est libre ; une boucle ordinaire reste comme elle est écrite.
 2. **Prendre des `View<f64, 1>` ou `View<f64, 2>`**, pas des `Strided`, quand les données se suivent.
 3. **`parallel for` ou `reduce`** dès que c'est vrai.
 4. **Écrire une seule expression de tableaux** plutôt que plusieurs : `y = a * x + b` est une boucle, sans tableau intermédiaire.

@@ -1,0 +1,96 @@
+// Loop interchange (plan §3.13, M7): in a perfect nest of a `parallel for`
+// without `reduce`, each variable goes with the dimension it indexes most
+// often, and the loops are sorted from the last dimension, outermost, to
+// the first, innermost (column-major order). Legal without a dependence
+// analysis: the iterations of a `parallel for` run in any order (D20).
+// RUN: %sverdc --emit-hir -O3 %s | %FileCheck %s
+// RUN: %sverdc --emit-hir -O2 -finterchange %s | %FileCheck %s
+// RUN: %sverdc --emit-hir -O3 -fno-interchange %s | %FileCheck %s --check-prefix=OFF
+// RUN: %sverdc --emit-hir -O2 %s | %FileCheck %s --check-prefix=OFF
+// With the debug checks nothing is reordered: a panic would come at
+// another iteration.
+// RUN: %sverdc --emit-hir -O3 -fchecks %s | %FileCheck %s --check-prefix=OFF
+
+// Written in the order of C: the second index innermost.
+pub fn add(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+    parallel for i in 0..c.extent(0), j in 0..c.extent(1) {
+        c[i, j] = a[i, j] + b[i, j];
+    }
+}
+// Already in the order of the layout.
+pub fn add_ok(a: View<f64, 2>, c: View<mut f64, 2>) {
+    parallel for j in 0..c.extent(1), i in 0..c.extent(0) {
+        c[i, j] = 2.0 * a[i, j];
+    }
+}
+// Rank 3: i goes innermost, j and k keep their order.
+pub fn scale3(x: View<mut f64, 3>) {
+    parallel for i in 0..x.extent(0), j in 0..x.extent(1), k in 0..x.extent(2) {
+        x[i, j, k] *= 2.0;
+    }
+}
+// A stencil with a let and an inner ordinary loop.
+pub fn smooth(a: View<f64, 2>, c: View<mut f64, 2>) {
+    parallel for i in 1..c.extent(0) - 1, j in 1..c.extent(1) - 1 {
+        let mut s = 0.0;
+        for d in 0..3 { s += a[i - 1 + d, j]; }
+        c[i, j] = s + a[i, j - 1] + a[i, j + 1];
+    }
+}
+// CHECK-LABEL: fn {{.*}}3add
+// CHECK-NEXT:   parallel for j in 0isize..extent(copy c, 1isize) step 1isize {
+// CHECK-NEXT:     parallel for i in 0isize..extent(copy c, 0isize) step 1isize {
+// OFF-LABEL: fn {{.*}}3add
+// OFF-NEXT:   parallel for i in
+
+// CHECK-LABEL: fn {{.*}}6add_ok
+// CHECK-NEXT:   parallel for j in
+// CHECK-NEXT:     parallel for i in
+
+// CHECK-LABEL: fn {{.*}}6scale3
+// CHECK-NEXT:   parallel for k in 0isize..extent(copy x, 2isize) step 1isize {
+// CHECK-NEXT:     parallel for j in 0isize..extent(copy x, 1isize) step 1isize {
+// CHECK-NEXT:       parallel for i in 0isize..extent(copy x, 0isize) step 1isize {
+// OFF-LABEL: fn {{.*}}6scale3
+// OFF-NEXT:   parallel for i in
+
+// The body may declare variables and hold an ordinary loop, which stays
+// where it is.
+// CHECK-LABEL: fn {{.*}}6smooth
+// CHECK-NEXT:   parallel for j in 1isize..(extent(copy c, 1isize) - 1isize) step 1isize {
+// CHECK-NEXT:     parallel for i in 1isize..(extent(copy c, 0isize) - 1isize) step 1isize {
+// CHECK-NEXT:       let mut s: f64 = 0f64;
+// CHECK-NEXT:       for d in 0isize..3isize step 1isize {
+
+// Left alone: a `reduce`, whose sum would be made in another order; an
+// ordinary nest; a bound that reads a variable of the nest; a call, which
+// the pass does not look into; a `Strided` view, whose steps are not known.
+pub fn total(a: View<f64, 2>) -> f64 {
+    let mut s = 0.0;
+    parallel reduce(+: s) for i in 0..a.extent(0), j in 0..a.extent(1) { s += a[i, j]; }
+    return s;
+}
+pub fn seq(c: View<mut f64, 2>) {
+    for i in 0..c.extent(0), j in 0..c.extent(1) { c[i, j] = 1.0; }
+}
+pub fn tri(c: View<mut f64, 2>) {
+    parallel for i in 0..c.extent(0), j in 0..i { c[i, j] = 1.0; }
+}
+fn f(x: f64) -> f64 { return 2.0 * x; }
+pub fn call(c: View<mut f64, 2>) {
+    parallel for i in 0..c.extent(0), j in 0..c.extent(1) { c[i, j] = f(c[i, j]); }
+}
+pub fn strided(c: View<mut f64, 2, Strided>) {
+    parallel for i in 0..c.extent(0), j in 0..c.extent(1) { c[i, j] = 1.0; }
+}
+// CHECK-LABEL: fn {{.*}}5total
+// CHECK-NEXT:   let mut s
+// CHECK-NEXT:   parallel for i in
+// CHECK-LABEL: fn {{.*}}3seq
+// CHECK-NEXT:   for i in
+// CHECK-LABEL: fn {{.*}}3tri
+// CHECK-NEXT:   parallel for i in
+// CHECK-LABEL: fn {{.*}}4call
+// CHECK-NEXT:   parallel for i in
+// CHECK-LABEL: fn {{.*}}7strided
+// CHECK-NEXT:   parallel for i in
