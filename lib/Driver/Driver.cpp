@@ -215,6 +215,10 @@ const char *const Usage =
     "  -f[no-]interchange  reorder the loops of a 'parallel for' so that the\n"
     "                      innermost walks the first index of its arrays\n"
     "                      (default: at -O3, without the debug checks)\n"
+    "  -f[no-]fuse         run a loop nest in the one before it when they\n"
+    "                      go over the same elements, as two array\n"
+    "                      assignments in a row do (default: at -O3,\n"
+    "                      without the debug checks)\n"
     "  -fthreads-min=<n>   fewest iterations that are worth threads, for\n"
     "                      the simplest body; a body that costs more needs\n"
     "                      fewer (default: 1000)\n"
@@ -332,6 +336,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
                     "numbers");
     } else if (A == "-finterchange" || A == "-fno-interchange") {
       O.Interchange = A == "-finterchange";
+    } else if (A == "-ffuse" || A == "-fno-fuse") {
+      O.Fuse = A == "-ffuse";
     } else if (A.consume_front("-fthreads-min=")) {
       if (A.getAsInteger(10, O.CG.ThreadsMin) || O.CG.ThreadsMin == 0)
         return Fail("-fthreads-min= takes a positive number");
@@ -391,8 +397,12 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
   // another iteration.
   if (O.Interchange < 0)
     O.Interchange = O.OptLevel >= 3;
-  if (O.Lower.Checks)
+  if (O.Fuse < 0)
+    O.Fuse = O.OptLevel >= 3;
+  if (O.Lower.Checks) {
     O.Interchange = 0;
+    O.Fuse = 0;
+  }
   if (O.Act == Action::Link && O.Output == "-")
     return Fail("a program cannot be written to standard output ('-o -')");
   if (!O.March.empty() && O.March != "native") {
@@ -1230,6 +1240,8 @@ int compile(Options O, const char *Argv0) {
         hir::analyzeEffects(HIR, Diags) && !Diags.hasErrors()) {
       if (O.Interchange > 0)
         hir::interchangeLoops(HIR);
+      if (O.Fuse > 0)
+        hir::fuseLoops(HIR, Ctx, O.CG.NoAlias);
       if (O.Tile)
         hir::tileLoops(HIR, Ctx, O.CG.Threads, O.TileSize);
     }
@@ -1629,8 +1641,9 @@ public:
        << O.Prelude << O.WarnTemporary << O.WarnArrayCopy << O.Lower.Checks
        << O.Lower.CheckAlias << O.Lower.Asserts << O.CG.FPContract
        << O.CG.DebugInfo << O.CG.NoAlias << O.CG.Threads << O.CG.UnrollAndJam
-       << O.CG.CoreDump << O.Tile << O.Interchange << ' ' << O.TileSize.Outer
-       << ' ' << O.TileSize.InnerBytes << ' ' << O.CG.ThreadsMin << '\n';
+       << O.CG.CoreDump << O.Tile << O.Interchange << O.Fuse << ' '
+       << O.TileSize.Outer << ' ' << O.TileSize.InnerBytes << ' '
+       << O.CG.ThreadsMin << '\n';
   }
 
   int run() {

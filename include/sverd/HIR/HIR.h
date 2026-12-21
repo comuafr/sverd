@@ -1019,6 +1019,13 @@ void tileLoops(Module &M, ASTContext &Ctx, bool Threads, TileSizes Sizes);
 /// is the first index of the most elements (lib/HIR/Interchange.cpp).
 void interchangeLoops(Module &M);
 
+/// Loop fusion (`-ffuse`, plan §3.6, D109): a nest of loops that comes
+/// right after another one over the same iterations, and touches the
+/// elements the first one writes at the same iterations, runs in it
+/// (lib/HIR/Fuse.cpp). \p NoAlias: the parameters do not overlap where the
+/// function writes (D10).
+void fuseLoops(Module &M, ASTContext &Ctx, bool NoAlias);
+
 /// Prints the module in a stable textual form (`sverdc --emit-hir`).
 void print(const Module &M, llvm::raw_ostream &OS);
 

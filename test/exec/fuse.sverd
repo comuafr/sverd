@@ -1,0 +1,149 @@
+// Loop fusion (plan §3.6, M7, D109): the same results, to the bit, with the
+// nests fused, without, with the debug checks, and on threads.
+// RUN: %sverdc -O0 %s -o %t.0 && %t.0 > %t.ref && %FileCheck %s < %t.ref
+// RUN: %sverdc -O3 %s -o %t && %t | diff %t.ref -
+// RUN: %sverdc -O3 -fno-fuse %s -o %t.n && %t.n | diff %t.ref -
+// RUN: %sverdc -O3 -fthreads -fthreads-min=2 %s -o %t.t && env OMP_NUM_THREADS=3 %t.t | diff %t.ref -
+
+fn fill(c: View<mut f64, 2>, seed: isize) {
+    for j in 0..c.extent(1), i in 0..c.extent(0) {
+        c[i, j] = sin((i + 7 * j + seed) as f64);
+    }
+}
+
+fn total(c: View<f64, 2>) -> f64 {
+    let mut s = 0.0;
+    for j in 0..c.extent(1), i in 0..c.extent(0) {
+        s = s * 1.0000001 + c[i, j];
+    }
+    return s;
+}
+
+fn total1(c: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    for i in 0..c.extent(0) {
+        s = s * 1.0000001 + c[i];
+    }
+    return s;
+}
+
+// A temporary that the next assignment reads.
+fn temporary(a: View<f64, 2>, b: View<f64, 2>, d: View<f64, 2>, c: View<mut f64, 2>) {
+    let t = a + b;
+    c = t * d;
+}
+
+// Two assignments, the second one reading what the first one wrote.
+fn chained(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>, e: View<mut f64, 2>) {
+    c = a * b;
+    e = c + 2.0 * a;
+}
+
+// The second loop writes what the first one read.
+fn anti(a: View<mut f64, 1>, s: View<mut f64, 1>) {
+    for i in 0..a.extent(0) {
+        s[i] = a[i] * 3.0;
+    }
+    for i in 0..a.extent(0) {
+        a[i] = 1.0 - a[i];
+    }
+}
+
+// Loops of different lengths over the same array: the nests run as they
+// are when the lengths differ.
+fn lengths(a: View<f64, 1>, c: View<mut f64, 1>, w: View<mut f64, 1>, m: isize) {
+    for i in 0..c.extent(0) {
+        c[i] = a[i] + 1.0;
+    }
+    for i in 0..m {
+        w[i] = c[i] * 2.0;
+    }
+}
+
+// Not fused: an element written by the first loop is read at another
+// iteration by the second one.
+fn shifted(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) {
+    for i in 0..c.extent(0) {
+        c[i] = a[i] * a[i];
+    }
+    for i in 1..c.extent(0) {
+        e[i] = c[i - 1] + c[i];
+    }
+}
+
+fn reversed(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) {
+    let n = c.extent(0);
+    for i in 0..n {
+        c[i] = a[i] + 0.5;
+    }
+    for i in 0..n {
+        e[i] = c[n - 1 - i];
+    }
+}
+
+// Not fused: a section may be any part of the array.
+fn sections(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) {
+    let n = c.extent(0);
+    c = a * 2.0;
+    e[0..n - 1] = c[1..n];
+}
+
+// A `parallel for` after another.
+fn both_parallel(a: View<f64, 2>, c: View<mut f64, 2>, e: View<mut f64, 2>) {
+    parallel for j in 0..c.extent(1), i in 0..c.extent(0) {
+        c[i, j] = a[i, j] * 0.5;
+    }
+    parallel for j in 0..c.extent(1), i in 0..c.extent(0) {
+        e[i, j] = c[i, j] + a[i, j];
+    }
+}
+
+fn main() -> i32 {
+    let n = 37;
+    let m = 23;
+    let mut a = Array::<f64, 2>::new(n, m);
+    let mut b = Array::<f64, 2>::new(n, m);
+    let mut d = Array::<f64, 2>::new(n, m);
+    let mut c = Array::<f64, 2>::new(n, m);
+    let mut e = Array::<f64, 2>::new(n, m);
+    fill(a.view_mut(), 1);
+    fill(b.view_mut(), 2);
+    fill(d.view_mut(), 3);
+
+    temporary(a.view(), b.view(), d.view(), c.view_mut());
+    println($"temporary {total(c.view()):E17}");
+    // CHECK: temporary
+    chained(a.view(), b.view(), c.view_mut(), e.view_mut());
+    println($"chained {total(c.view()):E17} {total(e.view()):E17}");
+    // CHECK: chained
+    both_parallel(a.view(), c.view_mut(), e.view_mut());
+    println($"parallel {total(c.view()):E17} {total(e.view()):E17}");
+    // CHECK: parallel
+
+    let mut x = Array::<f64, 1>::new(n);
+    let mut y = Array::<f64, 1>::new(n);
+    let mut z = Array::<f64, 1>::new(n);
+    for i in 0..n {
+        x[i] = cos(i as f64);
+    }
+    anti(x.view_mut(), y.view_mut());
+    println($"anti {total1(x.view()):E17} {total1(y.view()):E17}");
+    // CHECK: anti
+    lengths(x.view(), y.view_mut(), z.view_mut(), n);
+    println($"same lengths {total1(y.view()):E17} {total1(z.view()):E17}");
+    // CHECK: same lengths
+    z = 0.0;
+    lengths(x.view(), y.view_mut(), z.view_mut(), n - 5);
+    println($"other lengths {total1(y.view()):E17} {total1(z.view()):E17}");
+    // CHECK: other lengths
+    shifted(x.view(), y.view_mut(), z.view_mut());
+    println($"shifted {total1(z.view()):E17}");
+    // CHECK: shifted
+    reversed(x.view(), y.view_mut(), z.view_mut());
+    println($"reversed {total1(z.view()):E17}");
+    // CHECK: reversed
+    sections(x.view(), y.view_mut(), z.view_mut());
+    println($"sections {total1(z.view()):E17}");
+    // CHECK: sections
+    return 0;
+}
