@@ -50,8 +50,11 @@
 // after them, `s` being the most an index of the second nest is ahead of
 // one of the first nest along the dimension of the outer loop (here 1):
 // at each turn `k`, the first nest does `k + s`, then the second one `k`.
-// What the first nest does before the first turn of the second one, and
-// after its last one, runs alone, before and after. Only the outer loops
+// The turns of either nest that have no partner in the other one run
+// alone: before the fused ones, those of the second nest that need no turn
+// of the first one, then the first turns of the first one; after them, the
+// last turns of the first one, then those of the second one that needed
+// them. Only the outer loops
 // are fused: for an element touched by both nests, written by one, each
 // index along some dimension is the variable of the outer loop plus a
 // constant, and the inner loops run one after the other in each turn. A
@@ -639,7 +642,7 @@ class Fuser {
   /// \p Cond, and removes the first nest.
   void place(BlockStmt *B, size_t I, BlockStmt *At, size_t Index, Expr *Cond,
              std::vector<Stmt *> Run, ForStmt *Top1, ForStmt *Top2,
-             SourceLoc Loc) {
+             SourceLoc Loc, std::vector<Stmt *> Pre = {}) {
     Stmt *Out =
         Run.size() == 1 ? Run[0] : Ctx.make<BlockStmt>(std::move(Run), Loc);
     if (Cond)
@@ -649,6 +652,10 @@ class Fuser {
               ? cast<BlockStmt>(Out)
               : Ctx.make<BlockStmt>(std::vector<Stmt *>{Out}, Loc),
           Ctx.make<BlockStmt>(std::vector<Stmt *>{Top1, Top2}, Loc), Loc);
+    if (!Pre.empty()) {
+      Pre.push_back(Out);
+      Out = Ctx.make<BlockStmt>(std::move(Pre), Loc);
+    }
     Made.insert(Out);
     At->Stmts[Index] = Out;
     B->Stmts.erase(B->Stmts.begin() + I);
@@ -672,73 +679,94 @@ class Fuser {
     auto Bin = [&](BinaryOp Op, Expr *L, Expr *R) {
       return Ctx.make<BinaryExpr>(Op, L, R, Ty, Loc);
     };
+    // `e + v`, the constants summed: `(n - 1) + 1` is `n`.
     auto Plus = [&](Expr *E, int64_t V) -> Expr * {
       if (V == 0)
         return E;
       if (auto *L = dyn_cast<IntLitExpr>(E))
         return Lit(int64_t(L->Value) + V);
-      // `(x - v) + v` is `x`.
       if (auto *Sum = dyn_cast<BinaryExpr>(E))
         if (auto *R = dyn_cast<IntLitExpr>(Sum->RHS);
             R && !Sum->Checked &&
             (Sum->Op == BinaryOp::Add || Sum->Op == BinaryOp::Sub)) {
-          int64_t W =
+          V +=
               Sum->Op == BinaryOp::Add ? int64_t(R->Value) : -int64_t(R->Value);
-          if (W + V == 0)
-            return Sum->LHS;
+          E = Sum->LHS;
+          if (V == 0)
+            return E;
         }
-      return Bin(BinaryOp::Add, E, Lit(V));
+      return V > 0 ? Bin(BinaryOp::Add, E, Lit(V))
+                   : Bin(BinaryOp::Sub, E, Lit(-V));
     };
     auto Read = [&](Local *L) {
       return Ctx.make<CopyExpr>(Ctx.make<LocalExpr>(L, Loc), Loc);
     };
-
-    // The first nest runs over `lo1..hi1`, the second one over `lo2..hi2`:
-    // `lo1 <= lo2 + s`, `hi2 + s <= hi1` and `lo2 <= hi2` make the turns
-    // of the first one before, with and after those of the second one
-    // cover its own, once each.
-    Expr *Cond = nullptr;
-    bool Never = false;
-    auto Require = [&](Expr *L, Expr *R) {
+    // The greater (or the smaller) of two bounds.
+    auto Pick = [&](Expr *L, Expr *R, bool Max) -> Expr * {
       if (same(L, R))
-        return;
+        return L;
       const auto *P = dyn_cast<IntLitExpr>(L);
       const auto *Q = dyn_cast<IntLitExpr>(R);
-      if (P && Q) {
-        Never |= int64_t(P->Value) > int64_t(Q->Value);
-        return;
-      }
-      Expr *Le = Ctx.make<BinaryExpr>(BinaryOp::Le, L, R, Ctx.getBool(), Loc);
-      Cond = Cond ? Ctx.make<BinaryExpr>(BinaryOp::LogAnd, Cond, Le,
-                                         Ctx.getBool(), Loc)
-                  : Le;
+      if (P && Q)
+        return (int64_t(P->Value) > int64_t(Q->Value)) == Max ? L : R;
+      Expr *Gt = Ctx.make<BinaryExpr>(BinaryOp::Gt, L, R, Ctx.getBool(), Loc);
+      return Max ? Ctx.make<SelectExpr>(Gt, L, R, Loc)
+                 : Ctx.make<SelectExpr>(Gt, R, L, Loc);
     };
-    Require(X->Lo, Plus(Y->Lo, S));
-    Require(Plus(Y->Hi, S), X->Hi);
-    Require(Y->Lo, Y->Hi);
-    if (Never)
-      return false;
-    Local *Hi = makeLocal("fuse.hi", Ty);
+
+    // The first nest runs over `lo1..hi1`, the second one over `lo2..hi2`.
+    // They are fused over the turns `k` of the second one whose turn
+    // `k + s` of the first one exists: `max(lo2, lo1 - s)..min(hi2, hi1 -
+    // s)`. Before them, the turns of the second one that need none of the
+    // first one, then those of the first one before `k + s`; after them,
+    // the rest of the first one, then the rest of the second one, which
+    // needs it. Each nest runs over its turns once, in order, when the
+    // fused turns are not reversed: otherwise, the nests as they were.
+    std::vector<Stmt *> Pre;
+    auto Value = [&](Expr *E, llvm::StringRef Name) -> Expr * {
+      if (isa<IntLitExpr>(E))
+        return E;
+      Local *L = makeLocal(Name, Ty);
+      Pre.push_back(Ctx.make<LetStmt>(L, E, Loc));
+      return Read(L);
+    };
+    Expr *LoE = Pick(Y->Lo, Plus(X->Lo, -S), true);
+    Expr *HiE = Pick(Y->Hi, Plus(X->Hi, -S), false);
+    Expr *Cond = nullptr;
+    if (!same(LoE, HiE)) {
+      const auto *P = dyn_cast<IntLitExpr>(LoE);
+      const auto *Q = dyn_cast<IntLitExpr>(HiE);
+      if (P && Q && int64_t(P->Value) > int64_t(Q->Value))
+        return false;
+      if (!P || !Q)
+        Cond = Ctx.make<BinaryExpr>(BinaryOp::Le, LoE, HiE, Ctx.getBool(), Loc);
+    }
+    Expr *FLo = Value(LoE, "fuse.lo");
+    Expr *FHi = Value(HiE, "fuse.hi");
+    if (Cond)
+      cast<BinaryExpr>(Cond)->LHS = FLo, cast<BinaryExpr>(Cond)->RHS = FHi;
 
     std::vector<Stmt *> Run;
-    Run.push_back(Ctx.make<LetStmt>(Hi, Y->Hi, Loc));
-    auto Alone = [&](Expr *Lo, Expr *End) {
+    auto Alone = [&](ForStmt *O, Expr *Lo, Expr *End) {
       if (same(Lo, End))
         return;
       auto *L =
-          Ctx.make<ForStmt>(X->Var, Lo, End, X->Step, false, X->Body, X->Loc);
-      L->Parallel = X->Parallel;
+          Ctx.make<ForStmt>(O->Var, Lo, End, O->Step, false, O->Body, O->Loc);
+      L->Parallel = O->Parallel;
       Run.push_back(L);
     };
-    Alone(X->Lo, Plus(Y->Lo, S));
+    if (!same(LoE, Y->Lo))
+      Alone(Y, Y->Lo, FLo);
+    if (!same(Plus(LoE, S), X->Lo))
+      Alone(X, X->Lo, Plus(FLo, S));
     if (A.Loops.size() == 1 && N2.Loops.size() == 1 && Carried) {
-      // By blocks: `for k0 in lo2..hi2 step b { end = min(k0 + b, hi2);
+      // By blocks: `for k0 in lo..hi step b { end = min(k0 + b, hi);
       // for i in k0 + s..end + s { first } for k in k0..end { second } }`.
       Local *K0 = makeLocal("fuse.block", Ty);
       Local *End = makeLocal("fuse.end", Ty);
-      Expr *More = Ctx.make<BinaryExpr>(BinaryOp::Gt,
-                                        Bin(BinaryOp::Sub, Read(Hi), Read(K0)),
-                                        Lit(BlockTurns), Ctx.getBool(), Loc);
+      Expr *More =
+          Ctx.make<BinaryExpr>(BinaryOp::Gt, Bin(BinaryOp::Sub, FHi, Read(K0)),
+                               Lit(BlockTurns), Ctx.getBool(), Loc);
       auto *First =
           Ctx.make<ForStmt>(X->Var, Plus(Read(K0), S), Plus(Read(End), S),
                             X->Step, false, X->Body, X->Loc);
@@ -751,27 +779,29 @@ class Fuser {
               Ctx.make<LetStmt>(
                   End,
                   Ctx.make<SelectExpr>(
-                      More, Bin(BinaryOp::Add, Read(K0), Lit(BlockTurns)),
-                      Read(Hi), Loc),
+                      More, Bin(BinaryOp::Add, Read(K0), Lit(BlockTurns)), FHi,
+                      Loc),
                   Loc),
               First, Second},
           Loc);
-      Run.push_back(Ctx.make<ForStmt>(K0, Y->Lo, Read(Hi), Lit(BlockTurns),
-                                      false, Body, Loc));
+      Run.push_back(
+          Ctx.make<ForStmt>(K0, FLo, FHi, Lit(BlockTurns), false, Body, Loc));
     } else {
-      // Turn by turn: `for k in lo2..hi2 { let i = k + s; first; second }`.
+      // Turn by turn: `for k in lo..hi { let i = k + s; first; second }`.
       auto *Body = Ctx.make<BlockStmt>(
           std::vector<Stmt *>{
               Ctx.make<LetStmt>(X->Var, Plus(Read(Y->Var), S), Loc), X->Body,
               Y->Body},
           Loc);
-      auto *L =
-          Ctx.make<ForStmt>(Y->Var, Y->Lo, Read(Hi), Y->Step, false, Body, Loc);
+      auto *L = Ctx.make<ForStmt>(Y->Var, FLo, FHi, Y->Step, false, Body, Loc);
       L->Parallel = !Carried && X->Parallel && Y->Parallel;
       Run.push_back(L);
     }
-    Alone(Plus(Read(Hi), S), X->Hi);
-    place(B, I, At, Index, Cond, std::move(Run), X, Y, Loc);
+    if (!same(Plus(HiE, S), X->Hi))
+      Alone(X, Plus(FHi, S), X->Hi);
+    if (!same(HiE, Y->Hi))
+      Alone(Y, FHi, Y->Hi);
+    place(B, I, At, Index, Cond, std::move(Run), X, Y, Loc, std::move(Pre));
     return true;
   }
 

@@ -68,8 +68,8 @@ fn stencil(a: View<f64, 1>, t: View<mut f64, 1>, e: View<mut f64, 1>) {
     }
 }
 // CHECK-LABEL: fn _Sv4fuse7stencil
-// CHECK:      if (1isize <= (copy n - 1isize)) {
-// CHECK-NEXT:   let fuse.hi: isize = (copy n - 1isize);
+// CHECK:      let fuse.hi: isize = (copy n - 1isize);
+// CHECK-NEXT: if (1isize <= copy fuse.hi) {
 // CHECK-NEXT:   for i#[[A:[0-9]+]] in 0isize..2isize step 1isize {
 // CHECK-NEXT:     (copy t)[copy i#[[A]]] =
 // CHECK-NEXT:   }
@@ -82,8 +82,7 @@ fn stencil(a: View<f64, 1>, t: View<mut f64, 1>, e: View<mut f64, 1>) {
 // CHECK-NEXT:       (copy e)[copy i#[[B]]] =
 // CHECK-NEXT:     }
 // CHECK-NEXT:   }
-// CHECK-NEXT:   for i#[[A]] in (copy fuse.hi + 1isize)..copy n step 1isize {
-// CHECK:      } else {
+// CHECK-NEXT: } else {
 // CHECK-NEXT:   for i#[[A]] in 0isize..copy n
 // CHECK:        for i#[[B]] in 1isize..(copy n - 1isize)
 // OFF-LABEL: fn _Sv4fuse7stencil
@@ -96,9 +95,14 @@ fn sections(a: View<f64, 1>, e: View<mut f64, 1>) {
     e[1..n - 1] = t[0..n - 2] + t[1..n - 1] + t[2..n];
 }
 // CHECK-LABEL: fn _Sv4fuse8sections
-// CHECK:      if (((extent(copy dst#[[D:[0-9]+]], 0isize) + 2isize) <= extent(copy dst#{{[0-9]+}}, 0isize)) && (0isize <= extent(copy dst#[[D]], 0isize))) {
+// CHECK:      let fuse.hi: isize = ((extent(copy dst#[[E:[0-9]+]], 0isize) > (extent(copy dst#[[T:[0-9]+]], 0isize) - 2isize)) ? (extent(copy dst#[[T]], 0isize) - 2isize) : extent(copy dst#[[E]], 0isize));
+// CHECK-NEXT: if (0isize <= copy fuse.hi) {
 // CHECK:        for fuse.block in 0isize..copy fuse.hi step 512isize {
-// CHECK:          for i#{{[0-9]+}} in (copy fuse.block + 2isize)..(copy fuse.end + 2isize)
+// CHECK:          for i#[[A:[0-9]+]] in (copy fuse.block + 2isize)..(copy fuse.end + 2isize)
+// The turns of either nest that the fused ones leave.
+// CHECK:        for i#[[A]] in (copy fuse.hi + 2isize)..extent(copy dst#[[T]], 0isize)
+// CHECK-NEXT:     (copy dst#[[T]])
+// CHECK:        for i#{{[0-9]+}} in copy fuse.hi..extent(copy dst#[[E]], 0isize)
 
 // A stencil of two loops: the outer loops are fused, a column ahead.
 fn columns(a: View<f64, 2>, t: View<mut f64, 2>, e: View<mut f64, 2>) {
@@ -118,7 +122,7 @@ fn columns(a: View<f64, 2>, t: View<mut f64, 2>, e: View<mut f64, 2>) {
 // CHECK-NEXT: {{^ +}}{{{$}}
 // CHECK-NEXT:       for i#{{[0-9]+}} in 0isize..copy m step 1isize {
 // CHECK:            for i#{{[0-9]+}} in 1isize..(copy m - 1isize) step 1isize {
-// CHECK:        for j#[[J1]] in (copy fuse.hi + 1isize)..copy n step 1isize {
+// CHECK:      } else {
 
 // Not fused: `e` may be the same memory as `c` with `[[may_alias]]`.
 fn aliased([[may_alias]] c: View<mut f64, 1>, e: View<mut f64, 1>) {
