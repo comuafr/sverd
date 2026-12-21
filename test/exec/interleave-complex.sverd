@@ -1,0 +1,85 @@
+// Arithmetic on arrays of `complex<T>` after the loop vectorizer is done
+// on the pairs side by side (D111): each lane computes what it did, the
+// same operations in the same order. Without contraction, the same bits
+// as at -O0, for every length around the vector widths.
+// RUN: %sverdc -O0 -ffp-contract=off %s -o %t.0 && %t.0 > %t.ref && %FileCheck %s < %t.ref
+// RUN: %sverdc -O3 -march=native -ffp-contract=off %s -o %t && %t | diff %t.ref -
+// RUN: %sverdc -O2 -ffp-contract=off %s -o %t.2 && %t.2 | diff %t.ref -
+// RUN: %sverdc -O3 -march=native %s -o %t.c && %t.c > /dev/null
+
+fn mac<T>(a: View<complex<T>, 1>, b: View<complex<T>, 1>, y: View<mut complex<T>, 1>) where T: Float {
+    for i in 0..y.extent(0) {
+        y[i] = y[i] + a[i] * b[i];
+    }
+}
+
+fn scale<T>(k: complex<T>, x: View<mut complex<T>, 1>) where T: Float {
+    for i in 0..x.extent(0) {
+        x[i] = k * x[i];
+    }
+}
+
+fn quotient<T>(a: View<complex<T>, 1>, b: View<complex<T>, 1>, y: View<mut complex<T>, 1>) where T: Float {
+    for i in 0..y.extent(0) {
+        y[i] = a[i] / b[i];
+    }
+}
+
+fn mixed<T>(k: T, a: View<complex<T>, 1>, b: View<complex<T>, 1>, y: View<mut complex<T>, 1>) where T: Float {
+    for i in 0..y.extent(0) {
+        y[i] = conj(a[i]) * b[i] - k * a[i] + -b[i];
+    }
+}
+
+// A side that does not fit: left as the vectorizer made it.
+fn uneven<T>(a: View<complex<T>, 1>, y: View<mut complex<T>, 1>) where T: Float {
+    for i in 0..y.extent(0) {
+        y[i] = complex(a[i].re * a[i].im, a[i].im);
+    }
+}
+
+fn run<T>(n: isize, one: T, dt: T) -> T where T: Float, T: Format {
+    let mut a = Array::<complex<T>, 1>::new(n);
+    let mut b = Array::<complex<T>, 1>::new(n);
+    let mut y = Array::<complex<T>, 1>::new(n);
+    let mut t = one;
+    for i in 0..n {
+        a[i] = complex(t, one - t * t);
+        b[i] = complex(one + t, t - dt);
+        y[i] = complex(t * dt, one - one - t);
+        t = t + dt;
+    }
+    mac(a.view(), b.view(), y.view_mut());
+    scale(complex(one - dt, dt + dt), y.view_mut());
+    let mut q = Array::<complex<T>, 1>::new(n);
+    quotient(y.view(), b.view(), q.view_mut());
+    let mut m = Array::<complex<T>, 1>::new(n);
+    mixed(dt, q.view(), a.view(), m.view_mut());
+    let mut u = Array::<complex<T>, 1>::new(n);
+    uneven(m.view(), u.view_mut());
+    // Every bit of every element, folded into one number that changes
+    // with any of them.
+    let mut h = one - one;
+    let mut w = one;
+    for i in 0..n {
+        h = h + w * (y[i].re + q[i].im + m[i].re + u[i].re + u[i].im);
+        w = w * (one + dt);
+    }
+    for i in 0..n {
+        println($"{y[i].re} {y[i].im} {q[i].re} {q[i].im} {m[i].re} {m[i].im} {u[i].re}");
+    }
+    return h;
+}
+
+fn main() -> i32 {
+    let lengths = [0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 33];
+    for k in 0..14 {
+        let n = lengths[k];
+        let h = run::<f64>(n, 1.0, 0.0625);
+        let g = run::<f32>(n, 1.0f32, 0.03125f32);
+        println($"n = {n}: {h} {g}");
+    }
+    return 0;
+}
+// CHECK: n = 0: 0 0
+// CHECK: n = 33:

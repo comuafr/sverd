@@ -1,0 +1,59 @@
+// The loop vectorizer splits an array of `complex<T>` into real and
+// imaginary parts with shuffles across the register, and puts them side by
+// side again; the arithmetic is done on the pairs instead (D111). The
+// product: the first number of each pair twice, the second twice, the
+// pairs swapped, and a blend of a subtraction and an addition
+// (`vfmaddsub`).
+// RUN: %sverdc -O3 -march=znver3 -fno-checks --emit-llvm %s -o - | %FileCheck %s
+
+// CHECK-LABEL: define void @_Sv18interleave_complex3mac
+// CHECK: vector.body:
+// CHECK-NOT: <i32 0, i32 2, i32 4, i32 6>
+// CHECK-NOT: <i32 0, i32 4, i32 1, i32 5
+// CHECK-DAG: <i32 0, i32 0, i32 2, i32 2,
+// CHECK-DAG: <i32 1, i32 1, i32 3, i32 3,
+// CHECK-DAG: <i32 1, i32 0, i32 3, i32 2,
+// CHECK-DAG: fsub contract <8 x double>
+// CHECK-DAG: fadd contract <8 x double>
+// CHECK: middle.block:
+pub fn mac(a: View<complex<f64>, 1>, b: View<complex<f64>, 1>, y: View<mut complex<f64>, 1>) {
+    for i in 0..y.extent(0) {
+        y[i] = y[i] + a[i] * b[i];
+    }
+}
+
+// The same on `f32`, eight pairs to a register.
+// CHECK-LABEL: define void @_Sv18interleave_complex5scale
+// CHECK: vector.body:
+// CHECK-NOT: <i32 0, i32 2, i32 4, i32 6,
+// CHECK: <16 x float>
+// CHECK: middle.block:
+pub fn scale(k: complex<f32>, x: View<mut complex<f32>, 1>) {
+    for i in 0..x.extent(0) {
+        x[i] = k * x[i];
+    }
+}
+
+// A conjugate: one side negated, a blend.
+// CHECK-LABEL: define void @_Sv18interleave_complex4conj
+// CHECK: vector.body:
+// CHECK-NOT: <i32 0, i32 2, i32 4, i32 6>
+// CHECK: fneg
+// CHECK: middle.block:
+pub fn conj(a: View<complex<f64>, 1>, y: View<mut complex<f64>, 1>) {
+    for i in 0..y.extent(0) {
+        y[i] = complex(a[i].re, -a[i].im);
+    }
+}
+
+// A product on one side and a copy on the other do not fit: left as the
+// vectorizer made them.
+// CHECK-LABEL: define void @_Sv18interleave_complex6uneven
+// CHECK: vector.body:
+// CHECK: <i32 0, i32 2, i32 4, i32 6>
+// CHECK: <i32 0, i32 4, i32 1, i32 5
+pub fn uneven(a: View<complex<f64>, 1>, y: View<mut complex<f64>, 1>) {
+    for i in 0..y.extent(0) {
+        y[i] = complex(a[i].re * a[i].im, a[i].im);
+    }
+}
