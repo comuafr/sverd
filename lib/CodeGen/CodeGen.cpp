@@ -2227,6 +2227,13 @@ class CodeGenFunction {
       emitThreadedFor(S, Lo, Step, Count);
       return;
     }
+    // A loop shared with the one around it (`emitThreadedFor`): it runs
+    // only the counters it is given.
+    llvm::Value *Begin = Zero;
+    if (auto R = Ranges.find(S); R != Ranges.end()) {
+      Begin = R->second.first;
+      Count = R->second.second;
+    }
 
     Address Var = createAlloca(S->Var->Ty, S->Var->Name);
     Locals[S->Var] = Var;
@@ -2241,7 +2248,7 @@ class CodeGenFunction {
 
     B.SetInsertPoint(HeadBB);
     llvm::PHINode *K = B.CreatePHI(I64, 2, "for.k");
-    K->addIncoming(Zero, Pre);
+    K->addIncoming(Begin, Pre);
     B.CreateCondBr(B.CreateICmpULT(K, Count), BodyBB, ExitBB);
 
     B.SetInsertPoint(BodyBB);
@@ -2570,6 +2577,70 @@ class CodeGenFunction {
   }
 
   /// A loop from 0 to \p N, of which \p Body writes one turn.
+  /// The counters a loop of the body of a region runs, from the first to
+  /// the end, when it shares its iterations with the loops around it.
+  std::map<const hir::ForStmt *, std::pair<llvm::Value *, llvm::Value *>>
+      Ranges;
+
+  /// Whether \p E, a bound of a loop of a nest, can be computed before the
+  /// nest, once: it reads no variable of \p Nest, nothing but variables of
+  /// before and extents, and cannot panic.
+  bool invariant(const hir::Expr *E,
+                 const llvm::SmallPtrSetImpl<const hir::Local *> &Nest) {
+    if (!E->Ty->isInteger())
+      return false;
+    if (isa<hir::IntLitExpr>(E))
+      return true;
+    std::function<bool(const hir::Expr *)> Place = [&](const hir::Expr *P) {
+      if (const auto *L = dyn_cast<hir::LocalExpr>(P))
+        return !Nest.count(L->L) && Locals.count(L->L);
+      if (const auto *F = dyn_cast<hir::FieldExpr>(P))
+        return Place(F->Base);
+      if (const auto *D = dyn_cast<hir::DerefExpr>(P))
+        if (const auto *C = dyn_cast<hir::CopyExpr>(D->Ref))
+          return isa<ReferenceType>(C->Ty) && Place(C->Place);
+      return false;
+    };
+    if (const auto *C = dyn_cast<hir::CopyExpr>(E))
+      return isa<hir::LocalExpr>(C->Place) && Place(C->Place);
+    if (const auto *X = dyn_cast<hir::ExtentExpr>(E)) {
+      // Of a view or an array, or of a copy of one (`extent(copy a, 1)`).
+      const hir::Expr *Base = X->Base;
+      if (const auto *C = dyn_cast<hir::CopyExpr>(Base))
+        Base = C->Place;
+      return X->What == hir::ExtentExpr::Extent && Place(Base) &&
+             (!X->Dim || isa<hir::IntLitExpr>(X->Dim));
+    }
+    const auto *Bin = dyn_cast<hir::BinaryExpr>(E);
+    return Bin && !Bin->Checked &&
+           (Bin->Op == BinaryOp::Add || Bin->Op == BinaryOp::Sub ||
+            Bin->Op == BinaryOp::Mul) &&
+           invariant(Bin->LHS, Nest) && invariant(Bin->RHS, Nest);
+  }
+
+  /// The loops of the nest of \p S that can share their iterations with it
+  /// (plan §3.13, D107): each the only statement of the one before, a
+  /// `parallel for` whose bounds `invariant` accepts, with a loop of its
+  /// own inside, which stays whole for the vectorizer.
+  std::vector<const hir::ForStmt *> sharedWith(const hir::ForStmt *S) {
+    std::vector<const hir::ForStmt *> Chain;
+    llvm::SmallPtrSet<const hir::Local *, 8> Nest{S->Var};
+    auto Single = [](const hir::ForStmt *F) -> const hir::ForStmt * {
+      if (F->Body->Stmts.size() != 1)
+        return nullptr;
+      return dyn_cast<hir::ForStmt>(F->Body->Stmts[0]);
+    };
+    for (const hir::ForStmt *F = Single(S); F && Single(F); F = Single(F)) {
+      if (!F->Parallel || F->CheckStep || F->CheckRange || F->HasReduce ||
+          !invariant(F->Lo, Nest) || !invariant(F->Hi, Nest) ||
+          !invariant(F->Step, Nest))
+        break;
+      Chain.push_back(F);
+      Nest.insert(F->Var);
+    }
+    return Chain;
+  }
+
   void emitCountedLoop(llvm::Value *N,
                        llvm::function_ref<void(llvm::Value *)> Body) {
     llvm::Type *Ty = N->getType();
@@ -2618,6 +2689,55 @@ class CodeGenFunction {
                                llvm::toString(std::move(E)));
     };
     llvm::DebugLoc DbgLoc = B.getCurrentDebugLocation();
+    llvm::Type *I64 = B.getInt64Ty();
+    llvm::Type *I32 = B.getInt32Ty();
+
+    // Too few iterations of the first loop for the threads (three channels
+    // of an image): the loops of the nest that `sharedWith` gives join it,
+    // one after the other, until there are `PerThread` iterations for each
+    // thread. The threads share the iterations of the joined loops, `K`,
+    // from which each finds its counters: a loop that joins runs one of its
+    // iterations, the others all of theirs. Decided when the nest runs:
+    // with a first loop long enough, nothing joins and `K` is its counter.
+    struct Joined {
+      const hir::ForStmt *L;
+      /// Whether it joins; its count; the iterations of `K` that one of
+      /// its own spans.
+      llvm::Value *Joins, *Count, *Weight;
+    };
+    std::vector<Joined> Joins;
+    llvm::Value *OuterCount = Count, *Weight = nullptr;
+    if (std::vector<const hir::ForStmt *> Chain = sharedWith(S);
+        !Chain.empty()) {
+      constexpr uint64_t PerThread = 4;
+      llvm::Value *Target =
+          B.CreateMul(B.CreateZExt(B.CreateCall(CGM.Mod->getOrInsertFunction(
+                                                    "omp_get_max_threads", I32),
+                                                {}),
+                                   I64),
+                      llvm::ConstantInt::get(I64, PerThread), "threads.target");
+      llvm::Value *Joins_ = B.getTrue();
+      for (const hir::ForStmt *L : Chain) {
+        llvm::Value *N = loopCount(L, emitScalar(L->Lo), emitScalar(L->Hi),
+                                   emitScalar(L->Step));
+        llvm::Value *Mul = B.CreateBinaryIntrinsic(
+            llvm::Intrinsic::umul_with_overflow, Count, N);
+        Joins_ =
+            B.CreateAnd(B.CreateAnd(Joins_, B.CreateICmpULT(Count, Target)),
+                        B.CreateNot(B.CreateExtractValue(Mul, 1)), "joins");
+        Count = B.CreateSelect(Joins_, B.CreateExtractValue(Mul, 0), Count,
+                               "shared.count");
+        Joins.push_back({L, Joins_, N, nullptr});
+      }
+      // From the innermost: one iteration of a loop spans those of the
+      // joined loops inside it.
+      llvm::Value *W = llvm::ConstantInt::get(I64, 1);
+      for (Joined &J : llvm::reverse(Joins)) {
+        J.Weight = W;
+        W = B.CreateSelect(J.Joins, B.CreateMul(W, J.Count), W);
+      }
+      Weight = W;
+    }
 
     // Reductions: each thread reduces into a variable of its own, which
     // starts at the neutral value, and leaves the result in its slot of an
@@ -2649,7 +2769,6 @@ class CodeGenFunction {
     };
     std::vector<Slot> Slots;
     llvm::Value *Stack = nullptr, *MaxThreads = nullptr;
-    llvm::Type *I32 = B.getInt32Ty();
     if (!S->Reductions.empty()) {
       Stack = B.CreateStackSave();
       MaxThreads = B.CreateCall(
@@ -2707,12 +2826,23 @@ class CodeGenFunction {
         size_t Before = Fn->size();
         Address Var = createAlloca(S->Var->Ty, S->Var->Name);
         Locals[S->Var] = Var;
-        llvm::Value *I = B.CreateNSWAdd(Lo, B.CreateNSWMul(K, Step));
+        llvm::Value *First = Weight ? B.CreateUDiv(K, Weight) : K;
+        llvm::Value *I = B.CreateNSWAdd(Lo, B.CreateNSWMul(First, Step));
         storeScalar(I, Var, S->Var->Ty);
+        for (const Joined &J : Joins) {
+          llvm::Value *One = llvm::ConstantInt::get(I64, 1);
+          llvm::Value *Own = B.CreateURem(
+              B.CreateUDiv(K, J.Weight), B.CreateSelect(J.Joins, J.Count, One));
+          Ranges[J.L] = {
+              B.CreateSelect(J.Joins, Own, llvm::ConstantInt::get(I64, 0)),
+              B.CreateSelect(J.Joins, B.CreateAdd(Own, One), J.Count)};
+        }
         // `break` is refused in a `parallel for`.
         Loops.push_back({Latch, Latch});
         emitBlock(S->Body);
         Loops.pop_back();
+        for (const Joined &J : Joins)
+          Ranges.erase(J.L);
         B.CreateBr(Latch);
         // A block nothing reaches (after the `break` of a loop of the
         // body) may still jump into the region, and the builder, which
@@ -2776,16 +2906,23 @@ class CodeGenFunction {
     // Too few iterations to pay for the threads: the region runs on the
     // one that is here. How few depends on what one costs, known once the
     // body is emitted.
-    auto *Enough = new llvm::ICmpInst(llvm::CmpInst::ICMP_UGE, Count,
-                                      llvm::ConstantInt::get(B.getInt64Ty(), 2),
-                                      "threads.enough");
+    // With loops that join it, the work is still that of the iterations of
+    // the first loop, and two iterations in all are the least worth sharing.
+    auto *Enough =
+        new llvm::ICmpInst(llvm::CmpInst::ICMP_UGE, OuterCount,
+                           llvm::ConstantInt::get(I64, 2), "threads.enough");
     B.Insert(Enough);
+    llvm::Value *Shares = Enough;
+    if (!Joins.empty())
+      Shares = B.CreateAnd(
+          Enough, B.CreateICmpUGE(Count, llvm::ConstantInt::get(I64, 2)));
+    double Least = Joins.empty() ? 2.0 : 1.0;
     llvm::Instruction *EntryEnd = EntryBB->getTerminatorOrNull();
     IP OuterAlloca(EntryBB,
                    EntryEnd ? EntryEnd->getIterator() : EntryBB->end());
     llvm::OpenMPIRBuilder::LocationDescription Loc(B.saveIP(), DbgLoc);
     auto After =
-        OMP.createParallel(Loc, OuterAlloca, {}, Region, Share, Fini, Enough,
+        OMP.createParallel(Loc, OuterAlloca, {}, Region, Share, Fini, Shares,
                            nullptr, llvm::omp::OMP_PROC_BIND_default, false);
     RegionAllocaBB = nullptr;
     if (!After)
@@ -2794,14 +2931,13 @@ class CodeGenFunction {
     // threads: a body that costs more needs fewer of them, never under two.
     // With a loop inside of which nothing says how long it is, two.
     double Work = double(CGM.Opts.ThreadsMin) * UnitCost;
-    llvm::Type *I64 = B.getInt64Ty();
     if (UnknownTrip) {
-      Enough->setOperand(1, llvm::ConstantInt::get(I64, 2));
+      Enough->setOperand(1, llvm::ConstantInt::get(I64, uint64_t(Least)));
     } else if (BodyCost.size() == 1 && BodyCost.begin()->first.empty()) {
       double Min =
           std::ceil(Work / std::max(BodyCost.begin()->second, UnitCost));
       Enough->setOperand(
-          1, llvm::ConstantInt::get(I64, uint64_t(std::max(Min, 2.0))));
+          1, llvm::ConstantInt::get(I64, uint64_t(std::max(Min, Least))));
     } else {
       // A loop of the body is as long as the program says when it runs:
       // its count is computed here, before the region, and the cost with
@@ -2830,10 +2966,10 @@ class CodeGenFunction {
           llvm::Intrinsic::ceil,
           B.CreateFDiv(llvm::ConstantFP::get(F64, Work), Cost));
       Min = B.CreateIntrinsic(llvm::Intrinsic::fptoui_sat, {I64, F64}, {Min});
-      Enough->setOperand(1,
-                         B.CreateBinaryIntrinsic(llvm::Intrinsic::umax, Min,
-                                                 llvm::ConstantInt::get(I64, 2),
-                                                 {}, "threads.min"));
+      Enough->setOperand(1, B.CreateBinaryIntrinsic(
+                                llvm::Intrinsic::umax, Min,
+                                llvm::ConstantInt::get(I64, uint64_t(Least)),
+                                {}, "threads.min"));
     }
     B.restoreIP(*After);
     if (Slots.empty())

@@ -89,7 +89,7 @@ Il ne contrôle pas que deux tours n'écrivent pas le même élément, comme dan
 
 ## Les threads
 
-Sans option, `parallel for` sert à vectoriser, sur un seul cœur. Avec `-fthreads`, la première boucle est aussi partagée entre les cœurs. Le source est le même :
+Sans option, `parallel for` sert à vectoriser, sur un seul cœur. Avec `-fthreads`, la première boucle est aussi partagée entre les cœurs ; quand elle est trop courte pour eux (trois canaux d'une image), les boucles suivantes du nid se partagent avec elle, sauf la plus interne. Le source est le même :
 
 ```bash
 sverdc -O3 -march=native -fthreads essai.sverd -o essai
