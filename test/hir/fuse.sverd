@@ -43,18 +43,82 @@ fn same(a: View<f64, 2>, c: View<mut f64, 2>, e: View<mut f64, 2>) {
 // CHECK-NOT: for
 // CHECK: }
 
-// Not fused: `c[i - 1]` was written at the iteration before.
-fn shifted(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) {
+// Not fused: `c[2 * i]` is no neighbour of `i`.
+fn spread(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) {
     for i in 0..c.extent(0) {
         c[i] = a[i] * a[i];
     }
-    for i in 1..c.extent(0) {
-        e[i] = c[i - 1] + c[i];
+    for i in 0..e.extent(0) {
+        e[i] = c[2 * i];
     }
 }
-// CHECK-LABEL: fn _Sv4fuse7shifted
+// CHECK-LABEL: fn _Sv4fuse6spread
+// CHECK-NOT: fuse.
 // CHECK-NOT: isize = copy i#
 // CHECK: }
+
+// A stencil of one loop: the first loop runs a turn ahead, by blocks.
+fn stencil(a: View<f64, 1>, t: View<mut f64, 1>, e: View<mut f64, 1>) {
+    let n = a.extent(0);
+    for i in 0..n {
+        t[i] = a[i] * a[i];
+    }
+    for i in 1..n - 1 {
+        e[i] = t[i - 1] + t[i] + t[i + 1];
+    }
+}
+// CHECK-LABEL: fn _Sv4fuse7stencil
+// CHECK:      if (1isize <= (copy n - 1isize)) {
+// CHECK-NEXT:   let fuse.hi: isize = (copy n - 1isize);
+// CHECK-NEXT:   for i#[[A:[0-9]+]] in 0isize..2isize step 1isize {
+// CHECK-NEXT:     (copy t)[copy i#[[A]]] =
+// CHECK-NEXT:   }
+// CHECK-NEXT:   for fuse.block in 1isize..copy fuse.hi step 512isize {
+// CHECK-NEXT:     let fuse.end: isize = (((copy fuse.hi - copy fuse.block) > 512isize) ? (copy fuse.block + 512isize) : copy fuse.hi);
+// CHECK-NEXT:     for i#[[A]] in (copy fuse.block + 1isize)..(copy fuse.end + 1isize) step 1isize {
+// CHECK-NEXT:       (copy t)[copy i#[[A]]] =
+// CHECK-NEXT:     }
+// CHECK-NEXT:     for i#[[B:[0-9]+]] in copy fuse.block..copy fuse.end step 1isize {
+// CHECK-NEXT:       (copy e)[copy i#[[B]]] =
+// CHECK-NEXT:     }
+// CHECK-NEXT:   }
+// CHECK-NEXT:   for i#[[A]] in (copy fuse.hi + 1isize)..copy n step 1isize {
+// CHECK:      } else {
+// CHECK-NEXT:   for i#[[A]] in 0isize..copy n
+// CHECK:        for i#[[B]] in 1isize..(copy n - 1isize)
+// OFF-LABEL: fn _Sv4fuse7stencil
+// OFF-NOT: fuse.
+
+// The same, written with sections: they are the array, shifted.
+fn sections(a: View<f64, 1>, e: View<mut f64, 1>) {
+    let n = a.extent(0);
+    let t = a * a;
+    e[1..n - 1] = t[0..n - 2] + t[1..n - 1] + t[2..n];
+}
+// CHECK-LABEL: fn _Sv4fuse8sections
+// CHECK:      if (((extent(copy dst#[[D:[0-9]+]], 0isize) + 2isize) <= extent(copy dst#{{[0-9]+}}, 0isize)) && (0isize <= extent(copy dst#[[D]], 0isize))) {
+// CHECK:        for fuse.block in 0isize..copy fuse.hi step 512isize {
+// CHECK:          for i#{{[0-9]+}} in (copy fuse.block + 2isize)..(copy fuse.end + 2isize)
+
+// A stencil of two loops: the outer loops are fused, a column ahead.
+fn columns(a: View<f64, 2>, t: View<mut f64, 2>, e: View<mut f64, 2>) {
+    let m = a.extent(0);
+    let n = a.extent(1);
+    for j in 0..n, i in 0..m {
+        t[i, j] = a[i, j] * 2.0;
+    }
+    for j in 1..n - 1, i in 1..m - 1 {
+        e[i, j] = t[i - 1, j] + t[i + 1, j] + t[i, j - 1] + t[i, j + 1];
+    }
+}
+// CHECK-LABEL: fn _Sv4fuse7columns
+// CHECK:        for j#[[J1:[0-9]+]] in 0isize..2isize step 1isize {
+// CHECK:        for j#[[J2:[0-9]+]] in 1isize..copy fuse.hi step 1isize {
+// CHECK-NEXT:     let j#[[J1]]: isize = (copy j#[[J2]] + 1isize);
+// CHECK-NEXT: {{^ +}}{{{$}}
+// CHECK-NEXT:       for i#{{[0-9]+}} in 0isize..copy m step 1isize {
+// CHECK:            for i#{{[0-9]+}} in 1isize..(copy m - 1isize) step 1isize {
+// CHECK:        for j#[[J1]] in (copy fuse.hi + 1isize)..copy n step 1isize {
 
 // Not fused: `e` may be the same memory as `c` with `[[may_alias]]`.
 fn aliased([[may_alias]] c: View<mut f64, 1>, e: View<mut f64, 1>) {

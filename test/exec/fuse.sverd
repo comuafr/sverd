@@ -60,8 +60,7 @@ fn lengths(a: View<f64, 1>, c: View<mut f64, 1>, w: View<mut f64, 1>, m: isize) 
     }
 }
 
-// Not fused: an element written by the first loop is read at another
-// iteration by the second one.
+// A stencil: the second loop runs a turn behind the first one.
 fn shifted(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) {
     for i in 0..c.extent(0) {
         c[i] = a[i] * a[i];
@@ -71,6 +70,7 @@ fn shifted(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) {
     }
 }
 
+// Not fused: `n - 1 - i` is no neighbour of `i`.
 fn reversed(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) {
     let n = c.extent(0);
     for i in 0..n {
@@ -81,7 +81,7 @@ fn reversed(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) {
     }
 }
 
-// Not fused: a section may be any part of the array.
+// Sections at constant offsets: a stencil too.
 fn sections(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) {
     let n = c.extent(0);
     c = a * 2.0;

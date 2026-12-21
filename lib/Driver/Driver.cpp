@@ -1241,7 +1241,7 @@ int compile(Options O, const char *Argv0) {
       if (O.Interchange > 0)
         hir::interchangeLoops(HIR);
       if (O.Fuse > 0)
-        hir::fuseLoops(HIR, Ctx, O.CG.NoAlias);
+        hir::fuseLoops(HIR, Ctx, O.CG.NoAlias, O.CG.Threads);
       if (O.Tile)
         hir::tileLoops(HIR, Ctx, O.CG.Threads, O.TileSize);
     }

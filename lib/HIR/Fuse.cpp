@@ -27,8 +27,9 @@
 //   of all of it, at the same indices: the variables of the loops, each
 //   once, at the same depth in both nests. Two arrays are known apart when
 //   each one is a parameter or an array made in the function: the
-//   parameters of a function do not overlap where it writes (D10). Any
-//   other view, a section for one, may be anything;
+//   parameters of a function do not overlap where it writes (D10). A
+//   section from a constant is the array with its indices shifted; any
+//   other view, or a section from a variable, may be anything;
 // - what lies between the nests only declares variables from views and
 //   extents, in the same block or the blocks the second nest is in: the
 //   first nest moves down to the second one, past them.
@@ -38,12 +39,38 @@
 // their bodies with the fused nest, whose body declares the variables of
 // the loops of the second nest from those of the first one. Each element
 // is computed as in the source: the result is the same to the bit.
+//
+// A stencil reads the neighbours of what the first nest wrote:
+//
+//   for i in 0..n { t[i] = a[i] * a[i]; }
+//   for i in 1..n - 1 { e[i] = t[i - 1] + t[i] + t[i + 1]; }
+//
+// The iterations of the second nest cannot run with those of the first one
+// at the same `i`: `t[i + 1]` is not written yet. They can run `s` turns
+// after them, `s` being the most an index of the second nest is ahead of
+// one of the first nest along the dimension of the outer loop (here 1):
+// at each turn `k`, the first nest does `k + s`, then the second one `k`.
+// What the first nest does before the first turn of the second one, and
+// after its last one, runs alone, before and after. Only the outer loops
+// are fused: for an element touched by both nests, written by one, each
+// index along some dimension is the variable of the outer loop plus a
+// constant, and the inner loops run one after the other in each turn. A
+// nest of one loop runs by blocks of turns instead, the first loop on a
+// block then the second one, both vectorized: turn by turn, `t[k + s]`
+// would be stored for a load `s` turns later, which leaves the vectorizer
+// two elements at a time. A section with constant bounds (`t[2..n]`) is
+// the array with its indices shifted.
+//
+// Their turns are not independent any more: the outer loop of a
+// `parallel for` keeps its turns apart on threads (`-fthreads`) unless
+// the indices are the same (`s` and the other distances 0).
 //===----------------------------------------------------------------------===//
 
 #include "sverd/AST/ASTContext.h"
 #include "sverd/HIR/HIR.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include <optional>
 
 using namespace sverd;
 using llvm::cast;
@@ -56,6 +83,9 @@ namespace {
 
 class Fuser {
   ASTContext &Ctx;
+  Function &F;
+  /// `parallel for` runs on threads (`-fthreads`).
+  bool Threads;
   /// The parameters of the function do not overlap where it writes: no
   /// `[[may_alias]]`, and the contract assumed (`-fno-noalias` is not).
   bool ParamsApart;
@@ -69,14 +99,33 @@ class Fuser {
 
   using VarSet = llvm::SmallPtrSet<const Local *, 8>;
 
+  /// An index of an element: the variable of the loop at depth `Level`
+  /// plus `Offset`, in the array the element is in; `Level` is -1 when the
+  /// index is anything else.
+  struct Index {
+    int Level = -1;
+    int64_t Offset = 0;
+    bool operator==(const Index &O) const {
+      return Level == O.Level && Offset == O.Offset;
+    }
+  };
+
   /// An element read or written in the body of a nest.
   struct Access {
     /// The parameter, or the variable an array was made in, whose memory
-    /// the element is in, through views of all of it. Null when unknown.
+    /// the element is in, through views of all of it or sections at
+    /// constant offsets. Null when unknown.
     const Local *Origin;
     bool Write;
-    /// For each index, the depth of the loop whose variable it is, or -1.
-    std::vector<int> Levels;
+    std::vector<Index> Indices;
+  };
+
+  /// How the indices of a view are those of the array it is in: shifted by
+  /// a constant (unknown: none), along each dimension. Not `Mapped` when a
+  /// section fixes an index.
+  struct Shift {
+    bool Mapped = true;
+    std::vector<std::optional<int64_t>> Offsets;
   };
 
   struct Nest {
@@ -101,15 +150,44 @@ class Fuser {
     }
   }
 
-  /// The memory a view or an array is in, through views of all of it.
-  const Local *originOf(const Expr *E, unsigned Depth = 0) {
+  static void section(const SubviewExpr *Sub, Shift &Sh) {
+    if (Sh.Offsets.empty())
+      Sh.Offsets.assign(Sub->Dims.size(), 0);
+    if (Sh.Offsets.size() != Sub->Dims.size()) {
+      Sh.Mapped = false;
+      return;
+    }
+    for (size_t D = 0; D != Sub->Dims.size(); ++D) {
+      const SubviewExpr::Dim &Dim = Sub->Dims[D];
+      if (!Dim.IsRange) {
+        Sh.Mapped = false;
+        return;
+      }
+      std::optional<int64_t> &O = Sh.Offsets[D];
+      if (!O || !Dim.Lo)
+        continue;
+      if (const auto *Lit = dyn_cast<IntLitExpr>(strip(Dim.Lo)))
+        *O += int64_t(Lit->Value);
+      else
+        O.reset();
+    }
+  }
+
+  /// The memory a view or an array is in, through views of all of it and
+  /// sections, which \p Sh notes.
+  const Local *originOf(const Expr *E, Shift &Sh, unsigned Depth = 0) {
     if (Depth > 16)
       return nullptr;
     for (;;) {
       E = strip(E);
       if (const auto *V = dyn_cast<ViewOfExpr>(E))
         E = V->Array;
-      else
+      else if (const auto *Sub = dyn_cast<SubviewExpr>(E)) {
+        if (Sub->Checked)
+          return nullptr;
+        section(Sub, Sh);
+        E = Sub->Base;
+      } else
         break;
     }
     const auto *LE = dyn_cast<LocalExpr>(E);
@@ -129,7 +207,7 @@ class Fuser {
       return L;
     if (L->Mutable)
       return nullptr;
-    return originOf(It->second, Depth + 1);
+    return originOf(It->second, Sh, Depth + 1);
   }
 
   void collectInits(const Stmt *St) {
@@ -179,24 +257,61 @@ class Fuser {
     }
   }
 
-  int levelOf(const Expr *E, const Nest &N) {
-    const auto *L = dyn_cast<LocalExpr>(strip(E));
+  /// The variable of a loop of the nest plus a constant: `i`, `i + 1`,
+  /// `i - 1`, `1 + i`.
+  static Index indexOf(const Expr *E, const Nest &N) {
+    E = strip(E);
+    int64_t Offset = 0;
+    if (const auto *Bin = dyn_cast<BinaryExpr>(E)) {
+      if (Bin->Checked ||
+          (Bin->Op != BinaryOp::Add && Bin->Op != BinaryOp::Sub))
+        return {};
+      const Expr *L = strip(Bin->LHS), *R = strip(Bin->RHS);
+      if (const auto *Lit = dyn_cast<IntLitExpr>(R)) {
+        Offset = Bin->Op == BinaryOp::Add ? int64_t(Lit->Value)
+                                          : -int64_t(Lit->Value);
+        E = L;
+      } else if (const auto *Lit = dyn_cast<IntLitExpr>(L);
+                 Lit && Bin->Op == BinaryOp::Add) {
+        Offset = int64_t(Lit->Value);
+        E = R;
+      } else {
+        return {};
+      }
+      // A neighbour, not an index far away: the distances stay small.
+      if (Offset < -64 || Offset > 64)
+        return {};
+    }
+    const auto *L = dyn_cast<LocalExpr>(E);
     if (!L)
-      return -1;
+      return {};
     for (size_t K = 0; K != N.Loops.size(); ++K)
       if (N.Loops[K]->Var == L->L)
-        return int(K);
-    return -1;
+        return {int(K), Offset};
+    return {};
   }
 
   bool element(const ElementExpr *El, bool Write, Nest &N) {
     if (El->Checked || El->NestIndices || !expr(El->Base, N))
       return false;
-    Access A{originOf(El->Base), Write, {}};
-    for (const Expr *I : El->Indices) {
+    Shift Sh;
+    Access A{originOf(El->Base, Sh), Write, {}};
+    if (!Sh.Offsets.empty() && Sh.Offsets.size() != El->Indices.size())
+      Sh.Mapped = false;
+    for (size_t D = 0; D != El->Indices.size(); ++D) {
+      const Expr *I = El->Indices[D];
       if (!expr(I, N))
         return false;
-      A.Levels.push_back(levelOf(I, N));
+      Index X = indexOf(I, N);
+      if (!Sh.Mapped)
+        X = {};
+      else if (!Sh.Offsets.empty()) {
+        if (Sh.Offsets[D])
+          X.Offset += *Sh.Offsets[D];
+        else
+          X = {};
+      }
+      A.Indices.push_back(X);
     }
     N.Accesses.push_back(std::move(A));
     return true;
@@ -319,6 +434,14 @@ class Fuser {
       return between(cast<CoerceExpr>(E)->Sub, Moved);
     case Expr::EK_ViewOf:
       return isa<LocalExpr>(cast<ViewOfExpr>(E)->Array);
+    case Expr::EK_Subview: {
+      const auto *Sub = cast<SubviewExpr>(E);
+      return !Sub->Checked && between(Sub->Base, Moved) &&
+             llvm::all_of(Sub->Dims, [&](const SubviewExpr::Dim &D) {
+               return D.IsRange && (!D.Lo || between(D.Lo, Moved)) &&
+                      (!D.Hi || between(D.Hi, Moved));
+             });
+    }
     case Expr::EK_Extent: {
       const auto *X = cast<ExtentExpr>(E);
       return X->What == ExtentExpr::Extent && between(X->Base, Moved) &&
@@ -375,14 +498,14 @@ class Fuser {
     return R == Found::Loop;
   }
 
-  static bool permutation(const std::vector<int> &Levels, size_t Depth) {
-    if (Levels.size() != Depth)
+  static bool permutation(const std::vector<Index> &Indices, size_t Depth) {
+    if (Indices.size() != Depth)
       return false;
     std::vector<bool> Seen(Depth);
-    for (int K : Levels) {
-      if (K < 0 || Seen[K])
+    for (const Index &X : Indices) {
+      if (X.Level < 0 || Seen[X.Level])
         return false;
-      Seen[K] = true;
+      Seen[X.Level] = true;
     }
     return true;
   }
@@ -413,9 +536,54 @@ class Fuser {
           continue;
         if (X.Origin && Y.Origin && X.Origin != Y.Origin)
           continue;
-        if (!X.Origin || X.Levels != Y.Levels || !permutation(X.Levels, Depth))
+        if (!X.Origin || X.Origin != Y.Origin || X.Indices != Y.Indices ||
+            !permutation(X.Indices, Depth))
           return false;
       }
+    return Shared;
+  }
+
+  /// Whether the outer loops of the two nests can be fused with the first
+  /// one \p S turns ahead (see the top of the file); \p Carried: an
+  /// element is touched by both nests at different turns.
+  bool shifted(const Nest &A, const Nest &B, const VarSet &Moved, int64_t &S,
+               bool &Carried) {
+    const ForStmt *X = A.Loops[0], *Y = B.Loops[0];
+    for (const ForStmt *L : {X, Y})
+      if (L->Inclusive || cast<IntLitExpr>(L->Step)->Value != 1)
+        return false;
+    if (X->Var->Ty != Y->Var->Ty)
+      return false;
+    for (const Local *L : A.Reads)
+      if (Moved.count(L))
+        return false;
+    S = 0;
+    Carried = false;
+    bool Shared = false;
+    for (const Access &P : A.Accesses)
+      for (const Access &Q : B.Accesses) {
+        if (P.Origin && P.Origin == Q.Origin)
+          Shared = true;
+        if (!P.Write && !Q.Write)
+          continue;
+        if (P.Origin && Q.Origin && P.Origin != Q.Origin)
+          continue;
+        if (!P.Origin || P.Origin != Q.Origin ||
+            P.Indices.size() != Q.Indices.size())
+          return false;
+        // Along a dimension both index with the variable of the outer
+        // loop: the same element is touched at turns `Q - P` apart.
+        std::optional<int64_t> Distance;
+        for (size_t D = 0; D != P.Indices.size() && !Distance; ++D)
+          if (P.Indices[D].Level == 0 && Q.Indices[D].Level == 0)
+            Distance = Q.Indices[D].Offset - P.Indices[D].Offset;
+        if (!Distance)
+          return false;
+        S = std::max(S, *Distance);
+        Carried |= *Distance != 0;
+      }
+    if (Carried && Threads && (X->Parallel || Y->Parallel))
+      return false;
     return Shared;
   }
 
@@ -455,6 +623,158 @@ class Fuser {
     return Ctx.make<BinaryExpr>(BinaryOp::Eq, A, B, Ctx.getBool(), Loc);
   }
 
+  Local *makeLocal(llvm::StringRef Name, Type *Ty) {
+    auto *L = Ctx.make<Local>();
+    L->Id = F.Locals.size();
+    L->Name = Name;
+    L->Ty = Ty;
+    L->Mutable = false;
+    L->IsParam = false;
+    L->MayAlias = false;
+    F.Locals.push_back(L);
+    return L;
+  }
+
+  /// Puts the statements \p Run where the second nest was, under the test
+  /// \p Cond, and removes the first nest.
+  void place(BlockStmt *B, size_t I, BlockStmt *At, size_t Index, Expr *Cond,
+             std::vector<Stmt *> Run, ForStmt *Top1, ForStmt *Top2,
+             SourceLoc Loc) {
+    Stmt *Out =
+        Run.size() == 1 ? Run[0] : Ctx.make<BlockStmt>(std::move(Run), Loc);
+    if (Cond)
+      Out = Ctx.make<IfStmt>(
+          Cond,
+          isa<BlockStmt>(Out)
+              ? cast<BlockStmt>(Out)
+              : Ctx.make<BlockStmt>(std::vector<Stmt *>{Out}, Loc),
+          Ctx.make<BlockStmt>(std::vector<Stmt *>{Top1, Top2}, Loc), Loc);
+    Made.insert(Out);
+    At->Stmts[Index] = Out;
+    B->Stmts.erase(B->Stmts.begin() + I);
+  }
+
+  /// The turns of a nest of one loop in a block, the first loop `S` turns
+  /// ahead of the second one.
+  static constexpr int64_t BlockTurns = 512;
+
+  /// Fuses the outer loops of the nest at \p B[I] and of the one at
+  /// \p At[Index], the first one \p S turns ahead (see the top of the
+  /// file).
+  bool fuseShifted(BlockStmt *B, size_t I, BlockStmt *At, size_t Index,
+                   const Nest &A, const Nest &N2, int64_t S, bool Carried) {
+    ForStmt *X = A.Loops[0], *Y = N2.Loops[0];
+    SourceLoc Loc = Y->Loc;
+    Type *Ty = X->Var->Ty;
+    auto Lit = [&](int64_t V) {
+      return Ctx.make<IntLitExpr>(uint64_t(V), Ty, Loc);
+    };
+    auto Bin = [&](BinaryOp Op, Expr *L, Expr *R) {
+      return Ctx.make<BinaryExpr>(Op, L, R, Ty, Loc);
+    };
+    auto Plus = [&](Expr *E, int64_t V) -> Expr * {
+      if (V == 0)
+        return E;
+      if (auto *L = dyn_cast<IntLitExpr>(E))
+        return Lit(int64_t(L->Value) + V);
+      // `(x - v) + v` is `x`.
+      if (auto *Sum = dyn_cast<BinaryExpr>(E))
+        if (auto *R = dyn_cast<IntLitExpr>(Sum->RHS);
+            R && !Sum->Checked &&
+            (Sum->Op == BinaryOp::Add || Sum->Op == BinaryOp::Sub)) {
+          int64_t W =
+              Sum->Op == BinaryOp::Add ? int64_t(R->Value) : -int64_t(R->Value);
+          if (W + V == 0)
+            return Sum->LHS;
+        }
+      return Bin(BinaryOp::Add, E, Lit(V));
+    };
+    auto Read = [&](Local *L) {
+      return Ctx.make<CopyExpr>(Ctx.make<LocalExpr>(L, Loc), Loc);
+    };
+
+    // The first nest runs over `lo1..hi1`, the second one over `lo2..hi2`:
+    // `lo1 <= lo2 + s`, `hi2 + s <= hi1` and `lo2 <= hi2` make the turns
+    // of the first one before, with and after those of the second one
+    // cover its own, once each.
+    Expr *Cond = nullptr;
+    bool Never = false;
+    auto Require = [&](Expr *L, Expr *R) {
+      if (same(L, R))
+        return;
+      const auto *P = dyn_cast<IntLitExpr>(L);
+      const auto *Q = dyn_cast<IntLitExpr>(R);
+      if (P && Q) {
+        Never |= int64_t(P->Value) > int64_t(Q->Value);
+        return;
+      }
+      Expr *Le = Ctx.make<BinaryExpr>(BinaryOp::Le, L, R, Ctx.getBool(), Loc);
+      Cond = Cond ? Ctx.make<BinaryExpr>(BinaryOp::LogAnd, Cond, Le,
+                                         Ctx.getBool(), Loc)
+                  : Le;
+    };
+    Require(X->Lo, Plus(Y->Lo, S));
+    Require(Plus(Y->Hi, S), X->Hi);
+    Require(Y->Lo, Y->Hi);
+    if (Never)
+      return false;
+    Local *Hi = makeLocal("fuse.hi", Ty);
+
+    std::vector<Stmt *> Run;
+    Run.push_back(Ctx.make<LetStmt>(Hi, Y->Hi, Loc));
+    auto Alone = [&](Expr *Lo, Expr *End) {
+      if (same(Lo, End))
+        return;
+      auto *L =
+          Ctx.make<ForStmt>(X->Var, Lo, End, X->Step, false, X->Body, X->Loc);
+      L->Parallel = X->Parallel;
+      Run.push_back(L);
+    };
+    Alone(X->Lo, Plus(Y->Lo, S));
+    if (A.Loops.size() == 1 && N2.Loops.size() == 1 && Carried) {
+      // By blocks: `for k0 in lo2..hi2 step b { end = min(k0 + b, hi2);
+      // for i in k0 + s..end + s { first } for k in k0..end { second } }`.
+      Local *K0 = makeLocal("fuse.block", Ty);
+      Local *End = makeLocal("fuse.end", Ty);
+      Expr *More = Ctx.make<BinaryExpr>(BinaryOp::Gt,
+                                        Bin(BinaryOp::Sub, Read(Hi), Read(K0)),
+                                        Lit(BlockTurns), Ctx.getBool(), Loc);
+      auto *First =
+          Ctx.make<ForStmt>(X->Var, Plus(Read(K0), S), Plus(Read(End), S),
+                            X->Step, false, X->Body, X->Loc);
+      First->Parallel = X->Parallel;
+      auto *Second = Ctx.make<ForStmt>(Y->Var, Read(K0), Read(End), Y->Step,
+                                       false, Y->Body, Y->Loc);
+      Second->Parallel = Y->Parallel;
+      auto *Body = Ctx.make<BlockStmt>(
+          std::vector<Stmt *>{
+              Ctx.make<LetStmt>(
+                  End,
+                  Ctx.make<SelectExpr>(
+                      More, Bin(BinaryOp::Add, Read(K0), Lit(BlockTurns)),
+                      Read(Hi), Loc),
+                  Loc),
+              First, Second},
+          Loc);
+      Run.push_back(Ctx.make<ForStmt>(K0, Y->Lo, Read(Hi), Lit(BlockTurns),
+                                      false, Body, Loc));
+    } else {
+      // Turn by turn: `for k in lo2..hi2 { let i = k + s; first; second }`.
+      auto *Body = Ctx.make<BlockStmt>(
+          std::vector<Stmt *>{
+              Ctx.make<LetStmt>(X->Var, Plus(Read(Y->Var), S), Loc), X->Body,
+              Y->Body},
+          Loc);
+      auto *L =
+          Ctx.make<ForStmt>(Y->Var, Y->Lo, Read(Hi), Y->Step, false, Body, Loc);
+      L->Parallel = !Carried && X->Parallel && Y->Parallel;
+      Run.push_back(L);
+    }
+    Alone(Plus(Read(Hi), S), X->Hi);
+    place(B, I, At, Index, Cond, std::move(Run), X, Y, Loc);
+    return true;
+  }
+
   /// Fuses the nest at \p B[I] with the next one, if they are to be fused.
   bool tryFuse(BlockStmt *B, size_t I) {
     auto *Top1 = cast<ForStmt>(B->Stmts[I]);
@@ -468,8 +788,15 @@ class Fuser {
       return false;
     auto *Top2 = cast<ForStmt>(At->Stmts[Index]);
     Nest N2;
-    if (!nestAt(Top2, N2) || !fusible(A, N2, Moved))
+    if (!nestAt(Top2, N2))
       return false;
+    if (!fusible(A, N2, Moved)) {
+      int64_t S;
+      bool Carried;
+      if (!shifted(A, N2, Moved, S, Carried))
+        return false;
+      return fuseShifted(B, I, At, Index, A, N2, S, Carried);
+    }
 
     SourceLoc Loc = Top2->Loc;
     Expr *Cond = nullptr;
@@ -500,19 +827,13 @@ class Fuser {
       L->Parallel = L1->Parallel && N2.Loops[K]->Parallel;
       Fused = L;
     }
-    Stmt *Out = Fused;
-    if (Cond)
-      Out = Ctx.make<IfStmt>(
-          Cond, Ctx.make<BlockStmt>(std::vector<Stmt *>{Fused}, Loc),
-          Ctx.make<BlockStmt>(std::vector<Stmt *>{Top1, Top2}, Loc), Loc);
-    Made.insert(Out);
-    At->Stmts[Index] = Out;
-    B->Stmts.erase(B->Stmts.begin() + I);
+    place(B, I, At, Index, Cond, {Fused}, Top1, Top2, Loc);
     return true;
   }
 
 public:
-  Fuser(ASTContext &Ctx, Function &F, bool NoAlias) : Ctx(Ctx) {
+  Fuser(ASTContext &Ctx, Function &F, bool NoAlias, bool Threads)
+      : Ctx(Ctx), F(F), Threads(Threads) {
     ParamsApart = NoAlias && llvm::none_of(F.Params, [](const Local *P) {
                     return P->MayAlias;
                   });
@@ -555,10 +876,10 @@ public:
 
 } // namespace
 
-void fuseLoops(Module &M, ASTContext &Ctx, bool NoAlias) {
+void fuseLoops(Module &M, ASTContext &Ctx, bool NoAlias, bool Threads) {
   for (Function *F : M.Functions)
     if (F->Body)
-      Fuser(Ctx, *F, NoAlias).block(F->Body);
+      Fuser(Ctx, *F, NoAlias, Threads).block(F->Body);
 }
 
 } // namespace hir
