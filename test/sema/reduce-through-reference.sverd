@@ -1,0 +1,79 @@
+// RUN: %sverdc --verify %s
+
+// The variable of a `reduce` is only updated in the loop (plan §3.13): its
+// value is not known before the end of the loop, and with -fthreads each
+// thread updates a copy of its own. A reference, a view or a closure taken
+// on it before the loop would read it or write it there all the same
+// (§13, point 25): the elaboration refuses to use them in the body.
+
+fn read(r: &f64) -> f64 { return *r; }
+
+fn by_ref(x: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    let r = &s;
+    parallel reduce(+: s) for i in 0..x.len() {
+        s += x[i] + *r; // expected-error {{cannot use 'r' in a loop that reduces 's' with '+': it refers to 's', whose value is not known before the end of the loop}}
+    }
+    return s;
+}
+
+fn by_mut(x: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    let p = &mut s;
+    reduce(+: s) for i in 0..x.len() {
+        *p += 1.0; // expected-error {{cannot use 'p' in a loop that reduces 's' with '+'}}
+        s += x[i];
+    }
+    return s;
+}
+
+fn by_closure(x: View<f64, 1>) -> f64 {
+    let mut m = 0.0;
+    let f = [&m]() -> f64 { return *m; };
+    parallel reduce(max: m) for i in 0..x.len() {
+        m = max(m, x[i] - f()); // expected-error {{cannot use 'f' in a loop that reduces 'm' with 'max'}}
+    }
+    return m;
+}
+
+// Reported once, where the variable taken before the loop is used, not
+// again for what the body binds from it.
+fn by_option(x: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    let o: Option<&f64> = Option::Some(&s);
+    reduce(+: s) for i in 0..x.len() {
+        match o { // expected-error {{cannot use 'o' in a loop that reduces 's' with '+'}}
+            Option::Some(r) => { s += *r; }
+            Option::None => {}
+        }
+    }
+    return s;
+}
+
+// In a loop written in the body as well.
+fn nested(x: View<f64, 2>) -> f64 {
+    let mut s = 0.0;
+    let r = &s;
+    parallel reduce(+: s) for j in 0..x.extent(1) {
+        for i in 0..x.extent(0) {
+            s += x[i, j] * read(r); // expected-error {{cannot use 'r' in a loop that reduces 's' with '+'}}
+        }
+    }
+    return s;
+}
+
+// Fine: a reference to another variable, and one to `s` used after the
+// loop.
+fn fine(x: View<f64, 1>) -> f64 {
+    let mut s = 0.0;
+    let mut t = 2.0;
+    let r = &t;
+    parallel reduce(+: s) for i in 0..x.len() {
+        s += x[i] * *r;
+    }
+    let q = &s;
+    t = *q;
+    return t;
+}
+
+fn main() -> i32 { return 0; }
