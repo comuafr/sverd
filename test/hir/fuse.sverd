@@ -1,0 +1,153 @@
+// Loop fusion (plan §3.6, M7, D109): a nest runs in the one before it when
+// the elements one writes are touched by the other at the same iteration.
+// RUN: %sverdc --emit-hir -O3 %s | %FileCheck %s
+// RUN: %sverdc --emit-hir -O3 -fno-fuse %s | %FileCheck %s --check-prefix=OFF
+// RUN: %sverdc --emit-hir -O0 %s | %FileCheck %s --check-prefix=OFF
+
+// The temporary is read at the iteration that writes it. The bounds are
+// those of two views: compared when the nests run.
+fn temporary(a: View<f64, 1>, b: View<f64, 1>, c: View<mut f64, 1>) {
+    let t = a + b;
+    c = t * a;
+}
+// CHECK-LABEL: fn _Sv4fuse9temporary
+// CHECK:      if (extent(copy dst#{{[0-9]+}}, 0isize) == extent(copy dst#{{[0-9]+}}, 0isize)) {
+// CHECK-NEXT:   for i#[[I:[0-9]+]] in
+// CHECK-NEXT: {{^ +}}{{{$}}
+// CHECK-NEXT:       (copy dst#{{[0-9]+}})[copy i#[[I]]] = (copy (copy src#{{[0-9]+}})[copy i#[[I]]] + copy (copy src#{{[0-9]+}})[copy i#[[I]]]);
+// CHECK-NEXT: {{^ +}}}
+// CHECK-NEXT:     let i#[[J:[0-9]+]]: isize = copy i#[[I]];
+// CHECK-NEXT: {{^ +}}{{{$}}
+// CHECK-NEXT:       (copy dst#{{[0-9]+}})[copy i#[[J]]] =
+// CHECK:      } else {
+// CHECK-NEXT:   for i#[[I]] in
+// CHECK:        for i#[[J]] in
+// OFF-LABEL: fn _Sv4fuse9temporary
+// OFF-NOT: isize = copy i#
+
+// The same bounds: no test.
+fn same(a: View<f64, 2>, c: View<mut f64, 2>, e: View<mut f64, 2>) {
+    for j in 0..c.extent(1), i in 0..c.extent(0) {
+        c[i, j] = a[i, j] * 0.5;
+    }
+    for j in 0..c.extent(1), i in 0..c.extent(0) {
+        e[i, j] = c[i, j] + a[i, j];
+    }
+}
+// CHECK-LABEL: fn _Sv4fuse4same
+// CHECK-NOT: if
+// CHECK:     for j#[[J1:[0-9]+]] in 0isize..extent(copy c, 1isize)
+// CHECK-NEXT:  for i#[[I1:[0-9]+]] in 0isize..extent(copy c, 0isize)
+// CHECK:         let j#{{[0-9]+}}: isize = copy j#[[J1]];
+// CHECK-NEXT:    let i#{{[0-9]+}}: isize = copy i#[[I1]];
+// CHECK-NOT: for
+// CHECK: }
+
+// Not fused: `c[2 * i]` is no neighbour of `i`.
+fn spread(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) {
+    for i in 0..c.extent(0) {
+        c[i] = a[i] * a[i];
+    }
+    for i in 0..e.extent(0) {
+        e[i] = c[2 * i];
+    }
+}
+// CHECK-LABEL: fn _Sv4fuse6spread
+// CHECK-NOT: fuse.
+// CHECK-NOT: isize = copy i#
+// CHECK: }
+
+// A stencil of one loop: the first loop runs a turn ahead, by blocks.
+fn stencil(a: View<f64, 1>, t: View<mut f64, 1>, e: View<mut f64, 1>) {
+    let n = a.extent(0);
+    for i in 0..n {
+        t[i] = a[i] * a[i];
+    }
+    for i in 1..n - 1 {
+        e[i] = t[i - 1] + t[i] + t[i + 1];
+    }
+}
+// CHECK-LABEL: fn _Sv4fuse7stencil
+// CHECK:      let fuse.hi: isize = (copy n - 1isize);
+// CHECK-NEXT: if (1isize <= copy fuse.hi) {
+// CHECK-NEXT:   for i#[[A:[0-9]+]] in 0isize..2isize step 1isize {
+// CHECK-NEXT:     (copy t)[copy i#[[A]]] =
+// CHECK-NEXT:   }
+// CHECK-NEXT:   for fuse.block in 1isize..copy fuse.hi step 512isize {
+// CHECK-NEXT:     let fuse.end: isize = (((copy fuse.hi - copy fuse.block) > 512isize) ? (copy fuse.block + 512isize) : copy fuse.hi);
+// CHECK-NEXT:     for i#[[A]] in (copy fuse.block + 1isize)..(copy fuse.end + 1isize) step 1isize {
+// CHECK-NEXT:       (copy t)[copy i#[[A]]] =
+// CHECK-NEXT:     }
+// CHECK-NEXT:     for i#[[B:[0-9]+]] in copy fuse.block..copy fuse.end step 1isize {
+// CHECK-NEXT:       (copy e)[copy i#[[B]]] =
+// CHECK-NEXT:     }
+// CHECK-NEXT:   }
+// CHECK-NEXT: } else {
+// CHECK-NEXT:   for i#[[A]] in 0isize..copy n
+// CHECK:        for i#[[B]] in 1isize..(copy n - 1isize)
+// OFF-LABEL: fn _Sv4fuse7stencil
+// OFF-NOT: fuse.
+
+// The same, written with sections: they are the array, shifted.
+fn sections(a: View<f64, 1>, e: View<mut f64, 1>) {
+    let n = a.extent(0);
+    let t = a * a;
+    e[1..n - 1] = t[0..n - 2] + t[1..n - 1] + t[2..n];
+}
+// CHECK-LABEL: fn _Sv4fuse8sections
+// CHECK:      let fuse.hi: isize = ((extent(copy dst#[[E:[0-9]+]], 0isize) > (extent(copy dst#[[T:[0-9]+]], 0isize) - 2isize)) ? (extent(copy dst#[[T]], 0isize) - 2isize) : extent(copy dst#[[E]], 0isize));
+// CHECK-NEXT: if (0isize <= copy fuse.hi) {
+// CHECK:        for fuse.block in 0isize..copy fuse.hi step 512isize {
+// CHECK:          for i#[[A:[0-9]+]] in (copy fuse.block + 2isize)..(copy fuse.end + 2isize)
+// The turns of either nest that the fused ones leave.
+// CHECK:        for i#[[A]] in (copy fuse.hi + 2isize)..extent(copy dst#[[T]], 0isize)
+// CHECK-NEXT:     (copy dst#[[T]])
+// CHECK:        for i#{{[0-9]+}} in copy fuse.hi..extent(copy dst#[[E]], 0isize)
+
+// A stencil of two loops: the outer loops are fused, a column ahead.
+fn columns(a: View<f64, 2>, t: View<mut f64, 2>, e: View<mut f64, 2>) {
+    let m = a.extent(0);
+    let n = a.extent(1);
+    for j in 0..n, i in 0..m {
+        t[i, j] = a[i, j] * 2.0;
+    }
+    for j in 1..n - 1, i in 1..m - 1 {
+        e[i, j] = t[i - 1, j] + t[i + 1, j] + t[i, j - 1] + t[i, j + 1];
+    }
+}
+// CHECK-LABEL: fn _Sv4fuse7columns
+// CHECK:        for j#[[J1:[0-9]+]] in 0isize..2isize step 1isize {
+// CHECK:        for j#[[J2:[0-9]+]] in 1isize..copy fuse.hi step 1isize {
+// CHECK-NEXT:     let j#[[J1]]: isize = (copy j#[[J2]] + 1isize);
+// CHECK-NEXT: {{^ +}}{{{$}}
+// CHECK-NEXT:       for i#{{[0-9]+}} in 0isize..copy m step 1isize {
+// CHECK:            for i#{{[0-9]+}} in 1isize..(copy m - 1isize) step 1isize {
+// CHECK:      } else {
+
+// Not fused: `e` may be the same memory as `c` with `[[may_alias]]`.
+fn aliased([[may_alias]] c: View<mut f64, 1>, e: View<mut f64, 1>) {
+    for i in 0..c.extent(0) {
+        c[i] = 1.0;
+    }
+    for i in 0..c.extent(0) {
+        e[i] = c[i] + 1.0;
+    }
+}
+// CHECK-LABEL: fn _Sv4fuse7aliased
+// CHECK-NOT: isize = copy i#
+// CHECK: }
+
+// Not fused: what lies between reads elements.
+fn between(a: View<f64, 1>, c: View<mut f64, 1>, e: View<mut f64, 1>) -> f64 {
+    for i in 0..c.extent(0) {
+        c[i] = a[i] * 2.0;
+    }
+    let x = c[0];
+    for i in 0..c.extent(0) {
+        e[i] = c[i] + x;
+    }
+    return x;
+}
+// CHECK-LABEL: fn _Sv4fuse7between
+// CHECK-NOT: isize = copy i#
+// CHECK: }

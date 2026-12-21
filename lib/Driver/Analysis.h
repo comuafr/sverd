@@ -58,6 +58,9 @@ struct Options {
   /// layout of its arrays (lib/HIR/Interchange.cpp); -1 follows the
   /// optimisation level (on at -O3).
   int Interchange = -1;
+  /// `-f[no-]fuse`: a nest of loops run in the one before it
+  /// (lib/HIR/Fuse.cpp); -1 follows the optimisation level (on at -O3).
+  int Fuse = -1;
   /// `-l`, `-L` and the objects and archives named on the command line:
   /// given to the linker after the objects of the program, in this order.
   std::vector<std::string> LinkArgs;

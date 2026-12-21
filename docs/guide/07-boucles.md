@@ -133,7 +133,7 @@ pi ~ 3.142
 1. **Le premier indice au-dedans** : `for j in 0..n, i in 0..m { a[i, j] ... }`. Dans l'autre sens, chaque accès saute en mémoire. Pour un `parallel for` sans `reduce`, `-O3` remet lui-même les boucles dans cet ordre, puisque l'ordre des tours y est libre ; une boucle ordinaire reste comme elle est écrite.
 2. **Prendre des `View<f64, 1>` ou `View<f64, 2>`**, pas des `Strided`, quand les données se suivent.
 3. **`parallel for` ou `reduce`** dès que c'est vrai.
-4. **Écrire une seule expression de tableaux** plutôt que plusieurs : `y = a * x + b` est une boucle, sans tableau intermédiaire.
+4. **Écrire une seule expression de tableaux** plutôt que plusieurs : `y = a * x + b` est une boucle, sans tableau intermédiaire. Écrites à la suite, `let t = a * x; y = t + b;` deviennent aussi une seule boucle à `-O3`, mais `t` reste un tableau, créé et rempli. De même un stencil qui lit les voisins de ce qui vient d'être calculé, `e[1..n-1] = t[0..n-2] + t[2..n];` : il est fait par blocs, juste derrière le calcul de `t`.
 5. **Garder ses tableaux** d'un pas de temps à l'autre et échanger des vues avec `swap`, plutôt que d'en créer à chaque tour.
 6. Compiler avec **`-O3 -march=native`**. Sans `-march`, le programme marche sur toute machine mais n'utilise pas les instructions récentes de la sienne.
 
