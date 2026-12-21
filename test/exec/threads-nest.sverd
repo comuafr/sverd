@@ -1,0 +1,113 @@
+// `-fthreads` with a first loop too short for the threads (plan §3.13,
+// D107): the loops of the nest join it until each thread has iterations,
+// and every thread works. The same results with one thread, three, eight,
+// and without the threads.
+//
+// RUN: %sverdc -O2 -fthreads -fthreads-min=2 %s -o %t
+// RUN: env OMP_NUM_THREADS=1 %t | %FileCheck %s
+// RUN: env OMP_NUM_THREADS=3 %t | %FileCheck %s
+// RUN: env OMP_NUM_THREADS=8 %t | %FileCheck %s
+// RUN: %sverdc -O3 -fthreads -fthreads-min=2 %s -o %t.3 && env OMP_NUM_THREADS=8 %t.3 | %FileCheck %s
+// RUN: %sverdc -O0 -fthreads -fthreads-min=2 %s -o %t.0 && env OMP_NUM_THREADS=8 %t.0 | %FileCheck %s --check-prefix=CHECKS
+
+extern "C" {
+    fn omp_get_thread_num() -> i32;
+    fn omp_get_max_threads() -> i32;
+}
+
+// Which threads worked, one flag each.
+fn spread(who: View<i32, 2>) -> bool {
+    let mut seen = Array::<bool, 1>::new(64);
+    for k in 0..who.extent(1) {
+        for j in 0..who.extent(0) { seen[who[j, k] as isize] = true; }
+    }
+    let mut max: i32 = 0;
+    unsafe { max = omp_get_max_threads(); }
+    return count(seen) == max as isize;
+}
+
+fn fill(a: View<mut isize, 3>, who: View<mut i32, 2>) {
+    parallel for c in 0..a.extent(2), j in 0..a.extent(1), i in 0..a.extent(0) {
+        a[i, j, c] = i + 10 * j + 1000 * c;
+        if i == 0 { unsafe { who[j, c] = omp_get_thread_num(); } }
+    }
+}
+
+fn check(a: View<isize, 3>) -> bool {
+    let mut ok = true;
+    for c in 0..a.extent(2) { for j in 0..a.extent(1) { for i in 0..a.extent(0) {
+        if a[i, j, c] != i + 10 * j + 1000 * c { ok = false; }
+    } } }
+    return ok;
+}
+
+// Four loops, two of which join the first; bounds that do not start at
+// zero, a step down, an inclusive range.
+fn deep(a: View<mut isize, 4>, n: isize) {
+    parallel for d in 1..=2, c in 0..n, j in (a.extent(1) - 1)..-1 step -1, i in 0..a.extent(0) {
+        a[i, j, c, d - 1] = i + 3 * j + 100 * c + 10000 * d;
+    }
+}
+
+// A loop whose bounds read the one around it does not join.
+fn triangle(a: View<mut isize, 3>) {
+    parallel for c in 0..a.extent(2), j in 0..c + 1, i in 0..a.extent(0) {
+        a[i, j, c] = i + j + c;
+    }
+}
+
+fn main() -> i32 {
+    let cs: [4]isize = [0, 1, 3, 40];
+    for t in 0..4 {
+        let c = cs[t];
+        let mut a = Array::<isize, 3>::new(64, 50, c);
+        let mut who = Array::<i32, 2>::new(50, c);
+        fill(a.view_mut(), who.view_mut());
+        println($"fill {c}: {check(a.view())} {c == 0 || spread(who.view())}");
+    }
+    // An extent of zero inside: nothing to do.
+    let mut e = Array::<isize, 3>::new(64, 0, 2);
+    let mut w = Array::<i32, 2>::new(0, 2);
+    fill(e.view_mut(), w.view_mut());
+    println("empty inside: done");
+
+    let mut b = Array::<isize, 4>::new(16, 7, 3, 2);
+    deep(b.view_mut(), 3);
+    let mut ok = true;
+    for d in 1..=2 { for c in 0..3 { for j in 0..7 { for i in 0..16 {
+        if b[i, j, c, d - 1] != i + 3 * j + 100 * c + 10000 * d { ok = false; }
+    } } } }
+    println($"deep: {ok}");
+
+    let mut t = Array::<isize, 3>::new(8, 4, 4);
+    t[.., .., ..] = -1;
+    triangle(t.view_mut());
+    let mut s: isize = 0;
+    for c in 0..4 { for j in 0..4 { for i in 0..8 { s += t[i, j, c]; } } }
+    println($"triangle: {s}");
+
+    // A reduction over a joined nest: each thread its part.
+    let mut total: isize = 0;
+    parallel reduce(+: total) for c in 0..2, j in 0..300, i in 0..10 {
+        total += i + j * c;
+    }
+    println($"reduce: {total}");
+    return 0;
+}
+
+// CHECK: fill 0: true true
+// CHECK-NEXT: fill 1: true true
+// CHECK-NEXT: fill 3: true true
+// CHECK-NEXT: fill 40: true true
+// CHECK-NEXT: empty inside: done
+// CHECK-NEXT: deep: true
+// CHECK-NEXT: triangle: 472
+// CHECK-NEXT: reduce: 475500
+
+// With the debug checks, the loops have checks of their own and do not
+// join: the same results, from fewer threads.
+// CHECKS: fill 0: true true
+// CHECKS-NEXT: fill 1: true false
+// CHECKS: deep: true
+// CHECKS-NEXT: triangle: 472
+// CHECKS-NEXT: reduce: 475500
