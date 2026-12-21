@@ -1660,6 +1660,21 @@ class Elaborator {
     S.forget(L);
     if (L->Ty->hasBorrow() && !S.Dead)
       S.Roots[L] = Init ? keptRoots(Init) : RootSet{{L, Root::Pointee}};
+    // An immutable reference or view that reaches memory only through
+    // read-only parameters: what it reads is in their alias scopes (D108).
+    if (Final && Init && !L->Mutable && !L->IsParam && readsOnly(L->Ty) &&
+        !S.Dead) {
+      L->ReadsThrough.clear();
+      const RootSet &Rs = S.Roots[L];
+      bool Only = !Rs.empty();
+      for (const Root &X : Rs) {
+        Only &= X.K == Root::Pointee && X.L->IsParam && readsOnly(X.L->Ty);
+        if (Only && !llvm::is_contained(L->ReadsThrough, X.L))
+          L->ReadsThrough.push_back(X.L);
+      }
+      if (!Only)
+        L->ReadsThrough.clear();
+    }
     for (Local *X : From)
       S.Apart.insert(State::pairOf(L, X));
     if (!L->Ty->isMoveOnly())

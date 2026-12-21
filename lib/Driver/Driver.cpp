@@ -14,10 +14,12 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/StringSwitch.h"
+#include "llvm/Analysis/LazyCallGraph.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/DiagnosticHandler.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/LegacyPassManager.h"
+#include "llvm/IR/PassInstrumentation.h"
 #include "llvm/IR/SystemLibraries.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/Linker/Linker.h"
@@ -824,7 +826,28 @@ void optimize(llvm::Module &M, llvm::TargetMachine &TM, unsigned OptLevel,
   // it on from -O2, and so does this.
   llvm::PipelineTuningOptions PTO;
   PTO.SLPVectorization = OptLevel >= 2;
-  llvm::PassBuilder PB(&TM, PTO);
+  // Argument promotion (-O3) loads the fields of a read-only reference in
+  // each caller, with the alias scopes of the loads it replaces in the
+  // callee, and makes a new call without those of the old one: what
+  // CodeGen gave to the reads and the writes of a function with read-only
+  // parameters (D108) is lost. Not where a call has some.
+  llvm::PassInstrumentationCallbacks PIC;
+  PIC.registerShouldRunOptionalPassCallback(
+      [](llvm::StringRef Pass, llvm::Any IR) {
+        if (Pass != "ArgumentPromotionPass")
+          return true;
+        const auto *SCC = llvm::any_cast<const llvm::LazyCallGraph::SCC *>(&IR);
+        if (!SCC)
+          return true;
+        for (const llvm::LazyCallGraph::Node &N : **SCC)
+          for (const llvm::User *U : N.getFunction().users())
+            if (const auto *Call = llvm::dyn_cast<llvm::CallBase>(U);
+                Call && (Call->hasMetadata(llvm::LLVMContext::MD_alias_scope) ||
+                         Call->hasMetadata(llvm::LLVMContext::MD_noalias)))
+              return false;
+        return true;
+      });
+  llvm::PassBuilder PB(&TM, PTO, std::nullopt, &PIC);
   // Unroll-and-jam before the vectorizer, which then sees one inner loop
   // (plan §7). The pass of the default pipeline comes after, too late.
   if (UnrollAndJam)

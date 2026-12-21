@@ -100,13 +100,13 @@ fn pop<T>([[replaces]] l: &mut List<T>) -> Option<T> {
 /// The value at `i`; a panic when there is none.
 /// - `i`: Its index, from 0.
 fn get<T>(l: &List<T>, i: isize) -> &T {
-    if i < 0 || i >= l.n { panic("index out of the range of a list"); }
+    if (i as usize) >= (l.n as usize) { panic("index out of the range of a list"); }
     unsafe { return &*l.p.offset(i); }
 }
 /// The value at `i`, to be changed in place; a panic when there is none.
 /// - `i`: Its index, from 0.
 fn get_mut<T>(l: &mut List<T>, i: isize) -> &mut T {
-    if i < 0 || i >= l.n { panic("index out of the range of a list"); }
+    if (i as usize) >= (l.n as usize) { panic("index out of the range of a list"); }
     unsafe { return &mut *l.p.offset(i); }
 }
 
@@ -114,7 +114,7 @@ fn get_mut<T>(l: &mut List<T>, i: isize) -> &mut T {
 /// - `i`: Its index, from 0.
 /// - `v`: The new value, moved into the list.
 fn set<T>([[replaces]] l: &mut List<T>, i: isize, v: T) -> T {
-    if i < 0 || i >= l.n { panic("index out of the range of a list"); }
+    if (i as usize) >= (l.n as usize) { panic("index out of the range of a list"); }
     unsafe {
         let old = l.p.offset(i).read();
         l.p.offset(i).write(v);
@@ -126,7 +126,7 @@ fn set<T>([[replaces]] l: &mut List<T>, i: isize, v: T) -> T {
 /// - `i`: The index it will have, from 0 to the number of values.
 /// - `v`: The value, moved into the list.
 fn insert<T>([[replaces]] l: &mut List<T>, i: isize, v: T) {
-    if i < 0 || i > l.n { panic("index out of the range of a list"); }
+    if (i as usize) > (l.n as usize) { panic("index out of the range of a list"); }
     if l.n == l.cap { reserve(l, 1); }
     unsafe {
         sverd_mem_move(l.p.offset(i + 1) as *mut u8, l.p.offset(i) as *u8, l.n - i, sizeof(T));
@@ -138,7 +138,7 @@ fn insert<T>([[replaces]] l: &mut List<T>, i: isize, v: T) {
 /// The value at `i` taken out, the values after it moving down.
 /// - `i`: Its index, from 0; a panic when there is none.
 fn remove<T>([[replaces]] l: &mut List<T>, i: isize) -> T {
-    if i < 0 || i >= l.n { panic("index out of the range of a list"); }
+    if (i as usize) >= (l.n as usize) { panic("index out of the range of a list"); }
     unsafe {
         let v = l.p.offset(i).read();
         sverd_mem_move(l.p.offset(i) as *mut u8, l.p.offset(i + 1) as *u8, l.n - i - 1, sizeof(T));
@@ -151,7 +151,7 @@ fn remove<T>([[replaces]] l: &mut List<T>, i: isize) -> T {
 /// changes, and no other value moves.
 /// - `i`: Its index, from 0; a panic when there is none.
 fn swap_remove<T>([[replaces]] l: &mut List<T>, i: isize) -> T {
-    if i < 0 || i >= l.n { panic("index out of the range of a list"); }
+    if (i as usize) >= (l.n as usize) { panic("index out of the range of a list"); }
     unsafe {
         let v = l.p.offset(i).read();
         l.n = l.n - 1;

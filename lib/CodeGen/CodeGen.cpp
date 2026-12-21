@@ -60,6 +60,8 @@ public:
   std::unique_ptr<llvm::OpenMPIRBuilder> OMP;
   const SourceManager &SM;
   const hir::Module &HIR;
+  /// The function of the program each LLVM function is.
+  llvm::DenseMap<const llvm::Function *, const hir::Function *> SverdOf;
 
 private:
   llvm::StringMap<llvm::Value *> FileNames;
@@ -467,6 +469,13 @@ public:
 
     // No exceptions anywhere (plan §7).
     Fn->addFnAttr(llvm::Attribute::NoUnwind);
+    // The block of a list or a queue, as `realloc` gives it: a new block
+    // that nothing else points to (the old one is dead after the call, the
+    // library never reads it again), never null (the runtime panics).
+    if (!F->Body && F->Symbol == "sverd_mem_realloc") {
+      Fn->setReturnDoesNotAlias();
+      Fn->addRetAttr(llvm::Attribute::NonNull);
+    }
     if (F->Body) {
       if (F->Link == hir::Linkage::Internal)
         Fn->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
@@ -507,6 +516,7 @@ public:
         Fn->addFnAttr(llvm::Attribute::WillReturn);
     }
     Info.Fn = Fn;
+    SverdOf[Fn] = F;
     return Functions.emplace(F, std::move(Info)).first->second;
   }
 
@@ -1723,6 +1733,9 @@ class CodeGenFunction {
       Args.push_back(AggDest->Ptr);
     emitCallArgs(E->Args, Callee.Args, Args);
     llvm::CallInst *Call = B.CreateCall(Callee.Fn, Args);
+    // Inlined, its reads keep the scopes of the call.
+    if (llvm::MDNode *Scopes = readOnlyCall(E))
+      ScopedReads.push_back({Call, Scopes});
     // Parameter and return attributes carry ABI information (sret, sign
     // extension): repeat them at the call site.
     llvm::AttributeList FnAttrs = Callee.Fn->getAttributes();
@@ -1831,7 +1844,22 @@ class CodeGenFunction {
       llvm::StringRef Name;
       if (const auto *L = dyn_cast<hir::LocalExpr>(Place))
         Name = L->L->Name;
-      return loadScalar(emitPlace(Place), E->Ty, Name);
+      Address A = emitPlace(Place);
+      Roots R = ParamScopes.empty() ? Roots() : scopesOfPlace(Place);
+      if (R.empty())
+        return loadScalar(A, E->Ty, Name);
+      // The load itself, not those that found the place.
+      llvm::BasicBlock *BB = B.GetInsertBlock();
+      llvm::Instruction *Last = BB->empty() ? nullptr : &BB->back();
+      llvm::Value *V = loadScalar(A, E->Ty, Name);
+      if (B.GetInsertBlock() == BB) {
+        llvm::MDNode *Scopes = scopeList(R);
+        for (auto It = Last ? std::next(Last->getIterator()) : BB->begin();
+             It != BB->end(); ++It)
+          if (isa<llvm::LoadInst>(*It))
+            ScopedReads.push_back({&*It, Scopes});
+      }
+      return V;
     }
     case hir::Expr::EK_AddrOf:
       return emitPlace(cast<hir::AddrOfExpr>(E)->Place).Ptr;
@@ -3131,6 +3159,153 @@ public:
     }
   }
 
+  /// The alias scopes of the read-only parameters (plan §3.4, D108): the
+  /// function writes nothing that it reads through them, nor do the Sverd
+  /// functions it calls, so what it reads through them is in their scopes
+  /// and every write it makes is outside. A parameter has one when it
+  /// `readsOnly` and the function may assume the contract.
+  std::map<const hir::Local *, llvm::MDNode *> ParamScopes;
+  /// Loads, and calls that only read, through these parameters.
+  std::vector<std::pair<llvm::Instruction *, llvm::MDNode *>> ScopedReads;
+
+  using Roots = llvm::SmallVector<const hir::Local *, 2>;
+
+  /// The parameters with a scope that the variable \p L reaches memory
+  /// through, none when it may reach other memory.
+  Roots scopesOfLocal(const hir::Local *L) {
+    if (ParamScopes.count(L))
+      return {L};
+    Roots R;
+    for (const hir::Local *P : L->ReadsThrough) {
+      if (!ParamScopes.count(P))
+        return {};
+      R.push_back(P);
+    }
+    return R;
+  }
+
+  /// The same for the value \p E, a reference or a view.
+  Roots scopesOfValue(const hir::Expr *E) {
+    if (const auto *C = dyn_cast<hir::CopyExpr>(E))
+      E = C->Place;
+    if (const auto *L = dyn_cast<hir::LocalExpr>(E))
+      return scopesOfLocal(L->L);
+    if (const auto *A = dyn_cast<hir::AddrOfExpr>(E))
+      return scopesOfPlace(A->Place);
+    if (const auto *C = dyn_cast<hir::CoerceExpr>(E))
+      return scopesOfValue(C->Sub);
+    if (const auto *S = dyn_cast<hir::SubviewExpr>(E))
+      return isa<ViewType>(S->Base->Ty) ? scopesOfValue(S->Base)
+                                        : scopesOfPlace(S->Base);
+    return {};
+  }
+
+  /// The same for the memory of the place \p P.
+  Roots scopesOfPlace(const hir::Expr *P) {
+    if (const auto *D = dyn_cast<hir::DerefExpr>(P))
+      return scopesOfValue(D->Ref);
+    if (const auto *F = dyn_cast<hir::FieldExpr>(P))
+      return scopesOfPlace(F->Base);
+    if (const auto *E = dyn_cast<hir::EnumPayloadExpr>(P))
+      return scopesOfPlace(E->Base);
+    if (const auto *I = dyn_cast<hir::IndexExpr>(P))
+      return scopesOfPlace(I->Base);
+    if (const auto *E = dyn_cast<hir::ElementExpr>(P))
+      return isa<ViewType>(E->Base->Ty) ? scopesOfValue(E->Base)
+                                        : scopesOfPlace(E->Base);
+    return {};
+  }
+
+  /// Whether a value of \p T holds an address: what a callee may read
+  /// through it.
+  static bool holdsAddress(const Type *T) {
+    if (isa<PointerType>(T) || isa<ReferenceType>(T) ||
+        isa<DescriptorType>(T) || isa<FunctionType>(T))
+      return true;
+    if (const auto *A = dyn_cast<ArrayType>(T))
+      return holdsAddress(A->getElement());
+    if (const auto *S = dyn_cast<StructType>(T))
+      return llvm::any_of(S->getDecl()->Fields, [](const FieldDecl *F) {
+        return holdsAddress(F->Ty);
+      });
+    if (const auto *E = dyn_cast<EnumType>(T))
+      for (const EnumDecl::Variant &V : E->getDecl()->Variants)
+        for (const Type *P : V.Payload)
+          if (holdsAddress(P))
+            return true;
+    return false;
+  }
+
+  llvm::MDNode *scopeList(const Roots &R) {
+    std::vector<llvm::Metadata *> Ops;
+    for (const hir::Local *P : R)
+      if (!llvm::is_contained(Ops, ParamScopes.at(P)))
+        Ops.push_back(ParamScopes.at(P));
+    return llvm::MDNode::get(CGM.C, Ops);
+  }
+
+  /// The scopes of a call to \p E, when it only reads, and only through
+  /// arguments that reach memory through parameters with a scope.
+  llvm::MDNode *readOnlyCall(const hir::CallExpr *E) {
+    const hir::Effects &Fx = E->Callee->Fx;
+    if (ParamScopes.empty() || !Fx.Known || Fx.Writes || Fx.Foreign ||
+        Fx.Unknown)
+      return nullptr;
+    Roots All;
+    for (const hir::Expr *A : E->Args) {
+      if (!holdsAddress(A->Ty))
+        continue;
+      if (!hir::readsOnly(A->Ty))
+        return nullptr;
+      Roots R = scopesOfValue(A);
+      if (R.empty())
+        return nullptr;
+      All.append(R.begin(), R.end());
+    }
+    return All.empty() ? nullptr : scopeList(All);
+  }
+
+  /// After the body: the reads in their scopes, and the writes outside
+  /// all of them. A write is a store, a memory intrinsic, or a call that
+  /// does not only read, to a Sverd function whose writes are all Sverd
+  /// code, or to the memory functions of the runtime. A call to code of
+  /// another language may write anything: it is left alone.
+  void scopeAccesses() {
+    if (ParamScopes.empty())
+      return;
+    std::vector<llvm::Metadata *> Ops;
+    for (const auto &[P, S] : ParamScopes)
+      Ops.push_back(S);
+    llvm::MDNode *All = llvm::MDNode::get(CGM.C, Ops);
+    llvm::SmallPtrSet<llvm::Instruction *, 32> Reads;
+    for (const auto &[I, Scopes] : ScopedReads) {
+      I->setMetadata(llvm::LLVMContext::MD_alias_scope, Scopes);
+      Reads.insert(I);
+    }
+    for (llvm::BasicBlock &BB : *Fn)
+      for (llvm::Instruction &I : BB) {
+        if (Reads.count(&I) || !I.mayWriteToMemory())
+          continue;
+        bool Outside = isa<llvm::StoreInst>(I) || isa<llvm::MemIntrinsic>(I);
+        if (const auto *Call = dyn_cast<llvm::CallBase>(&I); Call && !Outside) {
+          const llvm::Function *Callee = Call->getCalledFunction();
+          if (!Callee)
+            continue;
+          llvm::StringRef Name = Callee->getName();
+          const hir::Function *H = CGM.SverdOf.lookup(Callee);
+          if (H && H->Body)
+            Outside = H->Fx.Known && !H->Fx.Foreign;
+          else
+            Outside = Name.starts_with("sverd_mem_") ||
+                      Name.starts_with("sverd_array_");
+        }
+        if (Outside)
+          I.setMetadata(llvm::LLVMContext::MD_noalias,
+                        llvm::MDNode::concatenate(
+                            I.getMetadata(llvm::LLVMContext::MD_noalias), All));
+      }
+  }
+
   void run() {
     EntryBB = newBlock("entry");
     llvm::BasicBlock *StartBB = newBlock("start");
@@ -3175,6 +3350,20 @@ public:
     for (const hir::Local *P : F.Params)
       setLive(P, true);
 
+    bool MayAlias =
+        llvm::any_of(F.Params, [](const hir::Local *P) { return P->MayAlias; });
+    if (CGM.Opts.NoAlias && !MayAlias && !F.IsExternC) {
+      llvm::MDBuilder MDB(CGM.C);
+      llvm::MDNode *Domain = nullptr;
+      for (const hir::Local *P : F.Params) {
+        if (!hir::readsOnly(P->Ty))
+          continue;
+        if (!Domain)
+          Domain = MDB.createAnonymousAliasScopeDomain(F.Symbol);
+        ParamScopes[P] = MDB.createAnonymousAliasScope(Domain, P->Name);
+      }
+    }
+
     emitBlock(F.Body);
 
     // Sema guarantees that a function with a result returns on every path.
@@ -3185,6 +3374,7 @@ public:
         B.CreateUnreachable();
     }
     llvm::IRBuilder<>(EntryBB).CreateBr(StartBB);
+    scopeAccesses();
     // The regions of the `parallel for` become functions.
     if (UsesThreads)
       CGM.OMP->finalize(Fn);
