@@ -831,6 +831,14 @@ void optimize(llvm::Module &M, llvm::TargetMachine &TM, unsigned OptLevel,
   if (auto It = Registered.find("da-disable-delinearization-checks");
       UnrollAndJam && It != Registered.end())
     It->second->addOccurrence(0, "da-disable-delinearization-checks", "true");
+  // The rest of a loop vectorized by 8 lanes (`f32` on AVX2, `f64` on
+  // AVX-512) is vectorized too, by fewer lanes: LLVM does it only from 16
+  // lanes on, and leaves up to 7 turns one element at a time, each as long
+  // as a vector turn. A row of 60 `f32` of a 5 x 5 stencil spends a third
+  // of its time there (D110).
+  if (auto It = Registered.find("epilogue-vectorization-minimum-VF");
+      It != Registered.end())
+    It->second->addOccurrence(0, "epilogue-vectorization-minimum-VF", "8");
 
   // The SLP vectorizer is off in the default tuning: Clang and Flang turn
   // it on from -O2, and so does this.
