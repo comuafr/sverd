@@ -43,6 +43,7 @@
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Transforms/Utils/Local.h"
 
+#include <array>
 #include <optional>
 
 using namespace llvm;
@@ -287,6 +288,106 @@ Value *Pairs::make(Value *R, Value *I) {
   return nullptr;
 }
 
+/// A recurrence of a vector loop, `P = phi [Init, ...], [U, ...]` with
+/// `U = P op X` (the partial sums of a reduction), `P` read by `U` alone.
+struct Recurrence {
+  PHINode *P;
+  BinaryOperator *U;
+  Value *X;
+  Value *Init;
+  BasicBlock *From;
+};
+
+std::optional<Recurrence> recurrenceOf(PHINode *P) {
+  auto *Ty = dyn_cast<FixedVectorType>(P->getType());
+  if (!Ty || !Ty->getElementType()->isFloatingPointTy() ||
+      P->getNumIncomingValues() != 2 || !P->hasOneUse())
+    return std::nullopt;
+  auto *U = dyn_cast<BinaryOperator>(P->user_back());
+  if (!U || (U->getOpcode() != Instruction::FAdd &&
+             U->getOpcode() != Instruction::FMul))
+    return std::nullopt;
+  Value *X = U->getOperand(0) == P ? U->getOperand(1) : U->getOperand(0);
+  if (X == P)
+    return std::nullopt;
+  for (unsigned K = 0; K < 2; ++K)
+    if (P->getIncomingValue(K) == U && P->getIncomingValue(1 - K) != U)
+      return Recurrence{P, U, X, P->getIncomingValue(1 - K),
+                        P->getIncomingBlock(1 - K)};
+  return std::nullopt;
+}
+
+/// Two recurrences `A` and `B` of the loop whose header is `BB`, one on
+/// the pairs: a recurrence on vectors of pairs, the first lanes those of
+/// `A`, the second those of `B`, split after the loop.
+bool pairRecurrences(Recurrence &A, Recurrence &B, unsigned N) {
+  Instruction *At = A.U->comesBefore(B.U) ? B.U : A.U;
+  Pairs P(At, N);
+  Value *X = P.pair(A.X, B.X);
+  if (!X) {
+    P.discard();
+    return false;
+  }
+  auto *Wide = cast<FixedVectorType>(X->getType());
+  BasicBlock *Header = A.P->getParent();
+  IRBuilder<> Pre(A.From->getTerminator());
+  Value *Init = Pre.CreateShuffleVector(A.Init, B.Init, interleaving(N));
+  PHINode *W = PHINode::Create(Wide, 2, "pairs", Header->begin());
+  IRBuilder<> In(At);
+  auto *U = cast<BinaryOperator>(In.CreateBinOp(A.U->getOpcode(), X, W));
+  U->copyIRFlags(A.U);
+  U->andIRFlags(B.U);
+  W->addIncoming(Init, A.From);
+  W->addIncoming(
+      U, A.P->getIncomingBlock(A.P->getIncomingValue(0) == A.U ? 0 : 1));
+  // What read the sums reads their lanes of the pairs.
+  SmallVector<int> Half[2];
+  for (unsigned J = 0; J < N; ++J) {
+    Half[0].push_back(2 * J);
+    Half[1].push_back(2 * J + 1);
+  }
+  // The pairs as they leave the loop, by block of a phi that takes the
+  // sums out of it (LCSSA).
+  DenseMap<BasicBlock *, PHINode *> Leaving;
+  for (auto [K, R] : enumerate(std::array<Recurrence *, 2>{&A, &B})) {
+    for (Use &Us : make_early_inc_range(R->U->uses())) {
+      auto *User = cast<Instruction>(Us.getUser());
+      if (User == R->P)
+        continue;
+      auto *UP = dyn_cast<PHINode>(User);
+      if (UP && UP->getParent() != Header &&
+          all_of(UP->incoming_values(), [&](Value *V) { return V == R->U; })) {
+        // The pairs leave the loop, split after it.
+        BasicBlock *Exit = UP->getParent();
+        PHINode *&L = Leaving[Exit];
+        if (!L) {
+          L = PHINode::Create(Wide, UP->getNumIncomingValues(), "pairs.out",
+                              Exit->begin());
+          for (BasicBlock *From : UP->blocks())
+            L->addIncoming(U, From);
+        }
+        IRBuilder<> Out(&*Exit->getFirstInsertionPt());
+        UP->replaceAllUsesWith(
+            Out.CreateShuffleVector(L, PoisonValue::get(Wide), Half[K]));
+        UP->eraseFromParent();
+        continue;
+      }
+      Instruction *Where = User;
+      if (UP)
+        Where = UP->getIncomingBlock(Us)->getTerminator();
+      IRBuilder<> Out(Where);
+      Us.set(Out.CreateShuffleVector(U, PoisonValue::get(Wide), Half[K]));
+    }
+    R->U->replaceAllUsesWith(PoisonValue::get(R->U->getType()));
+    R->P->replaceAllUsesWith(PoisonValue::get(R->P->getType()));
+    R->U->eraseFromParent();
+    R->P->eraseFromParent();
+    RecursivelyDeleteTriviallyDeadInstructions(R->X);
+    RecursivelyDeleteTriviallyDeadInstructions(R->Init);
+  }
+  return true;
+}
+
 } // namespace
 
 PreservedAnalyses InterleavePairsPass::run(Function &F,
@@ -318,6 +419,46 @@ PreservedAnalyses InterleavePairsPass::run(Function &F,
     S->replaceAllUsesWith(V);
     RecursivelyDeleteTriviallyDeadInstructions(S);
     Changed = true;
+  }
+
+  // Reductions: the partial sums of the real parts and those of the
+  // imaginary parts are two recurrences of the loop, with no interleaving
+  // to start from. Two whose values pair are one on the pairs.
+  for (BasicBlock &BB : F) {
+    SmallVector<std::optional<Recurrence>> Rs;
+    for (PHINode &P : BB.phis())
+      if (auto R = recurrenceOf(&P))
+        Rs.push_back(R);
+    // Every two that may go together, in either order, the cheapest
+    // first: the real and imaginary sums of one part of the unrolled loop
+    // rather than two real sums.
+    struct Candidate {
+      unsigned Cost, I, J;
+    };
+    SmallVector<Candidate> Cs;
+    for (unsigned I = 0; I < Rs.size(); ++I)
+      for (unsigned J = 0; J < Rs.size(); ++J)
+        if (I != J && Rs[I]->P->getType() == Rs[J]->P->getType() &&
+            Rs[I]->U->getOpcode() == Rs[J]->U->getOpcode() &&
+            Rs[I]->U->getParent() == Rs[J]->U->getParent()) {
+          unsigned N =
+              cast<FixedVectorType>(Rs[I]->P->getType())->getNumElements();
+          Cs.push_back({cost(Rs[I]->X, Rs[J]->X, N, 3), I, J});
+        }
+    llvm::stable_sort(Cs, [](const Candidate &L, const Candidate &R) {
+      return L.Cost < R.Cost;
+    });
+    for (const Candidate &C : Cs) {
+      if (!Rs[C.I] || !Rs[C.J])
+        continue;
+      unsigned N =
+          cast<FixedVectorType>(Rs[C.I]->P->getType())->getNumElements();
+      if (pairRecurrences(*Rs[C.I], *Rs[C.J], N)) {
+        Rs[C.I].reset();
+        Rs[C.J].reset();
+        Changed = true;
+      }
+    }
   }
   if (!Changed)
     return PreservedAnalyses::all();

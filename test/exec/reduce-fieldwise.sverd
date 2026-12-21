@@ -1,0 +1,95 @@
+// A `reduce` over a type whose operator works field by field, as `+` on
+// `complex<T>` (D111): each field is updated as a number, reassociated,
+// and the loop is vectorized on the pairs. With whole numbers every order
+// gives the same sums: those of a strict loop, to the bit, at every
+// length around the vector widths, on threads too.
+// RUN: %sverdc -O0 %s -o %t.0 && %t.0 > %t.ref && %FileCheck %s < %t.ref
+// RUN: %sverdc -O2 %s -o %t.2 && %t.2 | diff %t.ref -
+// RUN: %sverdc -O3 -march=native %s -o %t && %t | diff %t.ref -
+// RUN: %sverdc -O3 -fthreads -fthreads-min=2 %s -o %t.t && env OMP_NUM_THREADS=3 %t.t | diff %t.ref -
+
+struct Pt { pub x: f64, pub y: f64 }
+fn operator+(a: Pt, b: Pt) -> Pt { return Pt { x: a.x + b.x, y: a.y + b.y }; }
+impl Zero<Pt> for Pt { fn zero() -> Pt { return Pt { x: 0.0, y: 0.0 }; } }
+
+fn dot<T>(a: View<complex<T>, 1>, b: View<complex<T>, 1>) -> complex<T> where T: Float {
+    let mut s = complex(T::zero(), T::zero());
+    reduce(+: s) for i in 0..a.extent(0) {
+        s += a[i] * b[i];
+    }
+    return s;
+}
+
+fn strict<T>(a: View<complex<T>, 1>, b: View<complex<T>, 1>) -> complex<T> where T: Float {
+    let mut s = complex(T::zero(), T::zero());
+    for i in 0..a.extent(0) {
+        s = s + a[i] * b[i];
+    }
+    return s;
+}
+
+// `-=`, and a conjugate.
+fn less<T>(a: View<complex<T>, 1>, b: View<complex<T>, 1>) -> complex<T> where T: Float {
+    let mut s = complex(T::one(), T::zero());
+    reduce(+: s) for i in 0..a.extent(0) {
+        s -= conj(a[i]) * b[i];
+    }
+    return s;
+}
+
+// Two sums of numbers, the real parts and the imaginary parts.
+fn parts<T>(a: View<complex<T>, 1>) -> complex<T> where T: Float {
+    let mut re = T::zero();
+    let mut im = T::zero();
+    reduce(+: re, im) for i in 0..a.extent(0) {
+        re += a[i].re;
+        im += a[i].im;
+    }
+    return complex(re, im);
+}
+
+fn points(p: View<Pt, 1>) -> Pt {
+    let mut s = Pt { x: 0.0, y: 0.0 };
+    reduce(+: s) for i in 0..p.extent(0) {
+        s += p[i];
+    }
+    return s;
+}
+
+fn check<T>(n: isize, one: T) -> i32 where T: Float, T: Format {
+    let mut a = Array::<complex<T>, 1>::new(n);
+    let mut b = Array::<complex<T>, 1>::new(n);
+    for i in 0..n {
+        let k = T::float_from((i % 5 - 2) as f64);
+        let l = T::float_from((i % 3 - 1) as f64);
+        a[i] = complex(k, l);
+        b[i] = complex(l + one, k - one - one);
+    }
+    let d = dot(a.view(), b.view());
+    let e = strict(a.view(), b.view());
+    let f = less(a.view(), b.view());
+    let g = parts(a.view());
+    println($"{n}: {d.re} {d.im} {f.re} {f.im} {g.re} {g.im}");
+    if d != e {
+        println($"  dot {d.re} {d.im}, strict {e.re} {e.im}");
+        return 1;
+    }
+    return 0;
+}
+
+fn main() -> i32 {
+    let lengths = [0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 33, 64, 100];
+    let mut bad: i32 = 0;
+    for k in 0..16 {
+        bad += check::<f64>(lengths[k], 1.0);
+        bad += check::<f32>(lengths[k], 1.0f32);
+        let n = lengths[k];
+        let mut p = Array::<Pt, 1>::new(n);
+        for i in 0..n { p[i] = Pt { x: (i % 4) as f64, y: -((i % 6) as f64) }; }
+        let s = points(p.view());
+        println($"points {n}: {s.x} {s.y}");
+    }
+    return bad;
+}
+// CHECK: 0: 0 0 1 0 0 0
+// CHECK: points 100: 150 -246
