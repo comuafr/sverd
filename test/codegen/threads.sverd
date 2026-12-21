@@ -35,6 +35,8 @@ pub extern "C" fn axpy(n: isize, a: f64, x: *f64, y: *mut f64) {
 // the fewest iterations worth threads follow from it. Only the first
 // loop of the nest is shared out.
 // CHECK-LABEL: define void @grid(
+// Two loops: the inner one stays whole, nothing joins the first.
+// CHECK-NOT: omp_get_max_threads
 // CHECK: [[M:%.*]] = {{.*}}call i64 @llvm.smax.i64(i64 %m, i64 0)
 // CHECK: uitofp {{.*}}i64 [[M]] to double
 // CHECK: [[NEED:%.*]] = {{.*}}call i64 @llvm.fptoui.sat.i64.f64(
@@ -50,6 +52,31 @@ pub extern "C" fn grid(m: isize, n: isize, p: *mut f64) {
 
 // CHECK-LABEL: define internal void @grid..omp_par(
 // CHECK-NOT: __kmpc_fork_call
+
+// Three (D107): the middle loop joins the first when it has fewer than
+// four iterations for each thread; the cost is still that of the
+// iterations of the first, and two in all are enough to share.
+// CHECK-LABEL: define void @cube(
+// CHECK: %for.count = {{.*}}call i64 @llvm.smax.i64(i64 %o, i64 0)
+// CHECK: [[T:%.*]] = {{.*}}call i32 @omp_get_max_threads()
+// CHECK: %threads.target = shl nuw nsw i64
+// CHECK: [[N:%.*]] = {{.*}}call i64 @llvm.smax.i64(i64 %n, i64 0)
+// CHECK: @llvm.umul.with.overflow.i64(i64 %for.count, i64 [[N]])
+// CHECK: icmp samesign ult i64 %for.count, %threads.target
+// CHECK: %shared.count = select i1 %joins,
+// CHECK: %threads.min = {{.*}}call i64 @llvm.umax.i64(i64 {{%.*}}, i64 1)
+// CHECK: icmp uge i64 %for.count, %threads.min
+// CHECK: icmp ugt i64 %shared.count, 1
+// CHECK-LABEL: define internal void @cube..omp_par(
+// CHECK: udiv i64
+// CHECK: urem i64
+// CHECK: <{{[0-9]+}} x double>
+pub extern "C" fn cube(m: isize, n: isize, o: isize, p: *mut f64) {
+    unsafe {
+        let g = View::<mut f64, 3>::from_raw(p, m, n, o);
+        parallel for k in 0..o, j in 0..n, i in 0..m { g[i, j, k] = (i + j + k) as f64; }
+    }
+}
 
 // A loop inside as long as the iteration says, or a `while`: nothing
 // gives its length before the region, which is shared out from two
