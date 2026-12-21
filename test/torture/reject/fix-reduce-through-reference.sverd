@@ -1,0 +1,11 @@
+// The variable of a reduce read through a reference taken before the loop:
+// accepted until 2026-12-21, it gave inf on one thread and 1e6 with -fthreads
+// error: cannot use 'r' in a loop that reduces 's' with '+': it refers to 's', whose value is not known before the end of the loop
+fn main() -> i32 {
+    let mut x = Array::<f64, 1>::new(1000);
+    x[..] = 1.0;
+    let mut s = 0.0;
+    let r = &s;
+    parallel reduce(+: s) for i in 0..x.len() { s += x[i] + *r; }
+    return s > 0.0 ? 0 : 1;
+}

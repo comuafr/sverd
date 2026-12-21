@@ -1,0 +1,20 @@
+// Loop interchange (plan §3.13, M7): a `parallel for` written in the order
+// of C has its innermost loop on the second index, a step of a whole
+// column. LLVM then vectorizes only a version of the loop for a step of 1,
+// chosen at run time (`ident.check` on the strides), which a matrix of more
+// than one row never takes. Reordered, the innermost loop walks the first
+// index, of step 1 by its type: no check.
+// RUN: %sverdc --emit-llvm -O3 -march=x86-64-v3 %s | %FileCheck %s
+// RUN: %sverdc --emit-llvm -O3 -march=x86-64-v3 -fno-interchange %s | %FileCheck %s --check-prefix=OFF
+
+pub fn add(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
+    parallel for i in 0..c.extent(0), j in 0..c.extent(1) {
+        c[i, j] = a[i, j] + b[i, j];
+    }
+}
+// CHECK-LABEL: define {{.*}}3add
+// CHECK-NOT: ident.check
+// CHECK: fadd contract <4 x double>
+// CHECK: ret void
+// OFF-LABEL: define {{.*}}3add
+// OFF: %ident.check = icmp ne i64
