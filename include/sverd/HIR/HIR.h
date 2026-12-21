@@ -977,11 +977,21 @@ std::optional<ConstValue> evaluate(const Function &F, DiagnosticEngine &Diags,
 /// after an error.
 bool analyzeEffects(Module &M, DiagnosticEngine &Diags);
 
+/// The tiles of `-ftile`, set by `-ftile-size=`. Not measured yet: 64
+/// columns of 2048 bytes are a block of 128 KiB, a fraction of a
+/// second-level cache.
+struct TileSizes {
+  /// Of every loop but the innermost, in iterations.
+  uint64_t Outer = 64;
+  /// Of the innermost loop, in bytes of elements.
+  uint64_t InnerBytes = 2048;
+};
+
 /// Cache blocking (`-ftile`, plan §7): tiles the perfect nests that read a
 /// block of an array at each turn of a loop around it (lib/HIR/Tile.cpp).
 /// With \p Threads, the loop of a `parallel for` that is shared out stays
 /// the outermost.
-void tileLoops(Module &M, ASTContext &Ctx, bool Threads);
+void tileLoops(Module &M, ASTContext &Ctx, bool Threads, TileSizes Sizes);
 
 /// Prints the module in a stable textual form (`sverdc --emit-hir`).
 void print(const Module &M, llvm::raw_ostream &OS);

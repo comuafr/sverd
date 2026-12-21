@@ -12,6 +12,16 @@
 
 // OFF-NOT: for tile#
 
+// `-ftile-size=`: the iterations of the outer tiles, the bytes of the
+// innermost.
+// RUN: %sverdc --emit-hir -O3 -ftile -ftile-size=128x4096 %s | %FileCheck %s --check-prefix=SIZE
+// SIZE-LABEL: fn {{.*}}gemm
+// SIZE: for tile#{{[0-9]+}} in {{.*}} step 128isize {
+// SIZE: for tile#{{[0-9]+}} in {{.*}} step 512isize {
+// RUN: not %sverdc -ftile -ftile-size=64 %s -o %t 2>&1 | %FileCheck %s --check-prefix=BAD
+// RUN: not %sverdc -ftile -ftile-size=0x64 %s -o %t 2>&1 | %FileCheck %s --check-prefix=BAD
+// BAD: -ftile-size= takes '<iterations>x<bytes>', two positive numbers
+
 // CHECK-LABEL: fn {{.*}}gemm
 // CHECK: let tile.hi#[[KH:[0-9]+]]: isize = extent(copy a, 1isize);
 // CHECK: let tile.hi#[[IH:[0-9]+]]: isize = extent(copy c, 0isize);

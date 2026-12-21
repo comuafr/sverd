@@ -52,6 +52,8 @@ struct Options {
   int UnrollAndJam = -1;
   /// `-ftile`: cache blocking of loop nests (lib/HIR/Tile.cpp).
   bool Tile = false;
+  /// `-ftile-size=<iterations>x<bytes>`.
+  hir::TileSizes TileSize;
   /// `-l`, `-L` and the objects and archives named on the command line:
   /// given to the linker after the objects of the program, in this order.
   std::vector<std::string> LinkArgs;

@@ -8,6 +8,10 @@
 // RUN: %sverdc -O2 -ftile -fthreads %s -o %t.t && env OMP_NUM_THREADS=3 %t.t | %FileCheck %s
 // RUN: %sverdc -O0 -fno-checks -ftile %s -o %t.0 && %t.0 | %FileCheck %s
 // RUN: %sverdc -O3 %s -o %t.n && %t.n | %FileCheck %s
+// Other tiles (`-ftile-size=`), smaller than the extents and dividing none
+// of them: the same result.
+// RUN: %sverdc -O3 -ftile -ftile-size=3x40 %s -o %t.s3 && %t.s3 | %FileCheck %s
+// RUN: %sverdc -O3 -ftile -ftile-size=7x200 %s -o %t.s7 && %t.s7 | %FileCheck %s
 
 fn gemm<T>(a: View<T, 2>, b: View<T, 2>, c: View<mut T, 2>) where T: Numeric {
   for j in 0..c.extent(1), k in 0..a.extent(1), i in 0..c.extent(0) {
