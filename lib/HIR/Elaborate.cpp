@@ -574,6 +574,17 @@ class Elaborator {
     std::vector<State> Breaks, Continues;
   };
   std::vector<Loop> Loops;
+  /// A variable of the `reduce` clause of a loop being walked, and the
+  /// variables that refer to it when the loop starts. Its value is not
+  /// known before the end of the loop: Sema refuses its name in the body
+  /// outside of its update, and `use` refuses these variables there. What
+  /// the body itself takes from them is reported where they are used.
+  struct Reduced {
+    Local *Var;
+    ReduceOp Op;
+    std::set<Local *> Holders;
+  };
+  std::vector<Reduced> Reducing;
   std::set<unsigned> Reported;
   std::set<Local *> DropReported;
   const Module &Mod;
@@ -1142,6 +1153,7 @@ class Elaborator {
 
   void use(Local *L, SourceLoc Loc) {
     checkLive(L, Loc);
+    checkReduced(L, Loc);
     auto It = S.Vars.find(L);
     if (It == S.Vars.end() || It->second.I == Init::Yes || S.Dead || !Final)
       return;
@@ -1151,6 +1163,29 @@ class Elaborator {
     Diags.note(It->second.MovedAt, It->second.I == Init::Moved
                                        ? "moved here"
                                        : "moved here on some paths");
+  }
+
+  /// In a loop that reduces `s`, \p L may not refer to `s`: through it the
+  /// body would read the variable, or write it, outside of its update
+  /// (plan §3.13; §13, point 25).
+  void checkReduced(Local *L, SourceLoc Loc) {
+    auto It = S.Roots.find(L);
+    if (It == S.Roots.end())
+      return;
+    for (const Reduced &Red : Reducing) {
+      if (!Red.Holders.count(L))
+        continue;
+      Local *V = Red.Var;
+      for (const Root &R : It->second)
+        if (R.L == V && R.K == Root::Storage) {
+          error(Loc, "cannot use '" + L->Name + "' in a loop that reduces '" +
+                         V->Name + "' with '" + getSpelling(Red.Op) +
+                         "': it refers to '" + V->Name +
+                         "', whose value is not known before the end of "
+                         "the loop");
+          return;
+        }
+    }
   }
 
   void place(Expr *E) {
@@ -1774,7 +1809,16 @@ class Elaborator {
       value(L->Lo);
       value(L->Hi);
       value(L->Step);
+      for (const auto &R : L->Reductions) {
+        Reduced Red{R.Var, R.Op, {}};
+        for (const auto &[H, Set] : S.Roots)
+          for (const Root &Rt : Set)
+            if (Rt.L == R.Var && Rt.K == Root::Storage)
+              Red.Holders.insert(H);
+        Reducing.push_back(std::move(Red));
+      }
       loop(nullptr, L->Body);
+      Reducing.resize(Reducing.size() - L->Reductions.size());
       break;
     }
     case Stmt::SK_Break:
