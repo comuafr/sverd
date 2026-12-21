@@ -1,0 +1,95 @@
+// Inlining in the HIR (plan §9 M7, D109): a generic stencil applied by a
+// function then copied back by its caller, as in
+// examples/stencil-generic, inlined and fused. The same results, to the
+// bit, with and without, with the debug checks and on threads.
+// RUN: %sverdc -O0 %s -o %t.0 && %t.0 > %t.ref && %FileCheck %s < %t.ref
+// RUN: %sverdc -O3 %s -o %t && %t | diff %t.ref -
+// RUN: %sverdc -O3 -fno-fuse %s -o %t.n && %t.n | diff %t.ref -
+// RUN: %sverdc -O3 -fthreads -fthreads-min=2 %s -o %t.t && env OMP_NUM_THREADS=3 %t.t | diff %t.ref -
+// RUN: %sverdc --emit-hir -O3 %s | %FileCheck %s --check-prefix=HIR
+
+fn apply<T, R: isize>(src: View<T, 2>, dst: View<mut T, 2>, w: &[2 * R + 1][2 * R + 1]T) where T: Numeric {
+    for j in R..src.extent(1) - R {
+        for i in R..src.extent(0) - R {
+            let mut acc = T::zero();
+            for dj in 0..2 * R + 1 {
+                for di in 0..2 * R + 1 {
+                    acc = acc + (*w)[dj][di] * src[i + di - R, j + dj - R];
+                }
+            }
+            dst[i, j] = acc;
+        }
+    }
+}
+
+// The instances on `f64` and `f32` are fused once `apply` is in them.
+// HIR: fn _Sv6inline7iterate{{.*}}Idv1_E(
+// HIR-NOT: _Sv6inline5apply
+// HIR: fuse.hi
+// HIR: fn _Sv6inline7iterate{{.*}}Ifv2_E(
+// HIR-NOT: _Sv6inline5apply
+// HIR: fuse.hi
+fn iterate<T, R: isize>(a: View<mut T, 2>, b: View<mut T, 2>, w: &[2 * R + 1][2 * R + 1]T, steps: isize) where T: Numeric {
+    for s in 0..steps {
+        apply::<T, R>(a, b, w);
+        a[R..a.extent(0) - R, R..a.extent(1) - R] = b[R..a.extent(0) - R, R..a.extent(1) - R];
+    }
+}
+
+fn total(a: View<f64, 2>) -> f64 {
+    let mut s = 0.0;
+    for j in 0..a.extent(1), i in 0..a.extent(0) {
+        s = s * 1.0000001 + a[i, j];
+    }
+    return s;
+}
+
+fn main() -> i32 {
+    let sizes = [5, 6, 7, 13, 40];
+    for k in 0..5 {
+        let nx = sizes[k];
+        let ny = sizes[4 - k] + 1;
+        let mut a = Array::<f64, 2>::new(nx, ny);
+        let mut b = Array::<f64, 2>::new(nx, ny);
+        for j in 0..ny, i in 0..nx {
+            a[i, j] = sin(0.3 * (i + 2 * j) as f64);
+            b[i, j] = a[i, j];
+        }
+        let w: [3][3]f64 = [[0.0, 0.25, 0.0], [0.25, 0.0, 0.25], [0.0, 0.25, 0.0]];
+        iterate::<f64, 1>(a.view_mut(), b.view_mut(), &w, 7);
+
+        let mut c = Array::<f32, 2>::new(nx, ny);
+        let mut d = Array::<f32, 2>::new(nx, ny);
+        for j in 0..ny, i in 0..nx {
+            c[i, j] = ((i + j) % 3) as f32;
+            d[i, j] = c[i, j];
+        }
+        let mut v: [5][5]f32 = [[0.0; 5]; 5];
+        for dj in 0..5, di in 0..5 {
+            v[dj][di] = (1 + dj + 2 * di) as f32 / 64.0f32;
+        }
+        iterate::<f32, 2>(c.view_mut(), d.view_mut(), &v, 3);
+        let mut s32 = 0.0;
+        for j in 0..ny, i in 0..nx {
+            s32 = s32 + c[i, j] as f64;
+        }
+
+        let mut z = Array::<complex<f64>, 2>::new(nx, ny);
+        let mut y = Array::<complex<f64>, 2>::new(nx, ny);
+        for j in 0..ny, i in 0..nx {
+            z[i, j] = complex(cos(i as f64), sin(j as f64));
+            y[i, j] = z[i, j];
+        }
+        let q = complex(0.1, 0.05);
+        let o = complex(0.0, 0.0);
+        let m = complex(0.6, -0.2);
+        let u: [3][3]complex<f64> = [[o, q, o], [q, m, q], [o, q, o]];
+        iterate::<complex<f64>, 1>(z.view_mut(), y.view_mut(), &u, 4);
+        let mid = z[nx / 2, ny / 2];
+
+        println($"{nx}x{ny} {total(a.view()):E17} {s32:E17} {mid:E17}");
+    }
+    // CHECK: 5x41 {{.*}}
+    // CHECK: 40x6 {{.*}}
+    return 0;
+}

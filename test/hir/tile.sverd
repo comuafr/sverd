@@ -97,7 +97,8 @@ pub fn sweep(a: View<f64, 3>, b: View<mut f64, 3>) {
     b[i, j, k] = a[i - 1, j, k] + a[i + 1, j, k] + a[i, j - 1, k] + a[i, j, k + 1];
   }
 }
-fn scale(x: f64) -> f64 { return x * 2.0; }
+// Not inlined in the HIR (two statements): the call stays.
+fn scale(x: f64) -> f64 { let y = x * 2.0; return y; }
 // CHECK-LABEL: fn {{.*}}called
 // CHECK-NOT: for tile#
 pub fn called(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
