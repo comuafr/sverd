@@ -72,6 +72,7 @@ add_library(sverd STATIC
   lib/HIR/Tile.cpp
   lib/HIR/Interchange.cpp
   lib/HIR/Fuse.cpp
+  lib/HIR/Inline.cpp
   lib/HIR/ConstEval.cpp
   lib/Lower/ASTToHIR.cpp
   lib/Lower/Monomorphize.cpp

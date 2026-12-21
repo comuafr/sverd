@@ -1,0 +1,67 @@
+// Inlining in the HIR (plan §9 M7, D109): small functions that call none,
+// for the fusion of nests, where the caller knows its arguments apart.
+// RUN: %sverdc --emit-hir -O3 %s | %FileCheck %s
+// RUN: %sverdc --emit-hir -O3 -fno-fuse %s | %FileCheck %s --check-prefix=OFF
+
+fn zero() -> f64 { return 0.0; }
+
+fn add(x: f64, y: f64) -> f64 { return x + y; }
+
+// A stencil, then the copy back in the caller: both nests in `iterate`,
+// fused.
+fn apply(src: View<f64, 2>, dst: View<mut f64, 2>, w: &[3]f64) {
+    for j in 1..src.extent(1) - 1, i in 0..src.extent(0) {
+        let mut acc = zero();
+        for d in 0..3 {
+            acc = add(acc, (*w)[d] * src[i, j + d - 1]);
+        }
+        dst[i, j] = acc;
+    }
+}
+
+// CHECK-LABEL: fn _Sv6inline7iterate
+// CHECK-NOT: _Sv6inline5apply
+// CHECK:      let mut acc: f64 = 0f64;
+// CHECK:      acc = (copy acc + (copy (*copy w#{{[0-9]+}})[copy d] * copy (copy src#{{[0-9]+}})[copy i#{{[0-9]+}}, ((copy j + copy d) - 1isize)]));
+// CHECK:      fuse.hi
+// CHECK: } else {
+// OFF-LABEL: fn _Sv6inline7iterate
+// OFF: _Sv6inline5applyV2_dW2_dRA3_d(
+pub fn iterate(a: View<mut f64, 2>, b: View<mut f64, 2>, w: &[3]f64) {
+    apply(a, b, w);
+    a[0..a.extent(0), 1..a.extent(1) - 1] = b[0..a.extent(0), 1..a.extent(1) - 1];
+}
+
+// Not inlined: the views come from raw pointers, which the caller knows
+// nothing of; inlined, `apply` would lose that `src` and `dst` are apart.
+// CHECK-LABEL: fn _Sv6inline3raw
+// CHECK: _Sv6inline5applyV2_dW2_dRA3_d(
+pub fn raw(p: *f64, q: *mut f64, n: isize, w: &[3]f64) {
+    unsafe {
+        apply(View::<f64, 2>::from_raw(p, n, n), View::<mut f64, 2>::from_raw(q, n, n), w);
+    }
+}
+
+// Not inlined: the same array is read and written, which `apply` assumes
+// it is not.
+// CHECK-LABEL: fn _Sv6inline4same
+// CHECK: _Sv6inline5applyV2_dW2_dRA3_d(
+pub fn same(n: isize, w: &[3]f64) -> f64 {
+    let mut a = Array::<f64, 2>::new(n, n);
+    unsafe {
+        let p = a.as_ptr();
+        apply(View::<f64, 2>::from_raw(p, n, n), a.view_mut(), w);
+    }
+    return a[0, 0];
+}
+
+// Not inlined: two statements.
+fn twice(x: f64) -> f64 {
+    let y = 2.0 * x;
+    return y;
+}
+// CHECK-LABEL: fn _Sv6inline4call
+// CHECK: _Sv6inline5twiced(
+pub fn call(x: f64) -> f64 {
+    return twice(x);
+}
