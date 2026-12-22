@@ -14,6 +14,15 @@ Les résultats sont dans [RESULTS.md](RESULTS.md), produit par `run.py`. Leur le
 
 Il faut `build/sverdc` (ou `SVERDC=<chemin>`), LLVM 23 (`clang++-23`, `flang-23`, `opt-23`, `llc-23`, Polly), gfortran et `taskset`. `LLVM_SUFFIX` change le suffixe des outils, `BENCH_CPU` le cœur utilisé. Une exécution complète prend environ 3 minutes par passe.
 
+## Les passes de `sverdc`, avec et sans elles
+
+`passes.py` (chantier A5 du cadrage) mesure chaque passe d'optimisation de `sverdc` avec et sans elle : unroll-and-jam (D54), échange (D106), fusion (D109) et tuilage (D92). Il prend les noyaux d'ici, les exemples et les noyaux Sverd de `rajaperf/` (qu'il faut avoir construits). Pour chaque passe, il compare d'abord l'assembleur de chaque programme avec et sans elle, et ne chronomètre que là où elle change le code. Les deux versions passent à tour de rôle, et chaque cellule reçoit un verdict (gain, perte, égalité) selon [PROTOCOLE.md](PROTOCOLE.md). Résultats dans `results/<date>-<machine>-passes.csv` et [PASSES.md](PASSES.md).
+
+```bash
+./passes.py --build-only                          # hors mode mesure : compile, compare l'assembleur (6 min)
+BENCH_CPU=3 ./passes.py --measure-only --machine zen3   # en mode mesure (environ 25 min)
+```
+
 ## Kernels
 
 | Kernel | Ce qu'il mesure | Taille en cache | Taille hors cache |
