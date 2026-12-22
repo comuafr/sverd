@@ -340,7 +340,7 @@ Les appels système sont dans `runtime/sverd_io.c` (`sverd_io_*` : chemin avec s
 
 Un test qui écrit des fichiers le fait dans un répertoire à lui (`cd %t.d`). `std/io.sverd` (module `io`) : `Reader` et `Writer` à tampon sur un `Fd`, `File`, `Path` et `Directory` (structs vides qui servent d'espace de noms), `args()` (le runtime garde `argc` et `argv` par un constructeur de glibc, sinon `/proc/self/cmdline`).
 
-Une fonction qui prend un chemin ou un texte a une surcharge par `String` prise par valeur, faute de pouvoir emprunter un temporaire (§13, point 64). `Parse` (`f64::parse(s) -> Option<f64>`, les flottants par `sverd_parse_f64`) et `ok_or` sont dans le prélude.
+Une fonction qui prend un chemin ou un texte a une surcharge par `String` prise par valeur, faute de pouvoir emprunter un temporaire ([journal](JOURNAL.md), point 64). `Parse` (`f64::parse(s) -> Option<f64>`, les flottants par `sverd_parse_f64`) et `ok_or` sont dans le prélude.
 
 `Plain` (entiers et flottants : tout motif de bits est une valeur) est un concept scellé (`Sema::isSealed` : ni `impl` ni témoin hors du prélude), que `read_array`, `write_array`, `read_npy` et `write_npy` demandent ; ces fonctions sont génériques sur le rang et font la vue d'octets d'une vue contiguë (une vue à pas est un autre type, `View<T, 1, Strided>`). `read_npy::<f64, 2>(path)` choisit par `match R` (D79).
 

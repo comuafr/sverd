@@ -80,7 +80,7 @@ Les sommes de contrôle de toutes les variantes sont comparées (tolérance rela
 
 ## Autres expériences
 
-- [experiments/minmax](experiments/minmax/README.md) : lowering des réductions `min` / `max` flottantes (plan §13.7).
+- [experiments/minmax](experiments/minmax/README.md) : lowering des réductions `min` / `max` flottantes (journal du plan, point 7).
 
 ### Variante S
 

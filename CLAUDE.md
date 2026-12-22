@@ -12,7 +12,7 @@ Le projet est en cadrage : six semaines pour décider s'il continue, se réorien
 - Chaque pull request dit ce qu'un humain a relu.
 - Hors cadrage jusqu'à la décision : GPU (M8), MLIR, gestionnaire de paquets, runtime Windows.
 
-Langage HPC sur LLVM. `docs/PLAN.md` (v0.3) est la source de vérité pour la spécification et la roadmap : le lire avant toute implémentation. `docs/ARCHITECTURE.md` dit comment le compilateur la met en œuvre. État des jalons dans `README.md`.
+Langage HPC sur LLVM. `docs/PLAN.md` (v0.4) est la source de vérité pour la spécification et la roadmap : le lire avant toute implémentation. `docs/ARCHITECTURE.md` dit comment le compilateur la met en œuvre. État des jalons dans `README.md`.
 
 ## Commandes
 
@@ -67,7 +67,7 @@ Dans le plan, DÉCIDÉ et DÉCIDÉ (Fortran) sont tranchés : ne pas les rediscu
 
 Ce qui peut être en bibliothèque y est, le reste dans le langage (D98) : avant une construction nouvelle, montrer qu'une bibliothèque ne suffit pas.
 
-Une décision prise en cours de route se reporte dans `docs/PLAN.md` (table §2 et §13).
+Une décision prise en cours de route se reporte dans `docs/PLAN.md` : sa ligne dans la table §2, et son point dans le §13 tant que l'auteur ne l'a pas tranchée ; tranché, le point passe dans `docs/JOURNAL.md` sous le même numéro.
 
 ## Ordre de travail
 

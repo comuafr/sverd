@@ -38,7 +38,7 @@ Aucun de ces écarts ne remet en cause le lowering de §7.
 
 1. **Critère C** : le rapport dépasse 2 sur les deux kernels. Le plan prévoit dans ce cas d'avancer l'étude MLIR (M7).
 2. **Argumentaire** (§8) : sur ces mesures, l'ordre des gains est `reduce` d'abord, closures ensuite, `noalias` loin derrière et visible surtout en taille de code. Le tableau de §8 place déjà `reduce` en tête.
-3. **Réductions `min` / `max`** (§13.7) : l'[expérience dédiée](experiments/minmax/README.md) laisse deux options, à trancher par l'auteur.
+3. **Réductions `min` / `max`** (journal du plan, point 7) : l'[expérience dédiée](experiments/minmax/README.md) laissait deux options ; l'auteur a retenu `minnum`/`maxnum` le 2026-12-12.
 
 ## Limites
 

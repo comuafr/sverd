@@ -1167,7 +1167,7 @@ class Elaborator {
 
   /// In a loop that reduces `s`, \p L may not refer to `s`: through it the
   /// body would read the variable, or write it, outside of its update
-  /// (plan §3.13; §13, point 25).
+  /// (plan §3.13; docs/JOURNAL.md, point 25).
   void checkReduced(Local *L, SourceLoc Loc) {
     auto It = S.Roots.find(L);
     if (It == S.Roots.end())
