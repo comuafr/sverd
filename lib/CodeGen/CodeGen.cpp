@@ -2108,8 +2108,101 @@ class CodeGenFunction {
       emitStmt(S);
   }
 
+  /// `L op R`, the update of a variable of a `reduce` if \p Reduce: that
+  /// operation alone may be reassociated, not the ones of its operands
+  /// (plan §3.11).
+  llvm::Value *emitReduced(bool Reduce, BinaryOp Op, llvm::Value *L,
+                           llvm::Value *R, const Type *T, bool Checked,
+                           SourceLoc Loc) {
+    llvm::IRBuilderBase::FastMathFlagGuard Guard(B);
+    if (Reduce && T->isFloat()) {
+      // `s -= x` adds `-x`: reassociating a subtraction would reach
+      // into its operand.
+      if (Op == BinaryOp::Sub) {
+        // LLVM pushes the negation into a sum, whatever the flags of the
+        // sum: a fence keeps it out, at the price of the vector loop.
+        if (auto *BO = llvm::dyn_cast<llvm::BinaryOperator>(R);
+            BO && (BO->getOpcode() == llvm::Instruction::FAdd ||
+                   BO->getOpcode() == llvm::Instruction::FSub))
+          R = B.CreateUnaryIntrinsic(llvm::Intrinsic::arithmetic_fence, R);
+        R = B.CreateFNeg(R);
+        Op = BinaryOp::Add;
+      }
+      llvm::FastMathFlags FMF = B.getFastMathFlags();
+      FMF.setAllowReassoc(true);
+      FMF.setNoSignedZeros(true);
+      B.setFastMathFlags(FMF);
+    }
+    return emitBinaryOp(Op, L, R, T, Checked, Loc);
+  }
+
+  /// What `F` makes of its two parameters field by field, when its body is
+  /// `return S { f: a.f op b.f, ... }` on fields of floating-point numbers,
+  /// as `operator+` of `complex<T>`: the field and the operation of each,
+  /// in the order of the fields. Empty otherwise.
+  static llvm::SmallVector<std::pair<const FieldDecl *, BinaryOp>>
+  fieldwise(const hir::Function *F) {
+    llvm::SmallVector<std::pair<const FieldDecl *, BinaryOp>> Out;
+    if (!F->Body || F->Params.size() != 2 || F->Body->Stmts.size() != 1)
+      return Out;
+    const auto *Ret = dyn_cast<hir::ReturnStmt>(F->Body->Stmts[0]);
+    const auto *Lit =
+        Ret && Ret->Value ? dyn_cast<hir::StructLitExpr>(Ret->Value) : nullptr;
+    if (!Lit)
+      return Out;
+    // `copy p.f` of the parameter \p P.
+    auto Read = [](const hir::Expr *E, const hir::Local *P,
+                   unsigned I) -> const FieldDecl * {
+      const auto *C = dyn_cast<hir::CopyExpr>(E);
+      const auto *FE = C ? dyn_cast<hir::FieldExpr>(C->Place) : nullptr;
+      const auto *L = FE ? dyn_cast<hir::LocalExpr>(FE->Base) : nullptr;
+      if (!L || L->L != P || FE->Field->Index != I || !FE->Ty->isFloat())
+        return nullptr;
+      return FE->Field;
+    };
+    for (unsigned I = 0; I < Lit->Fields.size(); ++I) {
+      const auto *BE = dyn_cast<hir::BinaryExpr>(Lit->Fields[I]);
+      if (!BE || BE->Checked ||
+          (BE->Op != BinaryOp::Add && BE->Op != BinaryOp::Sub &&
+           BE->Op != BinaryOp::Mul))
+        return {};
+      const FieldDecl *FD = Read(BE->LHS, F->Params[0], I);
+      if (!FD || Read(BE->RHS, F->Params[1], I) != FD)
+        return {};
+      Out.push_back({FD, BE->Op});
+    }
+    return Out;
+  }
+
   void emitAssign(const hir::AssignStmt *S) {
     const Type *T = S->Place->Ty;
+    // The update of a variable of a `reduce` by an operator of the program
+    // that works field by field (`s += a[i] * b[i]` on `complex<T>`): each
+    // field is updated as a number would be, its operation alone
+    // reassociated. Reassociating the calls of such an operator is that.
+    if (const auto *C = dyn_cast<hir::CallExpr>(S->Value);
+        S->Reduce && C && T->isAggregate() && C->Args.size() == 2) {
+      const auto *Self = dyn_cast<hir::CopyExpr>(C->Args[0]);
+      const auto *SL = Self ? dyn_cast<hir::LocalExpr>(Self->Place) : nullptr;
+      const auto *PL = dyn_cast<hir::LocalExpr>(S->Place);
+      auto Fields = fieldwise(C->Callee);
+      if (SL && PL && SL->L == PL->L && !Fields.empty()) {
+        Address X = emitAggregateAddress(C->Args[1]);
+        Address Dest = emitPlace(S->Place);
+        llvm::Type *LT = CGM.convertTypeForMem(T);
+        for (auto [FD, Op] : Fields) {
+          Address DF = {B.CreateStructGEP(LT, Dest.Ptr, FD->Index, FD->Name),
+                        CGM.alignOf(FD->Ty)};
+          Address XF = {B.CreateStructGEP(LT, X.Ptr, FD->Index, FD->Name),
+                        CGM.alignOf(FD->Ty)};
+          llvm::Value *V =
+              emitReduced(true, Op, loadScalar(DF, FD->Ty),
+                          loadScalar(XF, FD->Ty), FD->Ty, false, S->Loc);
+          storeScalar(V, DF, FD->Ty);
+        }
+        return;
+      }
+    }
     if (T->isAggregate()) {
       // The right-hand side may read the destination: build it apart, then
       // copy. A plain copy of another place needs no temporary.
@@ -2125,30 +2218,9 @@ class CodeGenFunction {
         setLive(L->L, true);
       return;
     }
-    // The operation of a reduction alone may be reassociated: not the
-    // ones of its operands (plan §3.11).
     auto Reduced = [&](BinaryOp Op, llvm::Value *L, llvm::Value *R,
                        bool Checked, SourceLoc Loc) {
-      llvm::IRBuilderBase::FastMathFlagGuard Guard(B);
-      if (S->Reduce && T->isFloat()) {
-        // `s -= x` adds `-x`: reassociating a subtraction would reach
-        // into its operand.
-        if (Op == BinaryOp::Sub) {
-          // LLVM pushes the negation into a sum, whatever the flags of the
-          // sum: a fence keeps it out, at the price of the vector loop.
-          if (auto *BO = llvm::dyn_cast<llvm::BinaryOperator>(R);
-              BO && (BO->getOpcode() == llvm::Instruction::FAdd ||
-                     BO->getOpcode() == llvm::Instruction::FSub))
-            R = B.CreateUnaryIntrinsic(llvm::Intrinsic::arithmetic_fence, R);
-          R = B.CreateFNeg(R);
-          Op = BinaryOp::Add;
-        }
-        llvm::FastMathFlags FMF = B.getFastMathFlags();
-        FMF.setAllowReassoc(true);
-        FMF.setNoSignedZeros(true);
-        B.setFastMathFlags(FMF);
-      }
-      return emitBinaryOp(Op, L, R, T, Checked, Loc);
+      return emitReduced(S->Reduce, Op, L, R, T, Checked, Loc);
     };
     if (!S->HasOp) {
       llvm::Value *V;

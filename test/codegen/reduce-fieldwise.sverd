@@ -1,0 +1,55 @@
+// The update of a variable of a `reduce` by an operator of the program
+// that works field by field (D111): each field is updated as a number
+// would be, its operation alone reassociated, not those of the value.
+// RUN: %sverdc -O0 -fno-checks --emit-llvm %s -o - | %FileCheck %s
+
+// CHECK-LABEL: define void @_Sv16reduce_fieldwise3dot
+// CHECK: for.body:
+// CHECK: call void @_Sv16reduce_fieldwiseOml
+// CHECK-NOT: reassoc
+// CHECK: %[[RE:.*]] = load double, ptr %re,
+// CHECK: fadd reassoc nsz contract double %[[RE]],
+// CHECK: %[[IM:.*]] = load double, ptr %im,
+// CHECK: fadd reassoc nsz contract double %[[IM]],
+// CHECK: for.latch:
+pub fn dot(a: View<complex<f64>, 1>, b: View<complex<f64>, 1>) -> complex<f64> {
+    let mut s = complex(0.0, 0.0);
+    reduce(+: s) for i in 0..a.extent(0) {
+        s += a[i] * b[i];
+    }
+    return s;
+}
+
+// The product of complex numbers is no operation field by field: a call,
+// and nothing reassociated.
+// CHECK-LABEL: define void @_Sv16reduce_fieldwise7product
+// CHECK: for.body:
+// CHECK-NOT: reassoc
+// CHECK: call void @_Sv16reduce_fieldwiseOml
+// CHECK-NOT: reassoc
+// CHECK: for.latch:
+pub fn product(a: View<complex<f64>, 1>) -> complex<f64> {
+    let mut p = complex(1.0, 0.0);
+    reduce(*: p) for i in 0..a.extent(0) {
+        p *= a[i];
+    }
+    return p;
+}
+
+// A struct of the program, with a sum field by field.
+struct Pt { pub x: f64, pub y: f32 }
+fn operator+(a: Pt, b: Pt) -> Pt { return Pt { x: a.x + b.x, y: a.y + b.y }; }
+impl Zero<Pt> for Pt { fn zero() -> Pt { return Pt { x: 0.0, y: 0.0f32 }; } }
+
+// CHECK-LABEL: define void @_Sv16reduce_fieldwise5total
+// CHECK: for.body:
+// CHECK: fadd reassoc nsz contract double
+// CHECK: fadd reassoc nsz contract float
+// CHECK: for.latch:
+pub fn total(p: View<Pt, 1>) -> Pt {
+    let mut s = Pt { x: 0.0, y: 0.0f32 };
+    reduce(+: s) for i in 0..p.extent(0) {
+        s += p[i];
+    }
+    return s;
+}

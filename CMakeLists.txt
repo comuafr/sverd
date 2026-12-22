@@ -77,6 +77,7 @@ add_library(sverd STATIC
   lib/Lower/ASTToHIR.cpp
   lib/Lower/Monomorphize.cpp
   lib/CodeGen/CodeGen.cpp
+  lib/CodeGen/Interleave.cpp
   lib/Driver/Driver.cpp
   lib/Driver/CImport.cpp
   lib/Driver/Extract.cpp

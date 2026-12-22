@@ -2,6 +2,7 @@
 #include "Analysis.h"
 #include "sverd/AST/ASTContext.h"
 #include "sverd/CodeGen/CodeGen.h"
+#include "sverd/CodeGen/Interleave.h"
 #include "sverd/Driver/CImport.h"
 #include "sverd/Driver/Check.h"
 #include "sverd/Driver/Version.h"
@@ -880,6 +881,13 @@ void optimize(llvm::Module &M, llvm::TargetMachine &TM, unsigned OptLevel,
       FPM.addPass(llvm::EarlyCSEPass(/*UseMemorySSA=*/true));
       FPM.addPass(llvm::DSEPass());
     });
+  // The loop vectorizer splits arrays of pairs (`complex<T>`) into their
+  // first and second numbers with shuffles across the register; the
+  // arithmetic is done on the pairs instead (D111).
+  PB.registerVectorizerEndEPCallback(
+      [](llvm::FunctionPassManager &FPM, llvm::OptimizationLevel) {
+        FPM.addPass(InterleavePairsPass());
+      });
   llvm::LoopAnalysisManager LAM;
   llvm::FunctionAnalysisManager FAM;
   llvm::CGSCCAnalysisManager CGAM;
