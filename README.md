@@ -9,7 +9,7 @@ Sverd est un langage compilé (AOT), fortement typé, à syntaxe de la famille C
 
 ## État
 
-Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécification, grammaire, architecture du compilateur et roadmap.
+Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.3) : spécification, grammaire, architecture du compilateur et roadmap. Le code du compilateur est décrit dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 | Jalon | État |
 |-------|------|
