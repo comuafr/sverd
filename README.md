@@ -30,7 +30,7 @@ Le document de référence est [docs/PLAN.md](docs/PLAN.md) (v0.4) : spécificat
 
 ## Apprendre
 
-Le [guide](docs/guide/README.md) apprend le langage en dix courts chapitres, des tableaux à `parallel for`, la bibliothèque et l'appel de C, de Fortran et depuis Python, avec une page pour [venir de Fortran](docs/guide/venir-de-fortran.md) et une pour [venir de C++](docs/guide/venir-de-cpp.md). Ses programmes sont compilés et exécutés par les tests.
+Le [guide](docs/guide/README.md) apprend le langage en onze courts chapitres, des tableaux à `parallel for`, la bibliothèque et l'appel de C, de Fortran et depuis Python, avec une page pour [venir de Fortran](docs/guide/venir-de-fortran.md) et une pour [venir de C++](docs/guide/venir-de-cpp.md). Ses programmes sont compilés et exécutés par les tests.
 
 ## Exemples
 

@@ -12,6 +12,7 @@ Sverd est un langage compilé pour le calcul scientifique : les tableaux de Fort
 8. [La bibliothèque](08-bibliotheque.md) : listes, textes, fichiers, hasard, tri, statistiques, Fourier, algèbre linéaire
 9. [Modules](09-modules.md) : un programme en plusieurs fichiers
 10. [Appeler C et Fortran](10-c-et-fortran.md), et être appelé par C et Python
+11. [Ce que le langage garantit](11-garanties.md) : ce qui est refusé, contrôlé, ou laissé au programme
 
 Pour qui a déjà ses habitudes : [venir de Fortran](venir-de-fortran.md), [venir de C++](venir-de-cpp.md).
 
