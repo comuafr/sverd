@@ -991,6 +991,8 @@ fn run(a: View<mut f64, 2>, b: View<mut f64, 1>) -> Result<f64, Status> {
 
 ## 6. Architecture du compilateur (C++, style LLVM)
 
+Cette section fixe les choix de structure. Leur mise en œuvre, phase par phase, est décrite dans [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ### 6.1 Arborescence
 
 ```
