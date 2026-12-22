@@ -1,0 +1,13 @@
+// error: cannot store in '*h' a view of '*h' itself
+// A function makes the struct it is given hold a view of its own Array
+// (journal, point 23; issue #25); replacing the Array would free what the
+// view reads.
+struct H { arr: Array<f64,1>, v: View<f64,1> }
+fn setv(h: &mut H) { h.v => h.arr.view(); }
+fn main() -> i32 {
+  let c = Array::<f64,1>::new(4);
+  let mut h = H { arr: Array::<f64,1>::new(4), v: c.view() };
+  setv(&mut h);
+  h.arr = Array::<f64,1>::new(1);
+  return h.v[3] as i32;
+}

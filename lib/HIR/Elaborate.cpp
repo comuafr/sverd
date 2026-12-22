@@ -62,13 +62,17 @@ struct Root {
   /// fields. Two roots that went through different halves of the same
   /// `Split` have nothing in common.
   std::vector<std::pair<unsigned, unsigned>> Halves = {};
+  /// For a Pointee: reached by reading a reference or a view held in what
+  /// the parameter was given, not that memory itself. Nothing but the rule
+  /// against values that hold views of themselves tells them apart.
+  bool Held = false;
 
   bool operator<(const Root &O) const {
     unsigned A = L ? L->Id + 1 : 0, B = O.L ? O.L->Id + 1 : 0;
-    return std::tie(A, K, Halves) < std::tie(B, O.K, O.Halves);
+    return std::tie(A, K, Halves, Held) < std::tie(B, O.K, O.Halves, O.Held);
   }
   bool operator==(const Root &O) const {
-    return L == O.L && K == O.K && Halves == O.Halves;
+    return L == O.L && K == O.K && Halves == O.Halves && Held == O.Held;
   }
   /// The same memory as far as the variable goes.
   bool sameBase(const Root &O) const { return L == O.L && K == O.K; }
@@ -761,17 +765,29 @@ class Elaborator {
     case Expr::EK_Element: {
       Expr *Base = cast<ElementExpr>(P)->Base;
       if (isa<ViewType>(Base->Ty))
-        valueRoots(Base, Out);
+        heldRoots(Base, Out);
       else
         contentRoots(Base, Out);
       return;
     }
     case Expr::EK_Deref:
-      return valueRoots(cast<DerefExpr>(P)->Ref, Out);
+      return heldRoots(cast<DerefExpr>(P)->Ref, Out);
     case Expr::EK_Materialize:
       return valueRoots(cast<MaterializeExpr>(P)->Value, Out);
     default:
       return;
+    }
+  }
+
+  /// What the references and views held where \p Ref points may point
+  /// into: memory of the caller seen through a parameter is marked Held.
+  void heldRoots(Expr *Ref, RootSet &Out) {
+    RootSet R;
+    valueRoots(Ref, R);
+    for (Root X : R) {
+      if (X.K == Root::Pointee)
+        X.Held = true;
+      Out.insert(X);
     }
   }
 
@@ -857,6 +873,17 @@ class Elaborator {
 
   /// The roots of a value that is kept: a temporary it points into is
   /// gone at the end of the statement.
+  /// Like valueRoots, without what was reached by reading a reference or a
+  /// view held in memory of the caller: such a view never points back into
+  /// what holds it, since storing it there is refused (assignRoots).
+  void ownedRoots(Expr *E, RootSet &Out) {
+    RootSet R;
+    valueRoots(E, R);
+    for (const Root &X : R)
+      if (!X.Held)
+        Out.insert(X);
+  }
+
   RootSet keptRoots(Expr *E) {
     RootSet R;
     valueRoots(E, R);
@@ -917,6 +944,36 @@ class Elaborator {
     return false;
   }
 
+  /// Whether the call may store, in what argument \p I designates, a
+  /// reference or a view into that same variable or parameter, given by
+  /// another argument; reports it. What the variable owns would then be
+  /// replaced or freed under the view.
+  bool selfHolder(const std::vector<Expr *> &Args, size_t I) {
+    RootSet Holder;
+    if (auto *A = dyn_cast<AddrOfExpr>(Args[I]))
+      placeRoots(A->Place, Holder);
+    else
+      valueRoots(Args[I], Holder);
+    for (size_t J = 0; J != Args.size(); ++J) {
+      if (J == I)
+        continue;
+      RootSet Owned;
+      ownedRoots(Args[J], Owned);
+      for (const Root &X : Holder)
+        if ((X.K == Root::Storage || X.K == Root::Pointee) &&
+            Owned.count({X.L, X.K})) {
+          std::string Name =
+              ((X.K == Root::Pointee ? "*" : "") + X.L->Name).str();
+          error(Args[J]->Loc, llvm::Twine("the call may store in '") + Name +
+                                  "' " + refers(Args[J]->Ty) + "'" + Name +
+                                  "' itself, through argument " +
+                                  llvm::Twine(I + 1));
+          return true;
+        }
+    }
+    return false;
+  }
+
   /// Rule 1: two arguments that may designate the same memory, one of
   /// them allowing writes. \p Callee is null for an indirect call.
   void checkArgs(const std::vector<Expr *> &Args, Function *Callee,
@@ -929,6 +986,13 @@ class Elaborator {
     }
     if (!Any || S.Dead)
       return;
+    // A value made to hold a view of itself through a call, as in
+    // `link(&mut o.inner, &o.arr)`: the same hole as in assignRoots. Before
+    // the call changes the roots below.
+    std::vector<bool> SelfHeld(Args.size());
+    for (size_t I = 0; I != Args.size(); ++I)
+      SelfHeld[I] =
+          !InUnsafe && storesBorrows(Args[I]->Ty) && selfHolder(Args, I);
     // The callee may store what one argument points into in what a mutable
     // reference to references or views designates.
     for (size_t I = 0; I != Args.size(); ++I) {
@@ -955,6 +1019,8 @@ class Elaborator {
           Outside |= X.K == Root::Pointee;
         }
       }
+      if (SelfHeld[I])
+        continue;
       // Rule 2 through a call: `put(h, a.view())` with `h` a parameter and
       // `a` a local.
       if (Outside && !InUnsafe)
@@ -1543,6 +1609,18 @@ class Elaborator {
         error(A->Value->Loc, llvm::Twine("cannot store in '") + X.L->Name +
                                  "' " + refers(A->Value->Ty) + "'" + X.L->Name +
                                  "' itself");
+        return;
+      }
+    // The same through a parameter: what it refers to would hold a view of
+    // itself in the caller, where replacing the part it looks at frees
+    // what the view reads (journal, point 23; issue #25).
+    RootSet Owned;
+    ownedRoots(A->Value, Owned);
+    for (const Root &X : Where)
+      if (X.K == Root::Pointee && Owned.count({X.L, Root::Pointee})) {
+        error(A->Value->Loc, llvm::Twine("cannot store in '*") + X.L->Name +
+                                 "' " + refers(A->Value->Ty) + "'*" +
+                                 X.L->Name + "' itself");
         return;
       }
     for (const Root &X : Where)

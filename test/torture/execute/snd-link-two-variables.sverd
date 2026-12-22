@@ -1,0 +1,13 @@
+// A function makes one variable hold a view of another: allowed.
+// stdout: 3
+struct Inner { v: View<f64,1> }
+fn link(i: &mut Inner, a: &Array<f64,1>) { i.v => a.view(); }
+fn main() -> i32 {
+  let b = Array::<f64,1>::new(4);
+  let mut c = Array::<f64,1>::new(4);
+  for i in 0..4 { c[i] = 3.0; }
+  let mut n = Inner { v: b.view() };
+  link(&mut n, &c);
+  println($"{n.v[2]}");
+  return 0;
+}

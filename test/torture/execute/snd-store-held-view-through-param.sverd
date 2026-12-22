@@ -1,0 +1,14 @@
+// A function stores in the struct it is given a part of a view that the
+// struct already holds: the view points elsewhere, nothing dangles.
+// stdout: 2
+struct H { arr: Array<f64,1>, v: View<f64,1>, w: View<f64,1> }
+fn setw(h: &mut H) { h.v => h.w[0..2]; }
+fn main() -> i32 {
+  let mut b = Array::<f64,1>::new(4);
+  for i in 0..4 { b[i] = 2.0; }
+  let mut h = H { arr: Array::<f64,1>::new(4), v: b.view(), w: b.view() };
+  setw(&mut h);
+  println($"{h.v[1]}");
+  if h.v.len() != 2 { return 1; }
+  return 0;
+}

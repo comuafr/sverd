@@ -1,0 +1,7 @@
+// error: the call may store in '*o' a reference to '*o' itself, through argument 1
+// The same, the struct reached through a parameter.
+struct Inner { v: View<f64,1> }
+struct O { inner: Inner, arr: Array<f64,1> }
+fn link(i: &mut Inner, a: &Array<f64,1>) { i.v => a.view(); }
+fn relink(o: &mut O) { link(&mut o.inner, &o.arr); }
+fn main() -> i32 { return 0; }

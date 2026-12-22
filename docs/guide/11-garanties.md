@@ -10,6 +10,7 @@ Ces erreurs n'arrivent jamais dans un programme compilé :
 
 - lire une valeur déplacée ou une variable sans valeur ;
 - garder une référence ou une vue plus longtemps que ce qu'elle désigne : la rendre d'une fonction qui possède le tableau, ou s'en servir après que le tableau a été remplacé ou a grandi ;
+- ranger dans un struct une vue sur un de ses propres champs, directement ou par une fonction : remplacer ce champ libérerait ce que la vue lit ;
 - passer à une fonction deux arguments qui se chevauchent quand l'un est écrit, même quand les vues passent par un struct ;
 - écrire, dans un `parallel for`, une variable déclarée hors de la boucle ;
 - envoyer une référence ou une vue à un autre thread par un `Channel` ;
@@ -88,17 +89,6 @@ La bibliothèque contrôle ce qu'elle reçoit, quelles que soient les options. L
 - **Les tours d'un `parallel for` doivent être indépendants.** Deux tours ne doivent pas écrire le même élément, comme dans `y[index[i]] += x[i]`. Un tour ne doit pas non plus lire ce qu'un autre écrit, comme dans `a[i + 1] = a[i] + 1.0`. Le compilateur croit le programme sur parole : il vectorise et partage les tours entre les threads sans vérifier. Sur un tableau de 1 000 zéros, cette seconde boucle laisse 999 dans le dernier élément à `-O0`, et 4 à `-O2`. Dans le doute, une boucle `for` ordinaire est toujours juste.
 - **La pile n'est pas illimitée.** Une récursion trop profonde arrête le programme (`Segmentation fault`). Un tableau local `[N]T` est sur la pile, et le compilateur avertit au-delà de 1 Mio ; un `Array` est sur le tas et n'a pas cette limite.
 - **`minval` et `maxval` d'un tableau vide**, pour un type du programme qui n'a pas de plus grande valeur : panic avec les contrôles, comportement indéfini sans. Pour les nombres du langage, `minval` rend le plus grand nombre du type (l'infini pour un flottant) et `maxval` le plus petit.
-
-## Un défaut connu
-
-Une fonction peut faire d'un struct le détenteur d'une vue sur lui-même. `setv` ci-dessous est accepté, alors que le même code écrit dans `main` serait refusé :
-
-```text
-struct H { arr: Array<f64, 1>, v: View<f64, 1> }
-fn setv(h: &mut H) { h.v => h.arr.view(); }
-```
-
-Après `setv(&mut h)`, remplacer `h.arr` libère le bloc que `h.v` lit encore : la vue lit alors la mémoire d'un autre tableau. C'est un défaut du compilateur, pas du langage, et il sera corrigé. D'ici là, il ne faut pas ranger dans un struct une vue sur un autre champ du même struct.
 
 ## Ce qui sort du langage
 
