@@ -1,4 +1,4 @@
-; Candidate lowerings of a floating-point max reduction (plan §3.11, §13.7).
+; Candidate lowerings of a floating-point max reduction (plan §3.11; docs/JOURNAL.md, point 7).
 ; check.py reports which ones the loop vectorizer accepts.
 
 ; plain fcmp ogt + select

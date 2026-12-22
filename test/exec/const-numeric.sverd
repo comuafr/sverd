@@ -1,4 +1,4 @@
-// `ConstZero` and `ConstNumeric` of the prelude (D65; plan §13, point 50):
+// `ConstZero` and `ConstNumeric` of the prelude (D65; docs/JOURNAL.md, point 50):
 // what a generic `const fn` asks of a number.
 //
 // RUN: %sverdc -O0 %s -o %t && %t | %FileCheck %s

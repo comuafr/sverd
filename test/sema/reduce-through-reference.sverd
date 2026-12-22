@@ -4,7 +4,7 @@
 // value is not known before the end of the loop, and with -fthreads each
 // thread updates a copy of its own. A reference, a view or a closure taken
 // on it before the loop would read it or write it there all the same
-// (§13, point 25): the elaboration refuses to use them in the body.
+// (docs/JOURNAL.md, point 25): the elaboration refuses to use them in the body.
 
 fn read(r: &f64) -> f64 { return *r; }
 
