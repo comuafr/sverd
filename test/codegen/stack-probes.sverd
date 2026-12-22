@@ -1,0 +1,23 @@
+// Every function with a body probes its stack frame one page at a time,
+// so that a frame larger than the guard page stops on it instead of
+// jumping over it (issue #25).
+//
+// RUN: %sverdc --emit-llvm -O0 -fno-checks %s | %FileCheck %s --check-prefix=IR
+// RUN: %sverdc -S -O0 -fno-checks %s -o - 2>/dev/null | %FileCheck %s --check-prefix=ASM
+
+// IR: define {{.*}}@_Sv12stack_probes3bigv() {{.*}}[[BIG:#[0-9]+]]
+// IR: attributes [[BIG]] = {{.*}}"probe-stack"="inline-asm"
+
+// The frame of `big` is reached by a loop that touches each page.
+// ASM-LABEL: _Sv12stack_probes3bigv:
+// ASM: {{subq[[:space:]]+\$4096, %rsp|sub[[:space:]]+sp, sp, #1, lsl #12}}
+[[noinline]] fn big() -> f64 {
+    let mut a: [1000000]f64 = [0.0; 1000000];
+    a[5] = 1.0;
+    return a[5];
+}
+
+fn main() -> i32 {
+    if big() != 1.0 { return 1; }
+    return 0;
+}

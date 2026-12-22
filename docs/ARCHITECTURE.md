@@ -250,6 +250,10 @@ La mise à jour d'une variable de `reduce` par un opérateur du programme qui op
 
 `QuietHints` tait l'avertissement de LLVM quand il refuse une boucle marquée. Les performances se comparent en lisant l'assembleur (`bench/rajaperf/README.md`) ; un temps qui sert une conclusion suit `bench/PROTOCOLE.md`.
 
+### Sondes de pile
+
+Toute fonction qui a un corps porte `"probe-stack"="inline-asm"` (D112) : un cadre plus grand qu'une page est atteint page par page, et s'arrête sur la page de garde au lieu de la sauter. LLVM n'émet la boucle que pour ces cadres ; le code des autres fonctions ne change pas.
+
 ### Runtime
 
 Le runtime (`runtime/sverd_rt.c`, `libsverd_rt.a` à côté de `sverdc`) est lié à chaque exécutable. `-fcore-dump` (`CodeGenOptions::CoreDump`) fait définir `sverd_core_dump` à 1 par le module de `main` ; la définition du runtime est faible, et sans l'option un panic ne laisse pas de core dump. Les attributs LLVM de ses déclarations (`readonly captures(none)` sur les extents) sont une promesse sur son code : les deux se changent ensemble.

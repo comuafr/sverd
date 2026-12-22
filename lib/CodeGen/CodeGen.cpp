@@ -479,6 +479,10 @@ public:
     if (F->Body) {
       if (F->Link == hir::Linkage::Internal)
         Fn->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+      // A frame larger than the guard page is touched one page at a time:
+      // without the probes, a large local array could jump over the guard
+      // page into other memory instead of stopping on it (issue #25).
+      Fn->addFnAttr("probe-stack", "inline-asm");
       if (!Opts.CPU.empty())
         Fn->addFnAttr("target-cpu", Opts.CPU);
       if (!Opts.Features.empty())
