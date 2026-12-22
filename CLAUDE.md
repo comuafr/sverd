@@ -1,5 +1,17 @@
 # Sverd
 
+## Gel du cadrage (issue #17)
+
+Le projet est en cadrage : six semaines pour décider s'il continue, se réoriente ou se met en veille. Jusqu'à la décision :
+
+- Chaque changement se rattache à une des 14 lignes des chantiers de l'issue #17 (A1 à A6, B1 à B3, C1 à C4, D1), que la pull request nomme. Ce qui ne s'y rattache pas attend la décision.
+- Gelés, corrections de bugs seulement : la syntaxe et la sémantique du langage, la bibliothèque hors numérique (io, collections, net, db, postgres, sqlite, process), les outils d'édition (M9), les passes d'optimisation (aucune nouvelle ; `-ftile` reste expérimental).
+- Aucune décision après D111 sans l'accord écrit de l'auteur avant le code : la proposition est écrite, l'auteur l'approuve, puis le code suit.
+- Un « is not supported yet » ne se lève que si le portage de la mini-application le demande ; chaque levée est consignée.
+- Une optimisation activée par défaut a un temps mesuré dans `bench/results`, selon `bench/PROTOCOLE.md` ; sans mesure, elle reste derrière une option.
+- Chaque pull request dit ce qu'un humain a relu.
+- Hors cadrage jusqu'à la décision : GPU (M8), MLIR, gestionnaire de paquets, runtime Windows.
+
 Langage HPC sur LLVM. `docs/PLAN.md` (v0.3) est la source de vérité pour la spécification, l'architecture et la roadmap : le lire avant toute implémentation. État des jalons dans `README.md`.
 
 ## Commandes

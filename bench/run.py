@@ -4,7 +4,10 @@
     ./run.py                 build, run, write results/results.csv and RESULTS.md
     ./run.py --build-only    stop after the build
     ./run.py --kernels dot,dgemm --variants 1,4
-    ./run.py --rounds 3      keep the best of 3 runs per cell (default 2)
+    ./run.py --rounds 7      run every cell 7 times (default 5)
+
+Each run is one process; within it the driver keeps its best sample. A cell
+is the median of the runs, with their spread: see PROTOCOLE.md.
 
 Environment:
     LLVM_SUFFIX   suffix of the LLVM tools (default "-23")
@@ -18,6 +21,7 @@ import math
 import os
 import platform
 import re
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -217,16 +221,71 @@ def measure(built, kernels, rounds):
                     if r.returncode != 0:
                         sys.exit(f"run failed: {vid} {k} {size}\n{r.stderr}")
                     _, _, n, ns, chk = r.stdout.split()
-                    key = (k, size, vid)
-                    best = min(float(ns), rows[key]["ns"]) if key in rows else float(ns)
-                    rows[key] = {"n": int(n), "ns": best, "checksum": float(chk)}
+                    row = rows.setdefault((k, size, vid),
+                                          {"n": int(n), "runs": [], "checksum": float(chk)})
+                    row["runs"].append(float(ns))
                     print(f"round {rnd + 1} {k:10} {size:5} {vid:4} {float(ns):10.4f} ns",
                           flush=True)
     for (k, size, vid), row in rows.items():
+        settle(row)
         obj = built[vid][1][k]
         row["text_bytes"] = text_size(obj)
         row["vector_bits"] = vector_width(obj)
     return rows
+
+
+def settle(row):
+    """The median of the runs of a cell, and their extremes."""
+    runs = row["runs"]
+    row["ns"] = statistics.median(runs)
+    row["ns_min"], row["ns_max"] = min(runs), max(runs)
+
+
+def spread(row):
+    """Relative spread of a cell: (max - min) / median."""
+    return (row["ns_max"] - row["ns_min"]) / row["ns"] if row["ns"] else 0.0
+
+
+def conditions():
+    """What PROTOCOLE.md asks to record about the machine, and what it refuses."""
+    def read(path, default="?"):
+        try:
+            return Path(path).read_text().strip()
+        except OSError:
+            return default
+    sys_cpu = Path("/sys/devices/system/cpu")
+    try:  # exits with 1 on a physical machine
+        virt = subprocess.run(["systemd-detect-virt"], text=True,
+                              capture_output=True).stdout.strip() or "?"
+    except OSError:
+        virt = "?"
+    gov = read(sys_cpu / f"cpu{CPU}/cpufreq/scaling_governor")
+    lo = read(sys_cpu / f"cpu{CPU}/cpufreq/scaling_min_freq")
+    hi = read(sys_cpu / f"cpu{CPU}/cpufreq/scaling_max_freq")
+    boost = read(sys_cpu / "cpufreq/boost")
+    if boost == "?":
+        no_turbo = read(sys_cpu / "intel_pstate/no_turbo")
+        boost = {"0": "1", "1": "0"}.get(no_turbo, "?")
+    siblings = read(sys_cpu / f"cpu{CPU}/topology/thread_siblings_list", CPU)
+    twins = [c for c in re.split(r"[,-]", siblings) if c and c != CPU]
+    twin_on = [c for c in twins if read(sys_cpu / f"cpu{c}/online", "1") == "1"]
+    load = read("/proc/loadavg").split()[0]
+    facts = [f"virtualisation : {virt}", f"gouverneur : {gov}",
+             f"fréquence du cœur : {lo}–{hi} kHz", f"boost : {boost}",
+             f"jumeau SMT allumé : {', '.join(twin_on) or 'non'}",
+             f"charge à la fin : {load}"]
+    faults = []
+    if virt not in ("none", "?"):
+        faults.append(f"machine virtualisée ({virt}) : aucune conclusion à en tirer")
+    if gov not in ("performance", "?"):
+        faults.append(f"gouverneur {gov} au lieu de performance")
+    if lo != hi:
+        faults.append("fréquence non fixée")
+    if boost == "1":
+        faults.append("boost allumé")
+    if twin_on:
+        faults.append("jumeau SMT du cœur de mesure allumé")
+    return facts, faults
 
 
 def check(rows):
@@ -271,7 +330,7 @@ def machine():
     return cpu, vers
 
 
-def report(rows, kernels, variants, bad, rounds):
+def report(rows, kernels, variants, bad, rounds, env=None):
     def t(k, size, vid):
         r = rows.get((k, size, vid))
         return r["ns"] if r else None
@@ -282,8 +341,13 @@ def report(rows, kernels, variants, bad, rounds):
           f"Produit par `bench/run.py` le {datetime.date.today().isoformat()}. "
           "Ne pas modifier à la main.", "",
           f"- Machine : {cpu}, {platform.machine()}, cœur {CPU}, "
-          f"meilleur temps sur {rounds} passes",
-          *[f"- {v}" for v in vers.values()], "",
+          f"médiane de {rounds} passes (`bench/PROTOCOLE.md`)",
+          *[f"- {v}" for v in vers.values()], ""]
+    if env:
+        facts, faults = env
+        md += ["Conditions : " + " ; ".join(facts) + ".", ""]
+        md += ([f"**Hors protocole** : {', '.join(faults)}.", ""] if faults else [])
+    md += [
           "## Variantes", ""]
     md += [f"- **{vid}** : {desc}" for vid, desc, _, _ in VARIANTS if vid in variants]
     md += ["", "Les variantes 6 (Mojo) et 7 (Chapel) ne sont pas encore mesurées.", ""]
@@ -414,6 +478,24 @@ def report(rows, kernels, variants, bad, rounds):
                        f"géométrique. Cas les moins favorables à Sverd : {w}."]
         md.append("")
 
+    md += ["## Dispersion", "",
+           "Écart relatif entre la plus lente et la plus rapide des passes d'une "
+           "case, rapporté à la médiane. Au-delà de 3 %, le protocole demande de "
+           "refaire la mesure avant d'en tirer une conclusion.", ""]
+    spreads = sorted(((spread(r), k, s, v) for (k, s, v), r in rows.items()
+                      if "ns_min" in r), reverse=True)
+    if spreads:
+        noisy = [x for x in spreads if x[0] > 0.03]
+        md += [f"- Médiane des écarts : {statistics.median(x[0] for x in spreads) * 100:.1f} %, "
+               f"le plus grand : {spreads[0][0] * 100:.1f} % ({spreads[0][1]} "
+               f"{spreads[0][2]}, {spreads[0][3]})."]
+        md += ([f"- Au-delà de 3 % : " +
+                ", ".join(f"{k} {s} {v} ({x * 100:.1f} %)" for x, k, s, v in noisy) + "."]
+               if noisy else ["- Aucune case au-delà de 3 %."])
+    else:
+        md += ["- Non mesurée : résultats antérieurs au protocole."]
+    md.append("")
+
     md += ["## Contrôle des résultats", ""]
     md += (["Les sommes de contrôle diffèrent pour :", ""] + [f"- {b}" for b in bad]
            if bad else ["Toutes les variantes rendent la même somme de contrôle "
@@ -426,7 +508,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--kernels", default=",".join(KERNELS))
     ap.add_argument("--variants", default=",".join(VARIANT_IDS))
-    ap.add_argument("--rounds", type=int, default=2)
+    ap.add_argument("--rounds", type=int, default=5)
     ap.add_argument("--build-only", action="store_true")
     ap.add_argument("--report-only", action="store_true",
                     help="write RESULTS.md again from results/results.csv")
@@ -436,12 +518,18 @@ def main():
 
     if args.report_only:
         with open(RESULTS / "results.csv", newline="") as f:
-            rows = {(r["kernel"], r["size"], r["variant"]):
-                    {"n": int(r["n"]), "ns": float(r["ns_per_unit"]),
-                     "checksum": float(r["checksum"]),
-                     "text_bytes": int(r["text_bytes"]),
-                     "vector_bits": int(r["vector_bits"])}
-                    for r in csv.DictReader(f)}
+            table_rows = list(csv.DictReader(f))
+        runs = [int(r["runs"]) for r in table_rows if r.get("runs")]
+        if runs:
+            args.rounds = min(runs)
+        rows = {(r["kernel"], r["size"], r["variant"]):
+                {"n": int(r["n"]), "ns": float(r["ns_per_unit"]),
+                 **({"ns_min": float(r["ns_min"]), "ns_max": float(r["ns_max"])}
+                    if r.get("ns_min") else {}),
+                 "checksum": float(r["checksum"]),
+                 "text_bytes": int(r["text_bytes"]),
+                 "vector_bits": int(r["vector_bits"])}
+                for r in table_rows}
         kernels = [k for k in KERNELS if any(key[0] == k for key in rows)]
         variants = [v for v in VARIANT_IDS if any(key[2] == v for key in rows)]
         report(rows, kernels, variants, check(rows), args.rounds)
@@ -452,16 +540,20 @@ def main():
     if args.build_only:
         return
     rows = measure(built, kernels, args.rounds)
+    env = conditions()
+    for f in env[1]:
+        print("warning: outside the protocol:", f)
     bad = check(rows)
     RESULTS.mkdir(exist_ok=True)
     with open(RESULTS / "results.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["kernel", "size", "variant", "n", "ns_per_unit", "checksum",
-                    "text_bytes", "vector_bits"])
+                    "text_bytes", "vector_bits", "ns_min", "ns_max", "runs"])
         for (k, size, vid), r in sorted(rows.items()):
             w.writerow([k, size, vid, r["n"], f"{r['ns']:.6f}", repr(r["checksum"]),
-                        r["text_bytes"], r["vector_bits"]])
-    report(rows, kernels, variants, bad, args.rounds)
+                        r["text_bytes"], r["vector_bits"], f"{r['ns_min']:.6f}",
+                        f"{r['ns_max']:.6f}", len(r["runs"])])
+    report(rows, kernels, variants, bad, args.rounds, env)
     print("wrote", RESULTS / "results.csv", "and", ROOT / "RESULTS.md")
     if bad:
         print("CHECKSUM MISMATCH:\n  " + "\n  ".join(bad))

@@ -72,7 +72,7 @@ Les variantes 3f+ et 3g+ ne font pas partie du plan. Elles sont là parce que fl
 
 ## Mesure
 
-`harness/driver.cpp` alloue les données (alignées sur 64 octets), appelle le kernel une fois pour la somme de contrôle, puis le chronomètre : le nombre de répétitions est calibré pour qu'un échantillon dure au moins 30 ms, et le meilleur de 10 échantillons est retenu (4 quand un appel dépasse 0,5 s). `run.py` garde ensuite le meilleur de plusieurs passes. Le temps est rapporté en nanosecondes par unité de travail.
+`harness/driver.cpp` alloue les données (alignées sur 64 octets), appelle le kernel une fois pour la somme de contrôle, puis le chronomètre : le nombre de répétitions est calibré pour qu'un échantillon dure au moins 30 ms, et le meilleur de 10 échantillons est retenu (4 quand un appel dépasse 0,5 s). `run.py` lance chaque case en cinq passes au moins (un processus chacune) et garde leur médiane, avec la dispersion des passes ; les conditions de la machine (fréquence, boost, SMT, virtualisation) sont relevées. Les règles sont dans [PROTOCOLE.md](PROTOCOLE.md). Le temps est rapporté en nanosecondes par unité de travail.
 
 Pour chaque objet, `run.py` relève aussi la taille de `.text` et la largeur du plus grand registre vectoriel utilisé, et garde les remarques du vectoriseur dans `build/v*/<kernel>.remarks`.
 
