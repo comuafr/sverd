@@ -78,7 +78,7 @@ Le HIR a deux états : générique à la sortie du lowering, concret après `mon
 
 ### Tableaux, vues et garde-fous (§3.4, §3.6)
 
-`Array<T, R>` et `View<T, R>` sont des types du compilateur (`DescriptorType` : un pointeur suivi d'`isize`), pas des génériques ; les garde-fous statiques de §3.4 (racines des références et des vues, règles 1 à 3) sont dans l'élaboration du HIR (`lib/HIR/Elaborate.cpp`), avec les moves. `View::<T, R>::from_raw(p, n)` (`ViewFromRawExpr`) fait une vue sans racine, dans `unsafe`, avec un contrôle debug (`Checked`).
+`Array<T, R>` et `View<T, R>` sont des types du compilateur (`DescriptorType` : un pointeur suivi d'`isize`), pas des génériques ; les garde-fous statiques de §3.4 (racines des références et des vues, règles 1 à 3) sont dans l'élaboration du HIR (`lib/HIR/Elaborate.cpp`), avec les moves. `View::<T, R>::from_raw(p, n)` (`ViewFromRawExpr`) fait une vue sans racine, dans `unsafe`, avec un contrôle debug (`Checked`). Une valeur ne garde pas de vue sur elle-même (`assignRoots`) : ni une variable locale (racine `Storage`), ni ce que désigne un paramètre (racine `Pointee`), ni par un appel qui reçoit le détenteur et ce qu'il désignerait (`selfHolder`, avant que l'appel ne change les racines). Une racine `Pointee` atteinte en lisant une vue rangée dans la mémoire de l'appelant porte `Root::Held` : cette vue ne peut pas désigner ce qui la contient, et seule cette règle les distingue (`ownedRoots`) ; pour les chevauchements, les deux sont la même mémoire.
 
 `from_raw_strides(p, extents..., strides...)` (D90, `BuiltinFn::ViewFromRawStrides`) remplit `hir::ViewFromRawExpr::Strides`, les strides que le layout garde (le `lda` d'une matrice).
 

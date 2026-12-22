@@ -1,0 +1,13 @@
+// error: the call may store in 'o' a reference to 'o' itself, through argument 1
+// Two fields of one struct given to a function that makes one hold a view
+// of the other: the struct then holds a view of itself.
+struct Inner { v: View<f64,1> }
+struct O { inner: Inner, arr: Array<f64,1> }
+fn link(i: &mut Inner, a: &Array<f64,1>) { i.v => a.view(); }
+fn main() -> i32 {
+  let b = Array::<f64,1>::new(4);
+  let mut o = O { inner: Inner { v: b.view() }, arr: Array::<f64,1>::new(4) };
+  link(&mut o.inner, &o.arr);
+  o.arr = Array::<f64,1>::new(1);
+  return o.inner.v[3] as i32;
+}

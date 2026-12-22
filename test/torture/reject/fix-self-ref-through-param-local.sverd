@@ -1,0 +1,5 @@
+// error: cannot store in '*h' a view of '*h' itself
+// The same, the view made in a local first.
+struct H { arr: Array<f64,1>, v: View<f64,1> }
+fn setv(h: &mut H) { let t = h.arr.view(); h.v => t; }
+fn main() -> i32 { return 0; }

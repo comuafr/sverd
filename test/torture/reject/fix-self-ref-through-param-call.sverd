@@ -1,0 +1,6 @@
+// error: cannot store in '*h' a view of '*h' itself
+// The same, the view made by a function.
+struct H { arr: Array<f64,1>, v: View<f64,1> }
+fn whole(a: &Array<f64,1>) -> View<f64,1> { return a.view(); }
+fn setv(h: &mut H) { h.v => whole(&h.arr); }
+fn main() -> i32 { return 0; }
