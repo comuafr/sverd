@@ -144,7 +144,7 @@ fn main() -> i32 {
 3 6 9
 ```
 
-Ce que le compilateur ne voit pas (deux vues gardées dans un struct, deux pointeurs venus de C) reste de la responsabilité du programme. Avec les contrôles (`-O0` ou `-fchecks`), le programme le vérifie à l'exécution, à l'entrée de chaque fonction : deux paramètres qui se chevauchent alors que l'un est écrit arrêtent le programme. `-fno-check-alias` retire ce seul contrôle, `-fcheck-alias` le garde sans les autres.
+Ce que le compilateur ne voit pas (deux vues faites dans `unsafe` ou venues de C sur la même mémoire) reste de la responsabilité du programme ; le [chapitre 11](11-garanties.md) fait la liste de ce qui est vérifié et de ce qui ne l'est pas. Avec les contrôles (`-O0` ou `-fchecks`), le programme le vérifie à l'exécution, à l'entrée de chaque fonction : deux paramètres qui se chevauchent alors que l'un est écrit arrêtent le programme. `-fno-check-alias` retire ce seul contrôle, `-fcheck-alias` le garde sans les autres.
 
 ## Une référence ne survit pas à ce qu'elle désigne
 

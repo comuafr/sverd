@@ -85,7 +85,7 @@ essai.sverd:4:21: error: cannot write to 'count_big' in a 'parallel for': it is 
                     ^
 ```
 
-Il ne contrôle pas que deux tours n'écrivent pas le même élément, comme dans `y[index[i]] += x[i]` : c'est au programme de ne pas écrire `parallel` dans ce cas. `break`, `return` et `try` sont interdits dans ces boucles ; `if` suffit à sauter un tour.
+Il ne contrôle pas que deux tours n'écrivent pas le même élément, comme dans `y[index[i]] += x[i]`, ni qu'un tour ne lit pas ce qu'un autre écrit, comme dans `a[i + 1] = a[i] + 1.0` : c'est au programme de ne pas écrire `parallel` dans ces cas ([chapitre 11](11-garanties.md)). `break`, `return` et `try` sont interdits dans ces boucles ; `if` suffit à sauter un tour.
 
 ## Les threads
 

@@ -188,4 +188,4 @@ assert list(y) == [3.0, 5.0, 7.0]
 
 Si la fonction Sverd crée des tableaux ou peut paniquer, ajouter le runtime à la commande `cc` : `libsverd_rt.a`, dans le dossier `lib/sverd` de l'installation. Pour une matrice, attention à l'ordre : NumPy range par lignes, sauf un tableau fait avec `order="F"`.
 
-Ensuite : [venir de Fortran](venir-de-fortran.md), [venir de C++](venir-de-cpp.md), ou les [programmes d'exemple](../../examples/README.md).
+Chapitre suivant : [ce que le langage garantit](11-garanties.md). Ensuite : [venir de Fortran](venir-de-fortran.md), [venir de C++](venir-de-cpp.md), ou les [programmes d'exemple](../../examples/README.md).
