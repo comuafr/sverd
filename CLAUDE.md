@@ -25,6 +25,7 @@ Les outils LLVM portent le suffixe `-23` sur cette machine. L'API de LLVM 23 dif
 
 Pipeline : `Lex` → `Parse` (AST) → `Sema` (annote l'AST : types, déclarations résolues) → `Lower` (AST vers HIR, puis monomorphisation) → `HIR` (élaboration : moves et `drop` ; puis vérificateur) → `CodeGen` (HIR vers LLVM IR) → `Driver`. En-têtes dans `include/sverd/<Lib>/`, sources dans `lib/<Lib>/`.
 
+- `Sema` est découpé par thème en fichiers de moins de 1 000 lignes (`lib/Sema/Sema*.cpp`, le bandeau de chacun dit ce qu'il contient) ; une fonction locale qui sert à plusieurs d'entre eux va dans `lib/Sema/SemaInternal.h`, en `inline`.
 - Une construction du plan pas encore implémentée doit être refusée avec « is not supported yet », jamais acceptée en silence.
 - Tout nœud (AST, HIR, type) est alloué par `ASTContext::make` ; les types sont uniqués et se comparent par pointeur.
 - Les contrôles debug (bornes, overflow, division) sont des nœuds du HIR, actifs à `-O0` ou avec `-fchecks`. Un test `--emit-llvm -O0` qui ne porte pas sur eux passe `-fno-checks`.

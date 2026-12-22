@@ -65,6 +65,21 @@ add_library(sverd STATIC
   lib/Parse/Parser.cpp
   lib/Sema/Complete.cpp
   lib/Sema/Sema.cpp
+  lib/Sema/SemaArray.cpp
+  lib/Sema/SemaBuiltins.cpp
+  lib/Sema/SemaCall.cpp
+  lib/Sema/SemaConcepts.cpp
+  lib/Sema/SemaConst.cpp
+  lib/Sema/SemaDecl.cpp
+  lib/Sema/SemaDeduce.cpp
+  lib/Sema/SemaExpr.cpp
+  lib/Sema/SemaGenerics.cpp
+  lib/Sema/SemaOperators.cpp
+  lib/Sema/SemaSatisfy.cpp
+  lib/Sema/SemaSlots.cpp
+  lib/Sema/SemaStmt.cpp
+  lib/Sema/SemaTry.cpp
+  lib/Sema/SemaTypes.cpp
   lib/HIR/HIRPrinter.cpp
   lib/HIR/HIRVerifier.cpp
   lib/HIR/Elaborate.cpp
