@@ -40,6 +40,6 @@ pub fn c_call(x: &f64) -> i16 { unsafe { return takes_small(-1, 2, true, x); } }
 // CHECK: declare signext i16 @takes_small(i8 signext, i16 zeroext, i1 zeroext, ptr)
 // CHECK: call signext i16 @takes_small(i8 signext -1, i16 zeroext 2, i1 zeroext true, ptr
 
-// CHECK-DAG: attributes [[ATTRS]] = { nounwind "target-cpu"="{{[^"]+}}" }
+// CHECK-DAG: attributes [[ATTRS]] = { nounwind "probe-stack"="inline-asm" "target-cpu"="{{[^"]+}}" }
 // CHECK-DAG: attributes [[COLD]] = { cold noinline nounwind
 // CPU: "target-cpu"="haswell"
