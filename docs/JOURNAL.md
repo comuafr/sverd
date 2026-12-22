@@ -7,6 +7,7 @@ Ce journal garde l'histoire de [PLAN.md](PLAN.md) : ce qui a changé d'une versi
 ### De la v0.3 à la v0.4
 
 - **Journal séparé** (cadrage, issue #17, chantier C4) : les tableaux de changements de version et les questions tranchées du §13 passent dans ce journal ; le §13 du plan ne garde que ce qui reste ouvert ou à confirmer. L'architecture du code est décrite dans [ARCHITECTURE.md](ARCHITECTURE.md).
+- **Revue des décisions en attente** (cadrage, chantier C1, issue #19), le 2026-12-22 : l'auteur confirme D9, D12, D23, D38 et D97 telles qu'écrites, et D11 amendée : la ligne n'annonce plus de fonctions `wrapping_*`, qui n'ont jamais existé ; les non signés bouclent (point 5). Les autres décisions de la revue restent en attente.
 
 ### De la v0.1 à la v0.2
 
