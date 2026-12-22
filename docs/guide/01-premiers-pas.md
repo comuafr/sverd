@@ -68,7 +68,7 @@ Ce qu'il faut y voir :
 | Commande | Effet |
 |---|---|
 | `sverdc p.sverd -o p` | compile et lie, optimisé (`-O2`) |
-| `sverdc -O0 p.sverd -o p` | avec les contrôles : bornes des tableaux, débordements, divisions par zéro |
+| `sverdc -O0 p.sverd -o p` | avec les contrôles : bornes des tableaux, débordements, divisions par zéro, paramètres qui se chevauchent |
 | `sverdc -O3 -march=native p.sverd -o p` | au plus rapide, pour cette machine seulement |
 | `sverdc -O2 -fchecks p.sverd -o p` | optimisé, en gardant les contrôles |
 | `sverdc -fthreads p.sverd -o p` | partage les `parallel for` entre les cœurs |

@@ -9,7 +9,7 @@
 // RUN: %sverdc --emit-hir -O2 %s | %FileCheck %s --check-prefix=OFF
 // With the debug checks nothing is reordered: a panic would come at
 // another iteration.
-// RUN: %sverdc --emit-hir -O3 -fchecks %s | %FileCheck %s --check-prefix=OFF
+// RUN: %sverdc --emit-hir -O3 -fchecks -fno-check-alias %s | %FileCheck %s --check-prefix=OFF
 
 // Written in the order of C: the second index innermost.
 pub fn add(a: View<f64, 2>, b: View<f64, 2>, c: View<mut f64, 2>) {
