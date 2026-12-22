@@ -326,7 +326,7 @@ Règles :
   - Règle 3, dans une même expression : un argument (ou un champ de littéral) ne peut pas déplacer la racine d'une référence ou d'une vue faite par un argument qui le précède (`f(&b, b)`, `S { v: a.view(), k: take(a) }`).
   - Règle 3, à la destruction : un destructeur peut lire ce à quoi sa valeur se réfère. Une valeur move-only qui tient une référence ou une vue ne peut pas être détruite (fin de portée, réaffectation) après la disparition de sa racine, y compris quand la racine est déclarée après elle et donc détruite avant. La règle ne vaut que pour un type dont la destruction exécute un destructeur (le sien, celui d'un champ, d'une charge d'enum ou d'un élément) : une valeur move-only sans destructeur ne lit rien en disparaissant.
   - L'analyse suit les racines par variable, pas par chemin : après `g.data = ...`, une référence prise sur `g.nx` est refusée elle aussi.
-- **Garde-fou dynamique** (`-fcheck-alias`, debug) : à l'entrée de chaque fonction, vérification qu'aucun paramètre mutable (référence ou vue) ne chevauche un autre paramètre. Le test est exact pour les vues contiguës et pour les vues à pas de rang 1 (intersection de progressions arithmétiques). Dans les autres cas, il ne signale que les chevauchements certains (`-fcheck-alias=strict` signale aussi les cas indécidables).
+- **Garde-fou dynamique** (`-fcheck-alias`, actif avec les contrôles debug, à `-O0` ou avec `-fchecks`, depuis le cadrage, issue #17, B1 ; `-fno-check-alias` le retire) : à l'entrée de chaque fonction, vérification qu'aucun paramètre mutable (référence ou vue) ne chevauche un autre paramètre. Le test est exact pour les vues contiguës et pour les vues à pas de rang 1 (intersection de progressions arithmétiques). Dans les autres cas, il ne signale que les chevauchements certains (`-fcheck-alias=strict` signale aussi les cas indécidables).
 - Pas de borrow checker (D22). Une analyse plus poussée peut venir plus tard comme linter optionnel.
 
 ### 3.5 Propriété, move, RAII
@@ -1041,7 +1041,7 @@ source ─► Lexer ─► Parser ─► AST
 - Le driver construit le pipeline avec `llvm::PassBuilder` (`buildPerModuleDefaultPipeline`), avec des *extension points* pour insérer des passes spécifiques plus tard. Pour la liaison : appel à `clang` ou `lld`.
 - **Cible** : `-march=` / `-mcpu=` (défaut : base générique de la cible ; `native` disponible), traduits en attributs de fonction `target-cpu`, `target-features`, `tune-cpu`. Sans eux, LLVM ne génère pas d'AVX ni de SVE.
 - **Maths vectorielles** : `-fveclib=` (libmvec, SVML, ArmPL, SLEEF, Accelerate) configure `TargetLibraryInfo`. Sans cela, les boucles qui appellent `exp`, `log`, `sin` ne vectorisent pas. En place : `-fveclib=none|libmvec|SVML|AMDLIBM|SLEEF|ArmPL|MASSV|Accelerate|Darwin_libsystem_m`, `none` par défaut. Avec `libmvec`, l'édition de liens ajoute `-lmvec` ; les autres bibliothèques ne font pas partie du système et sont à lier par l'utilisateur.
-- Autres options : `-ffp-contract=`, `-fcheck-alias`, `-fno-noalias`, `-fcore-dump`, `-Wtemporary`, `--emit-hir`, `--emit-llvm`.
+- Autres options : `-ffp-contract=`, `-f[no-]check-alias`, `-fno-noalias`, `-fcore-dump`, `-Wtemporary`, `--emit-hir`, `--emit-llvm`.
 
 ### 6.3 HIR, l'IR intermédiaire (D23)
 

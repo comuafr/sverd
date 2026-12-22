@@ -245,8 +245,9 @@ const char *const Usage =
     "  -Warray-copy        warn when 'a = b' copies every element of an array\n"
     "  -fno-prelude        do not declare 'Option', 'Result' and their\n"
     "                      functions\n"
-    "  -fcheck-alias       check at run time, on entry to each function,\n"
-    "                      that its reference parameters do not overlap\n"
+    "  -fcheck-alias, -fno-check-alias  check at run time, on entry to\n"
+    "                      each function, that its reference parameters do\n"
+    "                      not overlap (default: with the debug checks)\n"
     "  -fno-assert         remove the calls to assert\n"
     "  -g                  emit debug information (source lines)\n"
     "  -fcore-dump         a panic leaves a core dump, where the system\n"
@@ -369,8 +370,8 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
       O.Verbose = true;
     } else if (A == "-fno-prelude") {
       O.Prelude = false;
-    } else if (A == "-fcheck-alias") {
-      O.Lower.CheckAlias = true;
+    } else if (A == "-fcheck-alias" || A == "-fno-check-alias") {
+      O.CheckAlias = A == "-fcheck-alias";
     } else if (A == "-fcheck-alias=strict") {
       return Fail("'-fcheck-alias=strict' is not supported yet");
     } else if (A == "-fassert" || A == "-fno-assert") {
@@ -392,6 +393,7 @@ bool parseArgs(int Argc, const char *const *Argv, Options &O, int &Exit) {
   if (O.Input.empty())
     return Fail("no input file");
   O.Lower.Checks = O.Checks < 0 ? O.OptLevel == 0 : O.Checks != 0;
+  O.Lower.CheckAlias = O.CheckAlias < 0 ? O.Lower.Checks : O.CheckAlias != 0;
   O.CG.UnrollAndJam =
       O.UnrollAndJam < 0 ? O.OptLevel >= 3 : O.UnrollAndJam != 0;
   // Nothing is reordered with the debug checks: a panic would come at

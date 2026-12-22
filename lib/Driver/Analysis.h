@@ -48,6 +48,8 @@ struct Options {
   llvm::VectorLibrary VecLib = llvm::VectorLibrary::NoLibrary;
   /// -1: follow the optimisation level (on at -O0).
   int Checks = -1;
+  /// `-f[no-]check-alias`: -1 follows the debug checks (cadrage, B1).
+  int CheckAlias = -1;
   /// `-f[no-]unroll-and-jam`: -1 follows the optimisation level.
   int UnrollAndJam = -1;
   /// `-ftile`: cache blocking of loop nests (lib/HIR/Tile.cpp).

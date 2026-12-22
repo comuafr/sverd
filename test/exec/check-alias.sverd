@@ -8,8 +8,16 @@
 // RUN: %sverdc --emit-hir -fcheck-alias %s | %FileCheck %s --check-prefix=HIR
 // Without the flag there is no check: the behaviour would be undefined, so
 // only the absence of the check is tested.
-// RUN: %sverdc --emit-hir %s | %FileCheck %s --check-prefix=NOCHECK
+// RUN: %sverdc --emit-hir -O2 %s | %FileCheck %s --check-prefix=NOCHECK
 // NOCHECK-NOT: check-noalias
+// The check goes with the debug checks by default (cadrage #17, B1): on at
+// -O0 and with -fchecks, off with -fno-check-alias or -fno-checks.
+// RUN: %sverdc -O0 %s -o %t.default
+// RUN: %not --crash %t.default 1 2>&1 | %FileCheck %s --check-prefix=SAME
+// RUN: %sverdc --emit-hir -O0 %s | %FileCheck %s --check-prefix=HIR
+// RUN: %sverdc --emit-hir -O2 -fchecks %s | %FileCheck %s --check-prefix=HIR
+// RUN: %sverdc --emit-hir -O0 -fno-check-alias %s | %FileCheck %s --check-prefix=NOCHECK
+// RUN: %sverdc --emit-hir -O0 -fno-checks %s | %FileCheck %s --check-prefix=NOCHECK
 
 extern "C" {
     fn printf(fmt: *u8, ...) -> i32;
