@@ -129,3 +129,18 @@ Suite rejouée par l'auteur sur sa machine, à vecteurs de 256 bits, après les 
 ## *Unroll-and-jam* sur `dgemm` (2026-12-13, assembleur seulement)
 
 `sverdc -O3` applique maintenant *unroll-and-jam* à la boucle `k` de `dgemm` (D54). Lu dans l'assembleur produit pour `-march=skylake-avx512` (pas de mesure : la machine de développement ne s'y prête pas) : la boucle vectorielle traite deux `k` par passe, avec pour chaque vecteur de `c` une lecture (fondue dans le premier `vfmadd213pd`), un second `vfmadd231pd` et une écriture, là où il y avait une lecture et une écriture par `k`. C'est la forme que gfortran produit et qui expliquait son avance (0,77 en cache). Un reste scalaire et la boucle d'un seul `k` (compte impair) suivent. À mesurer sur une vraie machine : `bench/run.py`, variante S, avec et sans `-fno-unroll-and-jam`.
+
+## Les passes de `sverdc`, avec et sans elles (cadrage A5, 2026-12-23)
+
+Mesure de `passes.py` sur la machine de l'auteur (Ryzen 5 PRO 5675U, Zen 3), en mode mesure, cœur 3. Tableaux : [PASSES.md](PASSES.md). Résultats : `results/2026-12-23-zen3-passes.csv`, et `results/2026-12-23-zen3-passes-again.csv` pour les cellules reprises en 9 passes. Chaque passe n'est chronométrée que dans les programmes dont elle change l'assembleur, sur 68 : les noyaux d'ici, les exemples et les noyaux Sverd de RAJAPerf.
+
+| Passe | Défaut | Code changé | Mesure | Proposition |
+|---|---|---|---|---|
+| unroll-and-jam (D54) | actif à `-O3` | 7 programmes | `dgemm` ×1,20 (grand) et ×1,58 (petit), gains au sens du protocole ; 6 exemples à égalité | maintien |
+| fusion (D109) | actif à `-O3` | 5 programmes | égalité partout au sens du protocole ; aucune perte. Passe par passe, PRESSURE et HYDRO_2D gagnent 9 fois sur 9 (environ 6 %) | maintien |
+| échange (D106) | actif à `-O3` | **aucun** | rien à mesurer | à trancher : un cas, ou le retrait du défaut |
+| tuilage (D92) | éteint | 4 programmes | LTIMES et LTIMES_NOVIEW ×1,31, FLOYD_WARSHALL ×2,34 ; `dgemm` perd 6,5 % (grand) et 1 % (petit) | reste éteint |
+
+**Une limite de la machine.** Même au calme et en mode mesure, elle passe d'un régime à un autre, environ 15 % plus rapide, en cours de séance et pour les deux versions à la fois (passes 6 à 9 de la reprise). Les noyaux de RAJAPerf, limités par la mémoire, y sont les plus sensibles. Un processeur portable dont la mémoire et le GPU partagent l'alimentation peut faire cela, ce qui n'est pas vérifié. Le critère du protocole (toutes les passes d'un côté battent toutes celles de l'autre) ne peut alors conclure qu'à l'égalité, même quand l'écart va toujours dans le même sens. La comparaison passe par passe (9 sur 9, un test du signe à p ≈ 0,004) n'est pas dans le protocole : elle est indiquée ici, pas retenue comme preuve. La machine louée d'A4 dira si l'écart tient.
+
+**Le tuilage contre unroll-and-jam sur `dgemm`.** Les deux passes s'appliquent au même nid de boucles. Avec le tuilage, `dgemm` est plus lent qu'avec unroll-and-jam seul : à la taille mesurée, les tuiles n'apportent rien au cache, et elles coûtent des tours de boucle. Les gains de RAJAPerf viennent de nids qu'unroll-and-jam ne touche pas.

@@ -321,11 +321,44 @@ def write(found, rows, rounds, machine, env):
     print("wrote", path, "and", ROOT / "PASSES.md")
 
 
+def again(rows, rounds, machine, env):
+    """Cells timed again because their spread was above 3 %: their own CSV,
+    and a section at the end of PASSES.md."""
+    date = datetime.date.today().isoformat()
+    path = bench.RESULTS / f"{date}-{machine}-passes-again.csv"
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["pass", "kind", "program", "size", "unit", "runs_with",
+                    "runs_without", "verdict"])
+        for cell, r in sorted(rows.items()):
+            w.writerow([*cell, " ".join(f"{x:.6f}" for x in r["on"]["runs"]),
+                        " ".join(f"{x:.6f}" for x in r["off"]["runs"]),
+                        verdict(r["on"]["runs"], r["off"]["runs"])])
+    md = ["## Mesures reprises", "",
+          f"Les cellules dont la dispersion dépassait 3 %, mesurées à nouveau avec "
+          f"{rounds} passes. Résultats : `results/{path.name}`."
+          + (" **Hors protocole :** " + " ; ".join(env[1]) + "." if env[1] else ""), "",
+          "| Passe | Programme | Avec | Sans | Sans / avec | Dispersion max | Verdict |",
+          "|---|---|---:|---:|---:|---:|---|"]
+    for (name, kind, prog, size, unit), r in sorted(rows.items()):
+        on, off = r["on"]["runs"], r["off"]["runs"]
+        mo, mf = statistics.median(on), statistics.median(off)
+        md.append(f"| {name} | {kind} `{prog}` {'' if size == '-' else size} | "
+                  f"{mo:.4g} {unit} | {mf:.4g} {unit} | {mf / mo:.3f} | "
+                  f"{max(spread(on), spread(off)):.1%} | {verdict(on, off)} |")
+    with open(ROOT / "PASSES.md", "a") as f:
+        f.write("\n" + "\n".join(md) + "\n")
+    print("wrote", path, "and a section of", ROOT / "PASSES.md")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rounds", type=int, default=5)
     ap.add_argument("--machine", default="dev",
                     help="name of the machine in the result file: zen3, avx512")
+    ap.add_argument("--programs",
+                    help="time again only these programs (comma-separated); the "
+                         "result goes to its own file and a section of PASSES.md")
     ap.add_argument("--build-only", action="store_true")
     ap.add_argument("--measure-only", action="store_true",
                     help="time what --build-only built")
@@ -342,8 +375,14 @@ def main():
     env = bench.conditions()
     for f in env[1]:
         print("warning: outside the protocol:", f)
+    if args.programs:
+        keep = args.programs.split(",")
+        exes = {k: v for k, v in exes.items() if k[2] in keep}
     rows = measure(exes, args.rounds)
-    write(found, rows, args.rounds, args.machine, env)
+    if args.programs:
+        again(rows, args.rounds, args.machine, env)
+    else:
+        write(found, rows, args.rounds, args.machine, env)
 
 
 if __name__ == "__main__":
